@@ -37,7 +37,7 @@ dsh plugin --profile student-preview add .
 ### 生成并学习课程
 
 1. 打开知识库，选择课文或单元、勾选页码，点击「生成互动课程」。可补充教学目标、节奏或检验题数。
-2. Student 先保存请求和材料快照，再将 Markdown 正文与页图作为附件上传，教学要求单独提交。Agent 将课程 ID 和教学要求传给 `openmaic_generate`，工具等待生成完成并返回课堂链接。官方 OpenMAIC 负责教学步骤、互动和呈现。
+2. Student 先保存请求和材料快照，再将 Markdown 正文与页图作为附件上传，教学要求单独提交。Agent 按教材与学段设计能引起好奇、鼓励参与并呈现收获的活动，将课程 ID、设计和本次制课要求传给 `openmaic_generate`，工具等待生成完成并返回课堂链接。OpenMAIC 根据这些要求与附件生成教学步骤、互动和呈现。
 3. 在课程卡片查询生成进度、重试失败请求或打开已就绪课堂。以后仍打开同一课堂。附件失败或明确提交拒绝可沿原记录重试；提交结果未知时阻止重交，以免生成重复课堂。
 4. 在课堂提交回答后，点击「查看学习结果」。Student 读取并保存原题、原回答、反馈和官方评分。「未评分」与「暂无学习结果」分别显示。重复读取保留已有回答，并更新可用的官方反馈。
 
@@ -95,7 +95,7 @@ dsh plugin --profile student-preview add .
 <a id="further-exploration"></a>
 ## 延伸阅读
 
-- [Study 技能](knowledge/skills/study/SKILL.md)——选材与生成重试。
+- [Study 技能](knowledge/skills/study/SKILL.md)——趣味课程设计、选材与生成重试。
 - [存储说明](docs/storage-v2.zh.md)——教材保留和课程结果。
 
 <a id="model-experience"></a>
@@ -105,7 +105,7 @@ dsh plugin --profile student-preview add .
 
 #### 模型可见内容
 
-Student 沿用官方 `openmaic_generate` 的说明、生成参数、提示词和文本结果，增加必填的 `blockId` 关联选定的 Student 课程。传输适配负责鉴权附件和任务持久化。`study_course` 只列出或读取课程。study 技能不要求在制课前加载教学或展示技能。Agent 补充说明时，用户原要求仍完整保留在发出的请求中；合并指令超过 8,000 个 UTF-16 单元会报错，不会截断。可选生成参数会保存并用于重试。
+Student 沿用官方 `openmaic_generate` 的说明、生成参数、提示词和文本结果，增加必填的 `blockId` 关联选定的 Student 课程。传输适配负责鉴权附件和任务持久化。`study_course` 只列出或读取课程。Study 的系统指引要求 Agent 加载 `study`，按教材与学段设计活动，并将具体设计写进 `requirement`；技能全文不会自动附加到远端请求中。用户明确的风格、节奏和题数优先，制课无需加载对话教学或展示技能。Agent 补充说明时，本次制课要求仍完整保留在发出的请求中；合并指令超过 8,000 个 UTF-16 单元会报错，不会截断。可选生成参数会保存并用于重试。已受理课程继续使用原要求与设计，重试不会重新设计课堂。生成成功不代表已验证互动行为或孩子的学习体验。
 
 #### Token 影响
 

@@ -36,7 +36,7 @@ async function createFixture() {
   return { root, cwd, ctx, agent, exec, policy, service, store, source, settings, files, textbooks }
 }
 
-async function courseFixture() {
+async function courseFixture(requirement?: string) {
   const fixture = await createFixture()
   const model = { provider: 'fixture', model: 'vision' }, bookId = 'math-book'
   await fixture.textbooks.command({ action: 'create', id: bookId, title: 'Counting', subject: 'math', expectedPages: 1 }, model)
@@ -54,7 +54,7 @@ async function courseFixture() {
   const catalog = await readKnowledge(fixture.cwd, fixture.files, { kind: 'catalog' }, fixture.exec.signal)
   if (catalog.kind !== 'catalog') throw new Error('Expected a catalog.')
   expect(catalog.books[0]?.indexState).toBe('current')
-  const selection = { bookId, indexSha256: index.review.candidateSha256, mode: 'course' as const, target: { lessonId: 'count' } }
+  const selection = { bookId, indexSha256: index.review.candidateSha256, mode: 'course' as const, target: { lessonId: 'count' }, ...(requirement ? { requirement } : {}) }
   const request = await admitCourse(fixture.exec, 'request-1', recordHash('request-1'), selection, catalog.books)
   const snapshot = { id: 'official', type: 'single' as const, question: 'How many dots: ● ● ●?', options: [{ value: 'A', label: '3' }, { value: 'B', label: '2' }], answer: ['A'], analysis: 'Three dots.' }
   const target = { goalId: 'm.count', familyId: 'math.count', scope: { id: 'three', description: 'Count three', modality: 'written' as const, numberMax: 3 } }
@@ -78,6 +78,27 @@ it('keeps one admitted course for repeated requests and rejects changed material
   expect(await admitCourse(f.exec, 'request-1', recordHash('request-1'), f.selection, f.catalog.books)).toEqual(f.request)
   expect(courseRequests(f.store)).toHaveLength(1)
   await expect(admitCourse(f.exec, 'request-1', recordHash('different'), f.selection, f.catalog.books)).rejects.toThrow('different material')
+})
+it('sends the course design with the original requirements and retains both when resuming', async () => {
+  const original = '每次一个任务，最后两道独立检验，不生成视频。'
+  const design = '给一年级设计分点心的活动。先数三块点心，再分给玩偶；分完显示每个玩偶收到几块。数错时提示逐个指认，允许重试，提交后再揭示答案。'
+  const requirement = `用户要求：\n${original}\n\n制课说明：\n${design}`
+  const f = await courseFixture(original)
+  const run = vi.fn()
+    .mockResolvedValueOnce({ status: 'generating', jobId: 'job', learnerKey: 'one-account' })
+    .mockResolvedValueOnce({ status: 'ready', jobId: 'job', learnerKey: 'one-account', classroomId: 'classroom', url: 'https://class.test/classroom/classroom' })
+  Object.assign(f.ctx.studentOpenmaic, { generation: () => ({ run }) })
+  const command = { action: 'continue' as const, id: f.id, requirement: design, enableVideoGeneration: false }
+  expect(await courseOperation(f.exec, command)).toMatchObject({ status: 'generating', requirement })
+  expect(run).toHaveBeenNthCalledWith(1, expect.objectContaining({
+    requirement, enableVideoGeneration: false,
+    material: { filename: 'Count dots.md', text: expect.stringContaining('There are three dots'), images: [expect.objectContaining({ filename: 'page-1.webp' })] },
+  }), f.exec.signal)
+  await expect(courseOperation(f.exec, { ...command, requirement: '改为讲解四则运算。' })).rejects.toThrow('original instructions')
+  expect(run).toHaveBeenCalledTimes(1)
+  expect(await courseOperation(f.exec, command)).toMatchObject({ status: 'ready', requirement })
+  expect(run).toHaveBeenNthCalledWith(2, { learnerId: 'child', termId: 'term-1', blockId: f.id, jobId: 'job' }, f.exec.signal)
+  expect(JSON.parse(String(f.store.interactive(f.id)!.lesson))).toMatchObject({ requirement, generationOptions: { enableVideoGeneration: false } })
 })
 it('rejects a course owned by a different learner or term', async () => {
   const f = await publishedFixture()

@@ -37,7 +37,7 @@ The profile layer adds the Student Host, Student mode, knowledge library and cou
 ### Generate and study a course
 
 1. Open the knowledge library, choose a lesson or unit, select its pages, and choose Generate interactive course. Optionally specify teaching goals, pacing or a question count.
-2. Student saves the request and source snapshot before generation. It uploads Markdown and page images separately from the teaching instructions. The agent calls `openmaic_generate` with the course ID and teaching requirement. The tool waits for completion and returns the classroom link. Official OpenMAIC owns the teaching sequence, interaction and rendering.
+2. Student saves the request and source snapshot before generation. It uploads Markdown and page images separately from the teaching instructions. The agent designs activities suited to the textbook and school level that invite curiosity, participation and a sense of progress, then passes the course ID, design and user requirements for this course to `openmaic_generate`. The tool waits for completion and returns the classroom link. OpenMAIC uses those requirements and attachments to generate the teaching sequence, interaction and rendering.
 3. Use the course card to check generation, retry a failed request or open the ready classroom. Later visits reopen the same classroom. An upload failure or definite submission refusal can be retried on the same record; an unknown submission outcome blocks resubmission to avoid duplicate classrooms.
 4. After submitting answers in the classroom, choose View learning results. Student reads and saves original questions, answers, feedback and official grades. Ungraded answers and no submissions have separate displays. Repeated reads retain previous answers and update available official feedback.
 
@@ -95,7 +95,7 @@ When replacing `@winterhuan/dsh-student`, remove its package layer before adding
 <a id="further-exploration"></a>
 ## Further Exploration
 
-- [Study skill](knowledge/skills/study/SKILL.md) — selected material and generation retries.
+- [Study skill](knowledge/skills/study/SKILL.md) — engaging course design, selected material and generation retries.
 - [Storage](docs/storage-v2.md) — textbook retention and course results.
 
 <a id="model-experience"></a>
@@ -105,7 +105,7 @@ When replacing `@winterhuan/dsh-student`, remove its package layer before adding
 
 #### What the model sees
 
-Student uses the official `openmaic_generate` description, generation parameters, prompt and text result, with a required `blockId` for the selected Student course. Its transport adds authenticated attachments and durable job storage. `study_course` only lists or reads courses. The study skill does not require teaching or display skills before generation. The original user requirements remain in the outgoing request when the agent adds instructions; combined instructions over 8,000 UTF-16 units are rejected without truncation. Optional generation flags are retained for retries.
+Student uses the official `openmaic_generate` description, generation parameters, prompt and text result, with a required `blockId` for the selected Student course. Its transport adds authenticated attachments and durable job storage. `study_course` only lists or reads courses. Study's system instructions tell the agent to load `study`, design activities suited to the textbook and school level, and put the concrete design in `requirement`; the skill text is not automatically appended to the remote request. Explicit user choices about style, pacing and question counts take priority. Generation does not require conversational teaching or display skills. The user requirements for this course remain in the outgoing request when the agent adds instructions; combined instructions over 8,000 UTF-16 units are rejected without truncation. Optional generation flags are retained for retries. Accepted courses retain the original requirements and design when resumed, without redesigning the classroom. Successful generation does not establish that the interactions work or that children enjoy the lesson.
 
 #### Token effect
 
