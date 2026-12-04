@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import sharp from 'sharp'
+import { describe, expect, it, vi } from 'vitest'
 import { OpenmaicConnection, type OpenmaicSecretStore } from '../../src/student/openmaic/connection.ts'
 
 const token = (exp: number) => `test.${Buffer.from(JSON.stringify({ exp })).toString('base64url')}.signature`
@@ -367,4 +368,55 @@ it.each(['upload', 'refused', 'unknown'] as const)('recovers a %s failure withou
     expect(requests.some(row => row.path === '/api/materials' && row.body === input.material.text)).toBe(true)
     expect(requests.some(row => row.path === '/api/materials' && Buffer.isBuffer(row.body) && row.body.toString() === 'image bytes')).toBe(true)
   }
+})
+
+it('submits all twenty pages in order using five official material IDs', async () => {
+  const connection = new OpenmaicConnection(config, store())
+  vi.spyOn(connection, 'identity').mockResolvedValue({ baseUrl: config.baseUrl, learnerKey: 'child', accountId: 'one', expiresAt: 1 })
+  vi.spyOn(connection, 'prepareGeneration').mockResolvedValue()
+  const uploads: RequestInit[] = []
+  const wire = vi.spyOn(connection, 'request').mockImplementation(async (path, init) => {
+    if (path === '/api/materials') return { materialId: 'material-' + uploads.push(init) }
+    return { jobId: 'job', pollUrl: '/api/generate-classroom/job' }
+  })
+  const images = await Promise.all(Array.from({ length: 20 }, async (_, i) => ({
+    filename: 'page-' + (i + 1) + '.webp',
+    data: (await sharp({ create: { width: 8, height: 6, channels: 3, background: { r: i * 10, g: i * 10, b: i * 10 } } }).webp({ lossless: true }).toBuffer()).toString('base64'),
+  })))
+  const owner = { learnerId: 'learner', termId: 'term', blockId: 'block' }
+  const transport = new OpenmaicGeneration(connection, { load: async () => undefined, save: async () => {} })
+  await transport.run({ ...owner, requirement: 'Count', material: { filename: 'book.md', text: 'Twenty pages', images } }, new AbortController().signal)
+  expect(uploads).toHaveLength(5)
+  expect(JSON.parse(String(wire.mock.lastCall?.[1].body))).toEqual({ requirement: 'Count', materialIds: [1, 2, 3, 4, 5].map(i => 'material-' + i) })
+  for (const [index, init] of uploads.slice(1).entries()) {
+    if (!Buffer.isBuffer(init.body)) throw new Error('Missing image bytes')
+    const { data, info } = await sharp(init.body).raw().toBuffer({ resolveWithObject: true })
+    expect(info.height).toBe(30)
+    for (let page = 0; page < 5; page++) expect(Math.abs(data[(page * 6 + 3) * info.width * info.channels]! - (index * 5 + page) * 10)).toBeLessThan(4)
+  }
+})
+
+it('retries the original paused step idempotently, retains warnings and targets one failed image', async () => {
+  const conn = new OpenmaicConnection(config, store())
+  vi.spyOn(conn, 'identity').mockResolvedValue({ baseUrl: config.baseUrl, learnerKey: 'child', accountId: 'one', expiresAt: 1 })
+  const signal = new AbortController().signal
+  const owner = { learnerId: 'learner', termId: 'term', blockId: 'block' }
+  const pollUrl = config.baseUrl + '/api/generate-classroom/job'
+  let saved: unknown = { ...owner, learnerKey: 'child', baseUrl: config.baseUrl, requirementHash: '', status: 'generating', pollUrl, jobId: 'job' }
+  const jobs = { async load() { return saved }, async save(_owner: unknown, value: unknown) { saved = structuredClone(value) } }
+  const poll = () => new OpenmaicGeneration(conn, jobs)
+  const wire = vi.spyOn(conn, 'request').mockResolvedValueOnce({ status: 'failed', runState: 'paused', retryable: true, error: 'scene:2:content: provider timeout' })
+  expect(await poll().run(owner, signal)).toMatchObject({ status: 'failed', error: 'scene:2:content: provider timeout', retryable: true })
+  wire.mockRejectedValueOnce(new Error('lost reply'))
+  await expect(poll().run({ ...owner, retry: {} }, signal)).rejects.toThrow('lost reply')
+  const firstCommand = wire.mock.lastCall?.[1].body
+  wire.mockResolvedValueOnce({ success: true }).mockResolvedValueOnce({ status: 'succeeded', result: { classroomId: 'stage', warning: '1 image missing' } })
+  expect(await poll().run({ ...owner, retry: {} }, signal)).toMatchObject({ status: 'ready', warning: '1 image missing' })
+  expect(wire.mock.calls[2]?.[1].body).toBe(firstCommand)
+  wire.mockResolvedValueOnce({ success: true }).mockResolvedValueOnce({ status: 'succeeded', result: { classroomId: 'stage' } })
+  expect(await poll().run({ ...owner, retry: { elementId: 'image-1' } }, signal)).not.toHaveProperty('warning')
+  const retry = wire.mock.calls[4]!
+  expect(retry[0]).toBe('/api/generation-runs/job/retry')
+  expect(JSON.parse(String(retry[1].body))).toMatchObject({ commandId: expect.any(String), media: { elementId: 'image-1' } })
+  expect(wire.mock.calls.every(([path]) => path !== '/api/generate-classroom')).toBe(true)
 })

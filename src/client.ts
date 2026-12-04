@@ -3,11 +3,11 @@ import { setTimeout } from 'node:timers/promises'
 import { z } from 'zod'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import { courseOperation } from './student/records/courses.ts'
-import { COURSE_REQUIREMENT_LIMIT, courseGenerationOptionsSchema, lessonSchema } from './student/openmaic.ts'
-import { boundedOpenmaicOperation } from './student/openmaic/connection.ts'
+import { COURSE_REQUIREMENT_LIMIT, lessonSchema, type InteractiveLesson } from './student/openmaic.ts'
+import { boundedOpenmaicOperation, OpenmaicError } from './student/openmaic/connection.ts'
 import type {} from './student/openmaic/service.ts'
 
-const inputSchema = courseGenerationOptionsSchema.extend({
+const inputSchema = z.object({
   blockId: z.string().min(1).max(160),
   requirement: z.string().trim().min(1).max(COURSE_REQUIREMENT_LIMIT),
 })
@@ -22,14 +22,24 @@ export async function generateClassroom(raw: unknown, exec: ToolExecution): Prom
   const { blockId, ...options } = inputSchema.parse(raw)
   if (!exec.agent) throw new Error('Open a Study session to generate a course.')
   const provider = exec.agent.ctx.get('studentOpenmaic')!
-  return boundedOpenmaicOperation(exec.signal, provider.maxWaitMs, async signal => {
-    const execution = { ...exec, signal }
-    let lesson = lessonSchema.parse(await courseOperation(execution, { action: 'continue', id: blockId, ...options }))
-    while (lesson.status === 'generating') {
-      await setTimeout(provider.pollIntervalMs, undefined, { signal })
-      lesson = lessonSchema.parse(await courseOperation(execution, { action: 'continue', id: blockId }))
-    }
-    if (lesson.status !== 'ready' || !lesson.classroomId || !lesson.url) throw new Error(`OpenMAIC generation failed. Retry the same course ${blockId}.`)
-    return `Classroom ID: ${lesson.classroomId}\nClassroom URL:\n${lesson.url}`
-  })
+  let lesson: InteractiveLesson | undefined
+  try {
+    return await boundedOpenmaicOperation(exec.signal, provider.maxWaitMs, async signal => {
+      const execution = { ...exec, signal }
+      lesson = lessonSchema.parse(await courseOperation(execution, { action: 'continue', id: blockId, ...options }))
+      while (lesson.status === 'generating') {
+        await setTimeout(provider.pollIntervalMs, undefined, { signal })
+        try {
+          lesson = lessonSchema.parse(await courseOperation(execution, { action: 'continue', id: blockId }))
+        } catch (error) {
+          if (!(error instanceof OpenmaicError) || !(error.code === 'operation-timeout' || error.code === 'service-unavailable' && (error.status === undefined || error.status >= 500))) throw error
+        }
+      }
+      if (lesson.status !== 'ready' || !lesson.classroomId || !lesson.url) throw new Error(`Job ${lesson.jobId}: ${lesson.error ?? 'OpenMAIC generation failed.'}\nRetryable: ${lesson.retryable === true}`)
+      return `Classroom ID: ${lesson.classroomId}\nClassroom URL:\n${lesson.url}${lesson.warning ? '\n' + lesson.warning : ''}`
+    })
+  } catch (error) {
+    if (error instanceof OpenmaicError && error.code === 'operation-timeout' && lesson?.status === 'generating') return `Job ID: ${lesson.jobId}\nPoll URL: ${lesson.pollUrl}\nResume this course to check its progress.`
+    throw error
+  }
 }

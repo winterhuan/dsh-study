@@ -15,7 +15,7 @@ import css from './learning-content.module.css'
 
 type Playback = {
   openLesson: (sessionId: StudentSessionId, id: string) => Promise<OpenmaicPlaybackResult>
-  prepareLesson: (sessionId: StudentSessionId, id: string) => Promise<void>
+  prepareLesson: (sessionId: StudentSessionId, id: string, retry?: boolean) => Promise<void>
   readResult?: (sessionId: StudentSessionId, id: string) => Promise<StudentJsonValue>
   openKnowledge: () => void
 }
@@ -61,13 +61,14 @@ function LearningContentView({ sessionId, data, available, working, t, openLesso
       return <article key={lesson.id}>
         <h3>{lesson.title}</h3>
         <p>{t(statusKeys[lesson.status])}</p>
+        {lesson.warning && <p role="status">{lesson.warning}</p>}
         {lesson.error && <p role="alert">{lesson.error}</p>}
-        <Button disabled={!available || busy} onClick={() => void run(async () => {
-          if (!ready) { await prepareLesson(sessionId, lesson.id); return }
+        <Button disabled={!available || busy || (lesson.status === 'failed' && lesson.retryable === false)} onClick={() => void run(async () => {
+          if (!ready) { await prepareLesson(sessionId, lesson.id, lesson.status === 'failed' && lesson.retryable === true); return }
           const opened = await openLesson(sessionId, lesson.id)
           if (opened.status !== 'opened') throw new Error(t('classroomUnavailable'))
           setMessage(t('menuPlaying'))
-        })}>{t(ready ? 'contentOpenCourse' : lesson.status === 'generating' ? 'openmaicQuery' : 'contentPrepare')}</Button>
+        })}>{t(ready ? 'contentOpenCourse' : lesson.retryable && lesson.status === 'failed' ? 'contentRetryStep' : lesson.status === 'generating' ? 'openmaicQuery' : 'contentPrepare')}</Button>
         {ready && readResult && <Button variant="outline" disabled={busy} onClick={() => void run(async () => {
           const value = await readResult(sessionId, lesson.id)
           const { answers, cached } = answersSchema.parse(value)

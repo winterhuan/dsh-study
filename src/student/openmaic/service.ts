@@ -16,7 +16,7 @@ declare module '@deepseek-ai/cordis' { interface Context { /** Protected account
 export interface StudentOpenmaicConfig extends OpenmaicConnectionConfig { browserProfileRoot: string; pollIntervalMs?: number; maxWaitMs?: number }
 /** Host defaults for the official service, credential references and private browser root. */
 export const openmaicConfig: z<StudentOpenmaicConfig> = z.object({
-  pollIntervalMs: z.number().step(1).min(1000).max(2_147_483_647).default(5000),
+  pollIntervalMs: z.number().step(1).min(1000).max(2_147_483_647).default(60000),
   maxWaitMs: z.number().step(1).min(1000).max(2_147_483_647).default(600000),
   requestTimeoutMs: z.number().step(1).min(1).max(2_147_483_647).default(30000),
   operationTimeoutMs: z.number().step(1).min(1).max(2_147_483_647).default(120000),
@@ -45,7 +45,7 @@ export class StudentOpenmaic extends Service {
   private readonly generations = new Map<string, OpenmaicGeneration>()
   constructor(ctx: Context, config: StudentOpenmaicConfig) {
     super(ctx, 'studentOpenmaic')
-    this.pollIntervalMs = config.pollIntervalMs ?? 5000
+    this.pollIntervalMs = config.pollIntervalMs ?? 60000
     this.maxWaitMs = config.maxWaitMs ?? 600000
     for (const ref of [config.accountRef, config.passwordRef, config.accessCodeRef, config.tokenRef]) if (ref) credentialRef(ref)
     const authKey = credentialKey('student-openmaic', `account-${createHash('sha256').update(JSON.stringify([config.baseUrl, config.accountBaseUrl, config.accountRef, config.accountId])).digest('hex')}`)

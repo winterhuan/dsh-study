@@ -59,14 +59,21 @@ it('allows retry on failed courses and opens ready official classrooms', async (
   const f = show({ ...catalog, lessons: [
     { ...lesson, id: 'draft', title: 'Draft course', status: 'planned' },
     { ...lesson, id: 'preparing', title: 'Preparing course', status: 'generating' },
-    { ...lesson, id: 'unreviewed', title: 'Unreviewed course', purpose: 'full' },
-    { ...lesson, id: 'failed', title: 'Failed course', status: 'failed' },
+    { ...lesson, id: 'unreviewed', title: 'Unreviewed course', purpose: 'full', warning: 'One image failed.' },
+    { ...lesson, id: 'failed', title: 'Failed course', status: 'failed', retryable: true },
   ] })
   expect(screen.getByRole('button', { name: en.contentOpenCourse })).toBeTruthy()
   expect(screen.queryByText('Content awaiting review')).toBeNull()
+  expect(screen.getByText('One image failed.')).toBeTruthy()
   expect(screen.getByText(en.openmaicFailed)).toBeTruthy()
   fireEvent.click(within(screen.getAllByRole('article')[0]!).getByRole('button', { name: en.contentPrepare }))
-  expect(f.prepareLesson).toHaveBeenCalledWith(sessionId, 'draft')
+  expect(f.prepareLesson).toHaveBeenCalledWith(sessionId, 'draft', false)
+  const retry = await screen.findByRole('button', { name: en.contentRetryStep })
+  await vi.waitFor(() => expect(retry.disabled).toBe(false))
+  fireEvent.click(retry)
+  expect(f.prepareLesson).toHaveBeenCalledWith(sessionId, 'failed', true)
+  f.update({ ...catalog, lessons: [{ ...lesson, status: 'failed', retryable: false }] })
+  expect(screen.getByRole('button', { name: en.contentPrepare }).disabled).toBe(true)
   expect(f.openLesson).not.toHaveBeenCalled()
 })
 
@@ -92,7 +99,7 @@ it('does not show another learner or term and keeps the knowledge library focuse
 it('queries an existing generation job without starting a tutor turn, then prepares the result', async () => {
   const f = show({ ...catalog, lessons: [{ ...lesson, status: 'generating' }] })
   click(en.openmaicQuery)
-  expect(f.prepareLesson).toHaveBeenCalledWith(sessionId, lesson.id)
+  expect(f.prepareLesson).toHaveBeenCalledWith(sessionId, lesson.id, false)
   f.update(catalog)
   await screen.findByRole('button', { name: en.contentOpenCourse })
 })

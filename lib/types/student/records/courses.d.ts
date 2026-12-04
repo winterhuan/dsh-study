@@ -38,26 +38,18 @@ declare const requestSchema: z.ZodObject<{
 /** Persisted admission is visible before any model output or external submission. */
 export type CourseRequest = z.infer<typeof requestSchema>;
 declare const commandSchema: z.ZodObject<{
-    language: z.ZodOptional<z.ZodEnum<{
-        "zh-CN": "zh-CN";
-        "en-US": "en-US";
-    }>>;
-    enableWebSearch: z.ZodOptional<z.ZodBoolean>;
-    enableImageGeneration: z.ZodOptional<z.ZodBoolean>;
-    enableVideoGeneration: z.ZodOptional<z.ZodBoolean>;
-    enableTTS: z.ZodOptional<z.ZodBoolean>;
-    agentMode: z.ZodOptional<z.ZodEnum<{
-        default: "default";
-        generate: "generate";
-    }>>;
     action: z.ZodEnum<{
         list: "list";
         continue: "continue";
         read: "read";
         results: "results";
+        retry: "retry";
+        media: "media";
+        capabilities: "capabilities";
     }>;
     id: z.ZodOptional<z.ZodString>;
     requirement: z.ZodOptional<z.ZodString>;
+    elementId: z.ZodOptional<z.ZodString>;
 }, z.core.$strict>;
 /** Course generation actions and the UI-only result read. */
 export type CourseCommand = z.infer<typeof commandSchema>;

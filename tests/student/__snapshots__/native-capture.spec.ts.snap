@@ -3,48 +3,16 @@
 exports[`measures the added tool context against the same native first-turn request 1`] = `
 [
   {
-    "description": "Generate an OpenMAIC classroom (an interactive AI lesson) from a teaching requirement and return a playable classroom URL. Submit the requirement, wait for the async generation job, and hand back the link.",
+    "description": "Generate an OpenMAIC classroom (an interactive AI lesson) from a teaching requirement and return a playable classroom URL. Show the full requirement for user confirmation before uploading materials and starting the job.",
     "name": "openmaic_generate",
     "parameters": {
       "properties": {
-        "agentMode": {
-          "description": "Generation mode. default or generate.",
-          "enum": [
-            "default",
-            "generate",
-          ],
-          "type": "string",
-        },
         "blockId": {
           "description": "Course id from the textbook selection. Reuse it when retrying or resuming generation.",
           "type": "string",
         },
-        "enableImageGeneration": {
-          "description": "Generate images for the lesson slides.",
-          "type": "boolean",
-        },
-        "enableTTS": {
-          "description": "Enable text-to-speech narration for the classroom agents.",
-          "type": "boolean",
-        },
-        "enableVideoGeneration": {
-          "description": "Generate video for the lesson.",
-          "type": "boolean",
-        },
-        "enableWebSearch": {
-          "description": "Let the generation pipeline search the web for up-to-date material.",
-          "type": "boolean",
-        },
-        "language": {
-          "description": "Language of the generated classroom. zh-CN (Chinese) or en-US (English).",
-          "enum": [
-            "zh-CN",
-            "en-US",
-          ],
-          "type": "string",
-        },
         "requirement": {
-          "description": "What the lesson should teach, in natural language, e.g. "quantum physics for beginners" or "帮我做一节量子物理入门课".",
+          "description": "Teaching requirements, course language and scene design. The Host attaches the selected material.",
           "type": "string",
         },
       },
@@ -56,16 +24,23 @@ exports[`measures the added tool context against the same native first-turn requ
     },
   },
   {
-    "description": "Find saved textbook courses or read their selected material, user requirements and local generation state.",
+    "description": "Inspect textbook courses, OpenMAIC capabilities and run media, or retry an existing run.",
     "name": "study_course",
     "parameters": {
       "properties": {
         "action": {
-          "description": "list finds courses; read returns the selection and saved state.",
+          "description": "read includes selected text; media lists element IDs; retry resumes a failed step or media element after user confirmation.",
           "enum": [
             "list",
             "read",
+            "capabilities",
+            "media",
+            "retry",
           ],
+          "type": "string",
+        },
+        "elementId": {
+          "description": "For retry of one failed image or video, use its ID from media.",
           "type": "string",
         },
         "id": {
@@ -90,7 +65,7 @@ exports[`measures the added tool context against the same native first-turn requ
 Load study before generating a selected textbook course. Use it to design an engaging, age-appropriate lesson and include the design alongside the user requirements for this course in openmaic_generate.requirement, with the selected course id. The Host attaches the selected material and saves the classroom. The course list opens classrooms and reads official results.
 
 ## Generate OpenMAIC classroom (openmaic_generate)
-Use openmaic_generate when the user asks you to create or prepare a lesson, course, or classroom (for example "帮我做一节 XX 课" or "make a lesson about X"). Put the teaching requirement in \`requirement\`. The tool submits an async job to open.maic.chat, waits for it, and returns a playable classroom URL. Only pass the optional flags (language, enableWebSearch, enableImageGeneration, enableVideoGeneration, enableTTS, agentMode) when the user actually asked for them. On success, show the returned Classroom URL to the user as a bare link they can open.
+For a selected textbook course, load the study skill. Share the classroom URL and any OpenMAIC warning.
 
 ## Render OpenMAIC teaching card (openmaic_render)
 Use openmaic_render when a visual helps more than text: explaining a concept, giving a quiz, walking through an algorithm or a multi-step process, or showing a slide. Write the card as an inline HTML fragment (markup + style + optional script, no <!doctype>/<html>/<head>/<body>) and pass it in \`fragment\` with a short \`title\`. Load the openmaic-render skill for the fragment contract before the first call.

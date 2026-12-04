@@ -37,17 +37,17 @@ dsh plugin --profile student-preview add .
 ### 生成并学习课程
 
 1. 打开知识库，选择课文或单元、勾选页码，点击「生成互动课程」。可补充教学目标、节奏或检验题数。
-2. Student 先保存请求和材料快照，再将 Markdown 正文与页图作为附件上传，教学要求单独提交。Agent 按教材与学段设计能引起好奇、鼓励参与并呈现收获的活动，将课程 ID、设计和本次制课要求传给 `openmaic_generate`，工具等待生成完成并返回课堂链接。OpenMAIC 根据这些要求与附件生成教学步骤、互动和呈现。
+2. Student 先在本地保存请求和材料快照。Agent 按教材与学段设计能引起好奇、鼓励参与并呈现收获的活动，将课程 ID、设计和本次制课要求传给 `openmaic_generate`，学习会话先展示完整制课要求。选择「确认生成」后，Host 上传所选教材并提交这份要求。也可以填写修改意见，核对新版后再生成，或选择「暂不生成」保留草稿。OpenMAIC 根据这些要求与附件生成教学步骤、互动和呈现。
 3. 在课程卡片查询生成进度、重试失败请求或打开已就绪课堂。以后仍打开同一课堂。附件失败或明确提交拒绝可沿原记录重试；提交结果未知时阻止重交，以免生成重复课堂。
 4. 在课堂提交回答后，点击「查看学习结果」。Student 读取并保存原题、原回答、反馈和官方评分。「未评分」与「暂无学习结果」分别显示。重复读取保留已有回答，并更新可用的官方反馈。
 
-无需 Student CLI、DSH 地址、草稿文件、额外课程复核、手动同步或完成标记。Student 不独立判分或推算掌握度。
+无需 Student CLI、DSH 地址、草稿文件、手动同步或完成标记。Student 不独立判分或推算掌握度。
 
 ### 配置 OpenMAIC
 
 在「插件 → 内置插件配置 → Study → OpenMAIC 授权」保存账号、密码和 accessCode。留空保留已保存值，凭据不回显到对话。Student 默认使用官方服务；保留已有课堂所属账号。
 
-凭据通过 profile 的 DSH provider 解析，默认引用 `OPEN_MAIC_USER`、`OPEN_MAIC_PASSWORD` 和 `OPEN_MAIC_ACCESS_CODE`。Host 自动续期并核对学习者身份。`openmaic.requestTimeoutMs` 默认 30,000，`openmaic.operationTimeoutMs` 默认 120,000。`openmaic.pollIntervalMs` 默认 5,000，生成工具的 `openmaic.maxWaitMs` 默认 600,000。取消本地等待或等待超时会保留远端任务；用原参数再次调用即可继续。
+凭据通过 profile 的 DSH provider 解析，默认引用 `OPEN_MAIC_USER`、`OPEN_MAIC_PASSWORD` 和 `OPEN_MAIC_ACCESS_CODE`。Host 自动续期并核对学习者身份。`openmaic.requestTimeoutMs` 默认 30,000，`openmaic.operationTimeoutMs` 默认 120,000。`openmaic.pollIntervalMs` 默认 60,000，生成工具的 `openmaic.maxWaitMs` 默认 600,000。取消本地等待或等待超时会保留远端任务；用原课程 ID 即可续查。Host 按 [OpenMAIC 制课流程](https://github.com/THU-MAIC/OpenMAIC/blob/main/skills/openmaic/references/generate-flow.md) 提交教学要求和材料 ID，课程结果保留媒体警告。
 
 打开课堂使用已安装 Chrome 的独立 profile 和官方登录流程。遇到登录挑战时保留窗口供账号所有者处理。`openmaic.browserProfileRoot` 默认是 `$DSH_HOME/student-openmaic-browser`，未设置 DSH_HOME 时为 `~/.dsh/student-openmaic-browser`。
 

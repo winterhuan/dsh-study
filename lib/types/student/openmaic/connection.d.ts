@@ -87,6 +87,11 @@ export declare class OpenmaicConnection {
      * @returns Official response JSON.
      */
     request(path: string, init: RequestInit, signal: AbortSignal): Promise<unknown>;
+    /** Read the generation capabilities published by the configured server before account sign-in.
+     * @param signal - Cancels the capability query.
+     * @returns The server's advertised media capabilities and material limits.
+     */
+    capabilities(signal: AbortSignal): Promise<unknown>;
     private performRequest;
     /**
      * Verify the separate generation access code without exposing its value to a tool.

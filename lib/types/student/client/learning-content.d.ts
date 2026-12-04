@@ -4,7 +4,7 @@ import type { OpenmaicPlaybackResult } from '../openmaic/playback.ts';
 import type { Translate } from './locales.ts';
 type Playback = {
     openLesson: (sessionId: StudentSessionId, id: string) => Promise<OpenmaicPlaybackResult>;
-    prepareLesson: (sessionId: StudentSessionId, id: string) => Promise<void>;
+    prepareLesson: (sessionId: StudentSessionId, id: string, retry?: boolean) => Promise<void>;
     readResult?: (sessionId: StudentSessionId, id: string) => Promise<StudentJsonValue>;
     openKnowledge: () => void;
 };

@@ -24,6 +24,7 @@ export declare const zh: {
     contentEmpty: string;
     contentOpenCourse: string;
     contentPrepare: string;
+    contentRetryStep: string;
     contentInvalid: string;
     menuGrade: string;
     menuVolume: string;

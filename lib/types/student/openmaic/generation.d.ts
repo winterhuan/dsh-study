@@ -3,18 +3,6 @@ export { COURSE_REQUIREMENT_LIMIT } from '../openmaic.ts';
 import { OpenmaicConnection } from './connection.ts';
 /** Generation and continuation input with stable Student activity ownership. */
 export declare const generationRequestSchema: z.ZodObject<{
-    language: z.ZodOptional<z.ZodEnum<{
-        "zh-CN": "zh-CN";
-        "en-US": "en-US";
-    }>>;
-    enableWebSearch: z.ZodOptional<z.ZodBoolean>;
-    enableImageGeneration: z.ZodOptional<z.ZodBoolean>;
-    enableVideoGeneration: z.ZodOptional<z.ZodBoolean>;
-    enableTTS: z.ZodOptional<z.ZodBoolean>;
-    agentMode: z.ZodOptional<z.ZodEnum<{
-        default: "default";
-        generate: "generate";
-    }>>;
     learnerId: z.ZodString;
     termId: z.ZodString;
     blockId: z.ZodString;
@@ -28,6 +16,9 @@ export declare const generationRequestSchema: z.ZodObject<{
     }, z.core.$strip>>;
     jobId: z.ZodOptional<z.ZodString>;
     requirement: z.ZodOptional<z.ZodString>;
+    retry: z.ZodOptional<z.ZodObject<{
+        elementId: z.ZodOptional<z.ZodString>;
+    }, z.core.$strict>>;
 }, z.core.$strict>;
 /** Generation input; a continuation does not need to resend the requirement. */
 export type OpenmaicGenerationRequest = z.infer<typeof generationRequestSchema>;
@@ -48,6 +39,8 @@ export interface OpenmaicGenerationResult {
     learnerKey: string;
     classroomId?: string;
     url?: string;
+    warning?: string;
+    error?: string;
     retryable: boolean;
 }
 /** Submit once per activity; subsequent calls poll the durably retained official job. */

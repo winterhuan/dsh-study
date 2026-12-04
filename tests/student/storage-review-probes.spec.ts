@@ -25,6 +25,7 @@ async function createFixture() {
   await ctx.plugin(LocalFileSystem, { cwd })
   const policy = { mode: 'workspace-write', workspaceRoot: cwd }
   ctx.provide('sandboxPolicy', { resolve: () => policy })
+  ctx.provide('userQuestions', { ask: vi.fn().mockResolvedValue({ answers: [{ id: 'course-requirement', selected: ['确认生成'] }] }) })
   ctx.provide('studentOpenmaic', { connection: { baseUrl: 'https://class.test' } })
   const agent = { ctx, session: { id: 'course-session', header: { cwd } }, model: { current: () => ({ provider: 'fixture', model: 'review' }) } } as Agent
   const exec = { agent, signal: new AbortController().signal }, service = ctx.studentRecords
@@ -88,17 +89,17 @@ it('sends the course design with the original requirements and retains both when
     .mockResolvedValueOnce({ status: 'generating', jobId: 'job', learnerKey: 'one-account' })
     .mockResolvedValueOnce({ status: 'ready', jobId: 'job', learnerKey: 'one-account', classroomId: 'classroom', url: 'https://class.test/classroom/classroom' })
   Object.assign(f.ctx.studentOpenmaic, { generation: () => ({ run }) })
-  const command = { action: 'continue' as const, id: f.id, requirement: design, enableVideoGeneration: false }
+  const command = { action: 'continue' as const, id: f.id, requirement: design }
   expect(await courseOperation(f.exec, command)).toMatchObject({ status: 'generating', requirement })
   expect(run).toHaveBeenNthCalledWith(1, expect.objectContaining({
-    requirement, enableVideoGeneration: false,
+    requirement,
     material: { filename: 'Count dots.md', text: expect.stringContaining('There are three dots'), images: [expect.objectContaining({ filename: 'page-1.webp' })] },
   }), f.exec.signal)
   await expect(courseOperation(f.exec, { ...command, requirement: '改为讲解四则运算。' })).rejects.toThrow('original instructions')
   expect(run).toHaveBeenCalledTimes(1)
   expect(await courseOperation(f.exec, command)).toMatchObject({ status: 'ready', requirement })
   expect(run).toHaveBeenNthCalledWith(2, { learnerId: 'child', termId: 'term-1', blockId: f.id, jobId: 'job' }, f.exec.signal)
-  expect(JSON.parse(String(f.store.interactive(f.id)!.lesson))).toMatchObject({ requirement, generationOptions: { enableVideoGeneration: false } })
+  expect(JSON.parse(String(f.store.interactive(f.id)!.lesson))).toMatchObject({ requirement })
 })
 it('rejects a course owned by a different learner or term', async () => {
   const f = await publishedFixture()

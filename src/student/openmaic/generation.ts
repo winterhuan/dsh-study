@@ -1,19 +1,20 @@
 /** Durable generation transport identity is separate from agent-authored learning files. */
-import { createHash } from 'node:crypto'
+import sharp from 'sharp'
+import { createHash, randomUUID } from 'node:crypto'
 import { z } from 'zod'
-import { COURSE_REQUIREMENT_LIMIT, courseGenerationOptionsSchema } from '../openmaic.ts'
+import { COURSE_REQUIREMENT_LIMIT } from '../openmaic.ts'
 export { COURSE_REQUIREMENT_LIMIT } from '../openmaic.ts'
 import { boundedOpenmaicOperation, OpenmaicConnection, OpenmaicError } from './connection.ts'
 const id = z.string().min(1).max(200)
 /** Generation and continuation input with stable Student activity ownership. */
-export const generationRequestSchema = z.object({ learnerId: id, termId: id, blockId: id, material: z.object({ filename: z.string().min(1).max(200), text: z.string().min(1), images: z.array(z.object({ filename: z.string().min(1).max(200), data: z.string().min(1) })).max(20).optional() }).optional(), jobId: id.optional(), requirement: z.string().trim().min(1).max(COURSE_REQUIREMENT_LIMIT).optional(), ...courseGenerationOptionsSchema.shape }).strict()
+export const generationRequestSchema = z.object({ learnerId: id, termId: id, blockId: id, material: z.object({ filename: z.string().min(1).max(200), text: z.string().min(1), images: z.array(z.object({ filename: z.string().min(1).max(200), data: z.string().min(1) })).max(20).optional() }).optional(), jobId: id.optional(), requirement: z.string().trim().min(1).max(COURSE_REQUIREMENT_LIMIT).optional(), retry: z.object({ elementId: id.optional() }).strict().optional() }).strict()
 /** Generation input; a continuation does not need to resend the requirement. */
 export type OpenmaicGenerationRequest = z.infer<typeof generationRequestSchema>
-const jobSchema = z.object({ learnerId: id, termId: id, blockId: id, learnerKey: id, baseUrl: z.string(), requirementHash: z.string(), status: z.enum(['starting', 'generating', 'ready', 'failed']), jobId: id.optional(), pollUrl: z.string().optional(), classroomId: id.optional(), url: z.string().optional() }).strict()
+const jobSchema = z.object({ learnerId: id, termId: id, blockId: id, learnerKey: id, baseUrl: z.string(), requirementHash: z.string(), status: z.enum(['starting', 'generating', 'ready', 'failed']), jobId: id.optional(), pollUrl: z.string().optional(), classroomId: id.optional(), url: z.string().optional(), warning: z.string().optional(), error: z.string().optional(), retryable: z.boolean().optional(), pendingRetry: z.object({ commandId: id, elementId: id.optional() }).optional() }).strict()
 /** Protected Host transport storage; values never count as learning evidence. */
 export interface OpenmaicJobStore { load(owner: OpenmaicGenerationRequest): Promise<unknown>; save(owner: OpenmaicGenerationRequest, value: unknown): Promise<void> }
 /** Safe generation metadata ready for native tool logging and agent-authored lesson files. */
-export interface OpenmaicGenerationResult { status: 'generating' | 'ready' | 'failed'; jobId: string; pollUrl: string; base: string; learnerId: string; termId: string; blockId: string; learnerKey: string; classroomId?: string; url?: string; retryable: boolean }
+export interface OpenmaicGenerationResult { status: 'generating' | 'ready' | 'failed'; jobId: string; pollUrl: string; base: string; learnerId: string; termId: string; blockId: string; learnerKey: string; classroomId?: string; url?: string; warning?: string; error?: string; retryable: boolean }
 function object(value: unknown): Record<string, unknown> { const parsed = z.record(z.string(), z.unknown()).safeParse(value); if (!parsed.success) throw new OpenmaicError('invalid-response'); return parsed.data }
 function pollingUrl(value: string, jobId: string, base: string): string {
   let poll: URL
@@ -70,8 +71,8 @@ export class OpenmaicGeneration {
     const saved = await this.jobs.load(request)
     let job: z.infer<typeof jobSchema>
     const failed = jobSchema.safeParse(saved)
-    const retry = request.material && request.requirement && failed.success && failed.data.status === 'failed' && failed.data.learnerId === request.learnerId && failed.data.termId === request.termId && failed.data.blockId === request.blockId && failed.data.learnerKey === identity.learnerKey && failed.data.baseUrl === identity.baseUrl
-    if (saved !== undefined && !retry) {
+    const retryRefusedSubmission = request.material && request.requirement && failed.success && failed.data.status === 'failed' && !failed.data.jobId && failed.data.learnerId === request.learnerId && failed.data.termId === request.termId && failed.data.blockId === request.blockId && failed.data.learnerKey === identity.learnerKey && failed.data.baseUrl === identity.baseUrl
+    if (saved !== undefined && !retryRefusedSubmission) {
       const parsed = jobSchema.safeParse(saved)
       if (!parsed.success) throw new OpenmaicError('invalid-response')
       job = parsed.data
@@ -80,20 +81,27 @@ export class OpenmaicGeneration {
       if (!job.jobId || !job.pollUrl) throw new OpenmaicError('generation-unknown')
       job.pollUrl = pollingUrl(job.pollUrl, job.jobId, identity.baseUrl)
     } else {
-      if (request.jobId) throw new OpenmaicError('identity-changed')
+      if (request.jobId || request.retry) throw new OpenmaicError('identity-changed')
       if (!request.requirement) throw new OpenmaicError('invalid-response')
       job = { learnerId: request.learnerId, termId: request.termId, blockId: request.blockId, learnerKey: identity.learnerKey, baseUrl: identity.baseUrl, requirementHash: createHash('sha256').update(request.requirement).digest('hex'), status: 'starting' }
       await this.connection.prepareGeneration(signal)
       const material = request.material
       const attachment = material && z.object({ materialId: id }).parse(await this.connection.request('/api/materials', { method: 'POST', headers: { 'content-type': 'text/markdown', 'x-material-filename': encodeURIComponent(material.filename), 'x-request-id': request.blockId }, body: material.text }, signal))
       const materialIds = attachment ? [attachment.materialId] : []
-      for (const image of material?.images ?? []) {
-        const uploaded = z.object({ materialId: id }).parse(await this.connection.request('/api/materials', { method: 'POST', headers: { 'content-type': 'image/webp', 'x-material-filename': encodeURIComponent(image.filename), 'x-request-id': request.blockId }, body: Buffer.from(image.data, 'base64') }, signal))
+      const images = material?.images ?? []
+      // One Markdown attachment leaves four material IDs for ordered page images.
+      const groupSize = Math.max(1, Math.ceil(images.length / 4))
+      for (let first = 0; first < images.length; first += groupSize) {
+        const pages = images.slice(first, first + groupSize)
+        const buffers = pages.map(page => Buffer.from(page.data, 'base64'))
+        const image = pages[0]!
+        const filename = pages.length === 1 ? image.filename : pages.map(page => page.filename.replace(/\.webp$/u, '')).join('_') + '.webp'
+        const bytes = pages.length === 1 ? buffers[0]! : await sharp(buffers, { join: { across: 1, background: 'white' } }).webp({ quality: 90 }).toBuffer()
+        const uploaded = z.object({ materialId: id }).parse(await this.connection.request('/api/materials', { method: 'POST', headers: { 'content-type': 'image/webp', 'x-material-filename': encodeURIComponent(filename), 'x-request-id': request.blockId }, body: bytes }, signal))
         materialIds.push(uploaded.materialId)
       }
       await this.jobs.save(request, job)
-      const { material: _material, learnerId: _learner, termId: _term, blockId: _block, jobId: _job, ...body } = request
-      const submitted = object(await this.connection.request('/api/generate-classroom', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...body, ...(materialIds.length ? { materialIds } : {}) }) }, signal).catch(async error => {
+      const submitted = object(await this.connection.request('/api/generate-classroom', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ requirement: request.requirement, ...(materialIds.length ? { materialIds } : {}) }) }, signal).catch(async error => {
         // A definite refusal can be retried; a lost response may already have created a classroom.
         if (error instanceof OpenmaicError && [400, 401, 403, 404, 413, 415, 422, 429].includes(error.status ?? 0)) await this.jobs.save(request, { ...job, status: 'failed' })
         throw error
@@ -104,20 +112,52 @@ export class OpenmaicGeneration {
       await this.jobs.save(request, job)
       return this.result(job)
     }
-    const response = object(await this.connection.request(job.pollUrl!, {}, signal))
+    if (request.retry) {
+      const { elementId } = request.retry
+      const previous = job.pendingRetry
+      if (previous && previous.elementId !== elementId) throw new Error('Resume the pending retry before choosing another element.')
+      const commandId = previous?.commandId ?? randomUUID()
+      job.pendingRetry = { elementId, commandId }
+      await this.jobs.save(request, job)
+      try {
+        await this.connection.request(`/api/generation-runs/${encodeURIComponent(job.jobId!)}/retry`, {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ commandId, ...(elementId ? { media: { elementId } } : {}) }),
+        }, signal)
+      } catch (error) {
+        if (error instanceof OpenmaicError && error.status && error.status < 500) {
+          delete job.pendingRetry
+          await this.jobs.save(request, job)
+        }
+        throw error
+      }
+      delete job.pendingRetry
+      await this.jobs.save(request, job)
+    }
+    let response: Record<string, unknown>
+    try {
+      response = object(await this.connection.request(job.pollUrl!, {}, signal))
+    } catch (error) {
+      if (!(error instanceof OpenmaicError) || error.status !== 404) throw error
+      response = { status: 'failed', error: `Job ${job.jobId} was not found for this account (404).` }
+    }
     if (response.jobId !== undefined && response.jobId !== job.jobId) throw new OpenmaicError('identity-changed')
     if (response.status === 'succeeded') {
       const result = object(response.result)
       if (typeof result.classroomId !== 'string' || !result.classroomId) throw new OpenmaicError('invalid-response')
-      const url = new URL(`/classroom/${encodeURIComponent(result.classroomId)}`, identity.baseUrl).href
-      job = { ...job, status: 'ready', classroomId: result.classroomId, url }
-    } else if (response.status === 'failed') job = { ...job, status: 'failed' }
-    else if (!['queued', 'running', 'pending', 'generating', 'awaiting_outline_confirmation'].includes(String(response.status))) throw new OpenmaicError('invalid-response')
+      const expected = new URL(`/classroom/${encodeURIComponent(result.classroomId)}`, identity.baseUrl)
+      const url = typeof result.url === 'string' ? new URL(result.url, identity.baseUrl) : expected
+      if (url.origin !== expected.origin || url.pathname !== expected.pathname || url.username || url.password || url.search || url.hash) throw new OpenmaicError('unsafe-origin')
+      job = { ...job, status: 'ready', classroomId: result.classroomId, url: url.href, warning: typeof result.warning === 'string' ? result.warning : undefined, error: undefined, retryable: false }
+    } else if (response.status === 'failed') {
+      job = { ...job, status: 'failed', error: typeof response.error === 'string' ? response.error : 'OpenMAIC generation failed.', retryable: response.runState === 'paused' && response.retryable === true }
+    } else if (!['queued', 'running', 'pending', 'generating', 'awaiting_outline_confirmation'].includes(String(response.status))) throw new OpenmaicError('invalid-response')
+    else job = { ...job, status: 'generating', warning: undefined, error: undefined, retryable: false }
     await this.jobs.save(request, job)
     return this.result(job)
   }
   private result(job: z.infer<typeof jobSchema>): OpenmaicGenerationResult {
     if (!job.jobId || !job.pollUrl || job.status === 'starting') throw new OpenmaicError('generation-unknown')
-    return { status: job.status, jobId: job.jobId, pollUrl: job.pollUrl, base: job.baseUrl, learnerId: job.learnerId, termId: job.termId, blockId: job.blockId, learnerKey: job.learnerKey, ...(job.classroomId ? { classroomId: job.classroomId } : {}), ...(job.url ? { url: job.url } : {}), retryable: job.status === 'generating' }
+    return { status: job.status, jobId: job.jobId, pollUrl: job.pollUrl, base: job.baseUrl, learnerId: job.learnerId, termId: job.termId, blockId: job.blockId, learnerKey: job.learnerKey, ...(job.classroomId ? { classroomId: job.classroomId } : {}), ...(job.url ? { url: job.url } : {}), ...(job.warning ? { warning: job.warning } : {}), ...(job.error ? { error: job.error } : {}), retryable: job.retryable === true }
   }
 }

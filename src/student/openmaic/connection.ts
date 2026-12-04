@@ -189,6 +189,13 @@ export class OpenmaicConnection {
   async request(path: string, init: RequestInit, signal: AbortSignal): Promise<unknown> {
     return boundedOpenmaicOperation(signal, this.operationTimeoutMs, signal => this.performRequest(path, init, signal))
   }
+  /** Read the generation capabilities published by the configured server before account sign-in.
+   * @param signal - Cancels the capability query.
+   * @returns The server's advertised media capabilities and material limits.
+   */
+  async capabilities(signal: AbortSignal): Promise<unknown> {
+    return this.wire(`${this.baseUrl}/api/generate-classroom/capabilities`, {}, signal, response => this.body(response))
+  }
   private async performRequest(path: string, init: RequestInit, signal: AbortSignal): Promise<unknown> {
     let url: URL
     try { url = new URL(path, `${this.baseUrl}/`) } catch { throw new OpenmaicError('unsafe-origin') }

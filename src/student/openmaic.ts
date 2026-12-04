@@ -60,8 +60,8 @@ const pollUrl = z.string().trim().max(500).refine(value => value.startsWith('/')
 
 /** Maximum UTF-16 length of the complete outbound classroom requirement. */
 export const COURSE_REQUIREMENT_LIMIT = 8000
-/** Official generation flags, sent only when explicitly supplied. */
-export const courseGenerationOptionsSchema = z.object({
+// Retained for courses saved before OpenMAIC removed per-request generation flags.
+const courseGenerationOptionsSchema = z.object({
   language: z.enum(['zh-CN', 'en-US']).optional(),
   enableWebSearch: z.boolean().optional(),
   enableImageGeneration: z.boolean().optional(),
@@ -78,6 +78,7 @@ export const lessonSchema = z.object({
   updatedAt: stamp,
   title: z.string().trim().min(1).max(120),
   requirement: z.string().trim().min(1).max(COURSE_REQUIREMENT_LIMIT),
+  approvedRequirementHash: z.string().regex(/^[a-f0-9]{64}$/u).optional(),
   generationOptions: courseGenerationOptionsSchema.optional(),
   subject: z.enum(['chinese', 'math', 'english']).optional(),
   objectiveId: knowledgeIdSchema.optional(),

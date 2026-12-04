@@ -31,6 +31,7 @@ async function createFixture() {
   await ctx.plugin(LocalFileSystem, { cwd })
   const policy = { mode: 'workspace-write', workspaceRoot: cwd }
   ctx.provide('sandboxPolicy', { resolve: () => policy })
+  ctx.provide('userQuestions', { ask: vi.fn().mockResolvedValue({ answers: [{ id: 'course-requirement', selected: ['确认生成'] }] }) })
   ctx.provide('studentOpenmaic', { connection: { baseUrl: 'https://class.test' } })
   const agent = { ctx, session: { id: 'course-session', header: { cwd } }, model: { current: () => ({ provider: 'fixture', model: 'review' }) } } as Agent
   const exec = { agent, signal: new AbortController().signal }, service = ctx.studentRecords
@@ -109,15 +110,14 @@ it('generates through the official tool contract, preserves user instructions an
   const f = await courseFixture(original)
   const run = vi.fn().mockResolvedValueOnce({ status: 'generating', jobId: 'job', learnerKey: 'child' }).mockResolvedValue({ status: 'ready', jobId: 'job', classroomId: 'room', learnerKey: 'child', url: 'https://class.test/classroom/room' })
   const generate = await generationTool(f, run)
-  const flags = { language: 'zh-CN', enableWebSearch: false, enableImageGeneration: true, enableVideoGeneration: false, enableTTS: true, agentMode: 'generate' }
-  const result = await generate({ requirement: 'Count three dots.', ...flags })
+  const result = await generate({ requirement: 'Count three dots.' })
   expect(result.isError).toBe(false)
   expect(result.content).toEqual([{ type: 'text', text: 'Classroom ID: room\nClassroom URL:\nhttps://class.test/classroom/room' }])
   expect(run).toHaveBeenCalledTimes(2)
   const submitted = run.mock.calls[0]![0]
-  expect(submitted).toMatchObject({ ...flags, requirement: `用户要求：\n${original}\n\n制课说明：\nCount three dots.`, material: { text: expect.stringContaining('three dots'), images: [expect.objectContaining({ filename: 'page-1.webp' })] } })
+  expect(submitted).toMatchObject({ requirement: `用户要求：\n${original}\n\n制课说明：\nCount three dots.`, material: { text: expect.stringContaining('three dots'), images: [expect.objectContaining({ filename: 'page-1.webp' })] } })
   expect(run.mock.calls[1]![0]).toEqual({ learnerId: 'child', termId: 'term-1', blockId: f.id, jobId: 'job' })
-  expect(await generate({ requirement: 'Count three dots.', ...flags })).toMatchObject({ isError: false, content: result.content })
+  expect(await generate({ requirement: 'Count three dots.' })).toMatchObject({ isError: false, content: result.content })
   expect(run).toHaveBeenCalledTimes(2)
 })
 
@@ -126,11 +126,11 @@ it('retains composed instructions and options after an upload failure and a UI r
   const f = await courseFixture(original)
   const run = vi.fn().mockRejectedValueOnce(new Error('upload failed')).mockResolvedValue({ status: 'generating', jobId: 'job', learnerKey: 'child' })
   const generate = await generationTool(f, run)
-  expect(await generate({ requirement: 'Count three.', language: 'zh-CN', enableTTS: false })).toMatchObject({ isError: true })
+  expect(await generate({ requirement: 'Count three.' })).toMatchObject({ isError: true })
   await courseOperation(f.exec, { action: 'continue', id: f.id })
   expect(run.mock.calls[1]![0]).toEqual(run.mock.calls[0]![0])
   expect(run.mock.calls[1]![0].requirement.split(original)).toHaveLength(2)
-  await expect(courseOperation(f.exec, { action: 'continue', id: f.id, language: 'en-US' })).rejects.toThrow('original instructions and options')
+  await expect(courseOperation(f.exec, { action: 'continue', id: f.id, requirement: 'Different course' })).rejects.toThrow('original instructions')
   expect(run).toHaveBeenCalledTimes(2)
 })
 
@@ -146,16 +146,56 @@ it('does not duplicate the original requirements and rejects combined instructio
   expect(run).toHaveBeenCalledTimes(1)
 })
 
+it('reviews the exact outbound text, including the original request, before contacting OpenMAIC', async () => {
+  const f = await courseFixture('两道题。')
+  const run = vi.fn().mockResolvedValue({ status: 'generating', jobId: 'job', learnerKey: 'child' })
+  Object.assign(f.ctx.studentOpenmaic, { generation: () => ({ run }) })
+  const ask = vi.mocked(f.ctx.userQuestions.ask)
+  const next = (requirement?: string) => courseOperation(f.exec, { action: 'continue', id: f.id, requirement })
+  const detail = '用户要求：\n两道题。\n\n制课说明：\n用积木演示。'
+  ask.mockResolvedValueOnce({ answers: [{ id: 'course-requirement', selected: ['暂不生成'] }] })
+  await expect(next('用积木演示。')).rejects.toThrow('已保留')
+  expect(ask.mock.calls[0]![0].questions[0]!.detail).toBe(detail)
+  ask.mockResolvedValueOnce({ answers: [{ id: 'course-requirement', selected: [], custom: '换成数圆点。' }] })
+  await expect(next()).rejects.toThrow('换成数圆点。')
+  expect(run).not.toHaveBeenCalled()
+  await next('数圆点。')
+  expect(run).toHaveBeenCalledTimes(1)
+  expect(run.mock.calls[0]![0].requirement).toBe(ask.mock.calls[2]![0].questions[0]!.detail)
+  expect(run.mock.calls[0]![0].requirement).toContain('数圆点。')
+  await next()
+  expect(ask).toHaveBeenCalledTimes(3)
+})
+
+it('keeps the latest draft when an older confirmation arrives late', async () => {
+  const f = await courseFixture()
+  const ask = vi.mocked(f.ctx.userQuestions.ask)
+  const reviewing = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  ask.mockImplementationOnce(async () => {
+    reviewing.resolve()
+    await release.promise
+    return { answers: [{ id: 'course-requirement', selected: ['确认生成'] }] }
+  })
+  const pending = courseOperation(f.exec, { action: 'continue', id: f.id, requirement: 'A' })
+  await reviewing.promise
+  ask.mockResolvedValueOnce({ answers: [] })
+  await expect(courseOperation(f.exec, { action: 'continue', id: f.id, requirement: 'B' })).rejects.toThrow('已保留')
+  release.resolve()
+  await expect(pending).rejects.toThrow('最新版本')
+  expect(JSON.parse(String(f.store.interactive(f.id)!.lesson))).toMatchObject({ status: 'planned', requirement: 'B' })
+})
+
 it('cancels local tool waiting and resumes the saved job with the same original arguments', async () => {
   const f = await courseFixture('两道题。')
   const saved = Promise.withResolvers<void>()
   const save = f.store.saveInteractive.bind(f.store)
-  vi.spyOn(f.store, 'saveInteractive').mockImplementation((...args) => { save(...args); saved.resolve() })
+  vi.spyOn(f.store, 'saveInteractive').mockImplementation((...args) => { save(...args); if (args[1] === 'lesson' && JSON.parse(String(f.store.interactive(f.id)!.lesson)).jobId) saved.resolve() })
   const run = vi.fn().mockResolvedValueOnce({ status: 'generating', jobId: 'job', learnerKey: 'child' }).mockResolvedValue({ status: 'ready', jobId: 'job', classroomId: 'room', learnerKey: 'child', url: 'https://class.test/classroom/room' })
   const generate = await generationTool(f, run)
   Object.assign(f.ctx.studentOpenmaic, { pollIntervalMs: 60000 })
   const controller = new AbortController()
-  const options = { requirement: '数三点。', language: 'zh-CN' }
+  const options = { requirement: '数三点。' }
   const pending = generate(options, controller.signal)
   await saved.promise
   controller.abort()
@@ -167,7 +207,7 @@ it('cancels local tool waiting and resumes the saved job with the same original 
 it('resumes a previously submitted course without changing its saved provider instructions', async () => {
   const f = await courseFixture('两道题。')
   const lesson = JSON.parse(String(f.store.interactive(f.id)!.lesson))
-  f.store.saveInteractive(f.id, 'lesson', { ...lesson, requirement: 'Count dots.', status: 'generating', jobId: 'old-job' })
+  f.store.saveInteractive(f.id, 'lesson', { ...lesson, requirement: 'Count dots.', status: 'generating', jobId: 'old-job', generationOptions: { enableTTS: false } })
   await f.ctx.fiber.dispose()
   const restarted = new Context()
   onTestFinished(() => restarted.fiber.dispose())
