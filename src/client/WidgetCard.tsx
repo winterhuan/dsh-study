@@ -14,8 +14,10 @@
 
 import { useEffect, useState, type CSSProperties } from 'react'
 import type { ToolCallViewProps } from '@deepseek-ai/dsh-client-ui-tool/client'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import type { NS, Translate } from '../student/client/locales.ts'
 import { widgetMetaFrom, type WidgetMeta } from '../widget-meta.ts'
-import { buildWidgetDoc, HEIGHT_MESSAGE_TYPE } from './shell.ts'
+import { buildWidgetDoc, HEIGHT_EVENT_TYPE } from './shell.ts'
 
 const MIN_HEIGHT = 480
 const HEIGHT_CAP = 1600
@@ -70,13 +72,6 @@ const overlayBarStyle: CSSProperties = {
   borderBottom: '1px solid var(--dsw-alias-border-l2, rgba(255 255 255 / 12%))',
 }
 
-const overlayFrameStyle: CSSProperties = {
-  flex: 1,
-  width: '100%',
-  border: 0,
-  background: 'transparent',
-}
-
 const closeBtnStyle: CSSProperties = {
   appearance: 'none',
   marginLeft: 'auto',
@@ -90,14 +85,14 @@ const closeBtnStyle: CSSProperties = {
 }
 
 /** First text line of the durable result content, for the error row. */
-function firstResultLine(content: readonly { type: string; text?: string }[]): string {
+function firstResultLine(content: readonly { type: string; text?: string }[], fallback: string): string {
   for (const block of content) {
     if (block.type === 'text' && typeof block.text === 'string' && block.text.length > 0) {
       const newline = block.text.indexOf('\n')
       return newline === -1 ? block.text : block.text.slice(0, newline)
     }
   }
-  return 'widget failed'
+  return fallback
 }
 
 function WidgetFrame({ meta, callId, height }: { meta: WidgetMeta; callId: string; height?: number | string }) {
@@ -113,7 +108,7 @@ function WidgetFrame({ meta, callId, height }: { meta: WidgetMeta; callId: strin
   )
 }
 
-function Frame({ meta, callId }: { meta: WidgetMeta; callId: string }) {
+function Frame({ meta, callId, t }: { t: Translate; meta: WidgetMeta; callId: string }) {
   const [height, setHeight] = useState(MIN_HEIGHT)
   const [expanded, setExpanded] = useState(false)
 
@@ -122,7 +117,7 @@ function Frame({ meta, callId }: { meta: WidgetMeta; callId: string }) {
       const data: unknown = event.data
       if (typeof data !== 'object' || data === null) return
       const report = data as { type?: unknown; token?: unknown; height?: unknown }
-      if (report.type !== HEIGHT_MESSAGE_TYPE || report.token !== callId) return
+      if (report.type !== HEIGHT_EVENT_TYPE || report.token !== callId) return
       if (typeof report.height !== 'number' || !Number.isFinite(report.height)) return
       setHeight(Math.max(MIN_HEIGHT, Math.min(Math.ceil(report.height), HEIGHT_CAP)))
     }
@@ -134,16 +129,16 @@ function Frame({ meta, callId }: { meta: WidgetMeta; callId: string }) {
     <div>
       <div style={headerStyle}>
         <span style={{ fontWeight: 500 }}>{meta.title}</span>
-        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>OpenMAIC · {meta.widgetType}</span>
-        <button type="button" style={expandBtnStyle} onClick={() => setExpanded(true)}>⛶ 展开</button>
+        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{t('openmaicBrand')} · {meta.widgetType}</span>
+        <button type="button" style={expandBtnStyle} onClick={() => setExpanded(true)}>{t('openmaicExpand')}</button>
       </div>
       <WidgetFrame meta={meta} callId={callId} height={height} />
       {expanded ? (
         <div style={overlayStyle}>
           <div style={overlayBarStyle}>
             <span style={{ fontWeight: 500 }}>{meta.title}</span>
-            <span style={{ opacity: 0.6 }}>OpenMAIC · {meta.widgetType}</span>
-            <button type="button" style={closeBtnStyle} onClick={() => setExpanded(false)}>关闭</button>
+            <span style={{ opacity: 0.6 }}>{t('openmaicBrand')} · {meta.widgetType}</span>
+            <button type="button" style={closeBtnStyle} onClick={() => setExpanded(false)}>{t('openmaicClose')}</button>
           </div>
           <WidgetFrame meta={meta} callId={`${callId}:expanded`} height="calc(100vh - 52px)" />
         </div>
@@ -157,16 +152,16 @@ function Frame({ meta, callId }: { meta: WidgetMeta; callId: string }) {
  * or failed results stay quiet single lines; only a well-formed persisted meta
  * mounts the frame.
  */
-export function WidgetCard({ callId, block }: ToolCallViewProps) {
+export function WidgetCard({ callId, block, t }: ToolCallViewProps & PropsLocale<typeof NS>) {
   if (!('kind' in block)) {
-    return <div style={headerStyle}>OpenMAIC · generating widget…</div>
+    return <div style={headerStyle}>{t('openmaicGeneratingWidget')}</div>
   }
   if (block.isError) {
-    return <div style={headerStyle}>OpenMAIC · {firstResultLine(block.content)}</div>
+    return <div style={headerStyle}>{t('openmaicBrand')} · {firstResultLine(block.content, t('openmaicWidgetFailed'))}</div>
   }
   const meta = widgetMetaFrom(block.meta)
   if (meta === undefined) {
-    return <div style={headerStyle}>{firstResultLine(block.content)}</div>
+    return <div style={headerStyle}>{firstResultLine(block.content, t('openmaicWidgetFailed'))}</div>
   }
-  return <Frame meta={meta} callId={callId} />
+  return <Frame meta={meta} callId={callId} t={t} />
 }

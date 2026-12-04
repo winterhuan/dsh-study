@@ -10,6 +10,8 @@
 
 import { useState, type CSSProperties } from 'react'
 import type { ToolCallViewProps } from '@deepseek-ai/dsh-client-ui-tool/client'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import type { NS, Translate } from '../student/client/locales.ts'
 import { SlideCanvas } from '@openmaic/renderer'
 import type { Slide } from '@openmaic/dsl'
 import { slideMetaFrom } from '../slide-meta.ts'
@@ -87,24 +89,24 @@ const closeBtnStyle: CSSProperties = {
 }
 
 /** First text line of the durable result content, for the error row. */
-function firstResultLine(content: readonly { type: string; text?: string }[]): string {
+function firstResultLine(content: readonly { type: string; text?: string }[], fallback: string): string {
   for (const block of content) {
     if (block.type === 'text' && typeof block.text === 'string' && block.text.length > 0) {
       const newline = block.text.indexOf('\n')
       return newline === -1 ? block.text : block.text.slice(0, newline)
     }
   }
-  return 'slide failed'
+  return fallback
 }
 
-function Frame({ slide, title }: { slide: Slide; title: string }) {
+function Frame({ slide, title, t }: { t: Translate; slide: Slide; title: string }) {
   const [expanded, setExpanded] = useState(false)
   return (
     <div>
       <div style={headerStyle}>
         <span style={{ fontWeight: 500 }}>{title}</span>
-        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>OpenMAIC · slide</span>
-        <button type="button" style={expandBtnStyle} onClick={() => setExpanded(true)}>⛶ 展开</button>
+        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{t('openmaicSlideLabel')}</span>
+        <button type="button" style={expandBtnStyle} onClick={() => setExpanded(true)}>{t('openmaicExpand')}</button>
       </div>
       <div style={canvasWrapStyle}>
         <SlideCanvas slide={slide} />
@@ -113,8 +115,8 @@ function Frame({ slide, title }: { slide: Slide; title: string }) {
         <div style={overlayStyle}>
           <div style={overlayBarStyle}>
             <span style={{ fontWeight: 500 }}>{title}</span>
-            <span style={{ opacity: 0.6 }}>OpenMAIC · slide</span>
-            <button type="button" style={closeBtnStyle} onClick={() => setExpanded(false)}>关闭</button>
+            <span style={{ opacity: 0.6 }}>{t('openmaicSlideLabel')}</span>
+            <button type="button" style={closeBtnStyle} onClick={() => setExpanded(false)}>{t('openmaicClose')}</button>
           </div>
           <div style={overlayCanvasStyle}>
             <SlideCanvas slide={slide} />
@@ -130,16 +132,16 @@ function Frame({ slide, title }: { slide: Slide; title: string }) {
  * or failed results stay quiet single lines; only a well-formed persisted meta
  * mounts the canvas.
  */
-export function SlideCard({ block }: ToolCallViewProps) {
+export function SlideCard({ block, t }: ToolCallViewProps & PropsLocale<typeof NS>) {
   if (!('kind' in block)) {
-    return <div style={headerStyle}>OpenMAIC · rendering slide…</div>
+    return <div style={headerStyle}>{t('openmaicRenderingSlide')}</div>
   }
   if (block.isError) {
-    return <div style={headerStyle}>OpenMAIC · {firstResultLine(block.content)}</div>
+    return <div style={headerStyle}>{t('openmaicBrand')} · {firstResultLine(block.content, t('openmaicSlideFailed'))}</div>
   }
   const meta = slideMetaFrom(block.meta)
   if (meta === undefined) {
-    return <div style={headerStyle}>{firstResultLine(block.content)}</div>
+    return <div style={headerStyle}>{firstResultLine(block.content, t('openmaicSlideFailed'))}</div>
   }
-  return <Frame slide={meta.slide as Slide} title={meta.title} />
+  return <Frame slide={meta.slide as Slide} title={meta.title} t={t} />
 }

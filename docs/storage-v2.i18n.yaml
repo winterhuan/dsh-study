@@ -1,0 +1,31 @@
+# Bilingual-pair consistency record for storage-v2.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/storage-v2.md
+/:
+  en: a1d19c1559ad2f7d
+  zh: f62691080032f788
+/student-storage:
+  en: 33811ddecb8d2ec1
+  zh: df8dafc3e115a42e
+/student-storage/summary:
+  en: 068d3c2775661fcd
+  zh: 121faefee019bad7
+/student-storage/table-of-contents:
+  en: 45397ebd34578222
+  zh: 832f897f05c428ba
+/student-storage/storage-ownership:
+  en: 584bb22cca21035f
+  zh: b24a14cdbe9a268a
+/student-storage/course-durability:
+  en: 5c7d29a85b732812
+  zh: f50b6fd737136a25
+/student-storage/cutover:
+  en: ab6399ce955a90c3
+  zh: 9a372290227f2bc9
+/student-storage/further-exploration:
+  en: 3c8fc66c1e78ce41
+  zh: 4e934104770ef4db
+/student-storage/dev-note:
+  en: b75c8458928b72b9
+  zh: 003ba4e17b4b5269

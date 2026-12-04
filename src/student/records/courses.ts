@@ -1,0 +1,137 @@
+/** Generate the classroom for a selection and retain the provider's own results. */
+import { z } from 'zod'
+import sharp from 'sharp'
+import { createHash } from 'node:crypto'
+import { TextbookStore } from '../textbooks/store.ts'
+import type { ToolExecution } from '@deepseek-ai/dsh-tools'
+import { workspaceStudyFiles } from '../files/application.ts'
+import { COURSE_REQUIREMENT_LIMIT, courseGenerationOptionsSchema, lessonSchema } from '../openmaic.ts'
+import { officialQuestionSchema } from '../openmaic/feedback-schema.ts'
+import { OpenmaicError } from '../openmaic/connection.ts'
+import { knowledgeGenerationSchema, type KnowledgeGeneration, type KnowledgeBook } from '../knowledge/schema.ts'
+import { selectedGenerationScope } from '../knowledge/read.ts'
+import { recordHash, type StudentRecordStore } from './store.ts'
+import type { StudentJsonValue } from '../types.ts'
+import type {} from './service.ts'
+
+type Execution = Pick<ToolExecution, 'agent' | 'signal'>
+const requestSchema = z.object({ id: z.string(), requestId: z.string(), hash: z.string(), sessionId: z.string(), learnerId: z.string(), termId: z.string(), selection: knowledgeGenerationSchema, title: z.string(), subject: z.enum(['math', 'chinese', 'english']), sourcePath: z.string(), sourceHash: z.string(), lessonId: z.string().optional(), createdAt: z.number() }).strict()
+/** Persisted admission is visible before any model output or external submission. */
+export type CourseRequest = z.infer<typeof requestSchema>
+const commandSchema = z.object({ action: z.enum(['list', 'read', 'continue', 'results']), id: z.string().min(1).max(160).optional(), requirement: z.string().trim().min(1).max(COURSE_REQUIREMENT_LIMIT).optional(), ...courseGenerationOptionsSchema.shape }).strict()
+/** Course generation actions and the UI-only result read. */
+export type CourseCommand = z.infer<typeof commandSchema>
+export function courseRequests(store: StudentRecordStore | undefined): CourseRequest[] {
+  return (store?.interactiveCards() ?? []).map(row => requestSchema.parse(JSON.parse(String(row.admission))))
+}
+export async function admitCourse(exec: Execution, requestId: string, hash: string, selection: KnowledgeGeneration, books: KnowledgeBook[]): Promise<CourseRequest> {
+  const agent = exec.agent
+  if (!agent?.session.header.cwd) throw new Error('Open a Student workspace.')
+  const service = agent.ctx.get('studentRecords')!
+  const workspace = agent.session.header.cwd
+  return service.run(workspace, async () => {
+    const store = service.ensure(exec), source = workspaceStudyFiles(exec)
+    const id = recordHash(JSON.stringify([agent.session.id, requestId])).slice(0, 40)
+    const saved = store.interactive(id)
+    if (saved) {
+      const prior = requestSchema.parse(JSON.parse(String(saved.admission)))
+      if (prior.hash !== hash) throw new Error('This course request already belongs to different material.')
+      return prior
+    }
+    const { book, lessons } = selectedGenerationScope(books, selection)
+    if (!['math', 'chinese', 'english'].includes(book.book.subject)) throw new Error('Choose a Chinese, mathematics or English textbook.')
+    const parts: string[] = [`# ${book.book.title}`]
+    const textbooks = new TextbookStore(workspace, store.files(source))
+    const images: { filename: string; data: string }[] = []
+    let imageBytes = 0
+    if (lessons.flatMap(lesson => lesson.pageIds).length > 20) throw new Error('Select at most 20 textbook pages for one course.')
+    for (const lesson of lessons) {
+      parts.push(`## ${lesson.title}`)
+      for (const id of lesson.pageIds) {
+        const page = book.index!.pages.find(page => page.id === id)!
+        if (!page.contentPath || !book.pages.some(page => page.id === id && page.hasContent && page.status === 'confirmed')) throw new Error('Confirm the selected textbook pages before generating a course.')
+        const bytes = await source.read(page.contentPath, exec.signal, 49152)
+        if (recordHash(Buffer.from(bytes).toString('utf8')) !== page.contentSha256) throw new Error('Textbook content changed. Refresh the selection.')
+        const original = await textbooks.page(book.book.id, id)
+        const photo = await source.read(original.original, exec.signal, 20 * 1024 * 1024)
+        if (original.revision !== book.pages.find(row => row.id === id)!.revision || original.sha256 !== page.sha256 || createHash('sha256').update(photo).digest('hex') !== original.sha256) throw new Error('Textbook image changed. Refresh the selection.')
+        const image = await sharp(photo).rotate().resize({ width: 2000, height: 2000, fit: 'inside', withoutEnlargement: true }).webp({ quality: 85 }).toBuffer()
+        imageBytes += image.length
+        if (image.length > 5 * 1024 * 1024 || imageBytes > 32 * 1024 * 1024) throw new Error('Selected page images exceed the attachment limit. Select fewer pages.')
+        const filename = `page-${original.position}.webp`
+        images.push({ filename, data: image.toString('base64') })
+        parts.push(`### Page ${original.printedPage || original.position} (${filename})`, Buffer.from(bytes).toString('utf8'))
+      }
+    }
+    const text = parts.join('\n\n')
+    if (Buffer.byteLength(text) > 8_388_608) throw new Error('Selected material exceeds the 8 MiB attachment limit.')
+    const { learnerId, termId } = store.courseOwner()
+    const title = 'unit' in selection.target ? selection.target.unit : lessons[0]!.title
+    const request = requestSchema.parse({ id, requestId, hash, sessionId: agent.session.id, learnerId, termId, selection, title, subject: book.book.subject, sourcePath: selection.bookId, sourceHash: recordHash(text), lessonId: id, createdAt: Date.now() })
+    const now = new Date().toISOString()
+    const lesson = lessonSchema.parse({ id, blockId: id, title, learnerId, termId, createdAt: now, updatedAt: now, base: agent.ctx.get('studentOpenmaic')!.connection.baseUrl, requirement: selection.requirement ?? '请根据附件中的教材制作互动课程。', status: 'planned' })
+    exec.signal.throwIfAborted()
+    store.admitInteractive(id, request, text, lesson, images)
+    return request
+  })
+}
+export async function courseOperation(exec: Execution, raw: CourseCommand): Promise<StudentJsonValue> {
+  const command = commandSchema.parse(raw), agent = exec.agent
+  if (!agent?.session.header.cwd) throw new Error('Open a Student workspace.')
+  const workspace = agent.session.header.cwd, records = agent.ctx.get('studentRecords')!
+  return records.run(workspace, async () => {
+    const store = records.ensure(exec)
+    if (command.action === 'list') return z.json().parse({ requests: courseRequests(store) })
+    const row = store.interactive(command.id ?? '')
+    if (!row) throw new Error('Select an existing textbook course.')
+    const request = requestSchema.parse(JSON.parse(String(row.admission)))
+    const lesson = lessonSchema.parse(JSON.parse(String(row.lesson)))
+    const active = store.courseOwner()
+    if (request.learnerId !== active.learnerId || request.termId !== active.termId) throw new Error('Course belongs to a different learner or term.')
+    const provider = agent.ctx.get('studentOpenmaic')!
+    const owner = { learnerId: request.learnerId, termId: request.termId, blockId: request.id }
+    if (command.action === 'read') return z.json().parse({ request, lesson })
+    if (command.action === 'results') {
+      if (!lesson.classroomId || !lesson.learnerKey) throw new Error('The classroom is not ready.')
+      const original = { ...owner, classroomId: lesson.classroomId, learnerKey: lesson.learnerKey, base: lesson.base }
+      const reader = provider.feedback(workspace)
+      const saved = z.array(z.object({ id: z.string(), question: z.string(), answer: z.union([z.string(), z.array(z.string())]), grade: z.number().nullable(), feedback: z.string() })).parse(JSON.parse(String(row.result ?? '[]')))
+      let observations
+      try {
+        const { binding } = await reader.prepare(original, { goalId: request.id, familyId: request.id, scope: { id: request.id, description: request.title, modality: 'written' } }, exec.signal)
+        ;({ observations } = await reader.read(original, binding, exec.signal))
+      } catch (error) {
+        if (row.result && error instanceof OpenmaicError && ['service-unavailable', 'operation-timeout'].includes(error.code)) return z.json().parse({ answers: saved, cached: true })
+        throw error
+      }
+      const values = new Map(saved.map(item => [item.id, item]))
+      for (const observation of observations) {
+        const question = officialQuestionSchema.safeParse(observation.question.snapshot)
+        const grade = observation.official?.result
+        const previous = values.get(observation.responseId)
+        if (previous && JSON.stringify(previous.answer) !== JSON.stringify(observation.source.submittedAnswer)) throw new Error('The original classroom answer changed.')
+        values.set(observation.responseId, { id: observation.responseId, question: question.data ? [question.data.question, ...(question.data.options ?? []).map(option => `${option.value}. ${option.label}`)].join('\n') : observation.source.questionId, answer: observation.source.submittedAnswer, grade: grade?.earned ?? (observation.official ? null : previous?.grade ?? null), feedback: grade?.aiComment ?? (observation.official ? '' : previous?.feedback ?? '') })
+      }
+      const answers = [...values.values()]
+      store.saveInteractive(request.id, 'result', answers)
+      return z.json().parse({ answers })
+    }
+    if (lesson.status === 'ready') return z.json().parse(lesson)
+    const original = request.selection.requirement
+    const requirement = command.requirement === undefined || command.requirement === lesson.requirement ? lesson.requirement
+      : original && !command.requirement.includes(original) ? `用户要求：\n${original}\n\n制课说明：\n${command.requirement}` : command.requirement
+    const { action: _action, id: _id, requirement: _requirement, ...flags } = command
+    const generationOptions = courseGenerationOptionsSchema.parse({ ...lesson.generationOptions, ...flags })
+    lessonSchema.shape.requirement.parse(requirement)
+    if (lesson.jobId && (requirement !== lesson.requirement || JSON.stringify(generationOptions) !== JSON.stringify(lesson.generationOptions ?? {}))) throw new Error('This course already has a generation job. Resume with the original instructions and options.')
+    try {
+      const result = await provider.generation(workspace).run({ ...owner, ...(lesson.jobId && lesson.status !== 'failed' ? { jobId: lesson.jobId } : { ...generationOptions, requirement, material: { filename: request.title.slice(0, 100) + '.md', text: String(row.source), images: z.array(z.object({ filename: z.string(), data: z.string() })).parse(JSON.parse(String(row.images ?? '[]'))) } }) }, exec.signal)
+      const updated = lessonSchema.parse({ ...lesson, ...owner, requirement, generationOptions, status: result.status, jobId: result.jobId, classroomId: result.classroomId, url: result.url, learnerKey: result.learnerKey, error: result.status === 'failed' ? '课堂生成失败，可重试。' : undefined, updatedAt: new Date().toISOString() })
+      store.saveInteractive(request.id, 'lesson', updated)
+      return z.json().parse(JSON.parse(JSON.stringify(updated)))
+    } catch (error) {
+      store.saveInteractive(request.id, 'lesson', { ...lesson, requirement, generationOptions, error: String(error instanceof Error ? error.message : error).slice(0, 500) })
+      throw error
+    }
+  })
+}

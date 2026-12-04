@@ -1,0 +1,205 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
+import { SessionId } from '@deepseek-ai/dsh-session/types'
+import type { KnowledgeBook } from '../../src/student/knowledge/schema.ts'
+import type { KnowledgeResource } from '../../src/student/client/resource.ts'
+import type { ResourceSnapshot } from '@deepseek-ai/dsh-client-resources/client'
+import { KnowledgeContent, KnowledgeLibrary, readingText } from '../../src/student/client/knowledge/library.tsx'
+import { en } from '../../src/student/client/knowledge/copy.ts'
+import { KnowledgeHome } from '../../src/student/client/learning-content.tsx'
+import { en as deskEn } from '../../src/student/client/locales.ts'
+
+afterEach(() => { cleanup(); window.history.replaceState(null, '', '/') })
+const books: KnowledgeBook[] = ['Chinese', 'Math'].map((title, n) => ({
+  book: { format: 1, id: `book${n}`, title, subject: n ? 'math' : 'chinese', expectedPages: 3, revision: 1 },
+  pages: [1, 2, 3].map(position => ({ id: `page${position}`, printedPage: String(position), position, revision: 1, status: 'confirmed', hasContent: true })),
+  indexState: 'current',
+  index: { format: 1, bookId: `book${n}`, pages: [], review: { model: 'jev-test', candidateSha256: 'a'.repeat(64), requests: ['a'.repeat(64)], at: '2026-11-29T00:00:00Z', threshold: 0.7, minimumScore: 0.9 },
+    lessons: [{ id: 'first', unit: 'Unit One', title: `${title} first lesson`, pageIds: ['page1', 'page2'], supplemental: false }, { id: 'second', unit: 'Unit Two', title: `${title} second lesson`, pageIds: ['page3'], supplemental: false }],
+    concepts: [{ id: 'one', name: `${title} concept`, definition: `${title} definition`, example: 'Example', foundation: 'Foundation', sources: [{ lessonId: 'first', pageId: 'page2' }], related: [] }],
+  },
+}))
+function fixture(startLesson?: (sessionId: import('../../src/student/types.ts').StudentSessionId, selection: import('../../src/student/knowledge/schema.ts').KnowledgeLessonSelection, requestId: string) => Promise<void>) {
+  const retry = vi.fn()
+  const useResource = vi.fn((address: string): ResourceSnapshot<KnowledgeResource> => {
+    const request = JSON.parse(new URL(address).searchParams.get('query')!)
+    if (request.kind === 'image') return { status: 'live', value: { kind: 'image', data: 'AA==', mediaType: 'image/png' }, failure: undefined }
+    return { status: 'live', value: { kind: 'page', markdown: `# Page\n\nText from ${request.bookId} ${request.pageId}\n\n## 原页注音\n\nPronunciation`, page: { id: request.pageId } as never }, failure: undefined }
+  })
+  const props = { sessionId: SessionId('library-test'), books, useResource, startLesson, t: (key: keyof typeof en) => en[key], refresh: 0, retry }
+  const view = render(<KnowledgeContent {...props} />)
+  return { ...view, props, useResource, retry }
+}
+
+it('reads whole lessons, switches precise sources, and follows map links back to the same lesson', () => {
+  fixture()
+  fireEvent.click(screen.getByRole('button', { name: 'Chinese' }))
+  expect(screen.getByText('Text from book0 page1')).toBeTruthy()
+  expect(screen.getByText('Text from book0 page2')).toBeTruthy()
+  expect(screen.getAllByText(/View pronunciation tables/)).toHaveLength(2)
+  expect(screen.getByRole('tab', { name: en.guidedReading }).getAttribute('aria-selected')).toBe('true')
+  expect(within(screen.getByRole('navigation', { name: en.catalog })).getByRole('button', { name: 'Chinese first lesson' }).getAttribute('aria-current')).toBe('true')
+  fireEvent.click(screen.getByRole('button', { name: /Explore this lesson’s map/ }))
+  expect(screen.getByRole('tab', { name: en.knowledgeMap }).getAttribute('aria-selected')).toBe('true')
+  fireEvent.click(screen.getByRole('button', { name: 'Source pages · 2' }))
+  expect((screen.getByRole('combobox', { name: en.sourcePages }) as HTMLSelectElement).value).toBe('page2')
+  expect(screen.getByRole('img', { name: 'Source pages · 2' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('tab', { name: en.read }))
+  fireEvent.click(screen.getByRole('button', { name: en.nextLesson }))
+  expect(screen.getByText('Text from book0 page3')).toBeTruthy()
+  fireEvent.click(screen.getByRole('tab', { name: en.knowledgeMap }))
+  expect(screen.queryByText('Chinese definition')).toBeNull()
+  expect(screen.getAllByText(en.noAssociation).length).toBeGreaterThan(0)
+  fireEvent.click(screen.getByRole('button', { name: en.viewLesson }))
+  expect(screen.getByText('Text from book0 page3')).toBeTruthy()
+})
+
+it('opens the primary library directly on the school books and keeps study actions out of the reader', () => {
+  const { props, unmount } = fixture()
+  unmount()
+  const t = (key: keyof typeof deskEn) => deskEn[key]
+  function Library({ region = '上海市', schoolSystem = 'five-four', grade = 2, term = 'first' }) {
+    const resource = (address: string) => ({ status: 'live', failure: undefined, value: { status: 'valid', versions: [],
+      data: JSON.parse(new URL(address).searchParams.get('query')!).kind === 'settings'
+        ? { profile: { region, schoolSystem, grade, term }, termId: 'term', courses: [], materials: [] }
+        : { learnerId: 'learner', termId: 'term' } } })
+    return <KnowledgeHome t={t} useSessions={() => [{ id: props.sessionId, cwd: '/books' }]} useResource={resource} renderSlot={(_, { maintenance }) => <div hidden={maintenance}><KnowledgeContent {...props} embedded /></div>} />
+  }
+  const view = render(<Library />)
+  expect(screen.getByText('上海市 · ' + deskEn['five-four'] + ' · Grade 2 · First term')).toBeTruthy()
+  view.rerender(<Library region="杭州市" schoolSystem="six-three" grade={3} term="second" />)
+  expect(screen.getByText('杭州市 · ' + deskEn['six-three'] + ' · Grade 3 · Second term')).toBeTruthy()
+  expect(screen.queryByRole('heading', { name: en.title })).toBeNull()
+  expect(screen.getByRole('button', { name: 'Math' })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: /Chinese first lesson/ })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Chinese' }))
+  expect(screen.getByText('Text from book0 page2')).toBeTruthy()
+  fireEvent.click(screen.getByRole('tab', { name: en.original }))
+  fireEvent.change(screen.getByRole('combobox', { name: en.sourcePages }), { target: { value: 'page2' } })
+  fireEvent.click(screen.getByRole('tab', { name: deskEn.menuManageBooks }))
+  expect(screen.getByRole('tabpanel', { name: deskEn.menuManageBooks })).toBeTruthy()
+  expect(screen.queryByRole('combobox', { name: en.sourcePages })).toBeNull()
+  fireEvent.keyDown(screen.getByRole('tab', { name: deskEn.menuManageBooks }), { key: 'ArrowLeft' })
+  expect(screen.getByRole('tab', { name: deskEn.menuShelf }).getAttribute('aria-selected')).toBe('true')
+  expect(screen.getByRole('heading', { name: deskEn.menuLibrary })).toBeTruthy()
+  expect(screen.queryByText('Today’s learning plan')).toBeNull()
+  expect(screen.queryByText(en.startLesson)).toBeNull()
+  expect(screen.getByRole('tab', { name: en.original }).getAttribute('aria-selected')).toBe('true')
+  expect(screen.getByRole<HTMLSelectElement>('combobox', { name: en.sourcePages }).value).toBe('page2')
+  expect(screen.getByRole('img', { name: 'Source pages · 2' })).toBeTruthy()
+  fireEvent.click(within(screen.getByRole('navigation', { name: en.currentLocation })).getByRole('button', { name: 'Chinese' }))
+  expect(screen.getByRole('region', { name: en.catalog })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: en.books }))
+  expect(screen.queryByRole('region', { name: en.catalog })).toBeNull()
+})
+
+it('searches across books and keeps input arrow keys and empty results ordinary', () => {
+  fixture()
+  const search = screen.getByRole('searchbox')
+  fireEvent.change(search, { target: { value: 'Math concept' } })
+  fireEvent.keyDown(search, { key: 'ArrowLeft' })
+  fireEvent.click(within(screen.getByRole('region', { name: en.searchResults })).getByRole('button', { name: /Math · Math concept/ }))
+  expect(screen.getByRole('tab', { name: en.knowledgeMap }).getAttribute('aria-selected')).toBe('true')
+  expect(screen.getAllByText('Math definition').length).toBeGreaterThan(0)
+  expect(screen.queryByText('Chinese definition')).toBeNull()
+  fireEvent.change(search, { target: { value: 'impossible match' } })
+  expect(screen.getByText(en.searchEmpty)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: en.clear }))
+  expect((search as HTMLInputElement).value).toBe('')
+})
+
+it('renders textbook tools directly in management and keeps them out of the shelf', () => {
+  const sessionId = SessionId('library-test')
+  const props = {
+    t: (key: keyof typeof en) => en[key],
+    useSessions: () => [{ id: sessionId, cwd: '/books' }],
+    useResource: () => ({ status: 'live', value: { kind: 'catalog', books } }),
+    renderSlot: vi.fn(() => <button>Create textbook</button>),
+    embedded: true,
+    workspaceSessionId: sessionId,
+    shelf: { disabled: [], toggle: vi.fn(), pair: vi.fn() },
+  }
+  const { rerender } = render(<KnowledgeLibrary {...props} />)
+  expect(props.renderSlot).not.toHaveBeenCalled()
+  rerender(<KnowledgeLibrary {...props} maintenance />)
+  expect(props.renderSlot).toHaveBeenCalledWith('student.knowledge.tools', { sessionId })
+  expect(screen.getByRole('button', { name: 'Create textbook' }).closest('details')).toBeNull()
+})
+
+it('suspends stale relationships while keeping original pages accessible', () => {
+  const { rerender, props } = fixture()
+  rerender(<KnowledgeContent {...props} books={[{ ...books[0]!, indexState: 'stale' }]} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Chinese' }))
+  expect(screen.getByText(en.stale)).toBeTruthy()
+  expect(screen.queryByRole('button', { name: /Chinese first lesson/ })).toBeNull()
+  expect(screen.queryByRole('tab', { name: en.knowledgeMap })).toBeNull()
+  expect(screen.getByText('Text from book0 page1')).toBeTruthy()
+  fireEvent.change(screen.getByRole('combobox', { name: en.sourcePages }), { target: { value: 'page2' } })
+  expect(screen.getByText('Text from book0 page2')).toBeTruthy()
+  fireEvent.click(screen.getByRole('tab', { name: en.original }))
+  expect(screen.getByRole('img', { name: 'Source pages · 2' })).toBeTruthy()
+})
+
+it('preserves text and subheadings while folding only importer pronunciation metadata', () => {
+  expect(readingText('# First\n\nBody\n\n## 原页注音\n\nNotes\n---\n\n印刷页码：1', true)).toEqual({ text: 'Body\n', annotation: '\n## 原页注音\n\nNotes' })
+  expect(readingText('# A new poem\n\nPoem', false).text).toContain('## A new poem')
+  expect(readingText('# Lesson（续）\n\nRest', false).text).toBe('Rest')
+})
+
+
+it('starts the searched lesson with its exact source identity and reuses the request on retry', async () => {
+  const start = vi.fn().mockRejectedValueOnce(new Error('Connection lost')).mockResolvedValue(undefined)
+  fixture(start)
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Math concept' } })
+  fireEvent.click(within(screen.getByRole('region', { name: en.searchResults })).getByRole('button', { name: /Math · Math concept/ }))
+  fireEvent.click(screen.getByRole('button', { name: en.startLesson }))
+  expect((await screen.findByRole('alert')).textContent).toContain('Connection lost')
+  fireEvent.click(screen.getByRole('button', { name: en.startLesson }))
+  await waitFor(() => expect(start).toHaveBeenCalledTimes(2))
+  expect(start.mock.calls[0]).toEqual([SessionId('library-test'), { bookId: 'book1', lessonId: 'first', indexSha256: 'a'.repeat(64) }, expect.any(String)])
+  expect(start.mock.calls[1]).toEqual(start.mock.calls[0])
+})
+
+it('blocks duplicate in-flight starts and unconfirmed pages', async () => {
+  let finish!: () => void
+  const start = vi.fn(() => new Promise<void>(resolve => { finish = resolve }))
+  const { rerender, props } = fixture(start)
+  fireEvent.click(screen.getByRole('button', { name: 'Chinese' }))
+  fireEvent.click(screen.getByRole('button', { name: en.startLesson }))
+  fireEvent.click(screen.getByRole('button', { name: en.starting }))
+  expect(start).toHaveBeenCalledTimes(1)
+  finish()
+  await waitFor(() => expect(screen.getByRole('button', { name: en.startLesson }).hasAttribute('disabled')).toBe(false))
+  const pending = structuredClone(books)
+  pending[0]!.pages[0]!.status = 'review'
+  rerender(<KnowledgeContent {...props} books={pending} />)
+  expect(screen.getByRole('button', { name: en.startLesson }).hasAttribute('disabled')).toBe(true)
+  expect(screen.getByText(en.proofreadFirst)).toBeTruthy()
+})
+
+it.each([{ mode: 'course', embedded: true }, { mode: 'course', embedded: false }] as const)('generates $mode (embedded: $embedded) for a chapter or unit and retries in the same session', async ({ mode, embedded }) => {
+  const { props, rerender } = fixture()
+  const destination = SessionId('new-session')
+  const generation = { create: vi.fn(async () => destination), submit: vi.fn().mockRejectedValueOnce(new Error('Connection lost')).mockResolvedValue(undefined) }
+  rerender(<KnowledgeContent {...props} embedded={embedded} generation={generation} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Chinese' }))
+  const concepts = within(screen.getByRole('region', { name: en.associated }))
+  const chapter = within(concepts.getByRole('group', { name: 'Chinese first lesson' }))
+  if (embedded) expect(screen.queryByRole('button', { name: en.widget })).toBeNull()
+  const generateButton = chapter.getByRole('button', { name: en[mode] })
+  expect(generateButton.compareDocumentPosition(concepts.getByText(en.associated))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  fireEvent.click(generateButton)
+  expect((await chapter.findByRole('alert')).textContent).toContain('Connection lost')
+  fireEvent.click(screen.getByRole('tab', { name: en.knowledgeMap }))
+  fireEvent.click(chapter.getByRole('button', { name: en[mode] }))
+  await waitFor(() => expect(generation.submit).toHaveBeenCalledTimes(2))
+  expect(generation.create).toHaveBeenCalledTimes(1)
+  expect(generation.submit.mock.calls[0]).toEqual([destination, { mode, target: { lessonId: 'first' }, bookId: 'book0', indexSha256: 'a'.repeat(64) }, expect.any(String)])
+  expect(generation.submit.mock.calls[1]).toEqual(generation.submit.mock.calls[0])
+  fireEvent.click(within(screen.getByRole('navigation', { name: en.currentLocation })).getByRole('button', { name: 'Chinese' }))
+  if (embedded) expect(screen.queryByRole('button', { name: en.widget })).toBeNull()
+  fireEvent.click(within(screen.getByRole('group', { name: 'Unit One' })).getByRole('button', { name: en[mode] }))
+  await waitFor(() => expect(generation.create).toHaveBeenCalledTimes(2))
+  expect(generation.submit).toHaveBeenLastCalledWith(destination, { mode, target: { unit: 'Unit One' }, bookId: 'book0', indexSha256: 'a'.repeat(64) }, expect.any(String))
+})

@@ -1,0 +1,106 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`measures the added tool context against the same native first-turn request 1`] = `
+[
+  {
+    "description": "Generate an OpenMAIC classroom (an interactive AI lesson) from a teaching requirement and return a playable classroom URL. Submit the requirement, wait for the async generation job, and hand back the link.",
+    "name": "openmaic_generate",
+    "parameters": {
+      "properties": {
+        "agentMode": {
+          "description": "Generation mode. default or generate.",
+          "enum": [
+            "default",
+            "generate",
+          ],
+          "type": "string",
+        },
+        "blockId": {
+          "description": "Course id from the textbook selection. Reuse it when retrying or resuming generation.",
+          "type": "string",
+        },
+        "enableImageGeneration": {
+          "description": "Generate images for the lesson slides.",
+          "type": "boolean",
+        },
+        "enableTTS": {
+          "description": "Enable text-to-speech narration for the classroom agents.",
+          "type": "boolean",
+        },
+        "enableVideoGeneration": {
+          "description": "Generate video for the lesson.",
+          "type": "boolean",
+        },
+        "enableWebSearch": {
+          "description": "Let the generation pipeline search the web for up-to-date material.",
+          "type": "boolean",
+        },
+        "language": {
+          "description": "Language of the generated classroom. zh-CN (Chinese) or en-US (English).",
+          "enum": [
+            "zh-CN",
+            "en-US",
+          ],
+          "type": "string",
+        },
+        "requirement": {
+          "description": "What the lesson should teach, in natural language, e.g. "quantum physics for beginners" or "帮我做一节量子物理入门课".",
+          "type": "string",
+        },
+      },
+      "required": [
+        "requirement",
+        "blockId",
+      ],
+      "type": "object",
+    },
+  },
+  {
+    "description": "Find saved textbook courses or read their selected material, user requirements and local generation state.",
+    "name": "study_course",
+    "parameters": {
+      "properties": {
+        "action": {
+          "description": "list finds courses; read returns the selection and saved state.",
+          "enum": [
+            "list",
+            "read",
+          ],
+          "type": "string",
+        },
+        "id": {
+          "description": "Course id from the textbook library.",
+          "type": "string",
+        },
+      },
+      "required": [
+        "action",
+      ],
+      "type": "object",
+    },
+  },
+]
+`;
+
+exports[`measures the added tool context against the same native first-turn request 2`] = `
+[
+  {
+    "text": "You are an AI agent powered by DeepSeek Harness.
+
+Load study for a course selected in the textbook library. Generate it with openmaic_generate and its course id. The Host attaches the selected material and saves the classroom. The course list opens classrooms and reads official results.
+
+## Generate OpenMAIC classroom (openmaic_generate)
+Use openmaic_generate when the user asks you to create or prepare a lesson, course, or classroom (for example "帮我做一节 XX 课" or "make a lesson about X"). Put the teaching requirement in \`requirement\`. The tool submits an async job to open.maic.chat, waits for it, and returns a playable classroom URL. Only pass the optional flags (language, enableWebSearch, enableImageGeneration, enableVideoGeneration, enableTTS, agentMode) when the user actually asked for them. On success, show the returned Classroom URL to the user as a bare link they can open.
+
+## Render OpenMAIC teaching card (openmaic_render)
+Use openmaic_render when a visual helps more than text: explaining a concept, giving a quiz, walking through an algorithm or a multi-step process, or showing a slide. Write the card as an inline HTML fragment (markup + style + optional script, no <!doctype>/<html>/<head>/<body>) and pass it in \`fragment\` with a short \`title\`. Load the openmaic-render skill for the fragment contract before the first call.
+
+## Render OpenMAIC interactive widget (openmaic_widget)
+Use openmaic_widget when the user wants an interactive teaching widget: a simulation, a quiz or puzzle game, or a runnable code challenge. Load the openmaic-widget skill, pick a \`widgetType\` (simulation, game, or code), write the complete HTML document per the template, then call openmaic_widget with it in \`html\`. The code streams as you write it; the tool renders the finished document inline. Prefer it over openmaic_render for anything that should be genuinely interactive.
+
+## Render OpenMAIC slide (openmaic_slide)
+Use openmaic_slide when the user wants a structured slide (a single PPT-style page) rendered inline. Load the openmaic-slide skill, write the slide JSON (PPTist-style Slide: viewportSize, viewportRatio, and an elements array of text/image/shape/chart/code/latex/table elements), then call openmaic_slide with it in \`slide\` and a short \`title\`. The tool renders it with OpenMAIC's official renderer, so charts, formulas, and code all render.",
+    "type": "text",
+  },
+]
+`;

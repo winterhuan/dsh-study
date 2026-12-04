@@ -1,0 +1,136 @@
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Context } from '@deepseek-ai/cordis'
+import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
+import sharp from 'sharp'
+import { expect, it, onTestFinished, vi } from 'vitest'
+import { TextbookStore } from '../../src/student/textbooks/store.ts'
+import { nodeStudyFiles } from '../../src/student/files/node.ts'
+import { processTextbook, type ProcessingDependencies } from '../../src/student/textbooks/processing.ts'
+import { createTextbookReviewer, digest, question, REVIEW_MODEL, REVIEW_RESERVE, reviewScores, type ReviewRequest } from '../../src/student/textbooks/reviewer.ts'
+import { readKnowledge } from '../../src/student/knowledge/read.ts'
+
+const model = { provider: 'test', model: 'fixture' }
+const signal = new AbortController().signal
+const request: ReviewRequest = { model: REVIEW_MODEL, state: 'source', questions: { faithful: question('Faithful') } }
+async function fixture() {
+  const cwd = await mkdtemp(join(tmpdir(), 'student-processing-')), ctx = new Context()
+  onTestFinished(async () => { await ctx.fiber.dispose(); await rm(cwd, { recursive: true, force: true }) })
+  await ctx.plugin(LocalFileSystem, { cwd })
+  const files = nodeStudyFiles(cwd)
+  files.write = async (path, content, intent, signal) => (await ctx.fs.writeText(await ctx.fs.resolve(path, { cwd, signal }), content, intent, signal)).version
+  const store = new TextbookStore(cwd, files)
+  await store.command({ action: 'create', id: 'book', title: 'Math', subject: 'math', expectedPages: 2 }, model)
+  for (let i = 1; i <= 2; i++) {
+    const photo = await sharp({ create: { width: 100, height: 100, channels: 3, background: i === 1 ? '#fff' : '#eee' } }).png().toBuffer()
+    let page = await store.upload({ bookId: 'book', pageId: `page-${i}`, position: i, printedPage: String(i) }, photo)
+    page = (await store.command({ action: 'queue', bookId: 'book', pageId: page.id, revision: page.revision }, model)).page!
+    page = await store.savePage({ ...page, status: 'parsing' }, page.revision)
+    await store.parsed(page, `# Numbers\n\n${i} + 1`, [], [])
+  }
+  const job = (await store.command({ action: 'process', bookId: 'book', requestId: 'job', retryUncertain: false }, model)).processing!
+  const deps: ProcessingDependencies = {
+    signal, commit: action => action(),
+    review: vi.fn(async input => ({ id: digest(JSON.stringify(input)), scores: Object.fromEntries(Object.keys(input.questions).map(key => [key, key === 'unsupported' ? 0.05 : 0.95])) })),
+    generate: vi.fn(async () => ({ unit: 'Numbers', title: 'Addition', supplemental: false, concepts: [{ name: 'Addition', definition: 'Combining numbers', example: '1 + 1', foundation: 'Counting', relatedNames: [] }] })),
+  }
+  return { store, job, deps, cwd, files }
+}
+
+it('reviews arbitrary books, merges lesson continuations and publishes without learner mastery files', async () => {
+  const { store, job, deps, cwd, files } = await fixture()
+  await processTextbook(store, job, deps)
+  expect(await store.processing('book')).toMatchObject({ state: 'ready', completedPages: 2 })
+  const catalog = await readKnowledge(cwd, files, { kind: 'catalog' }, signal)
+  expect(catalog.kind === 'catalog' && catalog.books[0]).toMatchObject({ indexState: 'current', index: { lessons: [{ pageIds: ['page-1', 'page-2'] }] } })
+  expect((await store.pages('book')).every(page => page.status === 'confirmed')).toBe(true)
+  expect((await files.list('.study', signal)).map(entry => entry.name)).toEqual(['textbooks'])
+})
+
+it('retains rejected candidates and publishes nothing when concept review fails', async () => {
+  const { store, job, deps } = await fixture(), review = deps.review
+  deps.review = async input => { const result = await review(input); if ('definition' in input.questions) result.scores.definition = 0.2; return result }
+  await processTextbook(store, job, deps)
+  expect(await store.processing('book')).toMatchObject({ state: 'needs-correction' })
+  expect((await store.record('.study/textbooks/book/knowledge.json', value => value)).value).toBeUndefined()
+  expect((await store.record('.study/textbooks/book/processing/job/knowledge-candidate.json', value => value)).value).toBeDefined()
+  expect((await store.pages('book')).every(page => page.status === 'review')).toBe(true)
+})
+
+it('rejects a blanket acceptance reviewer before generating concepts', async () => {
+  const { store, job, deps } = await fixture()
+  deps.review = async input => ({ id: digest(JSON.stringify(input)), scores: Object.fromEntries(Object.keys(input.questions).map(key => [key, 1])) })
+  await processTextbook(store, job, deps)
+  expect(await store.processing('book')).toMatchObject({ state: 'needs-correction' })
+  expect(deps.generate).not.toHaveBeenCalled()
+})
+
+it('rejects source edits during generation and cannot overwrite a replacement job', async () => {
+  const { store, job, deps } = await fixture(), generate = deps.generate
+  deps.generate = async input => {
+    const page = await store.page('book', 'page-1')
+    await store.savePage({ ...page, printedPage: 'changed' }, page.revision)
+    return generate(input)
+  }
+  await processTextbook(store, job, deps)
+  expect(await store.processing('book')).toMatchObject({ state: 'stale' })
+  const successor = (await store.command({ action: 'process', bookId: 'book', requestId: 'successor', retryUncertain: false }, model)).processing!
+  await expect(store.saveProcessing({ ...job, state: 'ready' })).rejects.toMatchObject({ code: 'conflict' })
+  expect(await store.processing('book')).toEqual(successor)
+})
+
+it('resumes completed generation checkpoints but never silently repeats interrupted generation', async () => {
+  const { store, job, deps } = await fixture()
+  await store.saveRecord('.study/textbooks/book/processing/job/page-1.json', { state: 'done', candidate: await deps.generate({ textbook: '', page: { id: '', text: '' } }) }, undefined)
+  await store.saveRecord('.study/textbooks/book/processing/job/page-2.json', { state: 'pending' }, undefined)
+  vi.mocked(deps.generate).mockClear()
+  await processTextbook(store, job, deps)
+  expect(await store.processing('book')).toMatchObject({ state: 'uncertain' })
+  expect(deps.generate).not.toHaveBeenCalled()
+})
+
+it('requires every answer and rejects malformed confidence and usage', () => {
+  const response = { model: REVIEW_MODEL, usage: { input_tokens: 10 }, answers: { faithful: { type: 'noul', noul: 0.9 } } }
+  expect(reviewScores(request, response).values).toEqual({ faithful: 0.9 })
+  expect(() => reviewScores(request, { ...response, answers: {} })).toThrow()
+  expect(() => reviewScores(request, { ...response, answers: { faithful: { type: 'noul', noul: 2 } } })).toThrow()
+  expect(() => reviewScores(request, { ...response, usage: { input_tokens: -1 } })).toThrow()
+})
+
+it('caches completed reviews and refuses calls beyond the cumulative budget', async () => {
+  const { store } = await fixture()
+  const transport = vi.fn<typeof fetch>(async () => Response.json({ model: REVIEW_MODEL, usage: { input_tokens: 100 }, answers: { faithful: { type: 'noul', noul: 0.95 } } }))
+  const review = createTextbookReviewer(store, { budget: REVIEW_RESERVE, job: 'job', retryUncertain: false, apiKey: 'fixture', signal, fetch: transport })
+  const first = await review(request)
+  expect(await review(request)).toEqual(first)
+  await expect(review({ ...request, state: 'different' })).rejects.toMatchObject({ state: 'budget' })
+  expect(transport).toHaveBeenCalledTimes(1)
+})
+
+it('reserves ambiguous charges across restarts and requires an explicit new retry', async () => {
+  const { store } = await fixture()
+  const transport = vi.fn<typeof fetch>().mockRejectedValueOnce(new Error('lost response')).mockResolvedValue(Response.json({ model: REVIEW_MODEL, usage: { input_tokens: 100 }, answers: { faithful: { type: 'noul', noul: 0.95 } } }))
+  const options = { budget: 1, job: 'job', retryUncertain: false, apiKey: 'fixture', signal, fetch: transport }
+  await expect(createTextbookReviewer(store, options)(request)).rejects.toMatchObject({ state: 'uncertain' })
+  await expect(createTextbookReviewer(store, { ...options, job: 'restart' })(request)).rejects.toMatchObject({ state: 'uncertain' })
+  expect(transport).toHaveBeenCalledTimes(1)
+  await createTextbookReviewer(store, { ...options, job: 'explicit-retry', retryUncertain: true })(request)
+  const ledger = await store.record('.study/textbooks/.review/ledger.json', value => value as { spent: number })
+  expect(ledger.value!.spent).toBeGreaterThan(REVIEW_RESERVE)
+  expect(transport).toHaveBeenCalledTimes(2)
+})
+
+it('concurrent reviewers cannot dispatch twice for the same reservation', async () => {
+  const { store } = await fixture()
+  let release!: () => void
+  const barrier = new Promise<void>(resolve => { release = resolve })
+  const read = store.record.bind(store)
+  let arrived = 0
+  vi.spyOn(store, 'record').mockImplementation(async (path, parse) => { const value = await read(path, parse); if (path.endsWith('ledger.json') && ++arrived <= 2) { if (arrived === 2) release(); await barrier } return value })
+  const transport = vi.fn<typeof fetch>(async () => Response.json({ model: REVIEW_MODEL, usage: { input_tokens: 100 }, answers: { faithful: { type: 'noul', noul: 0.95 } } }))
+  const options = { budget: 1, retryUncertain: false, apiKey: 'fixture', signal, fetch: transport }
+  const outcomes = await Promise.allSettled(['one', 'two'].map(job => createTextbookReviewer(store, { ...options, job })(request)))
+  expect(outcomes.filter(value => value.status === 'fulfilled')).toHaveLength(1)
+  expect(transport).toHaveBeenCalledTimes(1)
+})

@@ -1,79 +1,240 @@
 {
-  "name": "@openmaic/dsh-openmaic",
-  "description": "OpenMAIC for DeepSeek Harness: generate classrooms and render slides, interactive widgets, teaching cards, plus a Socratic teaching skill",
-  "version": "0.4.0",
+  "name": "@winterhuan/dsh-study",
+  "version": "0.5.0",
+  "description": "Textbook learning and interactive OpenMAIC classrooms",
   "type": "module",
-  "main": "lib/index.js",
-  "types": "lib/index.d.ts",
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/winterhuan/dsh-study.git"
+  },
+  "main": "lib/study.js",
+  "types": "lib/types/study.d.ts",
   "exports": {
     ".": {
-      "types": "./lib/index.d.ts",
-      "default": "./lib/index.js"
+      "types": "./lib/types/study.d.ts",
+      "default": "./lib/study.js"
     },
-    "./client": "./lib/client.js",
-    "./cordis.patch.yml": "./cordis.patch.yml",
-    "./package.json": "./package.json"
-  },
-  "files": [
-    "lib",
-    "assets",
-    "cordis.patch.yml"
-  ],
-  "license": "MIT",
-  "engines": {
-    "dsh": ">=0.0.1"
-  },
-  "dshx": {
-    "contributes": {
-      "tools": [
-        "openmaic_generate",
-        "openmaic_render",
-        "openmaic_widget",
-        "openmaic_slide"
-      ],
-      "skills": [
-        "openmaic-render",
-        "openmaic-widget",
-        "openmaic-slide",
-        "openmaic-teach"
-      ]
+    "./package.json": "./package.json",
+    "./client": {
+      "types": "./lib/types/client/index.d.ts",
+      "default": "./lib/client.js"
+    },
+    "./agent": {
+      "types": "./lib/types/student/agent.d.ts",
+      "default": "./lib/agent.js"
+    },
+    "./typert": {
+      "types": "./lib/typert.host.d.ts",
+      "default": "./lib/typert.host.js"
+    },
+    "./remote": {
+      "types": "./lib/typert.remote-client.d.ts",
+      "default": "./lib/typert.remote-client.js"
+    },
+    "./types": {
+      "types": "./lib/types/student/types.d.ts",
+      "default": "./lib/types/student/types.js"
+    },
+    "./openmaic": {
+      "types": "./lib/types/student/openmaic/index.d.ts",
+      "default": "./lib/openmaic.js"
     }
   },
+  "files": [
+    "README.zh.md",
+    "lib",
+    "assets",
+    "knowledge",
+    "cordis.patch.yml",
+    "lib/typert.host.js",
+    "lib/typert.host.d.ts",
+    "lib/typert.remote-client.js",
+    "lib/typert.remote-client.d.ts",
+    "lib/typert.remote-client.d.ts.map"
+  ],
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
     },
     "client": {
+      "platform": "web",
       "inject": [
-        "@deepseek-ai/dsh-client-runtime"
+        "@deepseek-ai/dsh-client-ui-workspace",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-sidebar-right",
+        "@deepseek-ai/dsh-client-ui-session",
+        "@deepseek-ai/dsh-api-gateway",
+        "@deepseek-ai/dsh-client-resources"
       ],
-      "platform": "web"
+      "external": [
+        "@deepseek-ai/dsh-api-gateway/client"
+      ]
     }
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "^4.0.1-rc.1",
-    "@deepseek-ai/dsh-llm": "*",
-    "@deepseek-ai/dsh-session": "*",
-    "@deepseek-ai/dsh-skill": "*",
-    "@deepseek-ai/dsh-system-prompt": "*",
-    "@deepseek-ai/dsh-tools": "*",
-    "@deepseek-ai/schemastery": "^3.18.1-rc.1",
-    "react": "^18.2.0"
-  },
-  "devDependencies": {
-    "tsdown": "^0.22.2",
-    "typescript": "^5.9.0"
-  },
-  "scripts": {
-    "build": "bash scripts/build.sh",
-    "test": "bash scripts/test.sh",
-    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.client.json"
+    "@deepseek-ai/cordis": "~4.1.0",
+    "@deepseek-ai/dsh-fs": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-session": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-skill": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-tools": "0.2.2-rc.5"
   },
   "dependencies": {
+    "@deepseek-ai/cordis-plugin-group": "~1.1.0",
+    "@deepseek-ai/dsh-agent-instructions": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-agent-preset": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-brand": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-command-compact": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-compaction-basic": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-compaction-tool-result-pruner": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-credentials": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-fs-observation-policy": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-persona": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-skill-filesystem": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-time-context": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-tool-ask-user": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-tool-bash": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-tool-fs": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-tool-fs-search": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-tool-present": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-tool-pwsh": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-tool-skill": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-tool-web": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-typert-protocol": "0.2.2-rc.5",
+    "@deepseek-ai/schemastery": "3.19.0",
+    "mdast-util-from-markdown": "2.0.3",
+    "playwright-core": "1.56.1",
+    "sharp": "0.35.5",
+    "zod": "^4.4.3",
     "@openmaic/dsl": "^0.8.0",
     "@openmaic/generation": "^0.3.0",
     "@openmaic/renderer": "^0.1.0",
     "echarts": "^6.1.0",
     "shiki": "^4.4.3"
-  }
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "~4.1.0",
+    "@deepseek-ai/cordis-plugin-group": "~1.1.0",
+    "@deepseek-ai/cordis-plugin-include": "~1.1.0",
+    "@deepseek-ai/cordis-plugin-loader": "~1.1.0",
+    "@deepseek-ai/dsh-skill": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-subagent": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-system-prompt": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-tools": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-typert-generator": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-util-code-language": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-util-workspace-path": "0.2.2-rc.5",
+    "@js-temporal/polyfill": "0.5.1",
+    "@lexical/headless": "^0.49.0",
+    "@lexical/history": "^0.49.0",
+    "@lexical/plain-text": "^0.49.0",
+    "@lexical/text": "^0.49.0",
+    "@lexical/utils": "^0.49.0",
+    "@shikijs/langs": "^4.3.1",
+    "@tanstack/react-virtual": "^3.14.9",
+    "@testing-library/dom": "^10.4.1",
+    "@testing-library/react": "^16.3.2",
+    "@types/js-yaml": "^4.0.9",
+    "@types/mdast": "^4.0.4",
+    "@types/node": "^22.20.0",
+    "anser": "^2.3.5",
+    "clsx": "^2.0.0",
+    "diff": "^9.0.0",
+    "dompurify": "^3.4.11",
+    "execa": "^10.0.0",
+    "fflate": "^0.8.2",
+    "immer": "^10.1.1",
+    "js-yaml": "^4.2.0",
+    "jsdom": "29.1.1",
+    "katex": "^0.16.47",
+    "lexical": "^0.49.0",
+    "lightningcss": "^1.32.0",
+    "mdast-util-from-markdown": "^2.0.3",
+    "mdast-util-gfm": "^3.1.0",
+    "mdast-util-math": "^3.0.0",
+    "micromark-core-commonmark": "^2.0.3",
+    "micromark-extension-gfm": "^3.0.0",
+    "micromark-extension-math": "^3.1.0",
+    "micromark-factory-space": "^2.0.1",
+    "micromark-util-character": "^2.1.1",
+    "micromark-util-classify-character": "^2.0.1",
+    "micromark-util-sanitize-uri": "^2.0.1",
+    "micromark-util-symbol": "^2.0.1",
+    "mime-types": "^3.0.2",
+    "picomatch": "^4.0.4",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "shiki": "^4.3.1",
+    "simple-icons": "16.31.0",
+    "tsdown": "^0.22.2",
+    "tsx": "^4.22.4",
+    "typescript": "^6.0.3",
+    "use-sync-external-store": "1.2.0",
+    "vitest": "^4.1.8",
+    "zustand": "~4.4.7",
+    "@deepseek-ai/dsh-agent": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-agent-loop": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-agent-loop-testkit": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-agent-preset-registry": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-persona": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-session": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-credentials": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-api-gateway": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-api-remote-access": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-api-remotes": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-api-session-controller": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-api-workspace-controller": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-attachment": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-client-connection": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-client-locale": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-client-resources": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-client-store": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-client-test-runtime": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-client-ui-chat": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-client-ui-conversation": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-client-ui-layout": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-client-ui-plugin-manager": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-client-ui-primitives": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-client-ui-renderer": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-client-ui-session": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-client-ui-sidebar": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-client-ui-sidebar-right": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-client-ui-slots": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-client-ui-workspace": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-fs": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-fs-local": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-llm": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-sandbox-policy": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-session-persistence": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-session-persistence-jsonl": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-session-projection": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-session-query": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-tool-executor-native": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-typert-loader": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-typert-registry": "0.2.2-rc.5",
+    "@types/react": "18.3.28",
+    "@types/react-dom": "18.3.7",
+    "qrcode.react": "4.2.0",
+    "@deepseek-ai/dsh-client-ui-tool": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-client-ui-attachment": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-util-values": "0.2.2-rc.5"
+  },
+  "scripts": {
+    "build:host": "tsc -b tsconfig.host.json && tsdown --config-loader native --env.DSH_BUILD_FACE host && node scripts/copy-assets.mjs",
+    "build:client": "tsc -b tsconfig.client.json && tsdown --config-loader native --env.DSH_BUILD_FACE client",
+    "typecheck": "pnpm run build:host && tsc -b tsconfig.client.json && tsc -p tsconfig.scripts.json",
+    "build": "pnpm run clean && pnpm run build:host && pnpm run build:client",
+    "test": "vitest run",
+    "test:openmaic": "node tests/student/openmaic-native.e2e.mjs",
+    "clean": "node --input-type=module -e \"import {rmSync} from 'node:fs';rmSync('lib',{recursive:true,force:true})\""
+  },
+  "engines": {
+    "node": "^22.19.0 || >=24.0.0",
+    "dsh": "0.2.2-rc.5"
+  },
+  "homepage": "https://github.com/winterhuan/dsh-study#readme",
+  "packageManager": "pnpm@11.7.0"
 }

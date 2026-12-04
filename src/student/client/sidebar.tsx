@@ -1,0 +1,106 @@
+import { registerModeTab } from './mode.ts'
+import { registerOpenmaicSettings } from './openmaic-settings.tsx'
+import type { Context } from '@deepseek-ai/cordis'
+import type {} from '@deepseek-ai/dsh-client-locale/client'
+import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
+import type {} from '@deepseek-ai/dsh-api-workspace-controller/client'
+import type {} from '@deepseek-ai/dsh-api-session-controller/client'
+import type {} from '@deepseek-ai/dsh-client-ui-session/client'
+import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
+import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
+import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
+import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
+import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
+import type { PropsLocale, PropsRuntime, PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots'
+import { IconPlayOutlineRegular, IconLayersOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { useEffect } from 'react'
+import { NS, zh, en } from './locales.ts'
+import { TextbookLibrary, type TextbookActions } from './textbooks-view.tsx'
+import { LearningSidebar, KnowledgeHome } from './learning-content.tsx'
+import { KnowledgeShelf, createShelfStore } from './knowledge/library.tsx'
+import { NS as knowledgeNS, zh as knowledgeZh, en as knowledgeEn } from './knowledge/copy.ts'
+import { registerTeachingAids } from './teaching-aids.tsx'
+import { mountStudentResource } from './resource.ts'
+import type { StudentSessionId } from '../types.ts'
+import type { KnowledgeGeneration } from '../knowledge/schema.ts'
+import { knowledgeGenerationPrompt } from './prompts.ts'
+
+export const name = 'student'
+export const inject = ['slots', 'sessions', 'workspaces', 'uiSession', 'uiWorkspace', 'locale', 'sidebarRightTabs', 'sidebarRight', 'remote', 'resources', 'conversation', 'layout']
+const knowledgePanel = 'student-knowledge' as MainPanelId
+function studentCallbacks(scope: Context) {
+  return {
+    openKnowledge: () => scope.layout.selectPanel(knowledgePanel),
+    textbookActions: (sessionId: StudentSessionId): TextbookActions => ({
+      async command(request) { const result = await scope.remote.student.textbooks(sessionId, request, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value },
+      async devices(revoke) { const result = await scope.remote.student.textbookDevices(sessionId, revoke, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value },
+      async upload(request) { const result = await scope.remote.student.textbookUpload(sessionId, request, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value },
+      async image(bookId, pageId, kind, index, candidate, revision) { const result = await scope.remote.student.textbookImage(sessionId, bookId, pageId, kind, index, candidate, revision, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value },
+    }),
+    openLesson: async (sessionId: StudentSessionId, lessonId: string) => { const result = await scope.remote.studentOpenmaicPlayback.open(sessionId, lessonId, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value },
+  }
+}
+declare module '@deepseek-ai/dsh-client-ui-slots' {
+  interface SlotMap {
+    'student.desk': { kind: 'single'; scope: 'root'; owner: { sessionId: StudentSessionId; visible: boolean; running: boolean; pending: boolean } }
+    'student.knowledge.tools': { kind: 'single'; scope: 'root'; owner: { sessionId: StudentSessionId } }
+    'student.knowledge.textbooks': { kind: 'single'; scope: 'root'; props: { subject: ('math' | 'chinese' | 'english') | 'all'; maintenance: boolean; workspaceSessionId?: StudentSessionId } }
+  }
+}
+
+function KnowledgeIcon({ size }: PropsRuntime<'sidebar.panellist'>) { return <IconLayersOutlineRegular size={size} /> }
+function KnowledgeTools({ sessionId, t, textbookActions }: PropsRuntime<'student.knowledge.tools'> & PropsLocale<typeof NS> & Pick<ReturnType<typeof studentCallbacks>, 'textbookActions'>) {
+  return <div className="student-desk"><TextbookLibrary api={textbookActions(sessionId)} t={t} scope={sessionId} /></div>
+}
+
+function Sidebar({ sessionId, useTabInfo, useSession, useSessions, renderSlot }: PropsRuntime<'sidebar.right.pane.tab'> & PropsRenderSlots<'student.desk'>) {
+  const preset = useSessions(state => state.byId[sessionId]?.projectionValues?.agentPreset)
+  const { tab } = useTabInfo()
+  useEffect(() => { if (typeof preset === 'string' && preset !== 'student') tab.actions.close() }, [preset, tab.actions])
+  const session = useSession(snapshot => snapshot)
+  return preset === 'student' ? renderSlot('student.desk', { sessionId, visible: tab.visible, running: !!session.running, pending: session.pendingSubmissions.length > 0 || session.awaitingFirstTurn }) : null
+}
+
+/** Register the learning desk inside DSH's existing session sidebar. */
+export async function apply(context: Context): Promise<void> {
+  await mountStudentResource(context)
+  registerOpenmaicSettings(context)
+  context.effect(() => context.locale.register(NS, { zh, en }), 'student: dictionaries')
+  context.effect(() => context.locale.register(knowledgeNS, { zh: knowledgeZh, en: knowledgeEn }), 'student: knowledge dictionaries')
+  registerTeachingAids(context)
+  const t = context.locale.bind(NS)
+  context.effect(() => registerModeTab(context, {
+    id: '@winterhuan/dsh-study', kind: 'student', keepMounted: true, title: () => t('title'),
+    guide: [{ id: 'student', order: 24, title: () => t('title'), description: () => t('description'), icon: IconPlayOutlineRegular }],
+  }), 'student: sidebar')
+  context.inject(['remote.student', 'remote.studentOpenmaicPlayback'], scope => {
+    const generation = {
+      async openCourse(sessionId: StudentSessionId, id: string) {
+        const result = await scope.remote.studentOpenmaicPlayback.open(sessionId, id, new AbortController().signal)
+        if (!result.ok) throw new Error(result.error.message)
+        if (result.value.status !== 'opened') throw new Error(scope.locale.bind(knowledgeNS)('startFailed'))
+      },
+      async create(source: StudentSessionId) {
+        const workspace = scope.workspaces.list.getSnapshot().items.find(item => item.sessionIds.includes(source))
+        if (!workspace) throw new Error(scope.locale.bind(knowledgeNS)('noWorkspace'))
+        return scope.sessions.create({ workspaceId: workspace.workspaceId, agentPreset: 'student' })
+      },
+      async submit(sessionId: StudentSessionId, selection: KnowledgeGeneration, requestId: string) {
+        const result = await scope.remote.student.submitIntent(sessionId, { requestId, intent: { version: 2, nativeSessionId: sessionId, generation: selection, request: knowledgeGenerationPrompt() } }, new AbortController().signal)
+        if (!result.ok) throw new Error(result.error.message)
+        scope.uiWorkspace.openSession(sessionId)
+      },
+    }
+    const { openLesson, openKnowledge } = studentCallbacks(scope)
+    scope.slots.inject('main', () => scope.slots.register({ name: 'main', key: knowledgePanel, locale: NS, children: { 'student.knowledge.textbooks': { kind: 'single', scope: 'root' } } }, KnowledgeHome))
+    scope.slots.inject('student.knowledge.textbooks', () => scope.slots.register({ name: 'student.knowledge.textbooks', locale: knowledgeNS, store: createShelfStore(), inject: () => ({ embedded: true, generation, async pairPhone(id: StudentSessionId) {
+      const result = await scope.remote.student.textbookPair(id, new AbortController().signal)
+      if (!result.ok) throw new Error(result.error.message)
+      return result.value
+    } }), children: { 'student.knowledge.tools': { kind: 'single', scope: 'root' } } }, KnowledgeShelf))
+    scope.slots.inject('student.desk', () => scope.slots.register({ name: 'student.desk', locale: NS, inject: () => ({ openLesson, openKnowledge, readResult: async (sessionId: StudentSessionId, id: string) => { const result = await scope.remote.student.course(sessionId, { action: 'results', id }, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value }, prepareLesson: async (sessionId: StudentSessionId, id: string) => { const result = await scope.remote.student.course(sessionId, { action: 'continue', id }, new AbortController().signal); if (!result.ok) throw new Error(result.error.message) } }) }, LearningSidebar))
+    scope.slots.inject('sidebar.panellist', () => scope.slots.register({ name: 'sidebar.panellist', id: knowledgePanel, order: 24, label: () => t('menuLibrary'), locale: knowledgeNS }, KnowledgeIcon))
+    scope.slots.inject('student.knowledge.tools', () => scope.slots.register({ name: 'student.knowledge.tools', locale: NS, inject: () => studentCallbacks(scope) }, KnowledgeTools))
+    scope.slots.inject('sidebar.right.pane.tab', () => scope.slots.register({ name: 'sidebar.right.pane.tab', key: '@winterhuan/dsh-study', children: { 'student.desk': { kind: 'single', scope: 'root' } } }, Sidebar))
+  })
+}

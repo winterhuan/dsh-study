@@ -1,0 +1,58 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write README.md
+/:
+  en: ce44ddc9a719a35a
+  zh: 4f8f527ce26c9ed5
+/winterhuan-dsh-study:
+  en: 4b91acaff973bf34
+  zh: cc57dfe3d1a382f8
+/winterhuan-dsh-study/summary:
+  en: d6d9f0b3b482731b
+  zh: 6ddb43e0d384814d
+/winterhuan-dsh-study/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: b3ad7867f23dad1c
+/winterhuan-dsh-study/use-this-package:
+  en: 58735b156969bf02
+  zh: d2661ea2322c30ff
+/winterhuan-dsh-study/use-this-package/generate-and-study-a-course:
+  en: 88fe893f7e7177cc
+  zh: aba5a47ce7705358
+/winterhuan-dsh-study/use-this-package/configure-openmaic:
+  en: 0564b6342ab847a2
+  zh: d614c207deaac352
+/winterhuan-dsh-study/use-this-package/import-photographed-textbooks:
+  en: 0044684557ab1b00
+  zh: 7bd33ee9556b5694
+/winterhuan-dsh-study/use-this-package/browse-textbook-sources:
+  en: 8bf6420d06c5f9d1
+  zh: a4ad4d5075186917
+/winterhuan-dsh-study/understand-the-implementation:
+  en: aa6d9dcd1645c053
+  zh: 25ada4dc1b34cd9f
+/winterhuan-dsh-study/further-exploration:
+  en: aa509b6219cbe3f7
+  zh: 51c33a5f9484fe92
+/winterhuan-dsh-study/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/winterhuan-dsh-study/model-experience/course-generation:
+  en: d444065bfd514c1c
+  zh: dce5de8bbaebbe8e
+/winterhuan-dsh-study/model-experience/course-generation/what-the-model-sees:
+  en: 94f413d3667386b1
+  zh: cb1bc8da2fbc68e0
+/winterhuan-dsh-study/model-experience/course-generation/token-effect:
+  en: b1c51fbf0fe26834
+  zh: 5ade0d0a9dd353e8
+/winterhuan-dsh-study/model-experience/course-generation/kv-cache-effect:
+  en: 43ab73a0468e0f21
+  zh: 683f219e070224d3
+/winterhuan-dsh-study/known-limitations-and-deferred-work:
+  en: 2f2674ce5b47489a
+  zh: ed1bd17fc06c68bd
+/winterhuan-dsh-study/known-limitations-and-deferred-work/dev-note:
+  en: 0a1253c6f7b5e8b9
+  zh: 9f56528562c7c914

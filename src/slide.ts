@@ -10,7 +10,8 @@
  * @module @openmaic/dsh-openmaic/slide
  */
 
-import { defineTool, type JsonValue, type ToolDefinition } from '@deepseek-ai/dsh-tools'
+import type { JsonValue } from '@deepseek-ai/dsh-util-values'
+import { defineTool, type ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { OPENMAIC_SLIDE_TOOL_NAME, slideMetaFrom } from './slide-meta.js'
 
 export { OPENMAIC_SLIDE_TOOL_NAME, slideMetaFrom } from './slide-meta.js'

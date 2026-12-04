@@ -1,0 +1,56 @@
+/** Student wire DTOs contain projections and current versions, never raw file bytes. */
+export type { CourseCommand } from './records/courses.ts';
+export type { Textbook, TextbookPage, TextbookContent, TextbookModel, TextbookCommand, TextbookReply, TextbookUpload, TextbookProcessing } from './textbooks/schema.ts';
+export type { TextbookPairing, TextbookDevice } from './textbooks/service.ts';
+import type { FileIssue } from './files/validation.ts';
+import type { SessionId } from '@deepseek-ai/dsh-session/types';
+/** JSON values owned by this wire face, including dynamic shared query and manual baseline fields. */
+export type StudentJsonValue = null | boolean | number | string | StudentJsonValue[] | {
+    [key: string]: StudentJsonValue;
+};
+/** Native DSH Session identity; it is never a Student learning block or term identity. */
+export type StudentSessionId = SessionId;
+/** Host refresh and complete serialized-response caps. */
+export interface StudentTransportConfig {
+    refreshIntervalMs: number;
+    maxWireBytes: number;
+}
+/** Query selector uses shared business query kinds and bounded pagination. */
+export type StudentQueryRequest = {
+    kind: 'settings' | 'learning-content';
+};
+/** Current bounded settings or course projection, with actual source versions. */
+export interface StudentQueryResult {
+    status: 'valid' | 'missing' | 'invalid';
+    data: StudentJsonValue;
+    readAt: number;
+    refreshAfter: number;
+    token: string;
+    versions: {
+        path: string;
+        targetKey: import('@deepseek-ai/dsh-fs').FsTargetKey;
+        version: import('@deepseek-ai/dsh-fs').FsVersion;
+    }[];
+    issues?: FileIssue[];
+}
+/** Only changed snapshots or current read failures cross one resource stream. */
+export type StudentWatchFrame = {
+    kind: 'snapshot';
+    value: StudentQueryResult;
+} | {
+    kind: 'failure';
+    message: string;
+    reason?: 'main-session-required';
+};
+/** Compact panel admission uses the native request identity without writing learning files. */
+export interface StudentPanelRequest {
+    requestId: string;
+    intent: import('./panel-intent.ts').PanelIntent;
+}
+/** Admission does not imply the learning operation or answer has been saved. */
+export interface StudentPanelReply {
+    accepted: true;
+}
+export type { KnowledgeRequest, KnowledgeReply, KnowledgeBook, KnowledgePage, KnowledgeIndex, KnowledgeLesson, KnowledgeConcept } from './knowledge/schema.ts';
+export type { OpenmaicCredentialField, OpenmaicCredentialSettings } from './openmaic/settings.ts';
+//# sourceMappingURL=types.d.ts.map

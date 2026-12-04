@@ -1,97 +1,131 @@
-# dsh-openmaic
+---
+description: "Generate interactive courses from selected textbook pages and save official OpenMAIC results."
+kind: "package-bundle"
+---
 
-把 OpenMAIC 带进 DeepSeek Harness。Bring OpenMAIC into DeepSeek Harness.
+# @winterhuan/dsh-study
 
-`dsh-openmaic` is a DeepSeek Harness plugin that registers four tools and a
-Socratic teaching skill:
+English | [中文](README.zh.md)
 
-- `openmaic_generate`: tell your agent "make me a lesson about X", and the plugin submits the requirement to [open.maic.chat](https://open.maic.chat/), waits for the async generation job, and returns a playable classroom link.
-- `openmaic_slide`: the agent writes one OpenMAIC slide (PPTist-style Slide JSON) and the plugin renders it with OpenMAIC's official renderer (text, shapes, images, tables, charts, formulas, code).
-- `openmaic_widget`: the agent writes an OpenMAIC-style interactive widget (simulation, game, or code) per the bundled contract; the code streams as it writes, then renders inline as a sandboxed card.
-- `openmaic_render`: the agent writes an inline HTML teaching fragment (concept card, quiz, walkthrough) and the plugin renders it as a sandboxed card right in the conversation.
-- `openmaic-teach` skill: turns a session into a Socratic OpenMAIC lesson, teaching by guided questioning and pulling in slides, widgets, and cards as aids.
+## Summary
 
-## What it looks like
+Select confirmed textbook pages, generate an interactive OpenMAIC course, and reopen its classroom from the course list. Student uploads the selected text and page images as attachments and saves the classroom’s original answers, feedback and official grades. An existing learner profile is optional. Imported textbooks remain available; first use clears superseded learning history and learning backups.
 
-```
-用户: 帮我做一节量子物理入门课
-模型 → openmaic_generate(requirement="量子物理入门课", language="zh-CN")
-     ← "Classroom ID: class-abc123
-        Classroom URL:
-        https://open.maic.chat/classroom/class-abc123"
-模型: 课堂已经生成好了，点开就能上课：
-     https://open.maic.chat/classroom/class-abc123
-```
+## Table of Contents
 
-Interactive widget:
+- [Use this package](#use-this-package)
+- [Understand the implementation](#understand-the-implementation)
+- [Further Exploration](#further-exploration)
+- [Model Experience](#model-experience)
+- [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
+- [Dev Note](#dev-note)
 
-```
-用户: 做一个抛体运动模拟器
-模型 → 按 openmaic-widget 模板写完整 HTML（流式输出）
-     → openmaic_widget(html="<!doctype html>…", widgetType="simulation", title="抛体运动")
-     ← "Rendered the simulation widget …"
-     对话里就地出现一个可交互的 OpenMAIC 模拟器
-```
+-----
 
-## Install
+<a id="use-this-package"></a>
+## Use this package
+
+Build the checkout and install the package into an isolated DSH `0.2.2-rc.5` profile from the repository root:
 
 ```sh
-dsh plugin --profile web add git+https://github.com/THU-MAIC/dsh-openmaic.git
+pnpm run build
+dsh plugin --profile student-preview add .
 ```
 
-Then restart `dsh web` and refresh. The plugin ships its compiled `lib/`, so a
-git install needs no build step.
+The profile layer adds the Student Host, Student mode, knowledge library and course sidebar. Restart the profile and refresh the browser after rebuilding. Local changes do not update a daily profile installed from a published Git version.
 
-## Config
+### Generate and study a course
 
-```yaml
-dsh-openmaic:
-  baseUrl: https://open.maic.chat
-  accessCode: ""     # invite code; not enforced online yet, leave empty
-  pollIntervalMs: 5000
-  maxWaitMs: 600000
-```
+1. Open the knowledge library, choose a lesson or unit, select its pages, and choose Generate interactive course. Optionally specify teaching goals, pacing or a question count.
+2. Student saves the request and source snapshot before generation. It uploads Markdown and page images separately from the teaching instructions. The agent calls `openmaic_generate` with the course ID and teaching requirement. The tool waits for completion and returns the classroom link. Official OpenMAIC owns the teaching sequence, interaction and rendering.
+3. Use the course card to check generation, retry a failed request or open the ready classroom. Later visits reopen the same classroom. An upload failure or definite submission refusal can be retried on the same record; an unknown submission outcome blocks resubmission to avoid duplicate classrooms.
+4. After submitting answers in the classroom, choose View learning results. Student reads and saves original questions, answers, feedback and official grades. Ungraded answers and no submissions have separate displays. Repeated reads retain previous answers and update available official feedback.
 
-| Key | Default | Notes |
-| --- | --- | --- |
-| `baseUrl` | `https://open.maic.chat` | API base. Point at `http://localhost:3000` to develop against a local OpenMAIC. |
-| `accessCode` | `""` | Invite code for open.maic.chat. Not enforced online yet, leave empty; fill it in once enabled. |
-| `pollIntervalMs` | `5000` | Poll interval in ms. Generation is slow, so 60000 is friendlier than the default. |
-| `maxWaitMs` | `600000` | Cap for one job, 10 minutes. |
+No Student CLI, DSH address, draft file, additional course review, manual synchronization or completion marker is required. Student does not calculate mastery or grade answers independently.
 
-## API flow
+### Configure OpenMAIC
 
-1. If `accessCode` is set, `POST /api/access-code/verify` and replay the `openmaic_access` cookie on later requests.
-2. `POST /api/generate-classroom` with the requirement, plus only the optional flags you passed. Returns a `jobId` and `pollUrl`.
-3. Poll `GET {pollUrl}` until the job is `succeeded` or `failed`, or `maxWaitMs` runs out.
-4. On success, return `{baseUrl}/classroom/{classroomId}` (or the server-provided `result.url`).
+In Plugins → Built-in plugin settings → Study → OpenMAIC authorization, save the account, password and access code. Blank fields retain saved values; secrets are not echoed into chat. Student uses the official service by default. Keep the account that owns existing classrooms.
 
-## Scope
+Credentials resolve through the profile’s DSH provider, using `OPEN_MAIC_USER`, `OPEN_MAIC_PASSWORD` and `OPEN_MAIC_ACCESS_CODE` by default. The Host renews expiring authorization and verifies the learner identity. `openmaic.requestTimeoutMs` defaults to 30,000 and `openmaic.operationTimeoutMs` to 120,000. `openmaic.pollIntervalMs` defaults to 5,000 and `openmaic.maxWaitMs` to 600,000 for the generation tool. Canceling or timing out local waiting retains the remote job; repeat the same call to continue it.
 
-- `openmaic_generate`: generate a classroom and return a playable link.
-- `openmaic_slide`: render one OpenMAIC slide with the official renderer.
-- `openmaic_widget`: render a simulation / game / code widget the agent writes (a full HTML document). It streams the code while the agent writes it and renders on completion.
-- `openmaic_render`: render an inline HTML teaching fragment as a sandboxed card.
-- `openmaic-teach`: Socratic teaching session that uses the tools above as aids.
+Opening a classroom uses a dedicated installed Chrome profile and the official login flow. A login challenge leaves that window available for the account owner. `openmaic.browserProfileRoot` defaults to `$DSH_HOME/student-openmaic-browser`, or `~/.dsh/student-openmaic-browser`.
 
-The slide/widget/render tools do no server-side generation; they render content
-the agent authors against the OpenMAIC SDK contracts (`@openmaic/dsl`,
-`@openmaic/generation`, `@openmaic/renderer`).
+### Import photographed textbooks
 
-## Roadmap
+In the **Learning knowledge base**, select **Manage textbooks** to import photos and proofread Markdown with cropped illustrations. Original photos are retained, and existing corrections and new parsing candidates are separate revisions. Review and build / rebuild knowledge parses pending pages, reviews text, generates candidates, and reviews and publishes knowledge. Failures retain candidates and records. Complete-book confirmation requires the expected page count, contiguous positions and confirmed proofreading. Exclude accidental duplicates. Explicitly link legitimate repeated pages to their original, counting both positions.
 
-- Wire the remaining widget types (diagram, visualization3d, procedural-skill).
-- Action loop back to the model (teaching-agent interactions: highlight/annotate/reveal widget elements).
+Automatic processing is off by default, and the cumulative Jev budget `textbooks.reviewBudgetUsd` defaults to 0; the server requires `TYPESAFE_API_KEY`. The budget accumulates per workspace, retaining reservations for uncertain requests; changing the limit does not clear past costs. Generation costs are separate. `textbooks.autoProcess: true` allows processing once all expected pages are parsed and rebuilding when published sources change; failed jobs do not retry automatically. Requests without a result require the retry action that explicitly warns of another possible charge. Deterministic models have validated this workflow; real Jev recognition quality needs separate validation.
 
-## Development
+The phone transport is disabled by default. Configure the Student Host with `textbooks: { host: "specific LAN IP", port: 3082, certFile: "absolute certificate path", keyFile: "absolute private key path" }` to serve `/student/textbooks/v1` over HTTPS in the same process. The management UI can keep listening on `127.0.0.1:3082`. Preserve other Student settings. Generate a ten-minute, single-device pairing grant from the authorized learning session; revocable device credentials grant only that workspace's textbook operations. Never give the phone management credentials.
 
-```sh
-./scripts/build.sh  # links host deps, bundles src/ to lib/ with tsdown
-./scripts/test.sh   # links host deps, runs the vitest suite
-```
+Files live under `.study/textbooks/<book>/pages/<page>/`: `page.json` references `original.*`, confirmed Markdown and `assets/*.png`. Provider failures and disconnections preserve originals and corrections. Restart scans persisted jobs. Parsing uses the session's selected vision model and may incur provider charges.
 
-The scripts locate the harness checkout from `dsh` on `PATH`; set `DSH_CHECKOUT` to build against a specific checkout.
+After building, run `node tests/student/textbook-native.e2e.mjs` for isolated TLS, pairing, scoped native tool, conflict and revision-preservation acceptance with a deterministic model. The project's Jev workflow retains judgments, source digests and requests for actual transcription and directory review; fixture tests do not establish recognition accuracy.
 
-## License
+<a id="textbook-sources"></a>
 
-MIT
+<a id="use-the-knowledge-map"></a>
+### Browse textbook sources
+
+The library connects the reviewed directory, whole-lesson Markdown, concept links and original page images. Changed or unreviewed sources remain readable, but course generation requires a current reviewed index and confirmed selected pages. Reading concepts does not create learning results.
+
+-----
+
+<a id="understand-the-implementation"></a>
+## Understand the implementation
+
+This repository forks [THU-MAIC/dsh-openmaic](https://github.com/THU-MAIC/dsh-openmaic) at `09c1693cfe83224db89fdd4abd245ac9174d3a05`. The [profile patch](cordis.patch.yml) mounts one Study package. [OpenMAIC tools](src/index.ts) register directly; [textbook and record modules](src/student/index.ts) share the Host, and [one client](src/client/index.tsx) combines textbook UI and teaching cards. The package does not install or intercept another OpenMAIC plugin.
+
+<details>
+<summary>Implementation internals — click to expand</summary>
+
+[Course operations](src/student/records/courses.ts) preserve a stable request identity and the selected material before contacting OpenMAIC. [Generation](src/student/openmaic/generation.ts) uploads material IDs, retains the accepted job and polls it on continuation. Images are converted to WebP within 2,000 × 2,000 pixels; originals remain in the textbook library.
+
+[Result reads](src/student/openmaic/feedback.ts) use the original account, classroom and response identities. A changed original answer is rejected. Later reads without a review retain a saved grade; unavailable service reads return saved results with a stale notice. Authentication or identity errors are not hidden by cached results.
+
+The [record store](src/student/records/store.ts) uses `$DSH_HOME/student-records/<workspace-hash>/records.sqlite`, with `~/.dsh` as the default home. Normal writes require a protected database outside agent-writable roots. Textbook files remain in the workspace. [Storage details](docs/storage-v2.md) define cutover and persistence.
+
+When replacing `@winterhuan/dsh-student`, remove its package layer before adding Study to the same profile; retain the `student` Host configuration and preset ID. Database paths, credential keys and course/job IDs remain unchanged. The existing cutover marker is reused. On first use with pre-cutover data, cutover deletes old courses, answers, reviews and Student learning backups while retaining imported books, page images, Markdown and directories. A marker prevents later restarts from deleting new courses or results. Student offers no backup or restore operation.
+
+</details>
+
+-----
+
+<a id="further-exploration"></a>
+## Further Exploration
+
+- [Study skill](knowledge/skills/study/SKILL.md) — selected material and generation retries.
+- [Storage](docs/storage-v2.md) — textbook retention and course results.
+
+<a id="model-experience"></a>
+## Model Experience
+
+### Course generation
+
+#### What the model sees
+
+Student uses the official `openmaic_generate` description, generation parameters, prompt and text result, with a required `blockId` for the selected Student course. Its transport adds authenticated attachments and durable job storage. `study_course` only lists or reads courses. The study skill does not require teaching or display skills before generation. The original user requirements remain in the outgoing request when the agent adds instructions; combined instructions over 8,000 UTF-16 units are rejected without truncation. Optional generation flags are retained for retries.
+
+#### Token effect
+
+The native first-turn snapshot measures the same tools and system prompt before and after this package migration. `study_course` adds only course lookup instructions; materials are uploaded separately. These fixed-density estimates do not measure provider billing or a complete course.
+
+#### KV Cache effect
+
+Skills load on demand and tools use ordinary DSH history. Student does not rewrite previous messages or launch a separate course-review model context. The textbook selection message includes the user’s requirements in model-visible text.
+
+## Known Limitations and Deferred Work
+
+<a id="known-limitations-and-deferred-work"></a>
+
+- One course accepts at most 20 pages, 8 MiB of Markdown and 32 MiB of converted images, with 5 MiB per image. Choose fewer pages when a limit is exceeded.
+- OpenMAIC and the configured model determine teaching quality and official grading. Student preserves returned results without independently certifying them.
+- The course list shows the most recent 80 courses for the current workspace owner. A single Host owns writes; independent offline editing is unsupported.
+- Cutover removes old learning history and learning backups. It does not provide an in-place downgrade or merge older backups into new results.
+- Browser playback requires installed Chrome. Automated tests do not establish classroom teaching effectiveness or phone offline behavior.
+
+<a id="dev-note"></a>
+### Dev Note
+
+None.

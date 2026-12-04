@@ -1,0 +1,187 @@
+/** Protected entity storage with document projections for the existing Student client. */
+import { DatabaseSync } from 'node:sqlite'
+import { chmodSync, lstatSync, mkdirSync, readFileSync, existsSync, readdirSync, rmSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { createHash } from 'node:crypto'
+import { z } from 'zod'
+import type { FsVersion, FsTargetKey } from '@deepseek-ai/dsh-fs'
+import type { StudyFiles } from '../files/read.ts'
+import { StudentDocuments } from './documents.ts'
+
+/** Observed versions prevent stale operations from replacing newer entities. */
+export interface RecordChange { path: string; body: string; expected: string | null }
+interface Row { path: string; body: string; revision: number }
+const json = JSON.stringify
+const legacyRecordPath = /^\.study\/(?:state\.json$|collections\.json$|(?:worksheets|plans|archives|backups)(?:\/|$))/u
+/** Fresh v2 database; prior versions are rejected without changing their records. */
+export class StudentRecordStore {
+  private readonly db: DatabaseSync
+  private readonly documents: StudentDocuments
+  constructor(readonly path: string, readonly workspace = dirname(path)) {
+    mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
+    if (existsSync(path) && lstatSync(path).isSymbolicLink()) throw new Error('Student database must not be a symbolic link.')
+    this.db = new DatabaseSync(path)
+    chmodSync(path, 0o600)
+    try {
+      const version = this.db.prepare('PRAGMA user_version').get()?.user_version
+      if (version !== 0 && version !== 2) throw new Error('Student requires a fresh v2 database. The existing database is unchanged; use a new workspace.')
+      if (version === 0) {
+        const source = fileURLToPath(new URL('./schema.sql', import.meta.url)), bundled = fileURLToPath(new URL('../schema.sql', import.meta.url))
+        this.db.exec(readFileSync(existsSync(source) ? source : bundled, 'utf8'))
+      }
+      this.db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;')
+    } catch (error) { this.db.close(); throw error }
+    this.db.exec("CREATE TABLE IF NOT EXISTS interactive_courses (id TEXT PRIMARY KEY, admission TEXT NOT NULL, source TEXT NOT NULL, lesson TEXT NOT NULL, job TEXT, result TEXT, capture_key TEXT UNIQUE, capture TEXT) STRICT")
+    if (!this.db.prepare('PRAGMA table_info(interactive_courses)').all().some(row => row.name === 'images')) this.db.exec("ALTER TABLE interactive_courses ADD COLUMN images TEXT NOT NULL DEFAULT '[]'")
+    this.documents = new StudentDocuments(this.db, workspace)
+  }
+  /** Remove only the superseded learning data on first use by the new Host. */
+  cutover(): void {
+    if (this.db.prepare("SELECT 1 FROM storage_metadata WHERE key='interactive-course-cutover'").get()) return
+    this.transaction(() => {
+      if (this.db.prepare("SELECT 1 FROM storage_metadata WHERE key='interactive-course-cutover'").get()) return
+      // Temporarily release the legacy evidence retention guards within the same transaction.
+      const guards = ['receipts_retained', 'records_retained', 'responses_retained', 'assessments_retained', 'source_chapters_retained', 'question_delete_unsealed', 'quote_delete_unsealed']
+      const definitions = guards.map(name => String(this.db.prepare("SELECT sql FROM sqlite_schema WHERE type='trigger' AND name=?").get(name)?.sql ?? ''))
+      if (definitions.some(sql => !sql)) throw new Error('Unknown Student retention schema.')
+      for (const name of guards) this.db.exec('DROP TRIGGER ' + name)
+      for (const table of ['assessments', 'responses', 'source_records', 'source_sessions', 'study_attempts', 'question_sources', 'course_questions', 'course_chapters', 'courses', 'review_receipts']) this.db.exec('DELETE FROM ' + table)
+      this.db.exec("DELETE FROM record_revisions WHERE path NOT LIKE '.study/textbooks/%' AND path <> '.study/settings.json'; DELETE FROM storage_metadata WHERE key LIKE '.study/activity-context/%'")
+      for (const sql of definitions) this.db.exec(sql)
+      this.verifyIntegrity()
+      rmSync(join(dirname(this.path), 'backups'), { recursive: true, force: true })
+      const study = join(this.workspace, '.study')
+      if (lstatSync(study, { throwIfNoEntry: false })?.isDirectory()) {
+        const retired = new Set(['backups', 'blocks', 'plans', 'worksheets', 'archives', 'requests', 'course-sources', 'activity-context', 'cleanup', 'state.json', 'v1-original.json', 'collections.json', 'openmaic-lessons.json', 'openmaic-cookies.txt', 'openmaic-headers.txt', 'openmaic-generate-resp.json', 'openmaic-poll.json'])
+        for (const name of readdirSync(study)) {
+          if (retired.has(name) || /^state\.json\.bak-\d+$/u.test(name)) rmSync(join(study, name), { recursive: true, force: true })
+        }
+      }
+      this.db.prepare("INSERT INTO storage_metadata VALUES ('interactive-course-cutover','1')").run()
+    })
+  }
+  /** Save the selected material with its course before contacting the provider. */
+  admitInteractive(id: string, admission: unknown, source: string, lesson: unknown, images: { filename: string; data: string }[] = []): void {
+    this.db.prepare('INSERT INTO interactive_courses(id,admission,source,lesson,images) VALUES(?,?,?,?,?)').run(id, json(admission), source, json(lesson), json(images))
+  }
+  /** The current profile is optional. Unprofiled courses use a workspace-specific identity. */
+  courseOwner() {
+    const row = this.db.prepare('SELECT learner_id,active_term_id FROM workspace_settings WHERE singleton=1').get()
+    return { learnerId: row ? String(row.learner_id) : recordHash(this.workspace).slice(0, 40), termId: row ? String(row.active_term_id) : 'default' }
+  }
+  interactive(id: string) { return this.db.prepare('SELECT * FROM interactive_courses WHERE id=?').get(id) }
+  interactiveCards() { const owner = this.courseOwner(); return this.db.prepare("SELECT admission,lesson FROM interactive_courses WHERE json_extract(admission,'$.learnerId')=? AND json_extract(admission,'$.termId')=? ORDER BY rowid DESC LIMIT 80").all(owner.learnerId, owner.termId) }
+  saveInteractive(id: string, column: 'lesson' | 'result', value: unknown) {
+    if (!this.db.prepare(`UPDATE interactive_courses SET ${column}=? WHERE id=?`).run(json(value), id).changes) throw new Error('Course not found.')
+  }
+  close(): void { this.db.close() }
+  verifyIntegrity(): void {
+    if (this.db.prepare('PRAGMA integrity_check').get()?.integrity_check !== 'ok' || this.db.prepare('PRAGMA foreign_key_check').all().length) throw new Error('Student database integrity check failed.')
+  }
+  get initialized(): boolean { return true }
+  /** Read or save bounded provider job metadata for the admitted course. */
+  job(id: string, payload?: unknown): unknown {
+    const course = this.interactive(id)
+    if (course) {
+      if (payload !== undefined) this.db.prepare('UPDATE interactive_courses SET job=? WHERE id=?').run(json(payload), id)
+      return payload ?? (course.job ? JSON.parse(String(course.job)) : undefined)
+    }
+    throw new Error('Unknown course generation job.')
+  }
+  /** Claim the original question capture once for its course. */
+  questionCapture(key: string, payload?: unknown): unknown {
+    if (payload !== undefined) {
+      const owner = z.object({ binding: z.object({ blockId: z.string() }) }).parse(payload)
+      if (this.interactive(owner.binding.blockId)) {
+        this.db.prepare('UPDATE interactive_courses SET capture_key=?,capture=COALESCE(capture,?) WHERE id=? AND (capture_key IS NULL OR capture_key=?)').run(key, json(payload), owner.binding.blockId, key)
+        return this.questionCapture(key)
+      }
+      throw new Error('Unknown or conflicting classroom capture.')
+    }
+    const current = this.db.prepare('SELECT capture FROM interactive_courses WHERE capture_key=?').get(key)
+    if (current) return JSON.parse(String(current.capture))
+    return undefined
+  }
+  read(path: string): Row | undefined {
+    const value = this.documents.read(path)
+    if (value === undefined) return undefined
+    return { path, body: json(value), revision: Number(this.db.prepare('SELECT revision FROM record_revisions WHERE path=?').get(path)?.revision ?? 1) }
+  }
+  rows(prefix = '.study/'): Row[] {
+    return this.db.prepare('SELECT path FROM record_revisions WHERE substr(path,1,?)=? ORDER BY path').all(prefix.length, prefix).flatMap(row => { const value = this.read(String(row.path)); return value ? [value] : [] })
+  }
+  private transaction<T>(operation: () => T): T {
+    this.db.exec('BEGIN IMMEDIATE')
+    try { const result = operation(); this.db.exec('COMMIT'); return result } catch (error) { this.db.exec('ROLLBACK'); throw error }
+  }
+  commit(changes: readonly RecordChange[], snapshot?: readonly { path: string; revision: number }[]): void {
+    this.transaction(() => {
+      if (snapshot && json(this.rows().map(({ path, revision }) => ({ path, revision }))) !== json(snapshot)) throw new Error('Student records changed during validation. Retry the original operation.')
+      const paths = new Set<string>()
+      for (const change of changes) {
+        if (!formalRecordPath(change.path) || change.path.split('/').some(part => part === '..' || part === '.')) throw new Error('Invalid Student record path.')
+        if (Buffer.byteLength(change.body) > 8_388_608 || paths.has(change.path)) throw new Error('Duplicate or oversized Student record.')
+        paths.add(change.path)
+        const current = this.db.prepare('SELECT revision FROM record_revisions WHERE path=?').get(change.path)
+        if ((current ? String(current.revision) : null) !== change.expected) throw new Error('Student records changed. Read the current entity before continuing.')
+      }
+      for (const change of changes) {
+        this.documents.write(change.path, JSON.parse(change.body))
+        this.db.prepare('INSERT INTO record_revisions VALUES(?,1) ON CONFLICT(path) DO UPDATE SET revision=revision+1').run(change.path)
+      }
+    })
+  }
+  chapterCourses(bookId: string): { id: string; chapterId: string; title: string; state: string }[] {
+    return this.interactiveCards().flatMap(row => {
+      const { id, title, selection } = JSON.parse(String(row.admission))
+      return selection.bookId === bookId && selection.target.lessonId
+        ? [{ id, title, chapterId: selection.target.lessonId, state: JSON.parse(String(row.lesson)).status }]
+        : []
+    })
+  }
+  files(source: StudyFiles): StudyFiles {
+    const { remove: _remove, ...uncached } = source
+    return {
+      ...uncached,
+      stat: async (path, signal) => {
+        signal.throwIfAborted()
+        if (legacyRecordPath.test(path)) return undefined
+        if (!formalRecordPath(path) && !path.startsWith('.study/course-sources/')) return source.stat(path, signal)
+        const row = this.read(path)
+        return row ? { type: 'file', size: Buffer.byteLength(row.body), targetKey: `${this.path}:${path}` as FsTargetKey, version: String(row.revision) as FsVersion } : undefined
+      },
+      list: async (path, signal) => {
+        signal.throwIfAborted()
+        if (legacyRecordPath.test(path)) return []
+        const entries = new Map<string, 'file' | 'directory'>()
+        if (!formalRecordPath(`${path}/`)) for (const entry of await source.list(path, signal)) {
+          if (!legacyRecordPath.test(`${path}/${entry.name}`)) entries.set(entry.name, entry.type === 'directory' ? 'directory' : 'file')
+        }
+        for (const row of this.rows(`${path}/`)) { const tail = row.path.slice(path.length + 1); entries.set(tail.split('/')[0]!, tail.includes('/') ? 'directory' : 'file') }
+        return [...entries].map(([name, type]) => ({ name, type }))
+      },
+      read: async (path, signal, limit) => {
+        signal.throwIfAborted()
+        if (legacyRecordPath.test(path)) throw new Error('Legacy Student learning records have been retired.')
+        if (!formalRecordPath(path) && !path.startsWith('.study/course-sources/')) return source.read(path, signal, limit)
+        const row = this.read(path)
+        if (!row || Buffer.byteLength(row.body) > limit) throw new Error('Missing or oversized Student record.')
+        return Buffer.from(row.body)
+      },
+      write: async (path, body, intent, signal) => {
+        signal.throwIfAborted()
+        if (legacyRecordPath.test(path)) throw new Error('Use Student Host operations to save records.')
+        if (!formalRecordPath(path)) { if (!source.write) throw new Error('Workspace writes are unavailable.'); return source.write(path, body, intent, signal) }
+        this.commit([{ path, body, expected: 'version' in intent ? String(intent.version) : null }])
+        return String(this.read(path)!.revision) as FsVersion
+      },
+    }
+  }
+}
+/** Content fingerprints and stable workspace keys share SHA-256. */
+export function recordHash(body: string): string { return createHash('sha256').update(body).digest('hex') }
+/** Only entity metadata enters SQLite; textbook bytes remain workspace files. */
+export function formalRecordPath(path: string): boolean {
+  return /^\.study\/(?:settings\.json|openmaic-lessons\.json|(?:blocks|requests|activity-context)\/.*|textbooks\/[^/]+\/(?:(?:book|knowledge|processing)\.json|pages\/[^/]+\/page\.json|(?:processing|reviews)\/[a-zA-Z0-9_./-]+\.json))$/u.test(path)
+}

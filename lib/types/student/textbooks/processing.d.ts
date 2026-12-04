@@ -1,0 +1,80 @@
+import type { TextbookStore } from './store.ts';
+import { type TextbookProcessing } from './schema.ts';
+import { type PageCandidate, type CandidateInput } from './generator.ts';
+import { type ReviewRequest } from './reviewer.ts';
+/** Exact source identity includes ordering, exclusions, pending candidates and human revisions. */
+export declare function textbookSnapshot(store: TextbookStore, bookId: string): Promise<{
+    book: {
+        format: 1;
+        id: string;
+        title: string;
+        subject: "other" | "chinese" | "math" | "english";
+        expectedPages: number | null;
+        revision: number;
+        confirmedAt?: number | undefined;
+    };
+    pages: {
+        format: 1;
+        id: string;
+        bookId: string;
+        position: number;
+        printedPage: string;
+        sha256: string;
+        mediaType: "image/jpeg" | "image/png" | "image/webp";
+        width: number;
+        height: number;
+        original: string;
+        revision: number;
+        status: "received" | "queued" | "parsing" | "review" | "confirmed" | "failed";
+        updatedAt: number;
+        excluded?: boolean | undefined;
+        duplicateOf?: string | undefined;
+        content?: {
+            path: string;
+            assets: {
+                path: string;
+                left: number;
+                top: number;
+                width: number;
+                height: number;
+            }[];
+            issues: string[];
+            source: "agent" | "manual";
+        } | undefined;
+        candidate?: {
+            path: string;
+            assets: {
+                path: string;
+                left: number;
+                top: number;
+                width: number;
+                height: number;
+            }[];
+            issues: string[];
+            source: "agent" | "manual";
+        } | undefined;
+        job?: {
+            id: string;
+            model: {
+                provider: string;
+                model: string;
+            };
+        } | undefined;
+        error?: string | undefined;
+    }[];
+    texts: string[];
+    sourceKey: string;
+}>;
+export interface ProcessingDependencies {
+    review(request: ReviewRequest): Promise<{
+        id: string;
+        scores: Record<string, number>;
+    }>;
+    generate(input: CandidateInput): Promise<PageCandidate>;
+    /** Serialize commits with upload/edit commands; model calls stay outside this boundary. */
+    commit<T>(action: () => Promise<T>): Promise<T>;
+    signal: AbortSignal;
+}
+/** Resume checkpoints; uncertain requests, changed sources and failed reviews never publish. */
+export declare function processTextbook(store: TextbookStore, original: TextbookProcessing, deps: ProcessingDependencies): Promise<void>;
+//# sourceMappingURL=processing.d.ts.map

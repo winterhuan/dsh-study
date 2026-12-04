@@ -1,0 +1,136 @@
+import { Context } from '@deepseek-ai/cordis'
+import type { Agent } from '@deepseek-ai/dsh-agent'
+import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import SessionQuery from '@deepseek-ai/dsh-session-query'
+import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
+import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
+import RemoteAccessService from '@deepseek-ai/dsh-api-remote-access'
+import TypertGatewayService from '@deepseek-ai/dsh-api-gateway'
+import { Peer } from '@deepseek-ai/dsh-client-connection'
+import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { expect, it, onTestFinished, vi } from 'vitest'
+import StudentRemote from '../../src/student/remote-service.ts'
+import { NOW, setup } from './fixtures.ts'
+
+async function fixture(maxWireBytes = 1_048_576, child = false, refreshIntervalMs = 3000) {
+  const cwd = await mkdtemp(join(tmpdir(), 'student-transport-'))
+  onTestFinished(() => rm(cwd, { recursive: true, force: true }))
+  const ctx = new Context()
+  onTestFinished(() => ctx.fiber.dispose())
+  await ctx.plugin(LocalFileSystem, { cwd })
+  await ctx.plugin(SessionStore)
+  await ctx.plugin(SessionQuery)
+  await ctx.plugin(TypertRegistry)
+  await ctx.plugin(RemoteAccessService)
+  await ctx.plugin(TypertGatewayService)
+  await mkdir(join(cwd, '.study'))
+  await writeFile(join(cwd, '.study/settings.json'), JSON.stringify({ format: 2, kind: 'term-settings', termId: 'term-1', revision: 1, updatedAt: NOW, profile: setup.profile, materials: [], courses: [] }))
+  const id = SessionId('student-main')
+  const session = ctx.sessions.create(id, { meta: { cwd, ...(child ? { origin: 'subagent' as const } : {}) } })
+  // This registered lookup is the external native Agent seat; no model is driven by this fixture.
+  const agent = { session, ctx: { root: ctx.root, get: (name: string) => name === 'sandboxPolicy' ? { resolve: () => undefined } : ctx.get(name) } } as Agent
+  const get = vi.fn((wire: SessionId) => wire === id ? agent : undefined)
+  const resolve = vi.fn((wire: SessionId) => wire === id ? agent : undefined)
+  ctx.provide('agents', { get } as Context['agents'])
+  ctx.provide('studentTextbooks', { command: vi.fn(async () => ({ books: [] })) } as Context['studentTextbooks'])
+  ctx.typert.lookups.register('agent', { parameter: 'agent', wire: 'agentId', resource: 'session', hostTypeSymbol: '@deepseek-ai/dsh-agent#Agent', wireTypeSymbol: '@deepseek-ai/dsh-session#SessionId', resolve })
+  await ctx.plugin(StudentRemote, { refreshIntervalMs, maxWireBytes })
+  return { cwd, ctx, id, agent, get, resolve, signal: new AbortController().signal }
+}
+
+it('rejects absent and child Agents without invoking the cold activation lookup', async () => {
+  const { ctx, id, get, resolve, signal } = await fixture(1_048_576, true)
+  for (const target of [SessionId('absent'), id]) await expect(ctx.student.query(target, { kind: 'settings' }, signal)).rejects.toMatchObject({ code: 'student/main-session-required' })
+  expect(get.mock.calls.map(([target]) => target)).toEqual(['absent', id])
+  expect(resolve).not.toHaveBeenCalled()
+})
+
+it('reads a cold main Session knowledge library without resolving or starting an Agent', async () => {
+  const { ctx, id, get, resolve, signal } = await fixture()
+  get.mockReturnValue(undefined)
+  expect(await ctx.student.knowledge(id, { kind: 'catalog' }, signal)).toEqual({ kind: 'catalog', books: [] })
+  expect(get).not.toHaveBeenCalled()
+  expect(resolve).not.toHaveBeenCalled()
+  await expect(ctx.student.knowledge(SessionId('absent'), { kind: 'catalog' }, signal)).rejects.toMatchObject({ code: 'student/main-session-required' })
+  const child = ctx.sessions.create(SessionId('library-child'), { meta: { cwd: '/tmp', origin: 'subagent' } })
+  await expect(ctx.student.knowledge(child.id, { kind: 'catalog' }, signal)).rejects.toMatchObject({ code: 'student/main-session-required' })
+})
+
+it('restores authorized cold textbook sessions while rejecting absent or child sessions before activation', async () => {
+  const { ctx, id, agent, get, resolve, signal } = await fixture()
+  get.mockReturnValue(undefined)
+  resolve.mockImplementation(wire => { if (wire !== id) return undefined; get.mockReturnValue(agent); return agent })
+  expect(await ctx.student.textbooks(id, { action: 'list' }, signal)).toEqual({ books: [] })
+  expect(resolve).toHaveBeenCalledExactlyOnceWith(id)
+  get.mockReturnValue(undefined)
+  const child = ctx.sessions.create(SessionId('textbook-child'), { meta: { cwd: agent.session.header.cwd!, origin: 'subagent' } })
+  for (const target of [child.id, SessionId('missing')]) await expect(ctx.student.textbooks(target, { action: 'list' }, signal)).rejects.toMatchObject({ code: 'student/main-session-required' })
+  expect(resolve).toHaveBeenCalledTimes(1)
+})
+
+it('keeps a cold main Session watch alive until native admission registers its Agent', async () => {
+  const { ctx, id, agent, get, resolve } = await fixture(1_048_576, false, 1)
+  get.mockReturnValue(undefined)
+  const abort = new AbortController()
+  const iterator = ctx.student.watch(id, { kind: 'settings' }, abort.signal)[Symbol.asyncIterator]()
+  onTestFinished(async () => { abort.abort(); await iterator.return?.() })
+  expect((await iterator.next()).value).toMatchObject({ kind: 'failure', reason: 'main-session-required' })
+  expect(resolve).not.toHaveBeenCalled()
+  get.mockReturnValue(agent)
+  expect((await iterator.next()).value).toMatchObject({ kind: 'snapshot', value: { status: 'valid', data: { profile: setup.profile } } })
+  abort.abort()
+  expect(await iterator.next()).toEqual({ done: true, value: undefined })
+})
+
+it('independently reads valid files through the real Remote invocation context', async () => {
+  const { ctx, id } = await fixture()
+  const peer = new Peer(ctx.root, { principal: { kind: 'owner' } })
+  await expect(ctx.typertGateway.invoke({ peer, namespace: 'student', method: 'query', args: { sessionId: id, request: { kind: 'settings' } } })).resolves.toMatchObject({ status: 'valid', data: { profile: setup.profile } })
+})
+
+it('invokes textbook commands through the authorized Remote service context', async () => {
+  const { ctx, id, agent } = await fixture()
+  const peer = new Peer(ctx.root, { principal: { kind: 'owner' } })
+  await expect(ctx.typertGateway.invoke({ peer, namespace: 'student', method: 'textbooks', args: { sessionId: id, request: { action: 'list' } } })).resolves.toEqual({ books: [] })
+  expect(ctx.studentTextbooks.command).toHaveBeenCalledWith(agent, { action: 'list' })
+})
+
+it('reads validated settings through the registered main Session identity with explicit file versions', async () => {
+  const { ctx, id, signal } = await fixture()
+  const result = await ctx.student.query(id, { kind: 'settings' }, signal)
+  expect(result).toMatchObject({ status: 'valid', data: { termId: 'term-1', profile: setup.profile } })
+  expect(result.versions).toEqual([expect.objectContaining({ path: '.study/settings.json', targetKey: expect.any(String), version: expect.any(String) })])
+  expect(JSON.stringify(result)).not.toContain('"bytes"')
+  await expect(ctx.student.query(SessionId('unregistered'), { kind: 'settings' }, signal)).rejects.toMatchObject({ code: 'student/main-session-required' })
+})
+it('follows changed file versions, exposes invalid current reads and settles cancellation', async () => {
+  const { ctx, id, cwd } = await fixture()
+  const abort = new AbortController()
+  const iterator = ctx.student.watch(id, { kind: 'settings' }, abort.signal)[Symbol.asyncIterator]()
+  onTestFinished(async () => { abort.abort(); await iterator.return?.() })
+  const first = await iterator.next()
+  expect(first.value).toMatchObject({ kind: 'snapshot', value: { status: 'valid' } })
+  await writeFile(join(cwd, '.study/settings.json'), '{invalid')
+  expect((await iterator.next()).value).toMatchObject({ kind: 'snapshot', value: { status: 'invalid', data: null } })
+  abort.abort()
+  expect(await iterator.next()).toEqual({ done: true, value: undefined })
+})
+
+
+it('does not register manual grading, completion or submission sync endpoints', async () => {
+  const { ctx, id } = await fixture()
+  const peer = new Peer(ctx.root, { principal: { kind: 'owner' } })
+  for (const method of ['saveManual', 'manualContext', 'inspectSubmission', 'syncFeedback']) {
+    await expect(ctx.typertGateway.invoke({ peer, namespace: 'student', method, args: { sessionId: id } })).rejects.toThrow()
+  }
+  await expect(ctx.student.submitIntent(id, { requestId: 'retired', intent: { version: 2, nativeSessionId: id, operation: { action: 'answer', response: 'A' }, request: 'Save my answer' } }, new AbortController().signal)).rejects.toThrow()
+  await expect(ctx.typertGateway.invoke({ peer, namespace: 'student', method: 'query', args: { sessionId: id, request: { kind: 'daily-plan' } } })).rejects.toThrow()
+})
+it('reads settings and courses without creating learning backups', async () => {
+  const { ctx, id, cwd, signal } = await fixture()
+  await ctx.student.query(id, { kind: 'settings' }, signal)
+  await ctx.student.query(id, { kind: 'learning-content' }, signal)
+  await expect(readFile(join(cwd, '.study/backups'))).rejects.toMatchObject({ code: 'ENOENT' })
+})

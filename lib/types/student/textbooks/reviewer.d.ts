@@ -1,0 +1,67 @@
+import type { TextbookStore } from './store.ts';
+export declare const REVIEW_MODEL = "jev-1.14.0";
+export declare const REVIEW_THRESHOLD = 0.7;
+export declare const REVIEW_RESERVE: number;
+export declare const digest: (value: string | Uint8Array) => string;
+export type ReviewRequest = {
+    model: typeof REVIEW_MODEL;
+    state: unknown;
+    questions: Record<string, {
+        type: 'noul';
+        instructions: unknown;
+        criteria: {
+            true: string;
+            false: string;
+        };
+    }>;
+    assets?: Record<string, {
+        type: 'image';
+        format: 'jpg';
+        data_base64: string;
+    }>;
+};
+export declare const question: (instructions: unknown) => {
+    type: "noul";
+    instructions: unknown;
+    criteria: {
+        true: string;
+        false: string;
+    };
+};
+export declare class ProcessingError extends Error {
+    readonly state: 'budget' | 'uncertain' | 'needs-correction' | 'stale' | 'failed';
+    constructor(state: 'budget' | 'uncertain' | 'needs-correction' | 'stale' | 'failed', message: string);
+}
+/** Every required answer must be well formed; omission can never pass a review. */
+export declare function reviewScores(request: ReviewRequest, input: unknown): {
+    response: {
+        model: "jev-1.14.0";
+        usage: {
+            input_tokens: number;
+        };
+        answers: Record<string, {
+            type: "noul";
+            noul: number;
+        }>;
+    };
+    values: {
+        [k: string]: number;
+    };
+};
+/** Reserve before dispatch. Pending or malformed responses require a new explicit retry job. */
+export declare function createTextbookReviewer(store: TextbookStore, options: {
+    budget: number;
+    job: string;
+    retryUncertain: boolean;
+    signal: AbortSignal;
+    apiKey: string;
+    fetch?: typeof fetch;
+}): (request: ReviewRequest) => Promise<{
+    id: string;
+    scores: {
+        [k: string]: number;
+    };
+}>;
+/** Upright baseline JPEG within the review API's image bounds, including narrow crops. */
+export declare function reviewImage(bytes: Buffer): Promise<Buffer<ArrayBuffer>>;
+//# sourceMappingURL=reviewer.d.ts.map

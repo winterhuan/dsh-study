@@ -1,0 +1,62 @@
+import type { StudyFiles } from '../files/read.ts';
+/** Observed versions prevent stale operations from replacing newer entities. */
+export interface RecordChange {
+    path: string;
+    body: string;
+    expected: string | null;
+}
+interface Row {
+    path: string;
+    body: string;
+    revision: number;
+}
+/** Fresh v2 database; prior versions are rejected without changing their records. */
+export declare class StudentRecordStore {
+    readonly path: string;
+    readonly workspace: string;
+    private readonly db;
+    private readonly documents;
+    constructor(path: string, workspace?: string);
+    /** Remove only the superseded learning data on first use by the new Host. */
+    cutover(): void;
+    /** Save the selected material with its course before contacting the provider. */
+    admitInteractive(id: string, admission: unknown, source: string, lesson: unknown, images?: {
+        filename: string;
+        data: string;
+    }[]): void;
+    /** The current profile is optional. Unprofiled courses use a workspace-specific identity. */
+    courseOwner(): {
+        learnerId: string;
+        termId: string;
+    };
+    interactive(id: string): Record<string, import("node:sqlite").SQLOutputValue> | undefined;
+    interactiveCards(): Record<string, import("node:sqlite").SQLOutputValue>[];
+    saveInteractive(id: string, column: 'lesson' | 'result', value: unknown): void;
+    close(): void;
+    verifyIntegrity(): void;
+    get initialized(): boolean;
+    /** Read or save bounded provider job metadata for the admitted course. */
+    job(id: string, payload?: unknown): unknown;
+    /** Claim the original question capture once for its course. */
+    questionCapture(key: string, payload?: unknown): unknown;
+    read(path: string): Row | undefined;
+    rows(prefix?: string): Row[];
+    private transaction;
+    commit(changes: readonly RecordChange[], snapshot?: readonly {
+        path: string;
+        revision: number;
+    }[]): void;
+    chapterCourses(bookId: string): {
+        id: string;
+        chapterId: string;
+        title: string;
+        state: string;
+    }[];
+    files(source: StudyFiles): StudyFiles;
+}
+/** Content fingerprints and stable workspace keys share SHA-256. */
+export declare function recordHash(body: string): string;
+/** Only entity metadata enters SQLite; textbook bytes remain workspace files. */
+export declare function formalRecordPath(path: string): boolean;
+export {};
+//# sourceMappingURL=store.d.ts.map

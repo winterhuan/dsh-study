@@ -1,0 +1,20 @@
+import type { PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots';
+import type { StudentJsonValue, StudentSessionId } from '../types.ts';
+import type { OpenmaicPlaybackResult } from '../openmaic/playback.ts';
+import type { Translate } from './locales.ts';
+type Playback = {
+    openLesson: (sessionId: StudentSessionId, id: string) => Promise<OpenmaicPlaybackResult>;
+    prepareLesson: (sessionId: StudentSessionId, id: string) => Promise<void>;
+    readResult?: (sessionId: StudentSessionId, id: string) => Promise<StudentJsonValue>;
+    openKnowledge: () => void;
+};
+/** Display saved interactive courses through the existing authorized resource stream. */
+export declare function LearningSidebar({ sessionId, visible, running, pending, useResource, ...props }: {
+    t: Translate;
+} & Playback & PropsRuntime<'student.desk'>): import("react/jsx-runtime").JSX.Element;
+/** Browse and manage textbooks in the primary knowledge library. */
+export declare function KnowledgeHome({ t, useSessions, useResource, renderSlot }: {
+    t: Translate;
+} & PropsRuntime<'main'> & PropsRenderSlots<'student.knowledge.textbooks'>): import("react/jsx-runtime").JSX.Element;
+export {};
+//# sourceMappingURL=learning-content.d.ts.map

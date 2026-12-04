@@ -8,12 +8,14 @@
  */
 
 import { useEffect, useRef, type CSSProperties } from 'react'
-import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsRuntime, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 // Type-only: pulls the `conversation.input.dock` SlotMap declaration.
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
+import type { NS, Translate } from '../student/client/locales.ts'
 import { extractStreamingWidget, OPENMAIC_WIDGET_TOOL_NAME } from '../widget-meta.ts'
 
-type StreamingWidgetPreviewProps = PropsRuntime<'conversation.input.dock'>
+type StreamingWidgetPreviewProps = PropsRuntime<'conversation.input.dock'> & PropsLocale<typeof NS>
 
 const wrapStyle: CSSProperties = { margin: '6px auto 2px', maxWidth: 760, width: '100%' }
 
@@ -41,8 +43,8 @@ const codeStyle: CSSProperties = {
  * Dock entry: mounts exactly while the streaming partial carries an
  * `openmaic_widget` tool-call block, and shows the widget HTML as it streams.
  */
-export function StreamingWidgetPreview({ session }: StreamingWidgetPreviewProps) {
-  const blocks = session?.partial?.blocks
+export function StreamingWidgetPreview({ useConversation, t }: StreamingWidgetPreviewProps) {
+  const blocks = useConversation(value => value.views.get('chat')?.legacy.partial?.blocks)
   if (blocks === undefined) return null
   let argsRaw: string | undefined
   for (const block of blocks) {
@@ -52,10 +54,10 @@ export function StreamingWidgetPreview({ session }: StreamingWidgetPreviewProps)
   const html = extractStreamingWidget(argsRaw)
   if (html === undefined || html.trim() === '') return null
 
-  return <Preview html={html} />
+  return <Preview html={html} t={t} />
 }
 
-function Preview({ html }: { html: string }) {
+function Preview({ html, t }: { html: string; t: Translate }) {
   const preRef = useRef<HTMLPreElement | null>(null)
   useEffect(() => {
     const el = preRef.current
@@ -63,7 +65,7 @@ function Preview({ html }: { html: string }) {
   }, [html])
   return (
     <div style={wrapStyle}>
-      <div style={labelStyle}>OpenMAIC · generating widget…</div>
+      <div style={labelStyle}>{t('openmaicGeneratingWidget')}</div>
       <pre ref={preRef} style={codeStyle}>{html}</pre>
     </div>
   )

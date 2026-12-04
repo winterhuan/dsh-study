@@ -1,21 +1,12 @@
-/**
- * dsh-openmaic: OpenMAIC for DeepSeek Harness. Registers two tools and a
- * bundled skill:
- * - `openmaic_generate`: turns a teaching requirement into a playable
- *   classroom link via open.maic.chat's async generation API.
- * - `openmaic_render`: renders an inline HTML teaching fragment as a sandboxed
- *   card in the conversation (the browser half draws it).
- * - `openmaic-render` skill: the fragment-authoring contract.
- * @module dsh-openmaic
- */
+/** OpenMAIC tools and prompts with persistent textbook generation. */
 
 import type { Context as CordisContext } from '@deepseek-ai/cordis'
 import type SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import type SkillService from '@deepseek-ai/dsh-skill'
 import type ToolRegistry from '@deepseek-ai/dsh-tools'
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import z from '@deepseek-ai/schemastery'
 import { generateClassroom } from './client.js'
+import type {} from './student/openmaic/service.ts'
 import { openmaicRenderTool } from './tool.js'
 import { openmaicSkillProvider } from './skill.js'
 import { openmaicWidgetTool } from './widget.js'
@@ -28,27 +19,7 @@ type Context = CordisContext & {
 }
 
 export const name = 'dsh-openmaic'
-export const inject = ['tools', 'systemPrompt', 'skills']
-
-export interface Config {
-  baseUrl?: string
-  accessCode?: string
-  pollIntervalMs?: number
-  maxWaitMs?: number
-}
-
-const DEFAULT_BASE_URL = 'https://open.maic.chat'
-
-export const Config: z<Config> = z.object({
-  baseUrl: z.string().default(DEFAULT_BASE_URL)
-    .description('OpenMAIC API base URL. Point it at http://localhost:3000 to develop against a local OpenMAIC instance.'),
-  accessCode: z.string().role('secret').default('')
-    .description('Invite code for open.maic.chat. Access codes are not enforced online yet, so leave it empty; fill it in once they are enabled.'),
-  pollIntervalMs: z.number().step(1).min(1_000).default(5_000)
-    .description('Polling interval in milliseconds. Classroom generation is slow, so 60000 is friendlier than the default.'),
-  maxWaitMs: z.number().step(1).min(1_000).default(600_000)
-    .description('How long to poll one job before giving up, in milliseconds (default 10 minutes).'),
-})
+export const inject = ['tools', 'systemPrompt', 'skills', 'studentOpenmaic']
 
 const GENERATE_PROMPT_TEXT = `## Generate OpenMAIC classroom (openmaic_generate)
 Use openmaic_generate when the user asks you to create or prepare a lesson, course, or classroom (for example "帮我做一节 XX 课" or "make a lesson about X"). Put the teaching requirement in \`requirement\`. The tool submits an async job to open.maic.chat, waits for it, and returns a playable classroom URL. Only pass the optional flags (language, enableWebSearch, enableImageGeneration, enableVideoGeneration, enableTTS, agentMode) when the user actually asked for them. On success, show the returned Classroom URL to the user as a bare link they can open.`
@@ -67,13 +38,9 @@ const TEXT_OUTPUT = {
   render: (_args: unknown, value: unknown) => [{ type: 'text' as const, text: String(value) }],
 }
 
-export function apply(ctx: Context, config: Config): void {
-  const resolved = {
-    baseUrl: config.baseUrl ?? DEFAULT_BASE_URL,
-    accessCode: config.accessCode ?? '',
-    pollIntervalMs: config.pollIntervalMs ?? 5_000,
-    maxWaitMs: config.maxWaitMs ?? 600_000,
-  }
+/** Register classroom generation and the upstream teaching tools in the study preset. */
+export function apply(ctx: Context): void {
+  const provider = ctx.studentOpenmaic
 
   ctx.effect(() => ctx.tools.register(defineTool({
     name: 'openmaic_generate',
@@ -110,40 +77,16 @@ export function apply(ctx: Context, config: Config): void {
         enum: ['default', 'generate'],
         description: 'Generation mode. default or generate.',
       },
+      blockId: {
+        type: 'string',
+        required: true,
+        description: 'Course id from the textbook selection. Reuse it when retrying or resuming generation.',
+      },
     },
     output: TEXT_OUTPUT,
-    timeoutMs: resolved.maxWaitMs,
+    timeoutMs: provider.maxWaitMs,
     isConcurrencySafe: () => true,
-    execute: async (args) => {
-      const input = args as {
-        requirement?: unknown
-        language?: unknown
-        enableWebSearch?: unknown
-        enableImageGeneration?: unknown
-        enableVideoGeneration?: unknown
-        enableTTS?: unknown
-        agentMode?: unknown
-      }
-      const requirement = typeof input.requirement === 'string' ? input.requirement : ''
-      if (requirement === '') throw new Error('openmaic_generate: requirement is required')
-      const outcome = await generateClassroom({
-        baseUrl: resolved.baseUrl,
-        accessCode: resolved.accessCode,
-        pollIntervalMs: resolved.pollIntervalMs,
-        maxWaitMs: resolved.maxWaitMs,
-        requirement,
-        language: typeof input.language === 'string' ? input.language : undefined,
-        enableWebSearch: typeof input.enableWebSearch === 'boolean' ? input.enableWebSearch : undefined,
-        enableImageGeneration: typeof input.enableImageGeneration === 'boolean' ? input.enableImageGeneration : undefined,
-        enableVideoGeneration: typeof input.enableVideoGeneration === 'boolean' ? input.enableVideoGeneration : undefined,
-        enableTTS: typeof input.enableTTS === 'boolean' ? input.enableTTS : undefined,
-        agentMode: typeof input.agentMode === 'string' ? input.agentMode : undefined,
-      })
-      if (outcome.status === 'succeeded') {
-        return `Classroom ID: ${outcome.classroomId}\nClassroom URL:\n${outcome.url}`
-      }
-      throw new Error(outcome.error)
-    },
+    execute: (args, execution) => generateClassroom(args, execution),
   })), 'dsh-openmaic.generate')
 
   ctx.effect(() => ctx.tools.register(openmaicRenderTool()), 'dsh-openmaic.render')

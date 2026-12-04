@@ -1,0 +1,42 @@
+/** Parent configuration reads expose presence only; values stay in the credential provider. */
+import type { Context } from '@deepseek-ai/cordis';
+import { TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol';
+import { z } from 'zod';
+import type { StudentOpenmaicConfig } from './service.ts';
+declare const fieldSchema: z.ZodEnum<{
+    account: "account";
+    password: "password";
+    accessCode: "accessCode";
+}>;
+/** Credentials editable on Student's plugin page. */
+export type OpenmaicCredentialField = z.infer<typeof fieldSchema>;
+/** Presence and destination, with no secret preview. */
+export type OpenmaicCredentialSettings = Record<OpenmaicCredentialField, {
+    ref: string;
+    configured: boolean;
+    writable: boolean;
+}>;
+declare module '@deepseek-ai/cordis' {
+    interface Context {
+        studentOpenmaicSettings: StudentOpenmaicSettings;
+    }
+}
+/** Profile-level settings share the same provider and references as course generation. */
+export declare class StudentOpenmaicSettings extends TypertRemoteService {
+    static inject: string[];
+    private readonly refs;
+    constructor(ctx: Context, config: StudentOpenmaicConfig);
+    /** Read configured state without returning saved values or masked fragments.
+     * @param signal - Cancels the configuration read when its page closes.
+     * @returns Presence and writability for the active Host references.
+     */
+    describe(signal: AbortSignal): Promise<OpenmaicCredentialSettings>;
+    /** Store one explicit edit under its original configured reference.
+     * @param field - Credential selected on the plugin page.
+     * @param ref - Reference observed when editing; changes require reloading.
+     * @param value - Literal input, including any password whitespace.
+     */
+    set(field: OpenmaicCredentialField, ref: string, value: string): Promise<void>;
+}
+export {};
+//# sourceMappingURL=settings.d.ts.map

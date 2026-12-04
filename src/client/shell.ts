@@ -44,7 +44,7 @@ export const FRAME_CSP = [
 ].join('; ')
 
 /** Wire type of the frame→card height report message. */
-export const HEIGHT_MESSAGE_TYPE = 'dsh-openmaic:height'
+export const HEIGHT_EVENT_TYPE = 'dsh-openmaic:height'
 
 /** Inputs to one frame document assembly. */
 export interface FrameDocOptions {
@@ -104,7 +104,7 @@ function heightReporter(reportToken: string): string {
 (function () {
   var post = function () {
     parent.postMessage({
-      type: ${JSON.stringify(HEIGHT_MESSAGE_TYPE)},
+      type: ${JSON.stringify(HEIGHT_EVENT_TYPE)},
       token: ${token},
       height: document.documentElement.scrollHeight,
     }, '*');
