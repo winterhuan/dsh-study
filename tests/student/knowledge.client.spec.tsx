@@ -115,13 +115,13 @@ it('renders textbook tools directly in management and keeps them out of the shel
     t: (key: keyof typeof en) => en[key],
     useSessions: () => [{ id: sessionId, cwd: '/books' }],
     useResource: () => ({ status: 'live', value: { kind: 'catalog', books } }),
-    renderSlot: vi.fn(() => <button>Create textbook</button>),
+    renderSlot: vi.fn((name: string) => name === 'student.knowledge.tools' ? <button>Create textbook</button> : <div>Mistakes</div>),
     embedded: true,
     workspaceSessionId: sessionId,
     shelf: { disabled: [], toggle: vi.fn(), pair: vi.fn() },
   }
   const { rerender } = render(<KnowledgeLibrary {...props} />)
-  expect(props.renderSlot).not.toHaveBeenCalled()
+  expect(props.renderSlot.mock.calls.some(call => call[0] === 'student.knowledge.tools')).toBe(false)
   rerender(<KnowledgeLibrary {...props} maintenance />)
   expect(props.renderSlot).toHaveBeenCalledWith('student.knowledge.tools', { sessionId })
   expect(screen.getByRole('button', { name: 'Create textbook' }).closest('details')).toBeNull()
@@ -202,4 +202,17 @@ it.each([{ mode: 'course', embedded: true }, { mode: 'course', embedded: false }
   fireEvent.click(within(screen.getByRole('group', { name: 'Unit One' })).getByRole('button', { name: en[mode] }))
   await waitFor(() => expect(generation.create).toHaveBeenCalledTimes(2))
   expect(generation.submit).toHaveBeenLastCalledWith(destination, { mode, target: { unit: 'Unit One' }, bookId: 'book0', indexSha256: 'a'.repeat(64) }, expect.any(String))
+})
+
+it('places the separate mistake shelf after textbooks even when no textbooks exist', () => {
+  const sessionId = SessionId('shelf-order')
+  const props = { t:(key: keyof typeof en) => en[key], useSessions:() => [{ id:sessionId, cwd:'/empty' }],
+    useResource:() => ({ status:'live', value:{ kind:'catalog', books } }),
+    renderSlot:() => <section aria-label="Mistake shelf">Subject notebooks</section>, embedded:true, workspaceSessionId:sessionId }
+  const { rerender } = render(<KnowledgeLibrary {...props} />)
+  const followsTextbooks = () => expect(screen.getByRole('region', { name:en.books }).compareDocumentPosition(screen.getByRole('region', { name:'Mistake shelf' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  followsTextbooks()
+  rerender(<KnowledgeLibrary {...props} useResource={() => ({ status:'live', value:{ kind:'catalog', books:[] } })} />)
+  followsTextbooks()
+  expect(screen.getByText(en.empty)).toBeTruthy()
 })

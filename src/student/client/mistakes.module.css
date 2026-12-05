@@ -1,0 +1,23 @@
+.root { display: grid; gap: 16px; color: var(--dsw-alias-label-primary); padding: 16px; }
+.toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.root input, .root textarea, .root select { font: inherit; color: inherit; background: var(--dsw-alias-bg-layer-2); border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); padding: 8px; max-width: 100%; box-sizing: border-box; }
+.root label { display: grid; gap: 6px; }
+.root input:focus-visible, .root textarea:focus-visible, .root select:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 2px; }
+.list { display: grid; gap: 12px; }
+.row { display: grid; gap: 8px; padding: 16px; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); }
+.compare { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; }
+.compare > :first-child { align-self: start; position: sticky; top: 16px; }
+.image { position: relative; }
+.image img { display: block; width: 100%; height: auto; }
+.region { position: absolute; border: 3px solid var(--dsw-alias-state-business-primary); pointer-events: none; box-sizing: border-box; }
+.notice { color: var(--dsw-alias-label-secondary); }
+.fields { display: grid; gap: 12px; min-width: 0; }
+@media (max-width: 800px) { .compare { grid-template-columns: minmax(0, 1fr); } .compare > :first-child { position: static; } }
+
+.root h2 { font-size: 18px; font-weight: 500; margin: 0; }
+.shelf { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 200px)); gap: 20px; }
+.notebook { display: grid; gap: 16px; min-height: 180px; text-align: left; padding: 20px; color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-layer-2); border: 1px solid var(--dsw-alias-border-l2); border-left: 6px solid var(--dsw-alias-state-business-primary); border-radius: var(--dsw-radius-md); cursor: pointer; font: inherit; }
+.notebook h3 { font-size: 18px; font-weight: 500; margin: 0; }
+.notebook small, .notebook > span { color: var(--dsw-alias-label-secondary); }
+.notebook:hover { background: var(--dsw-alias-bg-layer-3); }
+.notebook:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 2px; }

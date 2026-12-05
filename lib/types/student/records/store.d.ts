@@ -1,4 +1,5 @@
 import type { StudyFiles } from '../files/read.ts';
+import { MistakeStore } from '../mistakes/store.ts';
 /** Observed versions prevent stale operations from replacing newer entities. */
 export interface RecordChange {
     path: string;
@@ -16,6 +17,7 @@ export declare class StudentRecordStore {
     readonly workspace: string;
     private readonly db;
     private readonly documents;
+    readonly mistakes: MistakeStore;
     constructor(path: string, workspace?: string);
     /** Remove only the superseded learning data on first use by the new Host. */
     cutover(): void;

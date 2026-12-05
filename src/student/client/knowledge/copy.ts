@@ -1,6 +1,7 @@
 /** Library chrome; textbook excerpts keep their source language. */
 export const NS = 'studentKnowledge' as const
 export const zh = {
+  mistakes: '错题本',
   existingCourses: '本章已有课程',
   title: '学习知识库', subtitle: '从课本出发，把单元、知识点和来源连在一起',
   teachingRequest: '教学要求（可选）', selectPages: '选择教材页', thisUnit: '以本单元为范围', thisChapter: '基于整课内容', course: '生成互动课程', widget: '生成问题学习',
@@ -30,6 +31,7 @@ export const zh = {
   copy: '复制', copied: '已复制',
 }
 export const en: Record<keyof typeof zh, string> = {
+  mistakes: 'Mistakes',
   existingCourses: 'Courses for this chapter',
   title: 'Learning knowledge base', subtitle: 'Connect textbooks, units, concepts and their sources',
   teachingRequest: 'Teaching instructions (optional)', selectPages: 'Select textbook pages', thisUnit: 'For this unit', thisChapter: 'For the whole lesson', course: 'Generate interactive course', widget: 'Generate widget-based problems',

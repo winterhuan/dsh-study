@@ -1,3 +1,5 @@
+import { MistakePanel, type MistakeActions } from './mistakes-view.tsx'
+import { NS as mistakeNS, zh as mistakeZh, en as mistakeEn } from './mistakes-copy.ts'
 import { registerModeTab } from './mode.ts'
 import { registerOpenmaicSettings } from './openmaic-settings.tsx'
 import type { Context } from '@deepseek-ai/cordis'
@@ -40,6 +42,10 @@ function studentCallbacks(scope: Context) {
       if (result === 'blocked') input.notify('info', scope.locale.bind(NS)('tutorDraftBlocked'))
       input.focus()
     },
+    mistakeActions: (sessionId: StudentSessionId): MistakeActions => ({
+      async command(request) { const result = await scope.remote.student.mistakes(sessionId, request, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value },
+      async pair() { const result = await scope.remote.student.mistakePair(sessionId, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value },
+    }),
     textbookActions: (sessionId: StudentSessionId): TextbookActions => ({
       async command(request) { const result = await scope.remote.student.textbooks(sessionId, request, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value },
       async devices(revoke) { const result = await scope.remote.student.textbookDevices(sessionId, revoke, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value },
@@ -51,6 +57,7 @@ function studentCallbacks(scope: Context) {
 }
 declare module '@deepseek-ai/dsh-client-ui-slots' {
   interface SlotMap {
+    'student.mistakes': { kind: 'single'; scope: 'root'; owner: { sessionId: StudentSessionId; bookId?: string; pageIds?: string[] } }
     'student.desk': { kind: 'single'; scope: 'root'; owner: { sessionId: StudentSessionId; visible: boolean; running: boolean; pending: boolean } }
     'student.knowledge.tools': { kind: 'single'; scope: 'root'; owner: { sessionId: StudentSessionId } }
     'student.knowledge.textbooks': { kind: 'single'; scope: 'root'; props: { subject: ('math' | 'chinese' | 'english') | 'all'; maintenance: boolean; workspaceSessionId?: StudentSessionId } }
@@ -74,6 +81,7 @@ function Sidebar({ sessionId, useTabInfo, useSession, useSessions, renderSlot }:
 export async function apply(context: Context): Promise<void> {
   await mountStudentResource(context)
   registerOpenmaicSettings(context)
+  context.effect(() => context.locale.register(mistakeNS, { zh: mistakeZh, en: mistakeEn }), 'student: mistakes dictionaries')
   context.effect(() => context.locale.register(NS, { zh, en }), 'student: dictionaries')
   context.effect(() => context.locale.register(knowledgeNS, { zh: knowledgeZh, en: knowledgeEn }), 'student: knowledge dictionaries')
   registerTeachingAids(context)
@@ -106,7 +114,8 @@ export async function apply(context: Context): Promise<void> {
       const result = await scope.remote.student.textbookPair(id, new AbortController().signal)
       if (!result.ok) throw new Error(result.error.message)
       return result.value
-    } }), children: { 'student.knowledge.tools': { kind: 'single', scope: 'root' } } }, KnowledgeShelf))
+    } }), children: { 'student.knowledge.tools': { kind: 'single', scope: 'root' }, 'student.mistakes': { kind: 'single', scope: 'root' } } }, KnowledgeShelf))
+    scope.slots.inject('student.mistakes', () => scope.slots.register({ name: 'student.mistakes', locale: mistakeNS, inject: () => ({ mistakeActions: studentCallbacks(scope).mistakeActions }) }, MistakePanel))
     scope.slots.inject('student.desk', () => scope.slots.register({ name: 'student.desk', locale: NS, inject: () => ({ openLesson, openKnowledge, draftTutoring, readResult: async (sessionId: StudentSessionId, id: string) => { const result = await scope.remote.student.course(sessionId, { action: 'results', id }, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value }, prepareLesson: async (sessionId: StudentSessionId, id: string, retry?: boolean) => { const result = await scope.remote.student.course(sessionId, { action: retry ? 'retry' : 'continue', id }, new AbortController().signal); if (!result.ok) throw new Error(result.error.message) } }) }, LearningSidebar))
     scope.slots.inject('sidebar.panellist', () => scope.slots.register({ name: 'sidebar.panellist', id: knowledgePanel, order: 24, label: () => t('menuLibrary'), locale: knowledgeNS }, KnowledgeIcon))
     scope.slots.inject('student.knowledge.tools', () => scope.slots.register({ name: 'student.knowledge.tools', locale: NS, inject: () => studentCallbacks(scope) }, KnowledgeTools))

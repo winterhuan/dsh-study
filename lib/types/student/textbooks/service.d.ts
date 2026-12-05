@@ -109,7 +109,7 @@ export declare class StudentTextbooks extends Service {
         mediaType: "image/jpeg" | "image/png" | "image/webp";
     }>;
     /** Issue a short-lived pairing grant from an authorized desktop Session. */
-    pair(agent: Agent): TextbookPairing;
+    pair(agent: Agent, mistakes?: boolean): TextbookPairing;
     /** List or revoke devices belonging to the authorized workspace. */
     devices(agent: Agent, revoke?: string): Promise<TextbookDevice[]>;
     private wake;

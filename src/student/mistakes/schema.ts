@@ -1,0 +1,39 @@
+/** Current paper mistakes and temporary intake data, without revision archives. */
+import { z } from 'zod'
+import { textbookId, TextbookError } from '../textbooks/schema.ts'
+const text = z.string().max(8000)
+export const regionSchema = z.object({ pageId: textbookId, x: z.number().min(0).max(1), y: z.number().min(0).max(1), width: z.number().positive().max(1), height: z.number().positive().max(1) }).strict().refine(r => r.x + r.width <= 1.001 && r.y + r.height <= 1.001, 'Region outside image')
+export const mistakeLinkSchema = z.object({ bookId: textbookId, pageId: textbookId, lessonId: textbookId.optional(), conceptId: textbookId.optional(), indexSha256: z.string().regex(/^[a-f0-9]{64}$/u).optional(), contentSha256: z.string().regex(/^[a-f0-9]{64}$/u), label: z.string().max(300) }).strict()
+export const mistakeSchema = z.object({ id: textbookId, batchId: textbookId, number: z.string().max(40), stem: text, answer: text, reference: text, note: text, judgment: z.enum(['unknown', 'wrong', 'partial']), grading: z.enum(['teacher', 'parent', 'self']), confirmed: z.boolean(), regions: z.array(regionSchema).min(1).max(20), links: z.array(mistakeLinkSchema).max(20) }).strict().superRefine((q, ctx) => {
+  if (q.confirmed && (!q.stem.trim() || q.judgment === 'unknown')) ctx.addIssue({ code: 'custom', message: '请核对题干并确认错题或半对' })
+})
+/** Latest question content; only human-confirmed entries enter the notebook. */
+export type Mistake = z.infer<typeof mistakeSchema>
+/** Confirmed textbook destination and source digests used to detect changes. */
+export type MistakeLink = z.infer<typeof mistakeLinkSchema>
+export const sourcePageSchema = z.object({ id: textbookId, sha256: z.string().regex(/^[a-f0-9]{64}$/u), mediaType: z.enum(['image/jpeg', 'image/png', 'image/webp']), width: z.number().int().positive(), height: z.number().int().positive(), state: z.enum(['received', 'running', 'ready', 'failed']), error: z.string(), requestId: z.string() }).strict()
+export const captureSchema = z.object({ id: textbookId, title: z.string().min(1).max(200), subject: z.enum(['math', 'chinese', 'english', 'other']), date: z.string().max(40), closed: z.boolean(), pages: z.array(sourcePageSchema).max(40) }).strict()
+/** Intake metadata retaining only sources referenced after the intake closes. */
+export type Capture = z.infer<typeof captureSchema>
+/** Retained original image and current recognition status. */
+export type SourcePage = z.infer<typeof sourcePageSchema>
+/** Current synchronized value; null records a deletion without retaining content. */
+export interface MistakeRow { key: string; revision: number; operationId: string; value: Capture | Mistake | null }
+const write = { operationId: textbookId, revision: z.number().int().nonnegative() }
+export const mistakeCommandSchema = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('links'), after: z.number().int().nonnegative().default(0) }).strict(),
+  z.object({ action: z.literal('changes'), after: z.number().int().nonnegative() }).strict(),
+  z.object({ action: z.literal('create'), ...write, id: textbookId, title: z.string().trim().min(1).max(200), subject: z.enum(['math', 'chinese', 'english', 'other']), date: z.string().max(40) }).strict(),
+  z.object({ action: z.literal('save'), ...write, question: mistakeSchema }).strict(),
+  z.object({ action: z.literal('delete'), ...write, id: textbookId }).strict(),
+  z.object({ action: z.literal('finish'), ...write, id: textbookId }).strict(),
+  z.object({ action: z.literal('recognize'), ...write, id: textbookId, pageId: textbookId }).strict(),
+])
+/** Validated read or mutation; writes carry revision and retry identities. */
+export type MistakeCommand = z.infer<typeof mistakeCommandSchema>
+/** Workspace-scoped current values and pagination cursors, never revision history. */
+export interface MistakeReply { workspaceId: string; rows: MistakeRow[]; cursor: number; more: boolean; saved?: MistakeRow; links?: MistakeLink[]; linksCursor?: number; linksMore?: boolean }
+/** Reject unknown entity identities with the same transport error contract as textbooks. */
+export function missing(): never { throw new TextbookError('missing', '资料已移除，请同步后重试') }
+
+export const mistakeLinkKey = (link: MistakeLink) => JSON.stringify([link.bookId, link.pageId, link.lessonId ?? null, link.conceptId ?? null, link.indexSha256 ?? null, link.contentSha256, link.label])

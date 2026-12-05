@@ -8,6 +8,7 @@ import { z } from 'zod'
 import type { FsVersion, FsTargetKey } from '@deepseek-ai/dsh-fs'
 import type { StudyFiles } from '../files/read.ts'
 import { StudentDocuments } from './documents.ts'
+import { MistakeStore } from '../mistakes/store.ts'
 
 /** Observed versions prevent stale operations from replacing newer entities. */
 export interface RecordChange { path: string; body: string; expected: string | null }
@@ -18,6 +19,7 @@ const legacyRecordPath = /^\.study\/(?:state\.json$|collections\.json$|(?:worksh
 export class StudentRecordStore {
   private readonly db: DatabaseSync
   private readonly documents: StudentDocuments
+  readonly mistakes: MistakeStore
   constructor(readonly path: string, readonly workspace = dirname(path)) {
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
     if (existsSync(path) && lstatSync(path).isSymbolicLink()) throw new Error('Student database must not be a symbolic link.')
@@ -35,6 +37,7 @@ export class StudentRecordStore {
     this.db.exec("CREATE TABLE IF NOT EXISTS interactive_courses (id TEXT PRIMARY KEY, admission TEXT NOT NULL, source TEXT NOT NULL, lesson TEXT NOT NULL, job TEXT, result TEXT, capture_key TEXT UNIQUE, capture TEXT) STRICT")
     if (!this.db.prepare('PRAGMA table_info(interactive_courses)').all().some(row => row.name === 'images')) this.db.exec("ALTER TABLE interactive_courses ADD COLUMN images TEXT NOT NULL DEFAULT '[]'")
     this.documents = new StudentDocuments(this.db, workspace)
+    this.mistakes = new MistakeStore(this.db, workspace)
   }
   /** Remove only the superseded learning data on first use by the new Host. */
   cutover(): void {

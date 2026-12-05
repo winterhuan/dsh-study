@@ -1,0 +1,35 @@
+import { Service, type Context } from '@deepseek-ai/cordis';
+import type { Agent } from '@deepseek-ai/dsh-agent';
+import { type MistakeCommand, type MistakeLink, type MistakeReply } from './schema.ts';
+declare module '@deepseek-ai/cordis' {
+    interface Context {
+        studentMistakes: StudentMistakes;
+    }
+}
+export declare class StudentMistakes extends Service {
+    static inject: string[];
+    private readonly jobs;
+    private readonly shutdown;
+    constructor(ctx: Context);
+    private store;
+    private reply;
+    /** Reviewed catalogue entries are suggestions; only a human save attaches them. */
+    links(agent: Agent): Promise<MistakeLink[]>;
+    command(agent: Agent, input: MistakeCommand): Promise<MistakeReply>;
+    private parse;
+    upload(agent: Agent, batchId: string, pageId: string, bytes: Buffer): Promise<{
+        saved: import("./schema.ts").MistakeRow;
+        workspaceId: string;
+        rows: import("./schema.ts").MistakeRow[];
+        cursor: number;
+        more: boolean;
+        links?: MistakeLink[];
+        linksCursor?: number;
+        linksMore?: boolean;
+    }>;
+    image(agent: Agent, batchId: string, pageId: string): {
+        bytes: Buffer<ArrayBufferLike>;
+        mediaType: "image/jpeg" | "image/png" | "image/webp";
+    };
+}
+//# sourceMappingURL=service.d.ts.map

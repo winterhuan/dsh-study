@@ -1,5 +1,7 @@
 /** Deterministic native Harness + HTTPS acceptance fixture, loaded only by the isolated test. */
 import assert from 'node:assert/strict'
+import { seedMistakeWeb } from './mistake-web-seed.mjs'
+import { verifyMistakes } from './mistake-native-check.mjs'
 import { createRequire } from 'node:module'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
@@ -11,7 +13,7 @@ import { pathToFileURL } from 'node:url'
 const runtime = createRequire(process.env.STUDENT_TEST_DSH_BIN)
 const { LlmAdapter } = await import(pathToFileURL(runtime.resolve('@deepseek-ai/dsh-llm')))
 const { defineTool } = await import(pathToFileURL(runtime.resolve('@deepseek-ai/dsh-tools')))
-export const inject = ['llm', 'tools', 'studentTextbooks']
+export const inject = ['llm', 'tools', 'studentTextbooks', 'studentMistakes', 'agents']
 
 export function apply(ctx, config) {
   if (config.review) ctx.effect(() => {
@@ -29,6 +31,13 @@ export function apply(ctx, config) {
   class Fixture extends LlmAdapter {
     async listModels(provider) { return [{ provider, id: 'textbook-fixture', name: 'Textbook fixture', inputModalities: ['text', 'image'], contextWindow: 128000, maxTokens: 8000 }] }
     async *stream(options) {
+      if (options.system?.startsWith('Read this photographed exercise')) {
+        const output = JSON.stringify({ questions: [{ number: '12', stem: '27 + 8 = ?', answer: '34', judgment: 'wrong', region: { x: 0.1, y: 0.1, width: 0.8, height: 0.6 } }] })
+        assert.equal(options.tools, undefined)
+        yield { type: 'text-delta', index: 0, text: output }
+        yield { type: 'finish', reason: { kind: 'stop' } }
+        return
+      }
       const names = (options.tools ?? []).map(tool => tool.name)
       const parser = names.includes('textbook_submit')
       const generator = names.includes('textbook_knowledge_submit')
@@ -39,6 +48,7 @@ export function apply(ctx, config) {
         assert.deepEqual(names, ['textbook_submit'], 'Parsing must not receive shell, general file or admin tools')
         if (failParse) throw new Error('Deterministic provider offline')
       }
+      if (config.ui && !parser && !generator && options.sessionId) { const agent = ctx.agents.get(options.sessionId); if (agent && !agent.session.header.parentSession) await seedMistakeWeb(ctx, agent) }
       if (options.messages.at(-1)?.role === 'tool' || config.ui && !parser && !generator) {
         yield { type: 'block-start', index: 0, blockType: 'text' }
         yield { type: 'text-delta', index: 0, text: 'Saved.' }
@@ -107,6 +117,7 @@ export function apply(ctx, config) {
       assert.equal((await http('/command', { action: 'edit', bookId: 'book', pageId: 'page-1', revision, markdown: 'stale', position: 1, printedPage: '1', confirm: true, useCandidate: false })).status, 409)
       const book = (await command({ action: 'book', bookId: 'book' })).book
       assert.ok((await command({ action: 'complete', bookId: 'book', revision: book.revision })).book.confirmedAt)
+      await verifyMistakes(ctx, agent, http, photo)
       await command({ action: 'queue', bookId: 'book', pageId: 'page-1', revision: result.page.revision, requestId: 'parse-again' })
       result = await waitFor('review')
       assert.equal(result.markdown, '# 人工校对后的完整课文')
@@ -118,7 +129,7 @@ export function apply(ctx, config) {
       assert.equal((await http('/file?bookId=book&pageId=page-1&kind=original')).bytes.compare(photo), 0)
       await service.devices(agent, device.id)
       assert.equal((await http('/command', { action: 'list' })).status, 401)
-      const evidence = { ok: true, parsingCalls: calls.filter(call => call.parser).length, parserTools: calls.find(call => call.parser).tools, assertions: ['TLS authentication', 'one-time pairing and retry', 'origin rejection', 'workspace isolation', 'durable image upload', 'native restricted parsing', 'Markdown and crops', 'idempotent jobs', 'revision conflicts', 'human correction preservation', 'provider failure', 'device revocation'] }
+      const evidence = { ok: true, parsingCalls: calls.filter(call => call.parser).length, parserTools: calls.find(call => call.parser).tools, assertions: ['TLS authentication', 'one-time pairing and retry', 'origin rejection', 'workspace isolation', 'durable image upload', 'native restricted parsing', 'Markdown and crops', 'idempotent jobs', 'revision conflicts', 'human correction preservation', 'provider failure', 'device revocation', 'mistake permission isolation', 'native mistake recognition', 'human mistake confirmation', 'current textbook links', 'intake cleanup without history'] }
       await writeFile(config.result, JSON.stringify(evidence, null, 2))
       return evidence
     },

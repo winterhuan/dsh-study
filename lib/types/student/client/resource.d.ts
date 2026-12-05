@@ -1,4 +1,3 @@
-/** Student resource streams own current reads, stale failures, reconnect and awaited closure. */
 import type { Context } from '@deepseek-ai/cordis';
 import type { ResourceProvider } from '@deepseek-ai/dsh-client-resources/client';
 import type { RemoteStream, RemoteStreamOptions } from '@deepseek-ai/dsh-api-gateway/client';

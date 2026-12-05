@@ -1,5 +1,6 @@
 import { type CourseCommand } from './records/courses.ts';
 import type { StudentPanelRequest, StudentPanelReply } from './types.ts';
+import type { MistakeCommand, MistakeReply } from './mistakes/schema.ts';
 import type { TextbookCommand, TextbookReply } from './textbooks/schema.ts';
 import type { TextbookDevice, TextbookPairing } from './textbooks/service.ts';
 import type { KnowledgeRequest, KnowledgeReply } from './knowledge/schema.ts';
@@ -94,6 +95,30 @@ export declare class StudentRemote extends TypertRemoteService {
      * @returns Bounded base64 image and media type.
      */
     textbookImage(sessionId: StudentSessionId, bookId: string, pageId: string, kind: 'original' | 'asset', index: number, candidate: boolean, revision: number, signal: AbortSignal): Promise<{
+        data: string;
+        mediaType: string;
+    }>;
+    /** Current mistake operations share the phone validation and storage owner.
+     * @param sessionId - Authorized main Session.
+     * @param request - Validated operation, including observed revision for mutations.
+     * @param signal - Cancellation while resolving the Session.
+     * @returns Current records and pagination cursors; stale mutations reject.
+     */
+    mistakes(sessionId: StudentSessionId, request: MistakeCommand, signal: AbortSignal): Promise<MistakeReply>;
+    /** Explicitly grants textbook and mistake access to a newly paired phone.
+     * @param sessionId - Authorized main Session.
+     * @param signal - Cancellation while resolving the Session.
+     * @returns Expiring single-use pairing credentials for this workspace.
+     */
+    mistakePair(sessionId: StudentSessionId, signal: AbortSignal): Promise<TextbookPairing>;
+    /** Read only original images referenced by the chosen intake.
+     * @param sessionId - Authorized main Session.
+     * @param batchId - Owning intake identity.
+     * @param pageId - Retained source page identity.
+     * @param signal - Cancellation while resolving the Session.
+     * @returns Bounded base64 original and media type; missing sources reject.
+     */
+    mistakeImage(sessionId: StudentSessionId, batchId: string, pageId: string, signal: AbortSignal): Promise<{
         data: string;
         mediaType: string;
     }>;

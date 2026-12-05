@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import StudentRemote from '../../src/student/remote-service.ts'
+import { StudentMistakes } from '../../src/student/mistakes/service.ts'
 import { NOW, setup } from './fixtures.ts'
 
 async function fixture(maxWireBytes = 1_048_576, child = false, refreshIntervalMs = 3000) {
@@ -34,6 +35,7 @@ async function fixture(maxWireBytes = 1_048_576, child = false, refreshIntervalM
   const get = vi.fn((wire: SessionId) => wire === id ? agent : undefined)
   const resolve = vi.fn((wire: SessionId) => wire === id ? agent : undefined)
   ctx.provide('agents', { get } as Context['agents'])
+  vi.spyOn(new StudentMistakes(ctx), 'command').mockResolvedValue({ workspaceId: 'test', rows: [], cursor: 0, more: false })
   ctx.provide('studentTextbooks', { command: vi.fn(async () => ({ books: [] })) } as Context['studentTextbooks'])
   ctx.typert.lookups.register('agent', { parameter: 'agent', wire: 'agentId', resource: 'session', hostTypeSymbol: '@deepseek-ai/dsh-agent#Agent', wireTypeSymbol: '@deepseek-ai/dsh-session#SessionId', resolve })
   await ctx.plugin(StudentRemote, { refreshIntervalMs, maxWireBytes })

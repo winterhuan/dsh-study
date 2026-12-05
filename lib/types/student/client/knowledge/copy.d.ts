@@ -1,6 +1,7 @@
 /** Library chrome; textbook excerpts keep their source language. */
 export declare const NS: "studentKnowledge";
 export declare const zh: {
+    mistakes: string;
     existingCourses: string;
     title: string;
     subtitle: string;

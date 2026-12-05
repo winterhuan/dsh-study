@@ -1,0 +1,97 @@
+/** SQLite owns one current value per entity; deletion retains only a synchronization marker. */
+import type { DatabaseSync } from 'node:sqlite'
+import { createHash } from 'node:crypto'
+import { mkdirSync, lstatSync, writeFileSync, renameSync, readdirSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import sharp from 'sharp'
+import { materialBytes } from '../records/textbooks.ts'
+import { TextbookError, textbookId } from '../textbooks/schema.ts'
+import { captureSchema, mistakeSchema, missing, type Capture, type Mistake, type MistakeRow } from './schema.ts'
+const hash = (bytes: string | Uint8Array) => createHash('sha256').update(bytes).digest('hex')
+/** Used only by the owning StudentRecordStore connection. */
+export class MistakeStore {
+  constructor(private readonly db: DatabaseSync, readonly workspace: string) {
+    db.exec("CREATE TABLE IF NOT EXISTS mistake_current (key TEXT PRIMARY KEY, revision INTEGER NOT NULL, operation_id TEXT NOT NULL, operation_hash TEXT NOT NULL, body TEXT) STRICT; CREATE TABLE IF NOT EXISTS mistake_clock (id INTEGER PRIMARY KEY CHECK(id=1), value INTEGER NOT NULL) STRICT; INSERT OR IGNORE INTO mistake_clock VALUES(1,0)")
+  }
+  private decode(row: Record<string, unknown>): MistakeRow { return { key: String(row.key), revision: Number(row.revision), operationId: String(row.operation_id), value: row.body === null ? null : String(row.key).startsWith('batch/') ? captureSchema.parse(JSON.parse(String(row.body))) : mistakeSchema.parse(JSON.parse(String(row.body))) } }
+  row(key: string): MistakeRow | undefined { const row = this.db.prepare('SELECT * FROM mistake_current WHERE key=?').get(key); return row ? this.decode(row) : undefined }
+  batch(id: string): Capture { const row = this.row('batch/' + textbookId.parse(id)); if (!row?.value) missing(); return captureSchema.parse(row.value) }
+  questions(batchId?: string): Mistake[] { return this.db.prepare("SELECT * FROM mistake_current WHERE key LIKE 'question/%' AND body IS NOT NULL").all().map(row => mistakeSchema.parse(this.decode(row).value)).filter(q => !batchId || q.batchId === batchId) }
+  batches(): Capture[] { return this.db.prepare("SELECT * FROM mistake_current WHERE key LIKE 'batch/%' AND body IS NOT NULL").all().map(row => captureSchema.parse(this.decode(row).value)) }
+  changes(after: number) { const all = this.db.prepare('SELECT * FROM mistake_current WHERE revision>? ORDER BY revision LIMIT 9').all(after), rows = all.slice(0, 8).map(row => this.decode(row)); return { rows, cursor: rows.at(-1)?.revision ?? after, more: all.length > 8 } }
+  /** One transaction covers the latest content and the retry receipt, never old content. */
+  write(key: string, revision: number, operationId: string, input: unknown, change: () => Capture | Mistake | null): MistakeRow {
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      const old = this.db.prepare('SELECT * FROM mistake_current WHERE key=?').get(key), fingerprint = hash(JSON.stringify(input))
+      if (old?.operation_id === operationId) {
+        if (old.operation_hash !== fingerprint) throw new TextbookError('conflict', '相同请求不能修改内容')
+        this.db.exec('COMMIT'); return this.decode(old)
+      }
+      if ((Number(old?.revision) || 0) !== revision || old?.body === null) throw new TextbookError('conflict', '资料已有更新，请同步后核对再保存')
+      const value = change()
+      this.db.exec('UPDATE mistake_clock SET value=value+1 WHERE id=1')
+      const next = Number(this.db.prepare('SELECT value FROM mistake_clock WHERE id=1').get()!.value)
+      this.db.prepare('INSERT INTO mistake_current VALUES(?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET revision=excluded.revision,operation_id=excluded.operation_id,operation_hash=excluded.operation_hash,body=excluded.body').run(key, next, operationId, fingerprint, value === null ? null : JSON.stringify(value))
+      this.db.exec('COMMIT'); return this.row(key)!
+    } catch (error) { this.db.exec('ROLLBACK'); throw error }
+  }
+  path(batchId: string, pageId: string) { return `.study/mistake-sources/${textbookId.parse(batchId)}/pages/${textbookId.parse(pageId)}/original` }
+  image(batchId: string, pageId: string) { const page = this.batch(batchId).pages.find(p => p.id === pageId); if (!page) missing(); const bytes = materialBytes(this.workspace, this.path(batchId, pageId)); if (hash(bytes) !== page.sha256) throw new TextbookError('conflict', '来源照片已改变，请重新录入'); return { bytes, mediaType: page.mediaType } }
+  /** Photo bytes are durable before their metadata becomes visible; repeated uploads reuse their page. */
+  async upload(batchId: string, pageId: string, bytes: Buffer): Promise<MistakeRow> {
+    const batch = this.batch(batchId), fingerprint = hash(bytes), prior = batch.pages.find(p => p.id === pageId)
+    if (prior) { if (prior.sha256 !== fingerprint) throw new TextbookError('conflict', '这张照片已存在，请使用新的照片编号'); return this.row('batch/' + batchId)! }
+    if (batch.closed || batch.pages.length >= 40) throw new TextbookError('invalid', '录入已完成或超过 40 张照片，请新建录入')
+    if (!bytes.length || bytes.length > 20 * 1024 * 1024) throw new TextbookError('invalid', '请选择 20 MB 以内的照片')
+    const image = sharp(bytes, { limitInputPixels: 60_000_000 }), metadata = await image.metadata()
+    if (!['jpeg', 'png', 'webp'].includes(metadata.format ?? '')) throw new TextbookError('invalid', '请选择 JPEG、PNG 或 WebP 照片')
+    await image.clone().resize({ width: 1, height: 1 }).toBuffer()
+    const path = this.path(batchId, pageId), parts = path.split('/'); let directory = this.workspace
+    for (const part of parts.slice(0, -1)) { directory = join(directory, part); if (lstatSync(directory, { throwIfNoEntry: false })?.isSymbolicLink()) throw new TextbookError('invalid', '资料目录不能是符号链接'); mkdirSync(directory, { recursive: true }) }
+    const target = join(this.workspace, path), temp = target + '.upload'
+    if ([target, temp].some(p => lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink())) throw new TextbookError('invalid', '资料文件不能是符号链接')
+    writeFileSync(temp, bytes, { mode: 0o600, flush: true }); renameSync(temp, target)
+    const rotated = [5, 6, 7, 8].includes(metadata.orientation ?? 1)
+    batch.pages.push({ id: pageId, sha256: fingerprint, mediaType: metadata.format === 'jpeg' ? 'image/jpeg' : metadata.format === 'png' ? 'image/png' : 'image/webp', width: (rotated ? metadata.height : metadata.width)!, height: (rotated ? metadata.width : metadata.height)!, state: 'received', error: '', requestId: '' })
+    return this.write('batch/' + batchId, this.row('batch/' + batchId)!.revision, 'upload-' + pageId, { pageId, fingerprint }, () => batch)
+  }
+  /** Prune metadata first; an interrupted file removal is retried on the next read. */
+  cleanup(batchId: string): void {
+    const row = this.row('batch/' + textbookId.parse(batchId))
+    if (!row) return
+    const batch = row.value ? captureSchema.parse(row.value) : null
+    if (batch && !batch.closed) return
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      if (batch) {
+        for (const q of this.questions(batchId).filter(q => !q.confirmed)) this.replace('question/' + q.id, null)
+        const used = new Set(this.questions(batchId).flatMap(q => q.regions.map(r => r.pageId)))
+        const pages = batch.pages.filter(page => used.has(page.id)).map(page => ({ ...page, state: 'ready' as const, error: '', requestId: '' }))
+        if (JSON.stringify(pages) !== JSON.stringify(batch.pages) || !pages.length) this.replace(row.key, pages.length ? { ...batch, pages } : null)
+      }
+      this.db.exec('COMMIT')
+    } catch (error) { this.db.exec('ROLLBACK'); throw error }
+    const current = this.row(row.key)?.value
+    const used = new Set(current ? captureSchema.parse(current).pages.map(page => page.id) : [])
+    const parts = ['.study', 'mistake-sources', batchId, 'pages']
+    let root = this.workspace
+    for (const part of parts) {
+      root = join(root, part)
+      const info = lstatSync(root, { throwIfNoEntry: false })
+      if (!info) return
+      if (!info.isDirectory() || info.isSymbolicLink()) throw new TextbookError('invalid', '资料目录不能是符号链接')
+    }
+    for (const item of readdirSync(root, { withFileTypes: true })) {
+      if (!used.has(item.name) && textbookId.safeParse(item.name).success) rmSync(join(root, item.name), { recursive: true, force: true })
+    }
+  }
+  /** Internal cleanup advances the cursor while preserving the client's last retry receipt. */
+  private replace(key: string, value: Capture | Mistake | null) {
+    this.db.exec('UPDATE mistake_clock SET value=value+1 WHERE id=1')
+    this.db.prepare('UPDATE mistake_current SET revision=(SELECT value FROM mistake_clock WHERE id=1),body=? WHERE key=?').run(value ? JSON.stringify(value) : null, key)
+  }
+  recover(): void {
+    for (const row of this.db.prepare("SELECT key FROM mistake_current WHERE key LIKE 'batch/%'").all()) this.cleanup(String(row.key).slice(6))
+  }
+}

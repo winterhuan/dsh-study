@@ -71,6 +71,20 @@ Files live under `.study/textbooks/<book>/pages/<page>/`: `page.json` references
 
 After building, run `node tests/student/textbook-native.e2e.mjs` for isolated TLS, pairing, scoped native tool, conflict and revision-preservation acceptance with a deterministic model. The project's Jev workflow retains judgments, source digests and requests for actual transcription and directory review; fixture tests do not establish recognition accuracy.
 
+### Capture and organize mistakes
+
+A separate mistake shelf follows the textbook shelf, with notebooks for Math, Chinese, English and other subjects. Open a cover to see that subject’s confirmed questions and pending intake. New phone intake inherits the open notebook’s subject.
+
+On the phone, use **Books → Mistake shelf → Subject notebook → Capture mistakes** to photograph an exam or one question, or import photos. Photos are saved locally first. Recognition asks the computer Host to use the paired learning session’s selected vision model to extract question text, the student answer and visible marking. It produces review candidates without solving, grading or collecting automatically. Add questions manually, select their source regions, then review and confirm them into the notebook.
+
+On the computer, open **Knowledge → Mistake shelf → Subject notebook** to review and search. Textbook readers also show related mistakes. Select links from current confirmed pages or reviewed chapters and concepts; content and index digests detect changed sources and prompt reconfirmation. Links can be added later and do not generate lessons or learning scores.
+
+Use **Pair phone for textbooks and mistakes** in the notebook for a ten-minute grant. Existing textbook grants require pairing again to gain mistake access. Phones can confirm offline and show local-only status until the Host receives the content. Concurrent edits retain the current local edit for explicit review; failures never replace confirmed content.
+
+Each question retains only its latest confirmed content, necessary source photos and textbook links. Unfinished intake retains one current candidate; **Finish intake** removes unconfirmed questions and unreferenced photos. Removal is permanent, without revision archives or a recycle bin. Phone Room holds the current cache and one pending edit; the Host stores questions in the existing protected `records.sqlite` and originals under `.study/mistake-sources/<batch>/pages/<page>/original`. Only identifiers and revision markers needed for retries, conflicts and deletion synchronization remain. Back up the database and source directory together.
+
+Recognition calls the model directly without creating a learning-session transcript. DSH still manages request-image attachment caches; business cleanup does not remove shared attachments that other sessions may reference. Each intake supports 40 photos of up to 20 MB and 60 megapixels, with up to 20 source regions and 20 textbook links per question. Human review is required. Failed or interrupted recognition needs explicit retry and may incur another model charge.
+
 <a id="textbook-sources"></a>
 
 <a id="use-the-knowledge-map"></a>

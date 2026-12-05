@@ -1,3 +1,4 @@
+import { type ReactNode } from 'react';
 import type { PropsLocale, PropsRuntime, PropsRenderSlots, PropsStore } from '@deepseek-ai/dsh-client-ui-slots';
 import type { ResourceSnapshot } from '@deepseek-ai/dsh-client-resources/client';
 import type { KnowledgeBook, KnowledgeGeneration, KnowledgeLessonSelection } from '../../knowledge/schema.ts';
@@ -11,6 +12,8 @@ interface GenerationActions {
     openCourse?(session: StudentSessionId, courseId: string): Promise<void>;
 }
 interface ReadProps {
+    mistakeShelf?: ReactNode;
+    renderMistakes?: ((bookId: string, pageIds: string[]) => ReactNode) | undefined;
     generation?: GenerationActions | undefined;
     embedded?: boolean;
     sessionId: StudentSessionId;
@@ -51,7 +54,7 @@ export declare function useLibraryWorkspace<T extends {
     workspaces: T[];
     selectWorkspace: (cwd: string) => void;
 };
-type Props = PropsRuntime<'main'> & PropsLocale<typeof NS> & PropsRenderSlots<'student.knowledge.tools'> & Pick<ReadProps, 'startLesson' | 'embedded' | 'generation'> & {
+type Props = PropsRuntime<'main'> & PropsLocale<typeof NS> & PropsRenderSlots<'student.knowledge.tools' | 'student.mistakes'> & Pick<ReadProps, 'startLesson' | 'embedded' | 'generation'> & {
     subject?: ('math' | 'chinese' | 'english') | 'all';
     shelf?: ShelfOptions;
     maintenance?: boolean;

@@ -3,6 +3,7 @@ import { admitCourse, courseOperation, type CourseCommand } from './records/cour
 import { canonical } from './learning/shared.ts'
 import { panelIntentSchema, panelDisplay } from './panel-intent.ts'
 import type { StudentPanelRequest, StudentPanelReply } from './types.ts'
+import type { MistakeCommand, MistakeReply } from './mistakes/schema.ts'
 import type { TextbookCommand, TextbookReply } from './textbooks/schema.ts'
 import type { TextbookDevice, TextbookPairing } from './textbooks/service.ts'
 import { readKnowledge, selectedGenerationScope } from './knowledge/read.ts'
@@ -49,7 +50,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
 /** Host owner for the generated student Remote namespace. */
 export class StudentRemote extends TypertRemoteService {
   private readonly panelIntents = new WeakMap<Agent, Map<string, { hash: string; pending: Promise<StudentPanelReply> }>>()
-  static inject = ['typert', 'sessionQuery', 'agents', 'remoteAccess', 'studentTextbooks', 'sessions', 'fs']
+  static inject = ['typert', 'sessionQuery', 'agents', 'remoteAccess', 'studentTextbooks', 'studentMistakes', 'sessions', 'fs']
   static Config: z<StudentTransportConfig> = z.object({ refreshIntervalMs: z.number().step(1).min(1).max(2_147_483_647).default(3000), maxWireBytes: z.number().step(1).min(1024).default(1_048_576) })
   /**
    * @param ctx - Host services containing authorized native Agent lookups.
@@ -145,6 +146,38 @@ export class StudentRemote extends TypertRemoteService {
   @Remote({ resources: { session: sessionId => sessionId } })
   async textbookImage(sessionId: StudentSessionId, bookId: string, pageId: string, kind: 'original' | 'asset', index: number, candidate: boolean, revision: number, signal: AbortSignal): Promise<{ data: string; mediaType: string }> {
     const result = await this.ctx.studentTextbooks.file(await this.textbookAgent(sessionId, signal), bookId, pageId, kind, index, candidate, revision)
+    return { data: result.bytes.toString('base64'), mediaType: result.mediaType }
+  }
+
+  /** Current mistake operations share the phone validation and storage owner.
+   * @param sessionId - Authorized main Session.
+   * @param request - Validated operation, including observed revision for mutations.
+   * @param signal - Cancellation while resolving the Session.
+   * @returns Current records and pagination cursors; stale mutations reject.
+   */
+  @Remote({ resources: { session: sessionId => sessionId } })
+  async mistakes(sessionId: StudentSessionId, request: MistakeCommand, signal: AbortSignal): Promise<MistakeReply> {
+    return this.wire(await this.ctx.studentMistakes.command(await this.textbookAgent(sessionId, signal), request))
+  }
+  /** Explicitly grants textbook and mistake access to a newly paired phone.
+   * @param sessionId - Authorized main Session.
+   * @param signal - Cancellation while resolving the Session.
+   * @returns Expiring single-use pairing credentials for this workspace.
+   */
+  @Remote({ resources: { session: sessionId => sessionId } })
+  async mistakePair(sessionId: StudentSessionId, signal: AbortSignal): Promise<TextbookPairing> {
+    return this.ctx.studentTextbooks.pair(await this.textbookAgent(sessionId, signal), true)
+  }
+  /** Read only original images referenced by the chosen intake.
+   * @param sessionId - Authorized main Session.
+   * @param batchId - Owning intake identity.
+   * @param pageId - Retained source page identity.
+   * @param signal - Cancellation while resolving the Session.
+   * @returns Bounded base64 original and media type; missing sources reject.
+   */
+  @Remote({ resources: { session: sessionId => sessionId } })
+  async mistakeImage(sessionId: StudentSessionId, batchId: string, pageId: string, signal: AbortSignal): Promise<{ data: string; mediaType: string }> {
+    const result = this.ctx.studentMistakes.image(await this.textbookAgent(sessionId, signal), batchId, pageId)
     return { data: result.bytes.toString('base64'), mediaType: result.mediaType }
   }
 

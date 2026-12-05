@@ -26,7 +26,7 @@ const scope = 'student-textbooks'
 const base = '/student/textbooks/v1'
 const digest = (secret: string) => createHash('sha256').update(secret).digest('hex')
 const ownerSchema = z.object({ sessionId: z.string(), workspace: z.string() }).strict()
-const deviceSchema = ownerSchema.extend({ id: textbookId, name: z.string().min(1).max(100), tokenHash: z.string().regex(/^[a-f0-9]{64}$/u), createdAt: z.number() }).strict()
+const deviceSchema = ownerSchema.extend({ id: textbookId, name: z.string().min(1).max(100), tokenHash: z.string().regex(/^[a-f0-9]{64}$/u), createdAt: z.number(), mistakes: z.boolean().default(false) }).strict()
 type Owner = z.infer<typeof ownerSchema>
 type Device = z.infer<typeof deviceSchema>
 /** LAN configuration is disabled until an explicit local interface and TLS files are supplied. */
@@ -40,10 +40,10 @@ declare module '@deepseek-ai/cordis' { interface Context { /** Workspace-scoped 
 
 /** Shared Host service; the LAN listener exposes no general DSH API. */
 export class StudentTextbooks extends Service {
-  static inject = ['credentials', 'agents', 'attachments', 'llm', 'typert']
+  static inject = ['credentials', 'agents', 'attachments', 'llm', 'typert', 'studentMistakes']
   static Config = textbookConfig
   private readonly shutdown = new AbortController()
-  private readonly pairings = new Map<string, Owner & { expiresAt: number; device?: Device }>()
+  private readonly pairings = new Map<string, Owner & { expiresAt: number; mistakes: boolean; device?: Device }>()
   private readonly jobs = new Map<string, Promise<void>>()
   private readonly operations = new Map<string, Promise<unknown>>()
   private server?: Server
@@ -136,13 +136,13 @@ export class StudentTextbooks extends Service {
   }
 
   /** Issue a short-lived pairing grant from an authorized desktop Session. */
-  pair(agent: Agent): TextbookPairing {
+  pair(agent: Agent, mistakes = false): TextbookPairing {
     if (!this.server || !this.certificate) throw new TextbookError('unavailable', '请先配置 Student 的局域网 HTTPS 入口。')
     const now = Date.now()
     for (const [key, value] of this.pairings) if (value.expiresAt <= now) this.pairings.delete(key)
     const code = randomBytes(24).toString('base64url')
     const expiresAt = now + 10 * 60000
-    this.pairings.set(digest(code), { ...this.owner(agent), expiresAt })
+    this.pairings.set(digest(code), { ...this.owner(agent), expiresAt, mistakes })
     const host = isIP(this.config.host) === 6 ? `[${this.config.host}]` : this.config.host
     return { version: 1, url: `https://${host}:${this.config.port}${base}`, pin: createHash('sha256').update(this.certificate.raw).digest('hex'), code, expiresAt }
   }
@@ -227,12 +227,13 @@ export class StudentTextbooks extends Service {
     return Buffer.concat(chunks)
   }
 
-  private async authenticate(request: IncomingMessage) {
+  private async authenticate(request: IncomingMessage, mistakes = false) {
     const match = /^Bearer ([a-zA-Z0-9_-]{1,80})\.([a-zA-Z0-9_-]{43})$/u.exec(request.headers.authorization ?? '')
     if (!match) throw new TextbookError('unauthorized', '请先与 Mac 配对。')
     const record = await this.ctx.credentials.readRecord(credentialKey(scope, `device-${match[1]!}`))
     const device = record?.kind === 'grant' ? deviceSchema.parse(record.payload) : undefined
     if (!device || !timingSafeEqual(Buffer.from(device.tokenHash, 'hex'), Buffer.from(digest(match[2]!), 'hex'))) throw new TextbookError('unauthorized', '设备凭证无效或已撤销。')
+    if (mistakes && !device.mistakes) throw new TextbookError('unauthorized', '请从电脑错题本重新配对，授权错题同步')
     return this.agent(device)
   }
 
@@ -247,16 +248,22 @@ export class StudentTextbooks extends Service {
         const input = z.object({ code: z.string().max(100), id: textbookId, name: z.string().min(1).max(100), token: z.string().regex(/^[a-zA-Z0-9_-]{43}$/u) }).strict().parse(JSON.parse((await this.body(request, 4096)).toString('utf8')))
         const pairing = this.pairings.get(digest(input.code))
         if (!pairing || pairing.expiresAt <= Date.now()) throw new TextbookError('unauthorized', '配对信息已失效，请在 Mac 重新生成。')
-        const device: Device = { id: input.id, name: input.name, tokenHash: digest(input.token), workspace: pairing.workspace, sessionId: pairing.sessionId, createdAt: pairing.device?.createdAt ?? Date.now() }
+        const device: Device = { id: input.id, name: input.name, tokenHash: digest(input.token), workspace: pairing.workspace, sessionId: pairing.sessionId, createdAt: pairing.device?.createdAt ?? Date.now(), mistakes: pairing.mistakes }
         if (pairing.device && (pairing.device.id !== device.id || pairing.device.tokenHash !== device.tokenHash)) throw new TextbookError('unauthorized', '配对信息已被使用。')
         pairing.device = device
         await this.ctx.credentials.modifyRecord(credentialKey(scope, `device-${device.id}`), async existing => {
           if (existing) { const current = existing.kind === 'grant' ? deviceSchema.parse(existing.payload) : undefined; if (current?.tokenHash !== device.tokenHash || current.workspace !== device.workspace) throw new TextbookError('conflict', '设备标识已存在。') }
           return { kind: 'grant', payload: device }
         })
-        json(200, { paired: true, workspaceId: digest(device.workspace) }); return
+        json(200, { paired: true, workspaceId: digest(device.workspace), mistakes: device.mistakes }); return
       }
-      const agent = await this.authenticate(request)
+      const agent = await this.authenticate(request, url.pathname.startsWith(`${base}/mistakes/`))
+      if (url.pathname === `${base}/mistakes/command` && request.method === 'POST') { json(200, await this.ctx.studentMistakes.command(agent, JSON.parse((await this.body(request, 1024 * 1024)).toString('utf8')))); return }
+      if (url.pathname === `${base}/mistakes/upload` && request.method === 'POST') { json(200, await this.ctx.studentMistakes.upload(agent, url.searchParams.get('batchId') ?? '', url.searchParams.get('pageId') ?? '', await this.body(request, 20 * 1024 * 1024))); return }
+      if (url.pathname === `${base}/mistakes/image` && request.method === 'GET') {
+        const result = this.ctx.studentMistakes.image(agent, url.searchParams.get('batchId') ?? '', url.searchParams.get('pageId') ?? '')
+        response.writeHead(200, { 'content-type': result.mediaType, 'content-length': result.bytes.length }); response.end(result.bytes); return
+      }
       if (url.pathname === `${base}/command` && request.method === 'POST') { json(200, await this.command(agent, textbookCommand.parse(JSON.parse((await this.body(request, 1024 * 1024)).toString('utf8'))))); return }
       if (url.pathname === `${base}/upload` && request.method === 'POST') { json(200, { page: await this.upload(agent, Object.fromEntries(url.searchParams), await this.body(request, 20 * 1024 * 1024)) }); return }
       if (url.pathname === `${base}/file` && request.method === 'GET') {
