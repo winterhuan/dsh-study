@@ -62,6 +62,7 @@ export function apply(ctx, config) {
       if (parser) {
         assert.deepEqual(names, ['textbook_submit'], 'Parsing must not receive shell, general file or admin tools')
         assert.match(JSON.stringify(options.messages.filter(message => message.role === 'system')), /Omit reward stickers and illegible handwriting/u)
+        assert.match(JSON.stringify(options.messages.filter(message => message.role === 'system')), /Ignore partial neighboring pages visible along photo edges/u)
         if (failParse) throw new Error('Deterministic provider offline')
         if (ctx.sessionTitle.get(ctx.agents.get(options.sessionId).session).title.includes('自动完成课本') && autoFailures++ === 0) throw new Error('Temporary provider overload')
       }

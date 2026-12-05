@@ -35,7 +35,7 @@ export declare class ProcessingError extends Error {
 }
 /** Source text blocks for literal comparison; the full draft remains in completeness and uncertainty reviews.
  * @param markdown - saved transcription, including retained image references and proofreading markers.
- * @returns bounded text blocks with image markup and unreadable markers excluded from literal comparison.
+ * @returns bounded text blocks with image markup, layout-only nodes and unreadable markers excluded from literal comparison.
  */
 export declare function transcriptionBlocks(markdown: string): string[];
 /** Every required answer must be well formed; omission can never pass a review. */

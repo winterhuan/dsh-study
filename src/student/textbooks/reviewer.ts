@@ -20,16 +20,16 @@ export class ProcessingError extends Error {
 
 /** Source text blocks for literal comparison; the full draft remains in completeness and uncertainty reviews.
  * @param markdown - saved transcription, including retained image references and proofreading markers.
- * @returns bounded text blocks with image markup and unreadable markers excluded from literal comparison.
+ * @returns bounded text blocks with image markup, layout-only nodes and unreadable markers excluded from literal comparison.
  */
 export function transcriptionBlocks(markdown: string): string[] {
-  const images: { start: number; end: number }[] = []
+  const excluded: { start: number; end: number }[] = []
   function visit(node: ReturnType<typeof fromMarkdown>['children'][number]) {
-    if (node.type === 'image') images.push({ start: node.position!.start.offset!, end: node.position!.end.offset! })
+    if (node.type === 'image' || node.type === 'thematicBreak') excluded.push({ start: node.position!.start.offset!, end: node.position!.end.offset! })
     if ('children' in node) for (const child of node.children) visit(child)
   }
   for (const node of fromMarkdown(markdown).children) visit(node)
-  for (const image of images.reverse()) markdown = markdown.slice(0, image.start) + markdown.slice(image.end)
+  for (const span of excluded.reverse()) markdown = markdown.slice(0, span.start) + markdown.slice(span.end)
   return markdown.replaceAll('[待核对]', '').split(/\n\s*\n/u).filter(block => block.trim()).flatMap(block => block.match(/[\s\S]{1,600}/gu) ?? [])
 }
 
