@@ -14,7 +14,7 @@ import { readKnowledge } from '../../src/student/knowledge/read.ts'
 const model = { provider: 'test', model: 'fixture' }
 const signal = new AbortController().signal
 const request: ReviewRequest = { model: REVIEW_MODEL, state: 'source', questions: { faithful: question('Faithful') } }
-async function fixture() {
+async function fixture(markdown?: string) {
   const cwd = await mkdtemp(join(tmpdir(), 'student-processing-')), ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose(); await rm(cwd, { recursive: true, force: true }) })
   await ctx.plugin(LocalFileSystem, { cwd })
@@ -27,7 +27,7 @@ async function fixture() {
     let page = await store.upload({ bookId: 'book', pageId: `page-${i}`, position: i, printedPage: String(i) }, photo)
     page = (await store.command({ action: 'queue', bookId: 'book', pageId: page.id, revision: page.revision }, model)).page!
     page = await store.savePage({ ...page, status: 'parsing' }, page.revision)
-    await store.parsed(page, `# Numbers\n\n${i} + 1`, [], [])
+    await store.parsed(page, markdown ?? `# Numbers\n\n${i} + 1`, [], markdown ? [{ left: 0, top: 0, width: 50, height: 50 }] : [])
   }
   const job = (await store.command({ action: 'process', bookId: 'book', requestId: 'job', retryUncertain: false }, model)).processing!
   const deps: ProcessingDependencies = {
@@ -234,4 +234,28 @@ it('automatically resumes pending generation while retaining completed checkpoin
   expect(await store.processing('book')).toMatchObject({ state: 'ready' })
   expect(deps.generate).toHaveBeenCalledTimes(1)
   expect(deps.generate).toHaveBeenCalledWith(expect.objectContaining({ page: expect.objectContaining({ id: 'page-2' }) }), expect.any(String))
+})
+
+
+it('reviews source text separately from image paths and unreadable annotations without dropping adjacent text', async () => {
+  const markdown = `# Numbers\n\nBefore ![Flower [待核对]](asset:1) after.\n\n[待核对]\n\n$1 + 1$\n\n${'Long source text. '.repeat(60)}`
+  const { store, job, deps } = await fixture(markdown)
+  const page = await store.page('book', 'page-1'), original = await store.bytes(page.content!.path)
+  await processTextbook(store, job, deps)
+  const request = vi.mocked(deps.review).mock.calls.map(([input]) => input).find(input => 'complete' in input.questions)!
+  const blocks = Object.entries(request.questions).filter(([key]) => key.startsWith('text_')).map(([, value]) => value.instructions)
+  expect(JSON.stringify(blocks)).not.toMatch(/assets|Flower|待核对/u)
+  expect(JSON.stringify(blocks)).toContain('Before  after.')
+  expect(JSON.stringify(blocks)).toContain('$1 + 1$')
+  expect(JSON.stringify(blocks)).toContain('Long source text.')
+  expect(request).toMatchObject({ state: { transcription: original.toString(), illustrations: [expect.anything()] }, questions: { uncertainty: expect.anything() } })
+  expect(await store.bytes(page.content!.path)).toEqual(original)
+})
+
+it('gives automatic corrections the rejected block and review criterion', async () => {
+  const { store, job, deps } = await fixture(), review = deps.review
+  deps.review = async input => { const result = await review(input); if ('text_0' in input.questions) result.scores.text_0 = 0.1; return result }
+  await processTextbook(store, { ...job, automatic: true }, deps)
+  expect(deps.repair).toHaveBeenCalledWith(expect.anything(), expect.stringContaining('Numbers'))
+  expect(deps.repair).toHaveBeenCalledWith(expect.anything(), expect.stringContaining('0.1'))
 })

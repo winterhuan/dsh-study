@@ -56,11 +56,12 @@ export function apply(ctx, config) {
         assert.match(ctx.sessionTitle.get(active.session).title, /^(课本解析|课本知识|错题识别) · .+ · 第 \d+ 张$/u)
       }
       if (recognizer) assert.deepEqual(names, ['mistake_submit'])
-      if (generator) assert.deepEqual(names, ['textbook_knowledge_submit'])
+      if (generator) { assert.deepEqual(names, ['textbook_knowledge_submit']); assert.match(JSON.stringify(options.messages.filter(message => message.role === 'system')), /Ignore reward stickers and illegible handwriting/u) }
       if (!parser && !generator && !recognizer && !config.ui) assert.ok(names.includes('verify_textbooks'), `Missing verification tool; service ready: ${!!ctx.studentTextbooks}; tools: ${names.join(',')}`)
       calls.push({ parser, generator, recognizer, sessionId: options.sessionId, tools: names })
       if (parser) {
         assert.deepEqual(names, ['textbook_submit'], 'Parsing must not receive shell, general file or admin tools')
+        assert.match(JSON.stringify(options.messages.filter(message => message.role === 'system')), /Omit reward stickers and illegible handwriting/u)
         if (failParse) throw new Error('Deterministic provider offline')
         if (ctx.sessionTitle.get(ctx.agents.get(options.sessionId).session).title.includes('自动完成课本') && autoFailures++ === 0) throw new Error('Temporary provider overload')
       }

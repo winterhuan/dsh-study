@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import sharp from 'sharp'
+import { fromMarkdown } from 'mdast-util-from-markdown'
 import type { TextbookStore } from './store.ts'
 
 export const REVIEW_MODEL = 'jev-1.14.0'
@@ -14,7 +15,22 @@ const ledgerSchema = z.object({ spent: z.number().nonnegative(), requests: z.rec
 export type ReviewRequest = { model: typeof REVIEW_MODEL; state: unknown; questions: Record<string, { type: 'noul'; instructions: unknown; criteria: { true: string; false: string } }>; assets?: Record<string, { type: 'image'; format: 'jpg'; data_base64: string }> }
 export const question = (instructions: unknown) => ({ type: 'noul' as const, instructions, criteria: { true: 'The supplied source supports the statement completely.', false: 'The source contradicts the statement or is insufficient to verify it.' } })
 export class ProcessingError extends Error {
-  constructor(readonly state: 'budget' | 'uncertain' | 'needs-correction' | 'stale' | 'failed', message: string) { super(message) }
+  constructor(readonly state: 'budget' | 'uncertain' | 'needs-correction' | 'stale' | 'failed', message: string, readonly feedback?: string) { super(message) }
+}
+
+/** Source text blocks for literal comparison; the full draft remains in completeness and uncertainty reviews.
+ * @param markdown - saved transcription, including retained image references and proofreading markers.
+ * @returns bounded text blocks with image markup and unreadable markers excluded from literal comparison.
+ */
+export function transcriptionBlocks(markdown: string): string[] {
+  const images: { start: number; end: number }[] = []
+  function visit(node: ReturnType<typeof fromMarkdown>['children'][number]) {
+    if (node.type === 'image') images.push({ start: node.position!.start.offset!, end: node.position!.end.offset! })
+    if ('children' in node) for (const child of node.children) visit(child)
+  }
+  for (const node of fromMarkdown(markdown).children) visit(node)
+  for (const image of images.reverse()) markdown = markdown.slice(0, image.start) + markdown.slice(image.end)
+  return markdown.replaceAll('[待核对]', '').split(/\n\s*\n/u).filter(block => block.trim()).flatMap(block => block.match(/[\s\S]{1,600}/gu) ?? [])
 }
 
 /** Every required answer must be well formed; omission can never pass a review. */

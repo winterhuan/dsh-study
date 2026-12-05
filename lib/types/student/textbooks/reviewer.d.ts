@@ -30,8 +30,14 @@ export declare const question: (instructions: unknown) => {
 };
 export declare class ProcessingError extends Error {
     readonly state: 'budget' | 'uncertain' | 'needs-correction' | 'stale' | 'failed';
-    constructor(state: 'budget' | 'uncertain' | 'needs-correction' | 'stale' | 'failed', message: string);
+    readonly feedback?: string | undefined;
+    constructor(state: 'budget' | 'uncertain' | 'needs-correction' | 'stale' | 'failed', message: string, feedback?: string | undefined);
 }
+/** Source text blocks for literal comparison; the full draft remains in completeness and uncertainty reviews.
+ * @param markdown - saved transcription, including retained image references and proofreading markers.
+ * @returns bounded text blocks with image markup and unreadable markers excluded from literal comparison.
+ */
+export declare function transcriptionBlocks(markdown: string): string[];
 /** Every required answer must be well formed; omission can never pass a review. */
 export declare function reviewScores(request: ReviewRequest, input: unknown): {
     response: {
