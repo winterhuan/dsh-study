@@ -1,9 +1,19 @@
 export declare const NS: "studentMistakes";
 export declare const zh: {
+    readonly subjectNotebook: "学科错题本";
+    readonly emptyCover: "还没有错题";
+    readonly awaiting: "题待核对";
+    readonly collectedInto: "已放入";
+    readonly savedHint: "当前内容与原题出处已保存，手机连接后会同步。";
+    readonly returnNotebook: "返回错题本";
+    readonly viewQuestion: "查看题目";
+    readonly allQuestions: "全部错题";
+    readonly questionSource: "题目 / 来源";
+    readonly judgment: "核对结论";
     readonly shelf: "错题书架";
-    readonly shelfHint: "按科目收录，试卷和单题都保留原题出处";
+    readonly shelfHint: "每科一本，打开就能继续整理。";
     readonly backShelf: "返回错题书架";
-    readonly collected: "道已确认";
+    readonly collected: "题已收录";
     readonly noPending: "没有待处理录入";
     readonly mathNotebook: "数学错题本";
     readonly chineseNotebook: "语文错题本";

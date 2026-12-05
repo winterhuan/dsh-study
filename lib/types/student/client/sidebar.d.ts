@@ -11,6 +11,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
                 sessionId: StudentSessionId;
                 bookId?: string;
                 pageIds?: string[];
+                onOpenChange?: (open: boolean) => void;
             };
         };
         'student.desk': {

@@ -216,3 +216,21 @@ it('places the separate mistake shelf after textbooks even when no textbooks exi
   followsTextbooks()
   expect(screen.getByText(en.empty)).toBeTruthy()
 })
+
+
+it('opens notebooks independently and resets their view when changing workspace', () => {
+  let open = false
+  function Notebook({ onOpenChange }: { onOpenChange?: (value: boolean) => void }) {
+    return <button onClick={() => { open = !open; onOpenChange?.(open) }}>{open ? 'Close notebook' : 'Open notebook'}</button>
+  }
+  const props = { t:(key: keyof typeof en) => en[key], useSessions:() => [{ id:SessionId('one'), cwd:'/one' }, { id:SessionId('two'), cwd:'/two' }],
+    useResource:() => ({ status:'live', value:{ kind:'catalog', books } }),
+    renderSlot:(_slot: string, owner: { onOpenChange?: (open: boolean) => void }) => <Notebook onOpenChange={owner.onOpenChange} />, embedded:true, workspaceSessionId:SessionId('one') }
+  const view = render(<KnowledgeLibrary {...props as never} />)
+  fireEvent.click(screen.getByRole('button', { name:'Open notebook' }))
+  expect(screen.queryByRole('region', { name:en.books })).toBeNull()
+  view.rerender(<KnowledgeLibrary {...{ ...props, workspaceSessionId:SessionId('two') } as never} />)
+  expect(screen.getByRole('region', { name:en.books })).toBeTruthy()
+  view.rerender(<KnowledgeLibrary {...props as never} />)
+  expect(screen.getByRole('region', { name:en.books })).toBeTruthy()
+})

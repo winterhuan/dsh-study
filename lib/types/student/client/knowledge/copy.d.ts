@@ -41,6 +41,8 @@ export declare const zh: {
     associationNote: string;
     overview: string;
     knowledgeMap: string;
+    other: string;
+    openBook: string;
     books: string;
     related: string;
     selected: string;
