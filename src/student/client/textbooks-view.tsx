@@ -54,10 +54,10 @@ export function TextbookLibrary({ api, t, scope }: { api: TextbookActions; t: Tr
     void run(async () => { await refresh(); setDevices(await api.devices()) })
   }, [])
   useEffect(() => {
-    if (busy || !book || !(processing && ['queued', 'reviewing', 'generating', 'checking'].includes(processing.state)) && !pages.some(item => item.status === 'queued' || item.status === 'parsing')) return
+    if (busy || !book) return
     const timer = window.setInterval(() => { void refresh(book.id).catch(reason => setError(String(reason))) }, 5000)
     return () => window.clearInterval(timer)
-  }, [busy, book?.id, pages, processing])
+  }, [busy, book?.id])
   useEffect(() => () => { generation.current += 1; refreshGeneration.current += 1 }, [])
 
   async function choose(item: TextbookPage) {

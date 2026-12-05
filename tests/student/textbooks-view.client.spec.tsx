@@ -1,11 +1,26 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { TextbookLibrary, type TextbookActions } from '../../src/student/client/textbooks-view.tsx'
 import { en } from '../../src/student/client/locales.ts'
 import type { Textbook, TextbookPage } from '../../src/student/types.ts'
 
-afterEach(() => { cleanup(); localStorage.clear() })
+afterEach(() => { cleanup(); localStorage.clear(); vi.useRealTimers() })
+
+it('observes automatic processing that starts after the parsing queue becomes idle', async () => {
+  const book: Textbook = { format: 1, id: 'book', title: 'Automatic textbook', subject: 'english', expectedPages: 1, revision: 1 }
+  let ready = false
+  const command = vi.fn<TextbookActions['command']>(async input => input.action === 'list' ? { books: [book] } : { book: { ...book, ...(ready ? { confirmedAt: 123 } : {}) }, pages: [], ...(ready ? { processing: { format: 1, id: 'job', bookId: book.id, model: { provider: 'test', model: 'vision' }, state: 'ready', updatedAt: 123, totalPages: 1, completedPages: 1, retryUncertain: false } } : {}) })
+  const api: TextbookActions = { openSession: vi.fn(), command, devices: async () => [], upload: vi.fn(), image: vi.fn() }
+  render(<TextbookLibrary api={api} t={key => en[key]} scope="automatic" />)
+  const select = await screen.findByRole('button', { name: book.title })
+  vi.useFakeTimers()
+  await act(async () => { fireEvent.click(select) })
+  ready = true
+  await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
+  expect(screen.getByText(new RegExp(en.tbReady))).toBeTruthy()
+  expect(screen.getByText(new RegExp(en.tbComplete))).toBeTruthy()
+})
 
 it('exposes uncertain processing as an explicit potentially billed retry', async () => {
   const book: Textbook = { format: 1, id: 'book', title: 'Retry textbook', subject: 'math', expectedPages: 1, revision: 1 }
