@@ -144,6 +144,26 @@ it('requires every answer and rejects malformed confidence and usage', () => {
   expect(() => reviewScores(request, { ...response, usage: { input_tokens: -1 } })).toThrow()
 })
 
+it('normalizes missing-content probabilities without accepting absent answers', () => {
+  const input: ReviewRequest = { ...request, questions: { faithful: question('Faithful'), missing_text: question('Missing text?'), missing_illustration: question('Missing illustration?') } }
+  const response = { model: REVIEW_MODEL, usage: { input_tokens: 10 }, answers: { faithful: { type: 'noul', noul: 0.9 }, missing_text: { type: 'noul', noul: 0.1 }, missing_illustration: { type: 'noul', noul: 0.8 } } }
+  expect(reviewScores(input, response).values).toEqual({ faithful: 0.9, missing_text: 0.9, missing_illustration: expect.closeTo(0.2) })
+  expect(() => reviewScores(input, { ...response, answers: { faithful: response.answers.faithful } })).toThrow('Missing review answer')
+})
+
+it.each(['missing_text', 'missing_illustration'])('routes %s findings to source correction with explicit polarity', async key => {
+  const { store, job, deps } = await fixture()
+  deps.review = createTextbookReviewer(store, { budget: 1, job: job.id, retryUncertain: false, signal, apiKey: 'fixture', fetch: async (_url, options) => {
+    const input = JSON.parse(String(options!.body)) as ReviewRequest
+    return Response.json({ model: REVIEW_MODEL, usage: { input_tokens: 10 }, answers: Object.fromEntries(Object.keys(input.questions).map(name => [name, { type: 'noul', noul: name === key ? 0.9 : name === 'unsupported' || name.startsWith('missing_') ? 0.05 : 0.95 }])) })
+  } })
+  await processTextbook(store, { ...job, automatic: true }, deps)
+  expect(deps.repair).toHaveBeenCalledWith(expect.anything(), expect.stringContaining(`"check":"${key}"`))
+  expect(deps.repair).toHaveBeenCalledWith(expect.anything(), expect.stringContaining('"expected":false'))
+  expect(deps.generate).not.toHaveBeenCalled()
+  expect((await store.record('.study/textbooks/book/knowledge.json', value => value)).value).toBeUndefined()
+})
+
 it('caches completed reviews and refuses calls beyond the cumulative budget', async () => {
   const { store } = await fixture()
   const transport = vi.fn<typeof fetch>(async () => Response.json({ model: REVIEW_MODEL, usage: { input_tokens: 100 }, answers: { faithful: { type: 'noul', noul: 0.95 } } }))
@@ -184,7 +204,7 @@ it('concurrent reviewers cannot dispatch twice for the same reservation', async 
 it('queues an automatic source correction and resumes to a confirmed book', async () => {
   const { store, job, deps } = await fixture(), review = deps.review
   const old = await store.page('book', 'page-1'), original = await store.bytes(old.content!.path)
-  deps.review = async input => { const result = await review(input); if ('complete' in input.questions && !(await store.page('book', 'page-1')).job?.correction) result.scores.complete = 0.1; return result }
+  deps.review = async input => { const result = await review(input); if ('missing_text' in input.questions && !(await store.page('book', 'page-1')).job?.correction) result.scores.missing_text = 0.1; return result }
   deps.repair = vi.fn(async (page, feedback) => {
     const queued = (await store.command({ action: 'queue', bookId: page.bookId, pageId: page.id, revision: page.revision }, model)).page!
     await store.savePage({ ...queued, job: { ...queued.job!, correction: { attempt: 1, feedback } } }, queued.revision)
@@ -205,7 +225,7 @@ it('keeps manual corrections without publishing rejected content', async () => {
   const { store, job, deps } = await fixture(), review = deps.review
   const page = await store.page('book', 'page-1')
   await store.command({ action: 'edit', bookId: page.bookId, pageId: page.id, revision: page.revision, markdown: '# Human text', position: 1, printedPage: '1', confirm: true, useCandidate: false }, model)
-  deps.review = async input => { const result = await review(input); if ('complete' in input.questions) result.scores.complete = 0.1; return result }
+  deps.review = async input => { const result = await review(input); if ('missing_text' in input.questions) result.scores.missing_text = 0.1; return result }
   await processTextbook(store, { ...job, automatic: true }, deps)
   expect(await store.processing('book')).toMatchObject({ state: 'needs-correction', message: expect.stringContaining('第 1 张') })
   expect(deps.repair).not.toHaveBeenCalled()
@@ -217,7 +237,7 @@ it('stops after two source corrections and preserves the rejected draft', async 
   const { store, job, deps } = await fixture(), review = deps.review
   const page = await store.page('book', 'page-1')
   await store.savePage({ ...page, job: { ...page.job!, correction: { attempt: 2, feedback: 'previous review' } } }, page.revision)
-  deps.review = async input => { const result = await review(input); if ('complete' in input.questions) result.scores.complete = 0.1; return result }
+  deps.review = async input => { const result = await review(input); if ('missing_text' in input.questions) result.scores.missing_text = 0.1; return result }
   await processTextbook(store, { ...job, automatic: true }, deps)
   expect(await store.processing('book')).toMatchObject({ state: 'needs-correction', message: expect.stringContaining('第 1 张') })
   expect(deps.repair).not.toHaveBeenCalled()
@@ -242,7 +262,7 @@ it('reviews source text separately from image paths and unreadable annotations w
   const { store, job, deps } = await fixture(markdown)
   const page = await store.page('book', 'page-1'), original = await store.bytes(page.content!.path)
   await processTextbook(store, job, deps)
-  const request = vi.mocked(deps.review).mock.calls.map(([input]) => input).find(input => 'complete' in input.questions)!
+  const request = vi.mocked(deps.review).mock.calls.map(([input]) => input).find(input => 'missing_text' in input.questions)!
   const blocks = Object.entries(request.questions).filter(([key]) => key.startsWith('text_')).map(([, value]) => value.instructions)
   expect(JSON.stringify(blocks)).not.toMatch(/assets|Flower|待核对|---|\*\*\*/u)
   expect(JSON.stringify(blocks)).toContain('Before  after.')
@@ -267,4 +287,8 @@ it('keeps table rows and long prose words intact during literal review', () => {
   const prose = 'textbook '.repeat(150), blocks = transcriptionBlocks(prose)
   expect(blocks.join('')).toBe(prose)
   expect(blocks.every(block => block.length <= 600 && /textbook $/u.test(block))).toBe(true)
+})
+
+it('excludes empty table and quote markup left after removing images', () => {
+  expect(transcriptionBlocks('|  |  |\n| --- | --- |\n| ![red](asset:1) | ![blue](asset:2) |\n> ![diagram](asset:3)\n>\n| black | white |\n\\>')).toEqual(['| black | white |', '\\>'])
 })

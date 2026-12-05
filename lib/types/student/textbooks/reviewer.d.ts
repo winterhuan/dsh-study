@@ -38,7 +38,7 @@ export declare class ProcessingError extends Error {
  * @returns bounded text blocks with image markup, layout-only nodes and unreadable markers excluded from literal comparison.
  */
 export declare function transcriptionBlocks(markdown: string): string[];
-/** Every required answer must be well formed; omission can never pass a review. */
+/** Normalize defect questions to acceptance scores; missing answers can never pass a review. */
 export declare function reviewScores(request: ReviewRequest, input: unknown): {
     response: {
         model: "jev-1.14.0";

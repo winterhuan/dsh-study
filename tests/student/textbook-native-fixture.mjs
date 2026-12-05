@@ -26,7 +26,11 @@ export function apply(ctx, config) {
       if (String(url) !== 'https://api.typesafe.ai/v1/systemone') return original(url, options)
       assert.equal(options.headers.Authorization, 'Bearer textbook-fixture-only')
       const body = JSON.parse(options.body)
-      return Response.json({ model: 'jev-1.14.0', usage: { input_tokens: 100 }, answers: Object.fromEntries(Object.keys(body.questions).map(key => [key, { type: 'noul', noul: key === 'unsupported' || key === 'complete' && body.state.transcription?.includes('DRAFT-NEEDS-REPAIR') || key === 'definition' && body.state.concept?.definition === 'UNSUPPORTED' ? 0.05 : 0.95 }])) })
+      const answers = Object.fromEntries(Object.keys(body.questions).map(key => {
+        const score = key === 'unsupported' || key === 'missing_text' && body.state.transcription?.includes('DRAFT-NEEDS-REPAIR') || key === 'definition' && body.state.concept?.definition === 'UNSUPPORTED' ? 0.05 : 0.95
+        return [key, { type: 'noul', noul: key.startsWith('missing_') ? 1 - score : score }]
+      }))
+      return Response.json({ model: 'jev-1.14.0', usage: { input_tokens: 100 }, answers })
     }
     return () => { globalThis.fetch = original }
   })
