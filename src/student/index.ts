@@ -1,4 +1,5 @@
 import type { Context } from '@deepseek-ai/cordis'
+import { registerTaskSessions } from './task-sessions.ts'
 import { StudentMistakes } from './mistakes/service.ts'
 import { StudentRecords } from './records/service.ts'
 import StudentRemote from './remote-service.ts'
@@ -22,6 +23,7 @@ export const Config: z<StudentHostConfig> = z.object({ refreshIntervalMs: z.numb
 
 /** Register Student reads, textbook management and course access for the Host lifetime. */
 export async function apply(context: Context, config: StudentHostConfig): Promise<void> {
+  registerTaskSessions(context)
   context.plugin(StudentOpenmaic, config.openmaic)
   context.plugin(StudentOpenmaicSettings, config.openmaic)
   context.plugin(StudentOpenmaicPlayback)

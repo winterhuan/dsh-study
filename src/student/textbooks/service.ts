@@ -40,11 +40,14 @@ declare module '@deepseek-ai/cordis' { interface Context { /** Workspace-scoped 
 
 /** Shared Host service; the LAN listener exposes no general DSH API. */
 export class StudentTextbooks extends Service {
-  static inject = ['credentials', 'agents', 'attachments', 'llm', 'typert', 'studentMistakes', 'sessionTitle']
+  static inject = ['credentials', 'agents', 'attachments', 'llm', 'typert', 'studentMistakes', 'studentRecords', 'sessionTitle']
   static Config = textbookConfig
   private readonly shutdown = new AbortController()
   private readonly pairings = new Map<string, Owner & { expiresAt: number; mistakes: boolean; device?: Device }>()
   private readonly jobs = new Map<string, Promise<void>>()
+  private readonly processingJobs = new Map<string, Promise<void>>()
+  private readonly pendingPages = new Set<string>()
+  private readonly pendingBooks = new Set<string>()
   private readonly wakeups = new Map<string, () => void>()
   private readonly operations = new Map<string, Promise<unknown>>()
   private server?: Server
@@ -69,7 +72,7 @@ export class StudentTextbooks extends Service {
     }
     this.ctx.effect(() => {
       const timer = setInterval(() => { void this.recover().catch(() => this.ctx.logger.warn('Student textbook recovery will retry.')) }, this.config.pollIntervalMs)
-      return async () => { clearInterval(timer); this.shutdown.abort(); await Promise.allSettled(this.jobs.values()) }
+      return async () => { clearInterval(timer); this.shutdown.abort(); await Promise.allSettled([...this.jobs.values(), ...this.processingJobs.values()]) }
     })
   }
 
@@ -172,9 +175,24 @@ export class StudentTextbooks extends Service {
 
   private wake(owner: Owner) {
     if (this.shutdown.signal.aborted) return
-    if (this.jobs.has(owner.workspace)) { this.wakeups.get(owner.workspace)?.(); return }
-    const work = this.drain(owner).catch(() => this.ctx.logger.warn('Student textbook queue could not run; original files are retained.')).finally(() => this.jobs.delete(owner.workspace))
+    this.wakeBooks(owner)
+    if (this.jobs.has(owner.workspace)) { this.pendingPages.add(owner.workspace); this.wakeups.get(owner.workspace)?.(); return }
+    const work = this.drain(owner).catch(() => this.ctx.logger.warn('Student textbook queue could not run; original files are retained.')).finally(() => {
+      this.jobs.delete(owner.workspace)
+      this.wakeBooks(owner)
+      if (this.pendingPages.delete(owner.workspace)) this.wake(owner)
+    })
     this.jobs.set(owner.workspace, work)
+  }
+
+  private wakeBooks(owner: Owner) {
+    if (this.shutdown.signal.aborted) return
+    if (this.processingJobs.has(owner.workspace)) { this.pendingBooks.add(owner.workspace); return }
+    const work = this.processBooks(owner).catch(() => this.ctx.logger.warn('Student textbook processing could not run; checkpoints are retained.')).finally(() => {
+      this.processingJobs.delete(owner.workspace)
+      if (this.pendingBooks.delete(owner.workspace)) this.wakeBooks(owner)
+    })
+    this.processingJobs.set(owner.workspace, work)
   }
 
   private async recover() {
@@ -221,6 +239,10 @@ export class StudentTextbooks extends Service {
       await Promise.allSettled(running.values())
     }
     if (failure) throw failure
+  }
+
+  private async processBooks(owner: Owner) {
+    const store = this.store(await this.agent(owner))
     for (const book of await store.books()) {
       if (this.shutdown.signal.aborted) return
       let job = await store.processing(book.id)

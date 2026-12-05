@@ -5,7 +5,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-session-title'
-import type {} from '@deepseek-ai/dsh-workspace'
+import { createImportAgent } from '../task-sessions.ts'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { z } from 'zod'
 import type { TextbookModel } from './schema.ts'
@@ -22,8 +22,8 @@ export interface CandidateInput { textbook: string; page: { id: string; position
 export async function generatePageCandidate(ctx: Context, workspace: string, route: TextbookModel, input: CandidateInput, sessionId: string, timeoutMs: number, signal: AbortSignal): Promise<PageCandidate> {
   signal = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
   let result: PageCandidate | undefined
-  const handle = await ctx.agents.create({
-    sessionId: brandString<SessionId>(sessionId), meta: { cwd: workspace }, agentOptions: route, signal,
+  const handle = await createImportAgent(ctx, workspace, {
+    sessionId: brandString<SessionId>(sessionId), agentOptions: route, signal,
     setup(agentCtx) {
       installModelSelection(agentCtx)
       agentCtx.effect(() => agentCtx.tools.restrict({ allow: [] }))
@@ -41,7 +41,6 @@ export async function generatePageCandidate(ctx: Context, workspace: string, rou
   signal.addEventListener('abort', stop, { once: true })
   try {
     ctx.sessionTitle.rename(handle.agent.session, `课本知识 · ${input.textbook} · 第 ${input.page.position} 张`)
-    await (await ctx.get('workspaceRegistry')?.resolveByPath(workspace))?.attachSession(handle.agent.id)
     signal.throwIfAborted()
     handle.agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: JSON.stringify(input) }] }))
     await handle.agent.whenIdle()

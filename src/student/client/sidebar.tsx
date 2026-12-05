@@ -28,12 +28,18 @@ import { mountStudentResource } from './resource.ts'
 import type { StudentSessionId } from '../types.ts'
 import type { KnowledgeGeneration } from '../knowledge/schema.ts'
 import { knowledgeGenerationPrompt } from './prompts.ts'
+import { isStudentTaskSession } from '../task-session.ts'
 
 export const name = 'student'
 export const inject = ['slots', 'sessions', 'workspaces', 'uiSession', 'uiWorkspace', 'locale', 'sidebarRightTabs', 'sidebarRight', 'remote', 'resources', 'conversation', 'layout']
 const knowledgePanel = 'student-knowledge' as MainPanelId
 function studentCallbacks(scope: Context) {
-  const openSession = async (id: string) => { await scope.sessions.refresh(); scope.uiWorkspace.openSession(brandString<StudentSessionId>(id)) }
+  const openSession = async (id: string) => {
+    const target = brandString<StudentSessionId>(id)
+    if (scope.workspaces.list.getSnapshot().archivedSessionIds.includes(target)) await scope.uiWorkspace.unarchiveSession(target)
+    await scope.sessions.refresh()
+    scope.uiWorkspace.openSession(target)
+  }
   return {
     openKnowledge: () => scope.layout.selectPanel(knowledgePanel),
     draftTutoring: (sessionId: StudentSessionId, prompt: string) => {
@@ -69,6 +75,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
 }
 
 function KnowledgeIcon({ size }: PropsRuntime<'sidebar.panellist'>) { return <IconLayersOutlineRegular size={size} /> }
+function TaskReadOnly({ t }: PropsLocale<typeof NS>) { return <div className="student-task-readonly" role="status"><p>{t('taskReadOnly')}</p></div> }
 function KnowledgeTools({ sessionId, t, textbookActions }: PropsRuntime<'student.knowledge.tools'> & PropsLocale<typeof NS> & Pick<ReturnType<typeof studentCallbacks>, 'textbookActions'>) {
   return <div className="student-desk"><TextbookLibrary api={textbookActions(sessionId)} t={t} scope={sessionId} /></div>
 }
@@ -84,10 +91,14 @@ function Sidebar({ sessionId, useTabInfo, useSession, useSessions, renderSlot }:
 /** Register the learning desk inside DSH's existing session sidebar. */
 export async function apply(context: Context): Promise<void> {
   await mountStudentResource(context)
-  // DSH removes disposed Agents from the live list; reload their durable Session summaries.
+  // Completed workers remain discoverable in their background project.
   context.remote.$on('api-session/removed', id => {
-    if (id.startsWith('textbook-') || id.startsWith('mistake-')) void context.sessions.refresh().catch(error => context.logger.warn(`Student session list refresh failed: ${String(error)}`))
+    if (isStudentTaskSession(id)) void context.sessions.refresh().catch(error => context.logger.warn(`Student session list refresh failed: ${String(error)}`))
   })
+  context.slots.inject('conversation.composer', () => context.slots.register({
+    name: 'conversation.composer', priority: -20, locale: NS,
+    select: owner => isStudentTaskSession(owner.sessionId) ? {} : null,
+  }, TaskReadOnly))
   registerOpenmaicSettings(context)
   context.effect(() => context.locale.register(mistakeNS, { zh: mistakeZh, en: mistakeEn }), 'student: mistakes dictionaries')
   context.effect(() => context.locale.register(NS, { zh, en }), 'student: dictionaries')

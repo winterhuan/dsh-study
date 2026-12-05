@@ -5,7 +5,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-session-title'
-import type {} from '@deepseek-ai/dsh-workspace'
+import { createImportAgent } from '../task-sessions.ts'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { z } from 'zod'
 import sharp from 'sharp'
@@ -28,8 +28,8 @@ export async function parseTextbookPage(ctx: Context, store: TextbookStore, page
   signal = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
   const route = page.job!.model
   let submitted = false
-  const handle = await ctx.agents.create({
-    sessionId: brandString<SessionId>(page.job!.sessionId!), meta: { cwd: store.workspace }, agentOptions: route, signal,
+  const handle = await createImportAgent(ctx, store.workspace, {
+    sessionId: brandString<SessionId>(page.job!.sessionId!), agentOptions: route, signal,
     setup(agentCtx) {
       installModelSelection(agentCtx)
       agentCtx.effect(() => agentCtx.tools.restrict({ allow: [] }))
@@ -57,7 +57,6 @@ export async function parseTextbookPage(ctx: Context, store: TextbookStore, page
   signal.addEventListener('abort', stop, { once: true })
   try {
     ctx.sessionTitle.rename(handle.agent.session, `课本解析 · ${(await store.book(page.bookId)).title} · 第 ${page.position} 张`)
-    await (await ctx.get('workspaceRegistry')?.resolveByPath(store.workspace))?.attachSession(handle.agent.id)
     const model = await ctx.llm.resolveModelInfo(route.provider, route.model, signal)
     if (model.inputModalities && !model.inputModalities.includes('image')) throw new TextbookError('unavailable', '当前模型不支持图片，请在 Student 中选择视觉模型后重试。')
     signal.throwIfAborted()

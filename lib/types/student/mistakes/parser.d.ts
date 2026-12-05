@@ -19,7 +19,7 @@ export declare const recognitionSchema: z.ZodObject<{
         }, z.core.$strict>;
     }, z.core.$strict>>;
 }, z.core.$strict>;
-/** Keep the image, model request and candidate submission in a visible Session; aborts never return candidates. */
+/** Keep the image, model request and candidate submission in a separate background Session; aborts never return candidates. */
 export declare function recognizeMistakes(ctx: Context, workspace: string, sessionId: string, title: string, bytes: Buffer, route: {
     provider: string;
     model: string;

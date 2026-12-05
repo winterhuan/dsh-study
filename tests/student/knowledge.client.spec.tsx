@@ -129,6 +129,17 @@ it('renders textbook tools directly in management and keeps them out of the shel
   expect(screen.getByRole('button', { name: 'Create textbook' }).closest('details')).toBeNull()
 })
 
+it('keeps background import projects out of the textbook workspace picker', () => {
+  render(<KnowledgeLibrary t={key => en[key]} useSessions={() => [
+    { id: SessionId('textbook-11111111-1111-1111-1111-111111111111'), cwd: '/background' },
+    { id: SessionId('blank-background'), cwd: `/records/student-imports/${'a'.repeat(64)}` },
+    { id: SessionId('learning'), cwd: '/books' },
+  ]} useResource={() => ({ status: 'live', value: { kind: 'catalog', books: [] } })} renderSlot={() => null} />)
+  expect(screen.getByRole('option', { name: '/books' })).toBeTruthy()
+  expect(screen.queryByRole('option', { name: '/background' })).toBeNull()
+  expect(screen.getAllByRole('option')).toHaveLength(1)
+})
+
 it('suspends stale relationships while keeping original pages accessible', () => {
   const { rerender, props } = fixture()
   rerender(<KnowledgeContent {...props} books={[{ ...books[0]!, indexState: 'stale' }]} />)

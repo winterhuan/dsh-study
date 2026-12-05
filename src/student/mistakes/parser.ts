@@ -5,7 +5,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-session-title'
-import type {} from '@deepseek-ai/dsh-workspace'
+import { createImportAgent } from '../task-sessions.ts'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { z } from 'zod'
 import sharp from 'sharp'
@@ -16,11 +16,11 @@ export const recognitionSchema = z.object({ questions: z.array(z.object({
   judgment: z.enum(['unknown', 'wrong', 'partial']),
   region: z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1), width: z.number().positive().max(1), height: z.number().positive().max(1) }).strict().refine(r => r.x + r.width <= 1.001 && r.y + r.height <= 1.001),
 }).strict()).max(40) }).strict()
-/** Keep the image, model request and candidate submission in a visible Session; aborts never return candidates. */
+/** Keep the image, model request and candidate submission in a separate background Session; aborts never return candidates. */
 export async function recognizeMistakes(ctx: Context, workspace: string, sessionId: string, title: string, bytes: Buffer, route: { provider: string; model: string }, signal: AbortSignal) {
   let result: z.infer<typeof recognitionSchema> | undefined
-  const handle = await ctx.agents.create({
-    sessionId: brandString<SessionId>(sessionId), meta: { cwd: workspace }, agentOptions: { ...route, maxTokens: 12000 }, signal,
+  const handle = await createImportAgent(ctx, workspace, {
+    sessionId: brandString<SessionId>(sessionId), agentOptions: { ...route, maxTokens: 12000 }, signal,
     setup(agentCtx) {
       installModelSelection(agentCtx)
       agentCtx.effect(() => agentCtx.tools.restrict({ allow: [] }))
@@ -41,7 +41,6 @@ export async function recognizeMistakes(ctx: Context, workspace: string, session
   signal.addEventListener('abort', stop, { once: true })
   try {
     ctx.sessionTitle.rename(handle.agent.session, title)
-    await (await ctx.get('workspaceRegistry')?.resolveByPath(workspace))?.attachSession(handle.agent.id)
     const model = await ctx.llm.resolveModelInfo(route.provider, route.model, signal)
     if (model.inputModalities && !model.inputModalities.includes('image')) throw new TextbookError('unavailable', '请在 Student 选择支持图片的模型')
     const upright = await sharp(bytes, { limitInputPixels: 60_000_000 }).rotate().resize({ width: 2400, height: 3200, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 90 }).toBuffer()

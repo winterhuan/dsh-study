@@ -32,19 +32,27 @@ it('keeps playback Session-bound while registering the primary knowledge library
     'shell.overlay': { kind: 'list', scope: 'root' },
     'plugins.item': { kind: 'list', scope: 'root' },
     'sidebar.right.pane.tab': { kind: 'keyed', scope: 'session' },
+    'sidebar.right.pane.tab.title': { kind: 'keyed', scope: 'session' },
+    'conversation.composer': { kind: 'chain', scope: 'session' },
     'conversation.chat.turnTail': { kind: 'list', scope: 'session' },
   } }, () => null)
   ctx.provide('locale', { register: () => () => {}, bind: () => (key: keyof typeof en) => en[key] })
-  ctx.provide('resources', { register: () => () => {} })
+  const registerResource = vi.fn(() => () => {})
+  ctx.provide('resources', { register: registerResource })
   const create = vi.fn().mockResolvedValue('new-learning')
   const refresh = vi.fn(async () => {})
-  ctx.provide('sessions', { refresh, list: createSnapshotStore({ byId: {} }), create })
-  ctx.provide('workspaces', { list: createSnapshotStore({ items: [{ workspaceId: 'books', sessionIds: ['playback-session'] }] }) })
+  const release = vi.fn()
+  const retain = vi.fn(() => ({ release }))
+  ctx.provide('sessions', { retain, refresh, list: createSnapshotStore({ byId: {} }), create })
+  const archived = 'textbook-11111111-1111-1111-1111-111111111111'
+  ctx.provide('workspaces', { list: createSnapshotStore({ items: [{ workspaceId: 'books', sessionIds: ['playback-session'] }], archivedSessionIds: [archived] }) })
   const openSession = vi.fn()
-  ctx.provide('uiWorkspace', { openSession })
+  const unarchiveSession = vi.fn(async () => {})
+  ctx.provide('uiWorkspace', { openSession, unarchiveSession })
   ctx.provide('uiSession', { adapter: { current: createSnapshotStore({ key: undefined }) } })
   ctx.provide('sidebarRightTabs', { register: () => () => {} })
-  ctx.provide('sidebarRight', { mounted: createSnapshotStore(undefined), openTab: vi.fn() })
+  const openResource = vi.fn()
+  ctx.provide('sidebarRight', { mounted: createSnapshotStore(undefined), openTab: vi.fn(), openResource, active: vi.fn() })
   ctx.provide('conversation', {})
   ctx.provide('layout', { selectPanel: vi.fn() })
   await ctx.plugin({ inject, apply })
@@ -59,16 +67,21 @@ it('keeps playback Session-bound while registering the primary knowledge library
   expect(ctx.slots.entries('student.mistakes')).toHaveLength(1)
   const tools = ctx.slots.entries('student.knowledge.tools')[0]!
   const { textbookActions } = (tools.inject as () => { textbookActions(id: StudentSessionId): { openSession(id: string): Promise<void> } })()
-  await textbookActions('playback-session' as StudentSessionId).openSession('textbook-complete')
+  await textbookActions('playback-session' as StudentSessionId).openSession('textbook-11111111-1111-1111-1111-111111111111')
   expect(refresh).toHaveBeenCalledOnce()
-  expect(openSession).toHaveBeenLastCalledWith('textbook-complete')
+  expect(unarchiveSession).toHaveBeenCalledExactlyOnceWith(archived)
+  expect(openSession).toHaveBeenCalledExactlyOnceWith(archived)
   expect(refresh.mock.invocationCallOrder[0]).toBeLessThan(openSession.mock.invocationCallOrder[0]!)
-  const removed = subscribe.mock.calls.find(([event]) => event === 'api-session/removed')![1] as (id: StudentSessionId) => void
-  removed('ordinary-session' as StudentSessionId)
-  expect(refresh).toHaveBeenCalledTimes(1)
-  removed('textbook-complete' as StudentSessionId)
-  removed('mistake-complete' as StudentSessionId)
-  expect(refresh).toHaveBeenCalledTimes(3)
+  expect(openResource).not.toHaveBeenCalled()
+  expect(registerResource.mock.calls.flat().some(value => value.protocol === 'student-task')).toBe(false)
+  await textbookActions('playback-session' as StudentSessionId).openSession('mistake-22222222-2222-2222-2222-222222222222')
+  expect(unarchiveSession).toHaveBeenCalledTimes(1)
+  expect(openSession).toHaveBeenLastCalledWith('mistake-22222222-2222-2222-2222-222222222222')
+  expect(subscribe.mock.calls.some(([event]) => event === 'api-session/removed')).toBe(true)
+  const readOnly = ctx.slots.entries('conversation.composer')[0]!
+  const select = readOnly.select as (owner: { sessionId: string }) => unknown
+  expect(select({ sessionId: 'textbook-11111111-1111-1111-1111-111111111111' })).not.toBeNull()
+  expect(select({ sessionId: 'new-learning' })).toBeNull()
   const entry = ctx.slots.entries('student.desk')[0]
   expect(entry?.inject).toBeTypeOf('function')
   const factory = entry!.inject as () => { openLesson: (sessionId: StudentSessionId, lessonId: string) => Promise<OpenmaicPlaybackResult> }

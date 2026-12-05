@@ -48,7 +48,7 @@ export declare function createShelfStore(): import("@deepseek-ai/dsh-client-stor
 export declare function useLibraryWorkspace<T extends {
     id: StudentSessionId;
     cwd?: string | undefined;
-}>(sessions: T[], source?: StudentSessionId): {
+}>(candidates: T[], source?: StudentSessionId): {
     session: T | undefined;
     workspaces: T[];
     selectWorkspace: (cwd: string) => void;

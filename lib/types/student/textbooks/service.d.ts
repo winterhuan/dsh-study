@@ -41,6 +41,9 @@ export declare class StudentTextbooks extends Service {
     private readonly shutdown;
     private readonly pairings;
     private readonly jobs;
+    private readonly processingJobs;
+    private readonly pendingPages;
+    private readonly pendingBooks;
     private readonly wakeups;
     private readonly operations;
     private server?;
@@ -116,8 +119,10 @@ export declare class StudentTextbooks extends Service {
     /** List or revoke devices belonging to the authorized workspace. */
     devices(agent: Agent, revoke?: string): Promise<TextbookDevice[]>;
     private wake;
+    private wakeBooks;
     private recover;
     private drain;
+    private processBooks;
     private body;
     private authenticate;
     private http;

@@ -11,9 +11,13 @@ import { setTimeout } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 
 const runtime = createRequire(process.env.STUDENT_TEST_DSH_BIN)
-const { LlmAdapter } = await import(pathToFileURL(runtime.resolve('@deepseek-ai/dsh-llm')))
+const { LlmAdapter, createUserMessage } = await import(pathToFileURL(runtime.resolve('@deepseek-ai/dsh-llm')))
 const { defineTool } = await import(pathToFileURL(runtime.resolve('@deepseek-ai/dsh-tools')))
-export const inject = ['llm', 'tools', 'studentTextbooks', 'studentMistakes', 'agents', 'sessionTitle']
+const controllerRoot = pathToFileURL(runtime.resolve('@deepseek-ai/dsh-api-session-controller'))
+const { ApiSessionAgentController } = await import(new URL('./types/agent.js', controllerRoot))
+const { HistoryController } = await import(new URL('./types/history/controller.js', controllerRoot))
+const { WebController } = await import(new URL('./types/web/controller.js', controllerRoot))
+export const inject = ['llm', 'tools', 'studentTextbooks', 'studentMistakes', 'agents', 'sessionTitle', 'sessionQuery', 'sessions', 'agentDefaultModel', 'agentPresets']
 
 export function apply(ctx, config) {
   if (config.review) ctx.effect(() => {
@@ -47,8 +51,8 @@ export function apply(ctx, config) {
       const recognizer = names.includes('mistake_submit')
       if (parser || generator || recognizer) {
         const active = ctx.agents.get(options.sessionId)
-        assert.equal(active.session.header.origin, undefined, 'Recognition must be visible in the workspace session list')
-        if (config.ui) assert.ok((await ctx.get('workspaceRegistry').resolveByPath(active.session.header.cwd)).sessionIds.includes(active.id), 'Recognition must join its workspace session list')
+        assert.match(active.session.header.cwd, /student-imports/u, 'Import workers must use a separate background project')
+        if (config.ui) assert.ok((await ctx.get('workspaceRegistry').resolveByPath(active.session.header.cwd)).sessionIds.includes(active.id))
         assert.match(ctx.sessionTitle.get(active.session).title, /^(课本解析|课本知识|错题识别) · .+ · 第 \d+ 张$/u)
       }
       if (recognizer) assert.deepEqual(names, ['mistake_submit'])
@@ -135,6 +139,29 @@ export function apply(ctx, config) {
       assert.ok(calls.some(call => call.parser && call.sessionId === result.page.job.sessionId))
       assert.ok(result.page.job.startedAt > 0)
       const firstSession = result.page.job.sessionId
+      const disposedBy = Date.now() + 10000
+      while (ctx.agents.get(firstSession) && Date.now() < disposedBy) await setTimeout(20)
+      assert.equal(ctx.agents.get(firstSession), undefined)
+      const restored = await new ApiSessionAgentController(ctx).resolveAgent(firstSession)
+      if (restored.error) throw restored.error
+      assert.deepEqual(ctx.tools.definitions(restored.agent).map(tool => tool.name), [], 'Restored import records have no tools')
+      const callsBefore = calls.length
+      restored.agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'Continue processing' }] }))
+      await restored.agent.whenIdle()
+      assert.equal(calls.length, callsBefore, 'A restored import record must not call the model')
+      let activated = false
+      const history = new HistoryController(ctx)
+      const web = new WebController(ctx, history, () => { activated = true })
+      const cancel = new AbortController()
+      const follow = web.follow({ address: { kind: 'session', sessionId: firstSession }, activate: true, assistantStream: true }, cancel.signal)
+      try {
+        const frame = (await follow.next()).value
+        assert.equal(frame.type, 'snapshot')
+        assert.ok(frame.records.length > 0, 'Native read-only history retains the original and result')
+        assert.equal(activated, false)
+        assert.equal(ctx.agents.get(firstSession), restored.agent)
+      } finally { cancel.abort(); await follow.return() }
+
       assert.match(result.markdown, /完整课文/u)
       assert.match(result.markdown, /\.\.\/assets\//u)
       assert.equal((await command(job)).page.revision, result.page.revision, 'Lost queue acknowledgments must not run the model twice')
@@ -182,7 +209,7 @@ export function apply(ctx, config) {
       }
       await service.devices(agent, device.id)
       assert.equal((await http('/command', { action: 'list' })).status, 401)
-      const evidence = { ok: true, parsingCalls: calls.filter(call => call.parser).length, parserTools: calls.find(call => call.parser).tools, assertions: ['TLS authentication', 'one-time pairing and retry', 'origin rejection', 'workspace isolation', 'durable image upload and parsing intent', 'three concurrent pages', 'one page failure does not block the book', 'offline upload and queue retries do not rerun', 'native restricted parsing', 'visible titled parsing and recognition sessions', 'failed attempt session retained', 'Markdown and crops', 'idempotent jobs', 'revision conflicts', 'human correction preservation', 'provider failure', 'device revocation', 'mistake permission isolation', 'native mistake recognition', 'human mistake confirmation', 'current textbook links', 'intake cleanup without history'] }
+      const evidence = { ok: true, parsingCalls: calls.filter(call => call.parser).length, parserTools: calls.find(call => call.parser).tools, assertions: ['TLS authentication', 'one-time pairing and retry', 'origin rejection', 'workspace isolation', 'durable image upload and parsing intent', 'three concurrent pages', 'one page failure does not block the book', 'offline upload and queue retries do not rerun', 'native restricted parsing', 'separate background parsing and recognition records', 'native read-only history without model calls', 'restored records have no tools and reject model steps', 'failed attempt session retained', 'Markdown and crops', 'idempotent jobs', 'revision conflicts', 'human correction preservation', 'provider failure', 'device revocation', 'mistake permission isolation', 'native mistake recognition', 'human mistake confirmation', 'current textbook links', 'intake cleanup without history'] }
       await writeFile(config.result, JSON.stringify(evidence, null, 2))
       return evidence
     },

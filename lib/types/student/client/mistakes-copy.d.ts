@@ -1,6 +1,6 @@
 export declare const NS: "studentMistakes";
 export declare const zh: {
-    readonly openSession: "查看解析会话";
+    readonly openSession: "查看解析记录";
     readonly legacySession: "旧任务未关联会话";
     readonly received: "已收图，尚未识别";
     readonly recognizing: "正在识别";

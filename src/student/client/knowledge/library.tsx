@@ -1,4 +1,5 @@
 /** One selection connects the shelf, whole-lesson reader and source-backed concept map. */
+import { isStudentTaskSession, isStudentTaskWorkspace } from '../../task-session.ts'
 import { QRCodeSVG } from 'qrcode.react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { PropsLocale, PropsRuntime, PropsRenderSlots, PropsStore } from '@deepseek-ai/dsh-client-ui-slots'
@@ -359,7 +360,8 @@ function ManageShelf({ books, shelf, t, retry }: { books: KnowledgeBook[]; shelf
 }
 
 /** Keep the catalog's source session stable while generation adds another session to the workspace. */
-export function useLibraryWorkspace<T extends { id: StudentSessionId; cwd?: string | undefined }>(sessions: T[], source?: StudentSessionId) {
+export function useLibraryWorkspace<T extends { id: StudentSessionId; cwd?: string | undefined }>(candidates: T[], source?: StudentSessionId) {
+  const sessions = candidates.filter(item => !isStudentTaskSession(item.id) && !isStudentTaskWorkspace(item.cwd))
   const [id, setId] = useState(source ?? sessions[0]?.id)
   const session = sessions.find(item => item.id === (source ?? id)) ?? (source ? undefined : sessions[0])
   useEffect(() => { if (session) setId(session.id) }, [session?.id])
