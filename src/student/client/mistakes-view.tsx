@@ -1,15 +1,14 @@
 /** Human confirmation is the only path from recognition candidates to the notebook. */
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
-import { QRCodeSVG } from 'qrcode.react'
 import { Button, MarkdownText } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { ResourceSnapshot } from '@deepseek-ai/dsh-client-resources/client'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
-import type { Mistake, MistakeCommand, MistakeReply, MistakeRow, MistakeLink, Capture, TextbookPairing, StudentSessionId } from '../types.ts'
+import type { Mistake, MistakeCommand, MistakeReply, MistakeRow, MistakeLink, Capture, StudentSessionId } from '../types.ts'
 import { mistakeAddress, type MistakeResource } from './mistakes-resource.ts'
 import { knowledgeAddress, type KnowledgeResource } from './resource.ts'
 import { NS, type Translate } from './mistakes-copy.ts'
 import css from './mistakes.module.css'
-export interface MistakeActions { command(request: MistakeCommand): Promise<MistakeReply>; pair(): Promise<TextbookPairing> }
+export interface MistakeActions { command(request: MistakeCommand): Promise<MistakeReply> }
 type UseMistakes = (address: string) => ResourceSnapshot<MistakeResource>
 const question = (row: MistakeRow): row is MistakeRow & { value: Mistake } => row.value !== null && row.key.startsWith('question/')
 const capture = (row: MistakeRow): row is MistakeRow & { value: Capture } => row.value !== null && row.key.startsWith('batch/')
@@ -51,7 +50,6 @@ export function MistakePanel({ sessionId, bookId, pageIds, useResource, t, mista
   const [error, setError] = useState(''), [busy, setBusy] = useState(false), [confirm, setConfirm] = useState<MistakeCommand>()
   const [leaving, setLeaving] = useState(false), [saved, setSaved] = useState(false)
   const [filter, setFilter] = useState<'all' | 'unlinked' | 'partial'>('all')
-  const [pairing, setPairing] = useState<TextbookPairing>()
   const resource = useResource<'student-mistakes'>(mistakeAddress(sessionId, refresh)), value = resource.value
   const catalog = useResource<'student-knowledge'>(knowledgeAddress(sessionId, { kind: 'catalog' }))
   const rows = value?.rows ?? [], links = value?.links ?? [], batches = rows.filter(capture), questions = rows.filter(question)
@@ -78,11 +76,9 @@ export function MistakePanel({ sessionId, bookId, pageIds, useResource, t, mista
   const onShelf = !bookId && !subject
   return <section className={css.root} aria-label={t(bookId ? 'related' : 'shelf')}>
     <div className={css.toolbar}><h2>{t(bookId ? 'related' : subject ? `${subject}Notebook` : 'shelf')}</h2><Button variant="outline" size="sm" disabled={busy} onClick={retry}>{t('refresh')}</Button>
-      <Button variant="outline" size="sm" disabled={busy} onClick={() => void run(async () => { setPairing(await api.pair()) })}>{t('pair')}</Button>
       {subject && !id && !edit && <Button variant="outline" size="sm" onClick={() => { setSubject(undefined); setQuery(''); setFilter('all'); setMode('notebook'); setSaved(false) }}>{t('backShelf')}</Button>}
       {(id || edit) && <Button variant="outline" onClick={() => { if (edit) setLeaving(true); else { setId(undefined); setSaved(false) } }}>{t('back')}</Button>}
     </div>
-    {pairing && <div><p>{t('pairHint')}</p><QRCodeSVG value={JSON.stringify(pairing)} title={t('pair')} size={220} marginSize={4} /><label>{t('pair')}<textarea readOnly value={JSON.stringify(pairing)} onFocus={event => event.target.select()} /></label><Button variant="outline" onClick={() => setPairing(undefined)}>{t('back')}</Button></div>}
     {(error || resource.failure) && <p role="alert">{error || resource.failure?.message}</p>}
     {confirm && <div className={css.row} role="alert"><p>{t(confirm.action === 'finish' ? 'finishPrompt' : 'deletePrompt')}</p><div className={css.toolbar}><Button disabled={busy} onClick={() => void command(confirm)}>{t(confirm.action === 'finish' ? 'finish' : 'remove')}</Button><Button variant="outline" onClick={() => setConfirm(undefined)}>{t('cancel')}</Button></div></div>}
     {leaving && <div role="alert"><p>{t('discardPrompt')}</p><Button variant="outline" onClick={() => { setEdit(undefined); setLeaving(false) }}>{t('discard')}</Button><Button onClick={() => setLeaving(false)}>{t('continueEdit')}</Button></div>}

@@ -29,8 +29,6 @@ export declare const zh: {
     readonly empty: "暂无确认的错题。请从手机拍试卷或单题录入。";
     readonly search: "搜索题目、答案、来源";
     readonly refresh: "刷新";
-    readonly pair: "授权手机同步课本与错题";
-    readonly pairHint: "在手机“连接”中扫描配对。二维码 10 分钟内有效。";
     readonly original: "原题出处";
     readonly back: "返回";
     readonly number: "题号";

@@ -10,8 +10,8 @@ it('requires human confirmation, retains canceled edits until discarded, and blo
   const q = mistakeSchema.parse({ id:'q', batchId:'b', number:'12', stem:'27 + 8 = ?', answer:'34', reference:'', note:'', judgment:'wrong', grading:'teacher', confirmed:false, links:[], regions:[{ pageId:'p', x:0, y:0, width:1, height:1 }] })
   const batch = captureSchema.parse({ id:'b', title:'Practice', subject:'math', date:'2026-12-05', closed:false, pages:[] })
   const rows: MistakeRow[] = [{ key:'batch/b', revision:1, operationId:'create', value:batch }, { key:'question/q', revision:2, operationId:'parse', value:q }]
-  const command = vi.fn(async () => ({})), pair = vi.fn()
-  const props = { sessionId:SessionId('mistakes-test'), t:(key: keyof typeof en) => en[key], mistakeActions:() => ({ command, pair }), useResource:() => ({ status:'live', value:{ rows, links:[] } }) }
+  const command = vi.fn(async () => ({}))
+  const props = { sessionId:SessionId('mistakes-test'), t:(key: keyof typeof en) => en[key], mistakeActions:() => ({ command }), useResource:() => ({ status:'live', value:{ rows, links:[] } }) }
   const view = render(<MistakePanel {...props as never} />)
   fireEvent.click(screen.getByRole('button', { name:/Math notebook/ }))
   expect(screen.getByText(en.empty)).toBeTruthy()
@@ -38,8 +38,9 @@ it('keeps confirmed questions and pending intake in their subject notebooks', ()
     { key:`batch/${subject}`, revision:1, operationId:'create', value:captureSchema.parse({ id:subject, title:`${subject} exam`, subject, date:'2026-12-05', closed:false, pages:[] }) },
     { key:`question/${subject}`, revision:1, operationId:'save', value:mistakeSchema.parse({ id:subject, batchId:subject, number:'1', stem:`${subject} question`, answer:'', reference:'', note:'', judgment:'wrong', grading:'parent', confirmed:true, links:[], regions:[{ pageId:'p', x:0, y:0, width:1, height:1 }] }) },
   ])
-  const props = { sessionId:SessionId('shelves'), t:(key: keyof typeof en) => en[key], mistakeActions:() => ({ command:vi.fn(), pair:vi.fn() }), useResource:() => ({ status:'live', value:{ rows, links:[] } }) }
+  const props = { sessionId:SessionId('shelves'), t:(key: keyof typeof en) => en[key], mistakeActions:() => ({ command:vi.fn() }), useResource:() => ({ status:'live', value:{ rows, links:[] } }) }
   render(<MistakePanel {...props as never} />)
+  expect(screen.queryByRole('button', { name: /pair phone/i })).toBeNull()
   expect(screen.getByRole('button', { name:/Math notebook 1 confirmed/ })).toBeTruthy()
   expect(screen.queryByRole('button', { name:/Other notebook/ })).toBeNull()
   expect(screen.getByRole('button', { name:/Chinese notebook 0 confirmed/ })).toBeTruthy()

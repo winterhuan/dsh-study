@@ -233,7 +233,7 @@ export class StudentTextbooks extends Service {
     const record = await this.ctx.credentials.readRecord(credentialKey(scope, `device-${match[1]!}`))
     const device = record?.kind === 'grant' ? deviceSchema.parse(record.payload) : undefined
     if (!device || !timingSafeEqual(Buffer.from(device.tokenHash, 'hex'), Buffer.from(digest(match[2]!), 'hex'))) throw new TextbookError('unauthorized', '设备凭证无效或已撤销。')
-    if (mistakes && !device.mistakes) throw new TextbookError('unauthorized', '请从电脑错题本重新配对，授权错题同步')
+    if (mistakes && !device.mistakes) throw new TextbookError('unauthorized', '请在电脑“知识库 → 课本管理 → 配对 Phone”重新配对，授权错题同步')
     return this.agent(device)
   }
 

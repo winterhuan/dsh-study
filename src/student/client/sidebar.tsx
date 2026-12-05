@@ -44,7 +44,6 @@ function studentCallbacks(scope: Context) {
     },
     mistakeActions: (sessionId: StudentSessionId): MistakeActions => ({
       async command(request) { const result = await scope.remote.student.mistakes(sessionId, request, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value },
-      async pair() { const result = await scope.remote.student.mistakePair(sessionId, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value },
     }),
     textbookActions: (sessionId: StudentSessionId): TextbookActions => ({
       async command(request) { const result = await scope.remote.student.textbooks(sessionId, request, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value },
@@ -112,7 +111,7 @@ export async function apply(context: Context): Promise<void> {
     const { openLesson, openKnowledge, draftTutoring } = studentCallbacks(scope)
     scope.slots.inject('main', () => scope.slots.register({ name: 'main', key: knowledgePanel, locale: NS, children: { 'student.knowledge.textbooks': { kind: 'single', scope: 'root' }, 'student.knowledge.mistakes': { kind: 'single', scope: 'root' } } }, KnowledgeHome))
     scope.slots.inject('student.knowledge.textbooks', () => scope.slots.register({ name: 'student.knowledge.textbooks', locale: knowledgeNS, store: createShelfStore(), inject: () => ({ embedded: true, generation, async pairPhone(id: StudentSessionId) {
-      const result = await scope.remote.student.textbookPair(id, new AbortController().signal)
+      const result = await scope.remote.student.mistakePair(id, new AbortController().signal)
       if (!result.ok) throw new Error(result.error.message)
       return result.value
     } }), children: { 'student.knowledge.tools': { kind: 'single', scope: 'root' }, 'student.mistakes': { kind: 'single', scope: 'root' } } }, KnowledgeShelf))

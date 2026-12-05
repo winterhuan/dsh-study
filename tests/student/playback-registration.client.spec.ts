@@ -62,7 +62,7 @@ it('keeps playback Session-bound while registering the primary knowledge library
   await expect(open).resolves.toEqual(value)
   expect(call).toHaveBeenCalledExactlyOnceWith('/api', 'studentOpenmaicPlayback/open', { args: { sessionId: 'playback-session', lessonId: 'playback-lesson' } }, expect.any(AbortSignal))
   const library = ctx.slots.entries('student.knowledge.textbooks')[0]!
-  const { generation } = (library.inject as () => { generation: {
+  const { generation, pairPhone } = (library.inject as () => { pairPhone(id: StudentSessionId): Promise<unknown>; generation: {
     create(source: StudentSessionId): Promise<StudentSessionId>
     submit(target: StudentSessionId, selection: KnowledgeGeneration, id: string): Promise<void>
   } })()
@@ -72,4 +72,6 @@ it('keeps playback Session-bound while registering the primary knowledge library
   await generation.submit(target, selection, 'generate')
   expect(call).toHaveBeenLastCalledWith('/api', 'student/submitIntent', { args: { sessionId: 'new-learning', request: { requestId: 'generate', intent: { version: 2, nativeSessionId: 'new-learning', generation: selection, request: expect.stringContaining('openmaic_generate') } } } }, expect.any(AbortSignal))
   expect(openSession).toHaveBeenLastCalledWith('new-learning')
+  await pairPhone(sessionId)
+  expect(call).toHaveBeenLastCalledWith('/api', 'student/mistakePair', { args: { sessionId } }, expect.any(AbortSignal))
 })
