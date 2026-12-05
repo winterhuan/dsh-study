@@ -5,7 +5,7 @@ export interface MistakeActions {
     command(request: MistakeCommand): Promise<MistakeReply>;
     pair(): Promise<TextbookPairing>;
 }
-export declare function MistakePanel({ sessionId, bookId, pageIds, onOpenChange, useResource, t, mistakeActions }: PropsRuntime<'student.mistakes'> & PropsLocale<typeof NS> & {
+export declare function MistakePanel({ sessionId, bookId, pageIds, useResource, t, mistakeActions }: PropsRuntime<'student.mistakes'> & PropsLocale<typeof NS> & {
     mistakeActions: (session: StudentSessionId) => MistakeActions;
 }): import("react/jsx-runtime").JSX.Element;
 //# sourceMappingURL=mistakes-view.d.ts.map

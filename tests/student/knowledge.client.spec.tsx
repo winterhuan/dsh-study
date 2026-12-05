@@ -64,7 +64,7 @@ it('opens the primary library directly on the school books and keeps study actio
       data: JSON.parse(new URL(address).searchParams.get('query')!).kind === 'settings'
         ? { profile: { region, schoolSystem, grade, term }, termId: 'term', courses: [], materials: [] }
         : { learnerId: 'learner', termId: 'term' } } })
-    return <KnowledgeHome t={t} useSessions={() => [{ id: props.sessionId, cwd: '/books' }]} useResource={resource} renderSlot={(_, { maintenance }) => <div hidden={maintenance}><KnowledgeContent {...props} embedded /></div>} />
+    return <KnowledgeHome t={t} useSessions={() => [{ id: props.sessionId, cwd: '/books' }]} useResource={resource} renderSlot={(slot, owner) => slot === 'student.knowledge.textbooks' ? <div hidden={'maintenance' in owner && owner.maintenance}><KnowledgeContent {...props} embedded /></div> : null} />
   }
   const view = render(<Library />)
   expect(screen.getByText('上海市 · ' + deskEn['five-four'] + ' · Grade 2 · First term')).toBeTruthy()
@@ -81,6 +81,8 @@ it('opens the primary library directly on the school books and keeps study actio
   expect(screen.getByRole('tabpanel', { name: deskEn.menuManageBooks })).toBeTruthy()
   expect(screen.queryByRole('combobox', { name: en.sourcePages })).toBeNull()
   fireEvent.keyDown(screen.getByRole('tab', { name: deskEn.menuManageBooks }), { key: 'ArrowLeft' })
+  expect(screen.getByRole('tab', { name: deskEn.menuMistakeShelf }).getAttribute('aria-selected')).toBe('true')
+  fireEvent.keyDown(screen.getByRole('tab', { name: deskEn.menuMistakeShelf }), { key: 'ArrowLeft' })
   expect(screen.getByRole('tab', { name: deskEn.menuShelf }).getAttribute('aria-selected')).toBe('true')
   expect(screen.getByRole('heading', { name: deskEn.menuLibrary })).toBeTruthy()
   expect(screen.queryByText('Today’s learning plan')).toBeNull()
@@ -204,33 +206,36 @@ it.each([{ mode: 'course', embedded: true }, { mode: 'course', embedded: false }
   expect(generation.submit).toHaveBeenLastCalledWith(destination, { mode, target: { unit: 'Unit One' }, bookId: 'book0', indexSha256: 'a'.repeat(64) }, expect.any(String))
 })
 
-it('places the separate mistake shelf after textbooks even when no textbooks exist', () => {
+it('keeps the textbook shelf free of subject notebooks, including its empty state', () => {
   const sessionId = SessionId('shelf-order')
   const props = { t:(key: keyof typeof en) => en[key], useSessions:() => [{ id:sessionId, cwd:'/empty' }],
     useResource:() => ({ status:'live', value:{ kind:'catalog', books } }),
-    renderSlot:() => <section aria-label="Mistake shelf">Subject notebooks</section>, embedded:true, workspaceSessionId:sessionId }
+    renderSlot:vi.fn(() => <section aria-label="Mistake shelf">Subject notebooks</section>), embedded:true, workspaceSessionId:sessionId }
   const { rerender } = render(<KnowledgeLibrary {...props} />)
-  const followsTextbooks = () => expect(screen.getByRole('region', { name:en.books }).compareDocumentPosition(screen.getByRole('region', { name:'Mistake shelf' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-  followsTextbooks()
+  expect(screen.getByRole('region', { name:en.books })).toBeTruthy()
+  expect(screen.queryByRole('region', { name:'Mistake shelf' })).toBeNull()
   rerender(<KnowledgeLibrary {...props} useResource={() => ({ status:'live', value:{ kind:'catalog', books:[] } })} />)
-  followsTextbooks()
   expect(screen.getByText(en.empty)).toBeTruthy()
+  expect(props.renderSlot).not.toHaveBeenCalled()
 })
 
-
-it('opens notebooks independently and resets their view when changing workspace', () => {
-  let open = false
-  function Notebook({ onOpenChange }: { onOpenChange?: (value: boolean) => void }) {
-    return <button onClick={() => { open = !open; onOpenChange?.(open) }}>{open ? 'Close notebook' : 'Open notebook'}</button>
-  }
-  const props = { t:(key: keyof typeof en) => en[key], useSessions:() => [{ id:SessionId('one'), cwd:'/one' }, { id:SessionId('two'), cwd:'/two' }],
-    useResource:() => ({ status:'live', value:{ kind:'catalog', books } }),
-    renderSlot:(_slot: string, owner: { onOpenChange?: (open: boolean) => void }) => <Notebook onOpenChange={owner.onOpenChange} />, embedded:true, workspaceSessionId:SessionId('one') }
-  const view = render(<KnowledgeLibrary {...props as never} />)
-  fireEvent.click(screen.getByRole('button', { name:'Open notebook' }))
-  expect(screen.queryByRole('region', { name:en.books })).toBeNull()
-  view.rerender(<KnowledgeLibrary {...{ ...props, workspaceSessionId:SessionId('two') } as never} />)
-  expect(screen.getByRole('region', { name:en.books })).toBeTruthy()
-  view.rerender(<KnowledgeLibrary {...props as never} />)
-  expect(screen.getByRole('region', { name:en.books })).toBeTruthy()
+it('places mistake notebooks in a peer tab and preserves drafts across tabs, scoped to the workspace', () => {
+  const props = { t:(key: keyof typeof deskEn) => deskEn[key],
+    useSessions:() => [{ id:SessionId('one'), cwd:'/one' }, { id:SessionId('two'), cwd:'/two' }],
+    useResource:() => ({ status:'live' }),
+    renderSlot:(slot: string) => slot === 'student.knowledge.mistakes' ? <input aria-label="Question draft" defaultValue="" /> : <div>Textbook content</div> }
+  render(<KnowledgeHome {...props as never} />)
+  expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual([deskEn.menuShelf, deskEn.menuMistakeShelf, deskEn.menuManageBooks])
+  expect(screen.queryByRole('textbox', { name:'Question draft' })).toBeNull()
+  fireEvent.click(screen.getByRole('tab', { name:deskEn.menuMistakeShelf }))
+  expect(screen.getByRole('tabpanel', { name:deskEn.menuMistakeShelf }).textContent).not.toContain('Textbook content')
+  fireEvent.change(screen.getByRole('textbox', { name:'Question draft' }), { target:{ value:'unsaved correction' } })
+  fireEvent.click(screen.getByRole('tab', { name:deskEn.menuManageBooks }))
+  expect(screen.getByRole('tabpanel', { name:deskEn.menuManageBooks }).textContent).toBe('Textbook content')
+  fireEvent.click(screen.getByRole('tab', { name:deskEn.menuMistakeShelf }))
+  expect(screen.getByRole<HTMLInputElement>('textbox', { name:'Question draft' }).value).toBe('unsaved correction')
+  fireEvent.change(screen.getByRole('combobox', { name:deskEn.menuWorkspace }), { target:{ value:'/two' } })
+  expect(screen.getByRole('tab', { name:deskEn.menuShelf }).getAttribute('aria-selected')).toBe('true')
+  fireEvent.click(screen.getByRole('tab', { name:deskEn.menuMistakeShelf }))
+  expect(screen.getByRole<HTMLInputElement>('textbox', { name:'Question draft' }).value).toBe('')
 })

@@ -38,21 +38,19 @@ it('keeps confirmed questions and pending intake in their subject notebooks', ()
     { key:`batch/${subject}`, revision:1, operationId:'create', value:captureSchema.parse({ id:subject, title:`${subject} exam`, subject, date:'2026-12-05', closed:false, pages:[] }) },
     { key:`question/${subject}`, revision:1, operationId:'save', value:mistakeSchema.parse({ id:subject, batchId:subject, number:'1', stem:`${subject} question`, answer:'', reference:'', note:'', judgment:'wrong', grading:'parent', confirmed:true, links:[], regions:[{ pageId:'p', x:0, y:0, width:1, height:1 }] }) },
   ])
-  const props = { sessionId:SessionId('shelves'), onOpenChange:vi.fn(), t:(key: keyof typeof en) => en[key], mistakeActions:() => ({ command:vi.fn(), pair:vi.fn() }), useResource:() => ({ status:'live', value:{ rows, links:[] } }) }
+  const props = { sessionId:SessionId('shelves'), t:(key: keyof typeof en) => en[key], mistakeActions:() => ({ command:vi.fn(), pair:vi.fn() }), useResource:() => ({ status:'live', value:{ rows, links:[] } }) }
   render(<MistakePanel {...props as never} />)
   expect(screen.getByRole('button', { name:/Math notebook 1 confirmed/ })).toBeTruthy()
   expect(screen.queryByRole('button', { name:/Other notebook/ })).toBeNull()
   expect(screen.getByRole('button', { name:/Chinese notebook 0 confirmed/ })).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name:/Math notebook/ }))
   expect(screen.getByText('math question')).toBeTruthy()
-  expect(props.onOpenChange).toHaveBeenLastCalledWith(true)
   expect(screen.queryByText('english question')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name:en.pending }))
   expect(screen.getByRole('button', { name:'math exam' })).toBeTruthy()
   expect(screen.queryByRole('button', { name:'english exam' })).toBeNull()
   fireEvent.change(screen.getByRole('textbox', { name:en.search }), { target:{ value:'unmatched' } })
   fireEvent.click(screen.getByRole('button', { name:en.backShelf }))
-  expect(props.onOpenChange).toHaveBeenLastCalledWith(false)
   fireEvent.click(screen.getByRole('button', { name:/English notebook/ }))
   expect(screen.getByText('english question')).toBeTruthy()
   expect(screen.queryByText('math question')).toBeNull()

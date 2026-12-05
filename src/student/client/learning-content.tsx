@@ -88,8 +88,8 @@ function LearningContentView({ sessionId, data, available, working, t, openLesso
 const answersSchema = z.object({ cached: z.boolean().optional(), answers: z.array(z.object({ id: z.string(), question: z.string(), answer: z.union([z.string(), z.array(z.string())]), grade: z.number().nullable(), feedback: z.string() })) })
 type ClassroomAnswers = z.infer<typeof answersSchema>['answers']
 
-/** Browse and manage textbooks in the primary knowledge library. */
-export function KnowledgeHome({ t, useSessions, useResource, renderSlot }: { t: Translate } & PropsRuntime<'main'> & PropsRenderSlots<'student.knowledge.textbooks'>) {
+/** Browse textbooks, subject notebooks and textbook management in the knowledge library. */
+export function KnowledgeHome({ t, useSessions, useResource, renderSlot }: { t: Translate } & PropsRuntime<'main'> & PropsRenderSlots<'student.knowledge.textbooks' | 'student.knowledge.mistakes'>) {
   const sessions = useSessions(state => state.ids.map(id => state.byId[id]!).filter(item => item.cwd && !item.parentId && item.origin !== 'subagent' && item.projectionValues?.agentPreset === 'student'), (a, b) => a.length === b.length && a.every((item, i) => item === b[i]))
   const { session, workspaces, selectWorkspace } = useLibraryWorkspace(sessions)
   return <main className={css.root} data-learner-library aria-label={t('menuLibrary')}><div className={css.page}>
@@ -100,8 +100,8 @@ export function KnowledgeHome({ t, useSessions, useResource, renderSlot }: { t: 
   </div></main>
 }
 
-function LibrarySections({ sessionId, t, useResource, renderSlot }: { sessionId: StudentSessionId; t: Translate; useResource: UseStudentResource } & PropsRenderSlots<'student.knowledge.textbooks'>) {
-  const [section, setSection] = useState<'shelf' | 'manage'>('shelf')
+function LibrarySections({ sessionId, t, useResource, renderSlot }: { sessionId: StudentSessionId; t: Translate; useResource: UseStudentResource } & PropsRenderSlots<'student.knowledge.textbooks' | 'student.knowledge.mistakes'>) {
+  const [section, setSection] = useState<'shelf' | 'mistakes' | 'manage'>('shelf')
   const view = useResource(studentResourceAddress(sessionId, { kind: 'settings' }))
   const data = view.value?.data
   const profile = settingsValue(data) ? data.profile : undefined
@@ -109,9 +109,12 @@ function LibrarySections({ sessionId, t, useResource, renderSlot }: { sessionId:
   return <>
     {profile && grade && <p className={css.profile}>{[profile.region, t(profile.schoolSystem), t('menuVolume').replace('{grade}', grade).replace('{term}', t(profile.term))].join(' · ')}</p>}
     <SegmentedControl id="knowledge-sections" className={css.libraryMenu} label={t('menuLibrary')} value={section} onChange={setSection}
-      options={[{ value: 'shelf', label: t('menuShelf') }, { value: 'manage', label: t('menuManageBooks') }]} />
-    <div role="tabpanel" id={`knowledge-sections-${section}-panel`} aria-labelledby={`knowledge-sections-${section}`}>
+      options={[{ value: 'shelf', label: t('menuShelf') }, { value: 'mistakes', label: t('menuMistakeShelf') }, { value: 'manage', label: t('menuManageBooks') }]} />
+    <div hidden={section === 'mistakes'} role="tabpanel" id={`knowledge-sections-${section === 'manage' ? 'manage' : 'shelf'}-panel`} aria-labelledby={`knowledge-sections-${section === 'manage' ? 'manage' : 'shelf'}`}>
       {renderSlot('student.knowledge.textbooks', { subject: 'all', maintenance: section === 'manage', workspaceSessionId: sessionId })}
+    </div>
+    <div hidden={section !== 'mistakes'} role="tabpanel" id="knowledge-sections-mistakes-panel" aria-labelledby="knowledge-sections-mistakes">
+      {renderSlot('student.knowledge.mistakes', { sessionId })}
     </div>
   </>
 }

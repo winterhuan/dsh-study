@@ -52,6 +52,8 @@ it('keeps playback Session-bound while registering the primary knowledge library
   expect(ctx.slots.entries('sidebar.panellist').some(entry => entry.options.id === 'student')).toBe(false)
   expect(ctx.slots.entries('main').some(entry => entry.options.key === 'student-knowledge')).toBe(true)
   expect(ctx.slots.entries('sidebar.panellist').some(entry => entry.options.id === 'student-knowledge')).toBe(true)
+  expect(ctx.slots.entries('student.knowledge.mistakes')).toHaveLength(1)
+  expect(ctx.slots.entries('student.mistakes')).toHaveLength(1)
   const entry = ctx.slots.entries('student.desk')[0]
   expect(entry?.inject).toBeTypeOf('function')
   const factory = entry!.inject as () => { openLesson: (sessionId: StudentSessionId, lessonId: string) => Promise<OpenmaicPlaybackResult> }

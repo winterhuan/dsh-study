@@ -4,6 +4,13 @@ export declare const name = "student";
 export declare const inject: string[];
 declare module '@deepseek-ai/dsh-client-ui-slots' {
     interface SlotMap {
+        'student.knowledge.mistakes': {
+            kind: 'single';
+            scope: 'root';
+            owner: {
+                sessionId: StudentSessionId;
+            };
+        };
         'student.mistakes': {
             kind: 'single';
             scope: 'root';
@@ -11,7 +18,6 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
                 sessionId: StudentSessionId;
                 bookId?: string;
                 pageIds?: string[];
-                onOpenChange?: (open: boolean) => void;
             };
         };
         'student.desk': {

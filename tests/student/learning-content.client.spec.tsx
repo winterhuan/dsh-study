@@ -98,7 +98,7 @@ it('does not show another learner or term and keeps the knowledge library focuse
   expect(screen.getByText(en.contentEmpty)).toBeTruthy()
   cleanup()
   render(<KnowledgeHome t={t} useSessions={() => [{ id: sessionId, cwd: '/books' }]} useResource={() => ({ status: 'live', value: { status: 'valid', versions: [], data: owner } })} renderSlot={() => null} />)
-  expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual([en.menuShelf, en.menuManageBooks])
+  expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual([en.menuShelf, en.menuMistakeShelf, en.menuManageBooks])
   expect(screen.queryByText(lesson.title)).toBeNull()
 })
 

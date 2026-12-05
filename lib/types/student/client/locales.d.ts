@@ -40,6 +40,7 @@ export declare const zh: {
     menuVolume: string;
     menuLibrary: string;
     menuShelf: string;
+    menuMistakeShelf: string;
     menuManageBooks: string;
     menuWorkspace: string;
     menuNoSession: string;

@@ -12,8 +12,6 @@ interface GenerationActions {
     openCourse?(session: StudentSessionId, courseId: string): Promise<void>;
 }
 interface ReadProps {
-    mistakeOpen?: boolean;
-    mistakeShelf?: ReactNode;
     renderMistakes?: ((bookId: string, pageIds: string[]) => ReactNode) | undefined;
     generation?: GenerationActions | undefined;
     embedded?: boolean;

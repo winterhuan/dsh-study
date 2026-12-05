@@ -73,7 +73,7 @@ After building, run `node tests/student/textbook-native.e2e.mjs` for isolated TL
 
 ### Capture and organize mistakes
 
-A separate mistake shelf follows the textbook shelf, with notebooks for Math, Chinese, English and other subjects. Open a cover to see that subject’s confirmed questions and pending intake. New phone intake inherits the open notebook’s subject.
+On the computer, Knowledge has three peer tabs in order: **Bookshelf → Mistake shelf → Manage textbooks**. On the phone, the mistake shelf follows textbooks within Books. Math, Chinese, English and other subjects each have their own notebook. Open a cover to see that subject’s confirmed questions and pending intake. New phone intake inherits the open notebook’s subject.
 
 On the phone, use **Books → Mistake shelf → Subject notebook → Capture mistakes** to photograph an exam or one question, or import photos. Photos are saved locally first. Recognition asks the computer Host to use the paired learning session’s selected vision model to extract question text, the student answer and visible marking. It produces review candidates without solving, grading or collecting automatically. Add questions manually, select their source regions, then review and confirm them into the notebook.
 

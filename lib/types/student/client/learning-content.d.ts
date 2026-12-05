@@ -13,9 +13,9 @@ type Playback = {
 export declare function LearningSidebar({ sessionId, visible, running, pending, useResource, ...props }: {
     t: Translate;
 } & Playback & PropsRuntime<'student.desk'>): import("react/jsx-runtime").JSX.Element;
-/** Browse and manage textbooks in the primary knowledge library. */
+/** Browse textbooks, subject notebooks and textbook management in the knowledge library. */
 export declare function KnowledgeHome({ t, useSessions, useResource, renderSlot }: {
     t: Translate;
-} & PropsRuntime<'main'> & PropsRenderSlots<'student.knowledge.textbooks'>): import("react/jsx-runtime").JSX.Element;
+} & PropsRuntime<'main'> & PropsRenderSlots<'student.knowledge.textbooks' | 'student.knowledge.mistakes'>): import("react/jsx-runtime").JSX.Element;
 export {};
 //# sourceMappingURL=learning-content.d.ts.map
