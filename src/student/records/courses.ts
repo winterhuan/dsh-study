@@ -19,7 +19,7 @@ type Execution = Pick<ToolExecution, 'agent' | 'signal'>
 const requestSchema = z.object({ id: z.string(), requestId: z.string(), hash: z.string(), sessionId: z.string(), learnerId: z.string(), termId: z.string(), selection: knowledgeGenerationSchema, title: z.string(), subject: z.enum(['math', 'chinese', 'english']), sourcePath: z.string(), sourceHash: z.string(), lessonId: z.string().optional(), createdAt: z.number() }).strict()
 /** Persisted admission is visible before any model output or external submission. */
 export type CourseRequest = z.infer<typeof requestSchema>
-const commandSchema = z.object({ action: z.enum(['list', 'read', 'continue', 'results', 'capabilities', 'media', 'retry']), id: z.string().min(1).max(160).optional(), requirement: z.string().trim().min(1).max(COURSE_REQUIREMENT_LIMIT).optional(), elementId: z.string().min(1).max(200).optional() }).strict()
+const commandSchema = z.object({ action: z.enum(['list', 'read', 'review', 'continue', 'results', 'capabilities', 'media', 'retry']), id: z.string().min(1).max(160).optional(), requirement: z.string().trim().min(1).max(COURSE_REQUIREMENT_LIMIT).optional(), elementId: z.string().min(1).max(200).optional(), offset: z.number().int().nonnegative().optional() }).strict()
 /** Course generation actions and the UI-only result read. */
 export type CourseCommand = z.infer<typeof commandSchema>
 export function courseRequests(store: StudentRecordStore | undefined): CourseRequest[] {
@@ -126,10 +126,18 @@ async function runCourseCommand(exec: Execution, command: CourseCommand, approve
       const { run } = z.object({ run: z.object({ media: z.record(z.string(), z.object({ status: z.string(), retryable: z.boolean().optional() })) }) }).parse(detail)
       return z.json().parse(run.media)
     }
-    if (command.action === 'results') {
+    if (command.action === 'results' || command.action === 'review') {
       if (!lesson.classroomId || !lesson.learnerKey) throw new Error('The classroom is not ready.')
       const original = { ...owner, classroomId: lesson.classroomId, learnerKey: lesson.learnerKey, base: lesson.base }
       const reader = provider.feedback(workspace)
+      if (command.action === 'review') {
+        const { contentHash, scenes } = await reader.content(original, exec.signal)
+        const content = JSON.stringify(scenes)
+        const offset = command.offset ?? 0
+        const text = content.slice(offset, offset + 8000)
+        const end = offset + text.length
+        return { contentHash, text, nextOffset: end < content.length ? end : null }
+      }
       const saved = z.array(z.object({ id: z.string(), question: z.string(), answer: z.union([z.string(), z.array(z.string())]), grade: z.number().nullable(), feedback: z.string() })).parse(JSON.parse(String(row.result ?? '[]')))
       let observations
       try {

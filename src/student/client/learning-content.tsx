@@ -12,12 +12,14 @@ import { type UseStudentResource } from './workspace.ts'
 import { studentResourceAddress } from './resource.ts'
 import { useLibraryWorkspace } from './knowledge/library.tsx'
 import css from './learning-content.module.css'
+import { tutoringPrompt } from './prompts.ts'
 
 type Playback = {
   openLesson: (sessionId: StudentSessionId, id: string) => Promise<OpenmaicPlaybackResult>
   prepareLesson: (sessionId: StudentSessionId, id: string, retry?: boolean) => Promise<void>
   readResult?: (sessionId: StudentSessionId, id: string) => Promise<StudentJsonValue>
   openKnowledge: () => void
+  draftTutoring: (sessionId: StudentSessionId, prompt: string) => void
 }
 const statusKeys = { planned: 'courseDraft', unknown: 'openmaicUnknown', generating: 'openmaicGenerating', ready: 'openmaicReady', failed: 'openmaicFailed' } as const
 function contentValue(value: StudentJsonValue | undefined): value is StudentJsonValue & LearningContent {
@@ -38,7 +40,7 @@ export function LearningSidebar({ sessionId, visible, running, pending, useResou
   </section>
 }
 
-function LearningContentView({ sessionId, data, available, working, t, openLesson, prepareLesson, readResult, openKnowledge }: Playback & { sessionId: StudentSessionId; data: LearningContent | undefined; available: boolean; working: boolean; t: Translate }) {
+function LearningContentView({ sessionId, data, available, working, t, openLesson, prepareLesson, readResult, openKnowledge, draftTutoring }: Playback & { sessionId: StudentSessionId; data: LearningContent | undefined; available: boolean; working: boolean; t: Translate }) {
   const [busy, setBusy] = useState(false), [message, setMessage] = useState(''), [error, setError] = useState('')
   const lock = useRef(false)
   const [results, setResults] = useState<Record<string, ClassroomAnswers>>({})
@@ -63,7 +65,7 @@ function LearningContentView({ sessionId, data, available, working, t, openLesso
         <p>{t(statusKeys[lesson.status])}</p>
         {lesson.warning && <p role="status">{lesson.warning}</p>}
         {lesson.error && <p role="alert">{lesson.error}</p>}
-        <Button disabled={!available || busy || (lesson.status === 'failed' && lesson.retryable === false)} onClick={() => void run(async () => {
+        <div className={css.actions}><Button disabled={!available || busy || (lesson.status === 'failed' && lesson.retryable === false)} onClick={() => void run(async () => {
           if (!ready) { await prepareLesson(sessionId, lesson.id, lesson.status === 'failed' && lesson.retryable === true); return }
           const opened = await openLesson(sessionId, lesson.id)
           if (opened.status !== 'opened') throw new Error(t('classroomUnavailable'))
@@ -75,8 +77,9 @@ function LearningContentView({ sessionId, data, available, working, t, openLesso
           setResults(previous => ({ ...previous, [lesson.id]: answers }))
           if (cached) setMessage(t('contentCached'))
         })}>{t('contentAnswers')}</Button>}
+        <Button variant="outline" disabled={!available || busy} onClick={() => draftTutoring(sessionId, tutoringPrompt(t, lesson))}>{t('tutorCourseAction')}</Button></div>
         {results[lesson.id]?.length === 0 && <p>{t('contentNoResults')}</p>}
-        {results[lesson.id]?.map(answer => <div key={answer.id}><p>{answer.question}</p><p>{t('contentAnswer')}: {Array.isArray(answer.answer) ? answer.answer.join(', ') : answer.answer}</p><p>{t('contentScore')}: {answer.grade ?? t('contentPending')}{answer.feedback && ' · ' + answer.feedback}</p></div>)}
+        {results[lesson.id]?.map(answer => <div key={answer.id}><p>{answer.question}</p><p>{t('contentAnswer')}: {Array.isArray(answer.answer) ? answer.answer.join(', ') : answer.answer}</p><p>{t('contentScore')}: {answer.grade ?? t('contentPending')}{answer.feedback && ' · ' + answer.feedback}</p><Button variant="outline" size="sm" disabled={!available || busy} onClick={() => draftTutoring(sessionId, tutoringPrompt(t, lesson, answer))}>{t('tutorQuestionAction')}</Button></div>)}
       </article>
     })}</div></section>}
   </div>

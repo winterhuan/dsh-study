@@ -68,11 +68,14 @@ it('measures the added tool context against the same native first-turn request',
 })
 
 
-it('uses only the current course tool and official teaching capabilities', async () => {
+it('exposes course generation and on-demand conversational tutoring in the learning session', async () => {
   const f = await fixture()
   await f.answer(prompts.knowledgeGenerationPrompt())
   const request = f.adapter.requests[0]!
-  expect(request.tools?.map(tool => tool.name)).toContain('study_course')
+  expect(request.tools?.map(tool => tool.name)).toEqual(expect.arrayContaining(['study_course', 'openmaic_generate', 'openmaic_render', 'openmaic_widget', 'openmaic_slide']))
   expect(request.tools?.map(tool => tool.name)).not.toEqual(expect.arrayContaining(['study_status', 'study_review']))
   expect(JSON.stringify(request.messages)).not.toMatch(/study_status|study_review|references\//u)
+  const teaching = await f.ctx.skills.get('openmaic-teach', { scope: f.agent })
+  expect(teaching).toBeDefined()
+  expect(teaching?.content).toMatchSnapshot()
 })

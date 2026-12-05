@@ -39,6 +39,7 @@ declare const requestSchema: z.ZodObject<{
 export type CourseRequest = z.infer<typeof requestSchema>;
 declare const commandSchema: z.ZodObject<{
     action: z.ZodEnum<{
+        review: "review";
         list: "list";
         continue: "continue";
         read: "read";
@@ -50,6 +51,7 @@ declare const commandSchema: z.ZodObject<{
     id: z.ZodOptional<z.ZodString>;
     requirement: z.ZodOptional<z.ZodString>;
     elementId: z.ZodOptional<z.ZodString>;
+    offset: z.ZodOptional<z.ZodNumber>;
 }, z.core.$strict>;
 /** Course generation actions and the UI-only result read. */
 export type CourseCommand = z.infer<typeof commandSchema>;

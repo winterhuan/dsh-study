@@ -19,6 +19,16 @@ export declare const zh: {
     contentAnswer: string;
     contentScore: string;
     contentChoose: string;
+    tutorCourseAction: string;
+    tutorQuestionAction: string;
+    tutorCoursePrompt: string;
+    tutorQuestionPrompt: string;
+    tutorCourse: string;
+    tutorCourseId: string;
+    tutorQuestion: string;
+    tutorFeedback: string;
+    tutorDraftBlocked: string;
+    teachingAidBelow: string;
     contentCourses: string;
     contentPreparing: string;
     contentEmpty: string;
@@ -97,7 +107,6 @@ export declare const zh: {
     source: string;
     worksheets: string;
     close: string;
-    openTeachingAid: string;
     teachingAids: string;
     teachingAidsHelp: string;
     classroomUnavailable: string;

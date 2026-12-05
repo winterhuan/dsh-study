@@ -25,3 +25,5 @@
 @keyframes spin { to { transform: rotate(360deg); } }
 
 :global([data-platform='darwin']) .page { padding-top: calc(var(--dsh-frame-top-clearance, 0px) + 28px); }
+
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }

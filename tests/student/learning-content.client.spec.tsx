@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { SessionId } from '@deepseek-ai/dsh-session/types'
 import { KnowledgeHome, LearningSidebar } from '../../src/student/client/learning-content.tsx'
 import { interactiveLessonsView } from '../../src/student/openmaic.ts'
+import { tutoringPrompt } from '../../src/student/client/prompts.ts'
 import { en } from '../../src/student/client/locales.ts'
 
 afterEach(cleanup)
@@ -21,13 +22,18 @@ function show(initial = catalog) {
   const pollLesson = vi.fn(async () => ({ checkedAt: 1, result: { status: 'ready' } }))
   const prepareLesson = vi.fn(async () => {})
   const openKnowledge = vi.fn()
+  const draftTutoring = vi.fn()
+  const readResult = vi.fn(async () => ({ answers: [
+    { id: 'snow', question: 'How does snow fall? A. Drop B. Strike C. Float', answer: ['B'], grade: 0, feedback: 'Compare the three verbs.' },
+    { id: 'cloud', question: 'How do clouds form?', answer: 'I am unsure', grade: null, feedback: '' },
+  ] }))
   const addresses: string[] = []
   function View({ content = initial, available = true, running = false }) {
     const useResource = (address: string) => { addresses.push(address); return { status: available ? 'live' : 'failed', value: { status: 'valid', versions: [], data: { ...owner, catalog: content } } } }
-    return <LearningSidebar sessionId={sessionId} visible pending={false} {...{ t, useResource, running, openLesson, pollLesson, prepareLesson, openKnowledge }} />
+    return <LearningSidebar sessionId={sessionId} visible pending={false} {...{ t, useResource, running, openLesson, pollLesson, prepareLesson, openKnowledge, draftTutoring, readResult }} />
   }
   const { rerender, unmount } = render(<View />)
-  return { openLesson, pollLesson, prepareLesson, openKnowledge, addresses, unmount, update: (content = initial, available = true, running = false) => rerender(<View {...{ content, available, running }} />) }
+  return { draftTutoring, readResult, openLesson, pollLesson, prepareLesson, openKnowledge, addresses, unmount, update: (content = initial, available = true, running = false) => rerender(<View {...{ content, available, running }} />) }
 }
 
 it('opens retained content directly without daily plans, arrangement controls or completion state', async () => {
@@ -115,4 +121,27 @@ it('shows course guidance when only retained problem activities exist', () => {
   expect(screen.getByText(en.contentEmpty)).toBeTruthy()
   expect(screen.queryByText(mini.scope.description)).toBeNull()
   expect(screen.queryByRole('article')).toBeNull()
+})
+
+
+it('drafts course and question context for the current session without opening or generating a classroom', async () => {
+  const f = show()
+  click(en.tutorCourseAction)
+  expect(f.draftTutoring).toHaveBeenLastCalledWith(sessionId, tutoringPrompt(t, lesson))
+  click(en.contentAnswers)
+  await screen.findByText('Compare the three verbs.', { exact: false })
+  const buttons = screen.getAllByRole('button', { name: en.tutorQuestionAction })
+  fireEvent.click(buttons[0]!)
+  const prompt = f.draftTutoring.mock.calls.at(-1)![1]
+  expect(prompt).toContain('How does snow fall? A. Drop B. Strike C. Float')
+  expect(prompt).toContain('Original answer: B')
+  expect(prompt).toContain('Official score: 0')
+  expect(prompt).toContain('Official feedback: Compare the three verbs.')
+  fireEvent.click(buttons[1]!)
+  expect(f.draftTutoring.mock.calls.at(-1)![1]).toContain('Official score: Ungraded')
+  expect(f.draftTutoring.mock.calls.at(-1)![1]).not.toContain('Official feedback:')
+  expect(f.openLesson).not.toHaveBeenCalled()
+  expect(f.prepareLesson).not.toHaveBeenCalled()
+  f.update(catalog, false)
+  expect(screen.getByRole('button', { name: en.tutorCourseAction }).disabled).toBe(true)
 })

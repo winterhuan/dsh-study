@@ -117,7 +117,7 @@ function Frame({ meta, callId, t }: { t: Translate; meta: OpenmaicMeta; callId: 
  * or failed results stay quiet single lines; only a well-formed persisted meta
  * mounts the frame.
  */
-export function OpenmaicCard({ callId, block, t }: ToolCallViewProps & PropsLocale<typeof NS>) {
+export function OpenmaicCard({ callId, block, t }: Pick<ToolCallViewProps, 'callId' | 'block'> & PropsLocale<typeof NS>) {
   if (!('kind' in block)) {
     return <div style={headerStyle}>{t('openmaicRendering')}</div>
   }

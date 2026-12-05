@@ -20,6 +20,9 @@
 /winterhuan-dsh-study/use-this-package/generate-and-study-a-course:
   en: 0b4ea52ff97fbfc5
   zh: 0dd35fb54db9f195
+/winterhuan-dsh-study/use-this-package/get-help-in-the-conversation:
+  en: 209c87aa2cb952cd
+  zh: 01c28b92313e1a7a
 /winterhuan-dsh-study/use-this-package/configure-openmaic:
   en: 440a35cc39ae346c
   zh: 4722e792958eaac0
@@ -42,11 +45,11 @@
   en: d444065bfd514c1c
   zh: dce5de8bbaebbe8e
 /winterhuan-dsh-study/model-experience/course-generation/what-the-model-sees:
-  en: 1abbc2a96304b647
-  zh: 82948b271ed85c29
+  en: 4b13bb4517a701c9
+  zh: 2e0ad9a3618ab456
 /winterhuan-dsh-study/model-experience/course-generation/token-effect:
-  en: b1c51fbf0fe26834
-  zh: 5ade0d0a9dd353e8
+  en: 4a11c53eb2184d42
+  zh: 0ec6db8b44d02098
 /winterhuan-dsh-study/model-experience/course-generation/kv-cache-effect:
   en: 43ab73a0468e0f21
   zh: 683f219e070224d3

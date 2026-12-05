@@ -39,20 +39,6 @@ export declare const lessonSchema: z.ZodObject<{
     title: z.ZodString;
     requirement: z.ZodString;
     approvedRequirementHash: z.ZodOptional<z.ZodString>;
-    generationOptions: z.ZodOptional<z.ZodObject<{
-        language: z.ZodOptional<z.ZodEnum<{
-            "zh-CN": "zh-CN";
-            "en-US": "en-US";
-        }>>;
-        enableWebSearch: z.ZodOptional<z.ZodBoolean>;
-        enableImageGeneration: z.ZodOptional<z.ZodBoolean>;
-        enableVideoGeneration: z.ZodOptional<z.ZodBoolean>;
-        enableTTS: z.ZodOptional<z.ZodBoolean>;
-        agentMode: z.ZodOptional<z.ZodEnum<{
-            default: "default";
-            generate: "generate";
-        }>>;
-    }, z.core.$strict>>;
     subject: z.ZodOptional<z.ZodEnum<{
         chinese: "chinese";
         math: "math";

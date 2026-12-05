@@ -13,6 +13,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import sharp from 'sharp'
 import { expect, it, onTestFinished, vi } from 'vitest'
+import { z } from 'zod'
 import { OpenmaicError } from '../../src/student/openmaic/connection.ts'
 import { StudentRecords } from '../../src/student/records/service.ts'
 import { StudentRecordStore, recordHash } from '../../src/student/records/store.ts'
@@ -121,6 +122,34 @@ it('generates through the official tool contract, preserves user instructions an
   expect(run).toHaveBeenCalledTimes(2)
 })
 
+it('reads complete classroom content across review pages without changing the course', async () => {
+  const f = await courseFixture()
+  const page = z.object({ contentHash: z.string(), text: z.string(), nextOffset: z.number().nullable() })
+  const review = async (offset = 0) => page.parse(await courseOperation(f.exec, { action: 'review', id: f.id, offset }))
+  await expect(review()).rejects.toThrow('not ready')
+  const generate = await generationTool(f, vi.fn().mockResolvedValue({ status: 'ready', jobId: 'job', classroomId: 'room', learnerKey: 'child', url: 'https://class.test/classroom/room' }))
+  expect(await generate({ requirement: 'Count three dots.' })).toMatchObject({ isError: false })
+  const saved = f.store.interactive(f.id)
+  const scenes = [
+    { type: 'quiz', content: { questions: [{ type: 'single', question: 'Which one?', options: [{ value: 'A', label: 'Sun' }], answer: ['A'], analysis: 'The sun warms the water.' }] } },
+    { type: 'slide', title: 'Clouds', content: { canvas: { elements: [{ type: 'shape', text: { content: '<p>Sun, vapor, cloud</p>' } }] } }, actions: [{ type: 'discussion', topic: 'What changed?' }] },
+    { type: 'interactive', content: { html: '<button>Submit a guess</button>' } },
+    { type: 'slide', content: { canvas: { elements: [] } }, actions: [{ type: 'speech', text: 'x'.repeat(8100) + 'End.' }] },
+  ]
+  const content = vi.fn().mockResolvedValue({ contentHash: 'revision', scenes })
+  Object.assign(f.ctx.studentOpenmaic, { feedback: () => ({ content }) })
+  const first = await review()
+  expect(first).toMatchObject({ contentHash: 'revision', nextOffset: 8000 })
+  expect(first.text).toHaveLength(8000)
+  expect(content).toHaveBeenCalledWith(expect.objectContaining({ classroomId: 'room', blockId: f.id, learnerKey: 'child' }), f.exec.signal)
+  const last = await review(first.nextOffset!)
+  expect(last).toMatchObject({ contentHash: first.contentHash, nextOffset: null })
+  expect(JSON.parse(first.text + last.text)).toEqual(scenes)
+  content.mockRejectedValueOnce(new OpenmaicError('permission-denied'))
+  await expect(review()).rejects.toMatchObject({ code: 'permission-denied' })
+  expect(f.store.interactive(f.id)).toEqual(saved)
+})
+
 it('retains composed instructions and options after an upload failure and a UI retry', async () => {
   const original = '最后两道独立检验。'
   const f = await courseFixture(original)
@@ -207,7 +236,7 @@ it('cancels local tool waiting and resumes the saved job with the same original 
 it('resumes a previously submitted course without changing its saved provider instructions', async () => {
   const f = await courseFixture('两道题。')
   const lesson = JSON.parse(String(f.store.interactive(f.id)!.lesson))
-  f.store.saveInteractive(f.id, 'lesson', { ...lesson, requirement: 'Count dots.', status: 'generating', jobId: 'old-job', generationOptions: { enableTTS: false } })
+  f.store.saveInteractive(f.id, 'lesson', { ...lesson, requirement: 'Count dots.', status: 'generating', jobId: 'old-job' })
   await f.ctx.fiber.dispose()
   const restarted = new Context()
   onTestFinished(() => restarted.fiber.dispose())

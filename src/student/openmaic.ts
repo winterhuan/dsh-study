@@ -60,15 +60,6 @@ const pollUrl = z.string().trim().max(500).refine(value => value.startsWith('/')
 
 /** Maximum UTF-16 length of the complete outbound classroom requirement. */
 export const COURSE_REQUIREMENT_LIMIT = 8000
-// Retained for courses saved before OpenMAIC removed per-request generation flags.
-const courseGenerationOptionsSchema = z.object({
-  language: z.enum(['zh-CN', 'en-US']).optional(),
-  enableWebSearch: z.boolean().optional(),
-  enableImageGeneration: z.boolean().optional(),
-  enableVideoGeneration: z.boolean().optional(),
-  enableTTS: z.boolean().optional(),
-  agentMode: z.enum(['default', 'generate']).optional(),
-}).strict()
 
 /** Validated interactive course saved in the protected database. */
 export const lessonSchema = z.object({
@@ -79,7 +70,6 @@ export const lessonSchema = z.object({
   title: z.string().trim().min(1).max(120),
   requirement: z.string().trim().min(1).max(COURSE_REQUIREMENT_LIMIT),
   approvedRequirementHash: z.string().regex(/^[a-f0-9]{64}$/u).optional(),
-  generationOptions: courseGenerationOptionsSchema.optional(),
   subject: z.enum(['chinese', 'math', 'english']).optional(),
   objectiveId: knowledgeIdSchema.optional(),
   base: z.string().trim().min(1).max(200).refine(value => normalizeOpenmaicBase(value) !== undefined && normalizeOpenmaicBase(value) !== '', 'OpenMAIC 地址无效'),

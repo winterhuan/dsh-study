@@ -19,5 +19,5 @@ import type { NS } from '../student/client/locales.ts';
  * or failed results stay quiet single lines; only a well-formed persisted meta
  * mounts the frame.
  */
-export declare function WidgetCard({ callId, block, t }: ToolCallViewProps & PropsLocale<typeof NS>): import("react/jsx-runtime").JSX.Element;
+export declare function WidgetCard({ callId, block, t }: Pick<ToolCallViewProps, 'callId' | 'block'> & PropsLocale<typeof NS>): import("react/jsx-runtime").JSX.Element;
 //# sourceMappingURL=WidgetCard.d.ts.map

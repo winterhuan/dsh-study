@@ -9,6 +9,8 @@
  */
 
 import { useState, type CSSProperties } from 'react'
+import { Modal } from '@deepseek-ai/dsh-client-ui-primitives'
+import css from './teaching-card.module.css'
 import type { ToolCallViewProps } from '@deepseek-ai/dsh-client-ui-tool/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import type { NS, Translate } from '../student/client/locales.ts'
@@ -23,7 +25,7 @@ const headerStyle: CSSProperties = {
   alignItems: 'baseline',
   gap: 8,
   fontSize: 12,
-  opacity: 0.65,
+  color: 'var(--dsw-alias-label-secondary)',
   margin: '2px 0 6px',
   overflow: 'hidden',
   whiteSpace: 'nowrap',
@@ -50,44 +52,6 @@ const expandBtnStyle: CSSProperties = {
   cursor: 'pointer',
 }
 
-const overlayStyle: CSSProperties = {
-  position: 'fixed',
-  inset: 0,
-  zIndex: 1000,
-  display: 'flex',
-  flexDirection: 'column',
-  background: 'var(--dsw-alias-bg-layer-1, rgba(13 13 13 / 96%))',
-  color: 'var(--dsw-alias-label-primary, inherit)',
-  padding: 12,
-}
-
-const overlayBarStyle: CSSProperties = {
-  display: 'flex',
-  alignItems: 'center',
-  gap: 8,
-  fontSize: 14,
-  marginBottom: 8,
-}
-
-const overlayCanvasStyle: CSSProperties = {
-  flex: 1,
-  width: '100%',
-  minHeight: 0,
-  overflow: 'hidden',
-}
-
-const closeBtnStyle: CSSProperties = {
-  appearance: 'none',
-  marginLeft: 'auto',
-  border: '1px solid var(--dsw-alias-border-l2, rgba(255 255 255 / 15%))',
-  borderRadius: 6,
-  padding: '2px 10px',
-  background: 'transparent',
-  color: 'inherit',
-  fontSize: 13,
-  cursor: 'pointer',
-}
-
 /** First text line of the durable result content, for the error row. */
 function firstResultLine(content: readonly { type: string; text?: string }[], fallback: string): string {
   for (const block of content) {
@@ -111,18 +75,9 @@ function Frame({ slide, title, t }: { t: Translate; slide: Slide; title: string 
       <div style={canvasWrapStyle}>
         <SlideCanvas slide={slide} />
       </div>
-      {expanded ? (
-        <div style={overlayStyle}>
-          <div style={overlayBarStyle}>
-            <span style={{ fontWeight: 500 }}>{title}</span>
-            <span style={{ opacity: 0.6 }}>{t('openmaicSlideLabel')}</span>
-            <button type="button" style={closeBtnStyle} onClick={() => setExpanded(false)}>{t('openmaicClose')}</button>
-          </div>
-          <div style={overlayCanvasStyle}>
-            <SlideCanvas slide={slide} />
-          </div>
-        </div>
-      ) : null}
+      <Modal open={expanded} onClose={() => setExpanded(false)} title={title} closeLabel={t('openmaicClose')} className={css.modal}>
+        <div className={css.content}><SlideCanvas slide={slide} /></div>
+      </Modal>
     </div>
   )
 }
@@ -132,7 +87,7 @@ function Frame({ slide, title, t }: { t: Translate; slide: Slide; title: string 
  * or failed results stay quiet single lines; only a well-formed persisted meta
  * mounts the canvas.
  */
-export function SlideCard({ block, t }: ToolCallViewProps & PropsLocale<typeof NS>) {
+export function SlideCard({ block, t }: Pick<ToolCallViewProps, 'block'> & PropsLocale<typeof NS>) {
   if (!('kind' in block)) {
     return <div style={headerStyle}>{t('openmaicRenderingSlide')}</div>
   }

@@ -30,7 +30,7 @@ await writeFile(patch, JSON.stringify([
   { id: 'agent-default-model', config: { provider: 'textbook-fixture', model: 'textbook-fixture' } },
   { id: 'agent-preset-registry', config: { default: 'student' } },
   { id: 'session-title-llm', disabled: true }, { id: 'session-telemetry-otel', disabled: true },
-  { insert: [{ id: 'textbook-test-fixture', name: fileURLToPath(new URL('./textbook-native-fixture.mjs', import.meta.url)), config: { ui: true, review: true } }] },
+  { insert: [{ id: 'textbook-test-fixture', name: fileURLToPath(new URL(process.env.STUDENT_TEST_TUTORING ? './tutoring-native-fixture.mjs' : './textbook-native-fixture.mjs', import.meta.url)), config: { ui: true, review: true } }] },
 ]))
 const child = spawn(process.execPath, [dshBin, '--profile', 'textbook-web', '--patch', patch, '--host', '127.0.0.1', '--port', String(port), '--no-open'], { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] })
 let log = ''

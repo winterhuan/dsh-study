@@ -289,6 +289,6 @@
   .student-sheet-item { page-break-inside: avoid; }
 }
 
-.student-teaching-aids { display: grid; gap: 12px; min-width: 0; width: 100%; margin-top: 12px; color: var(--dsw-alias-text-primary); }
+.student-teaching-aids { display: grid; gap: 12px; min-width: 0; width: 100%; margin-top: 12px; color: var(--dsw-alias-label-primary); }
 .student-teaching-aids > h3 { margin: 0; font-size: 14px; font-weight: 500; }
-.student-teaching-aids > p { margin: 0; font-size: 13px; color: var(--dsw-alias-text-secondary); }
+.student-teaching-aids > p { margin: 0; font-size: 13px; color: var(--dsw-alias-label-secondary); }

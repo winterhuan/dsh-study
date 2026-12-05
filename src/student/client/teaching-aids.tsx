@@ -1,8 +1,9 @@
-/** Discover official teaching aids beside the reply, using their original keyed views. */
+/** Present persisted teaching aids directly beneath the Student reply. */
 import type { Context } from '@deepseek-ai/cordis'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { ChatNode, ToolCallBlock, ToolResultNode } from '@deepseek-ai/dsh-client-ui-chat/client'
 import { NS } from './locales.ts'
+import { TeachingAid } from '../../client/TeachingAid.tsx'
 
 type Props = PropsRuntime<'conversation.chat.turnTail'> & PropsLocale<typeof NS>
 const aidNames = new Set(['openmaic_widget', 'openmaic_slide', 'openmaic_render'])
@@ -10,18 +11,10 @@ function results(block: ToolCallBlock): ToolResultNode[] {
   const own = 'kind' in block && !block.isError && aidNames.has(block.call?.name ?? block.name) ? [block] : []
   return [...own, ...block.subCalls.flatMap(results)]
 }
-function revealAid(button: HTMLButtonElement, callId: string) {
-  const flow = button.closest('[data-chat-flow]')
-  const target = [...(flow?.querySelectorAll<HTMLElement>('[data-chat-call-id]') ?? [])].find(element => element.dataset.chatCallId === callId)
-  if (!target) return
-  // DSH keeps folded process bodies mounted and exposes them through beforematch.
-  target.dispatchEvent(new Event('beforematch', { bubbles: true }))
-  requestAnimationFrame(() => target.scrollIntoView({ block: 'center', behavior: 'smooth' }))
-}
 
 /**
- * Find a Turn's official teaching results and link to their original views.
- * @param props - native Session hooks, Turn identity and original tool dispatch.
+ * Find a Turn's official teaching results and render their retained content.
+ * @param props - native Session hooks, Turn identity and locale.
  * @returns no contribution for other presets or Turns without teaching aids.
  */
 export function TeachingAids({ turn, useSessions, sessionId, useChat, t }: Props) {
@@ -34,7 +27,7 @@ export function TeachingAids({ turn, useSessions, sessionId, useChat, t }: Props
   if (preset !== 'student' || !aids.length) return null
   return <section className="student-teaching-aids" aria-label={t('teachingAids')}>
     <h3>{t('teachingAids')}</h3><p>{t('teachingAidsHelp')}</p>
-    {aids.map((block, index) => <button type="button" key={block.callId} onClick={event => revealAid(event.currentTarget, block.callId)}>{t('openTeachingAid')}{aids.length > 1 ? ` ${index + 1}` : ''}</button>)}
+    {aids.map(block => <TeachingAid key={block.callId} callId={block.callId} block={block} toolName={block.call?.name ?? block.name} t={t} />)}
   </section>
 }
 

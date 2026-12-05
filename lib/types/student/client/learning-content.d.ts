@@ -7,6 +7,7 @@ type Playback = {
     prepareLesson: (sessionId: StudentSessionId, id: string, retry?: boolean) => Promise<void>;
     readResult?: (sessionId: StudentSessionId, id: string) => Promise<StudentJsonValue>;
     openKnowledge: () => void;
+    draftTutoring: (sessionId: StudentSessionId, prompt: string) => void;
 };
 /** Display saved interactive courses through the existing authorized resource stream. */
 export declare function LearningSidebar({ sessionId, visible, running, pending, useResource, ...props }: {
