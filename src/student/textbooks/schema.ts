@@ -14,7 +14,7 @@ export const pageSchema = z.object({
   revision, status: z.enum(['received', 'queued', 'parsing', 'review', 'confirmed', 'failed']), updatedAt: z.number(), excluded: z.boolean().optional(),
   duplicateOf: textbookId.optional(),
   content: contentSchema.optional(), candidate: contentSchema.optional(),
-  job: z.object({ id: textbookId, model: modelSchema, sessionId: textbookId.optional(), startedAt: z.number().optional() }).strict().optional(), error: z.string().max(1000).optional(),
+  job: z.object({ id: textbookId, model: modelSchema, sessionId: textbookId.optional(), startedAt: z.number().optional(), attempts: z.number().int().nonnegative().optional(), retryAt: z.number().optional(), correction: z.object({ attempt: z.number().int().positive(), feedback: z.string().max(12000) }).strict().optional() }).strict().optional(), error: z.string().max(1000).optional(),
 }).strict()
 /** Persistent book identity; importing it never confirms a school curriculum. */
 export type Textbook = z.infer<typeof bookSchema>
@@ -31,8 +31,9 @@ export const processingSchema = z.object({
   updatedAt: z.number(), completedPages: z.number().int().min(0), totalPages: z.number().int().min(0),
   sessionId: textbookId.optional(), pagePosition: z.number().int().positive().optional(),
   sourceKey: z.string().optional(), message: z.string().max(1000).optional(), retryUncertain: z.boolean(),
+  automatic: z.boolean().optional(), attempts: z.number().int().nonnegative().optional(), retryAt: z.number().optional(),
 }).strict()
-/** Durable textbook processing progress; only explicit retries resume failed paid work. */
+/** Durable progress and bounded automatic recovery; reservations survive retries. */
 export type TextbookProcessing = z.infer<typeof processingSchema>
 
 export const textbookCommand = z.discriminatedUnion('action', [

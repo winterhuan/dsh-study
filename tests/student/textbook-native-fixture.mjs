@@ -26,12 +26,12 @@ export function apply(ctx, config) {
       if (String(url) !== 'https://api.typesafe.ai/v1/systemone') return original(url, options)
       assert.equal(options.headers.Authorization, 'Bearer textbook-fixture-only')
       const body = JSON.parse(options.body)
-      return Response.json({ model: 'jev-1.14.0', usage: { input_tokens: 100 }, answers: Object.fromEntries(Object.keys(body.questions).map(key => [key, { type: 'noul', noul: key === 'unsupported' ? 0.05 : 0.95 }])) })
+      return Response.json({ model: 'jev-1.14.0', usage: { input_tokens: 100 }, answers: Object.fromEntries(Object.keys(body.questions).map(key => [key, { type: 'noul', noul: key === 'unsupported' || key === 'complete' && body.state.transcription?.includes('DRAFT-NEEDS-REPAIR') || key === 'definition' && body.state.concept?.definition === 'UNSUPPORTED' ? 0.05 : 0.95 }])) })
     }
     return () => { globalThis.fetch = original }
   })
   const calls = []
-  let failParse = false
+  let failParse = false, autoFailures = 0
   const activeBatch = new Set(), batchSessions = new Set()
   let maxBatch = 0
   const batchGate = Promise.withResolvers()
@@ -62,6 +62,7 @@ export function apply(ctx, config) {
       if (parser) {
         assert.deepEqual(names, ['textbook_submit'], 'Parsing must not receive shell, general file or admin tools')
         if (failParse) throw new Error('Deterministic provider offline')
+        if (ctx.sessionTitle.get(ctx.agents.get(options.sessionId).session).title.includes('自动完成课本') && autoFailures++ === 0) throw new Error('Temporary provider overload')
       }
       if (parser && ctx.sessionTitle.get(ctx.agents.get(options.sessionId).session).title.includes('并发课本')) {
         if (options.messages.at(-1)?.role === 'tool') activeBatch.delete(options.sessionId)
@@ -87,6 +88,16 @@ export function apply(ctx, config) {
         const title = ctx.sessionTitle.get(ctx.agents.get(options.sessionId).session).title
         if (title.includes('Interrupted')) { yield { type: 'finish', reason: { kind: 'max-tokens' } }; return }
         if (title.includes('Malformed')) args.json = '{"questions":[{}]}'
+      }
+      if (parser && ctx.sessionTitle.get(ctx.agents.get(options.sessionId).session).title.includes('自动完成课本')) {
+        const correcting = options.messages.some(message => JSON.stringify(message.content).includes('Recheck this draft'))
+        if (!correcting) args.markdown += '\n\nDRAFT-NEEDS-REPAIR'
+      }
+      if (generator) {
+        const input = options.messages.findLast(message => message.role === 'user' && JSON.stringify(message.content).includes('自动完成课本'))
+        if (input && !JSON.stringify(input.content).includes('failedReview')) {
+          const candidate = JSON.parse(args.json); candidate.concepts[0].definition = 'UNSUPPORTED'; args.json = JSON.stringify(candidate)
+        }
       }
       const id = randomUUID()
       yield { type: 'block-start', index: 0, blockType: 'tool-call' }
@@ -120,7 +131,7 @@ export function apply(ctx, config) {
       assert.equal((await http('/pair', { ...device, id: randomUUID() }, '')).status, 401)
       assert.equal((await http('/command', { action: 'list' }, token, { origin: 'https://evil.invalid' })).status, 401)
       assert.equal((await http('/command', { action: 'list', workspace: '/tmp' })).status, 400)
-      assert.equal((await http('/command', { action: 'create', id: 'book', title: '测试课本', subject: 'math', expectedPages: 1 })).status, 200)
+      assert.equal((await http('/command', { action: 'create', id: 'book', title: '测试课本', subject: 'math', expectedPages: null })).status, 200)
       const photo = await readFile(config.photo)
       const uploadPath = '/upload?bookId=book&pageId=page-1&position=1&printedPage=1&requestId=parse-first'
       let page = (await http(uploadPath, photo)).json.page
@@ -129,9 +140,9 @@ export function apply(ctx, config) {
       assert.equal((await http('/file?bookId=book&pageId=page-1&kind=original')).bytes.compare(photo), 0)
       const command = body => service.command(agent, body)
       const job = { action: 'queue', bookId: 'book', pageId: page.id, revision: page.revision, requestId: 'parse-first' }
-      async function waitFor(status) {
+      async function waitFor(status, ready = () => true) {
         const deadline = Date.now() + 30000
-        do { const reply = await command({ action: 'page', bookId: 'book', pageId: 'page-1' }); if (reply.page.status === status) return reply; if (reply.page.status === 'failed') throw new Error(JSON.stringify({ page: reply.page, calls })); await setTimeout(100) } while (Date.now() < deadline)
+        do { const reply = await command({ action: 'page', bookId: 'book', pageId: 'page-1' }); if (reply.page.status === status && ready(reply.page)) return reply; if (reply.page.status === 'failed') throw new Error(JSON.stringify({ page: reply.page, calls })); await setTimeout(100) } while (Date.now() < deadline)
         throw new Error(`Page never reached ${status}`)
       }
       let result = await waitFor('review')
@@ -172,7 +183,8 @@ export function apply(ctx, config) {
       const revision = result.page.revision
       result = await command({ action: 'edit', bookId: 'book', pageId: 'page-1', revision, markdown: '# 人工校对后的完整课文', position: 1, printedPage: '1', confirm: true, useCandidate: false })
       assert.equal((await http('/command', { action: 'edit', bookId: 'book', pageId: 'page-1', revision, markdown: 'stale', position: 1, printedPage: '1', confirm: true, useCandidate: false })).status, 409)
-      const book = (await command({ action: 'book', bookId: 'book' })).book
+      let book = (await command({ action: 'book', bookId: 'book' })).book
+      book = (await command({ action: 'configure', bookId: book.id, revision: book.revision, title: book.title, expectedPages: 1 })).book
       assert.ok((await command({ action: 'complete', bookId: 'book', revision: book.revision })).book.confirmedAt)
       await verifyMistakes(ctx, agent, http, photo, calls)
       await command({ action: 'queue', bookId: 'book', pageId: 'page-1', revision: result.page.revision, requestId: 'parse-again' })
@@ -182,7 +194,7 @@ export function apply(ctx, config) {
       assert.notEqual(result.page.job.sessionId, firstSession)
       failParse = true
       await command({ action: 'queue', bookId: 'book', pageId: 'page-1', revision: result.page.revision, requestId: 'parse-offline' })
-      result = await waitFor('failed')
+      result = await waitFor('queued', page => !!page.job.retryAt)
       assert.ok(calls.some(call => call.parser && call.sessionId === result.page.job.sessionId))
       assert.equal(result.markdown, '# 人工校对后的完整课文')
       assert.equal((await http('/file?bookId=book&pageId=page-1&kind=original')).bytes.compare(photo), 0)
@@ -194,11 +206,11 @@ export function apply(ctx, config) {
       let parallel
       do {
         parallel = await command({ action: 'book', bookId: 'parallel' })
-        if (parallel.pages.every(page => ['review', 'failed'].includes(page.status))) break
+        if (parallel.pages.every(page => page.status === 'review' || page.status === 'queued' && page.job.retryAt)) break
         await setTimeout(50)
       } while (Date.now() < batchDeadline)
       assert.equal(parallel.pages.filter(page => page.status === 'review').length, 4, 'Upload alone must finish all remaining pages after one failure')
-      assert.equal(parallel.pages.filter(page => page.status === 'failed').length, 1)
+      assert.equal(parallel.pages.filter(page => page.status === 'queued' && page.job.retryAt).length, 1)
       assert.equal(maxBatch, 3, 'At most three page Agents run together, and more than one must run')
       assert.equal(batchSessions.size, 5)
       for (const page of parallel.pages) {
@@ -207,9 +219,25 @@ export function apply(ctx, config) {
         const receipt = await command({ action: 'queue', bookId: 'parallel', pageId: page.id, revision: 1, requestId: page.id })
         assert.equal(receipt.page.job.sessionId, page.job.sessionId, 'Offline retry must acknowledge the completed upload request')
       }
+      await command({ action: 'create', id: 'automatic', title: '自动完成课本', subject: 'english', expectedPages: 1 })
+      await http('/upload?bookId=automatic&pageId=auto-page&position=1&printedPage=1&requestId=auto-upload', photo)
+      const automaticDeadline = Date.now() + 90000
+      let automatic
+      do {
+        automatic = await command({ action: 'book', bookId: 'automatic' })
+        if (automatic.processing?.state === 'ready') break
+        if (['failed', 'needs-correction', 'budget'].includes(automatic.processing?.state)) throw new Error(JSON.stringify(automatic.processing))
+        await setTimeout(100)
+      } while (Date.now() < automaticDeadline)
+      assert.equal(automatic.processing?.state, 'ready', JSON.stringify(automatic))
+      assert.ok(automatic.book.confirmedAt)
+      assert.equal(automatic.pages[0].status, 'confirmed')
+      assert.equal(automatic.pages[0].job.correction.attempt, 1)
+      assert.ok(autoFailures >= 3, 'Transient failure and rejected draft must both recover')
+      assert.equal((await http('/file?bookId=automatic&pageId=auto-page&kind=original')).bytes.compare(photo), 0)
       await service.devices(agent, device.id)
       assert.equal((await http('/command', { action: 'list' })).status, 401)
-      const evidence = { ok: true, parsingCalls: calls.filter(call => call.parser).length, parserTools: calls.find(call => call.parser).tools, assertions: ['TLS authentication', 'one-time pairing and retry', 'origin rejection', 'workspace isolation', 'durable image upload and parsing intent', 'three concurrent pages', 'one page failure does not block the book', 'offline upload and queue retries do not rerun', 'native restricted parsing', 'separate background parsing and recognition records', 'native read-only history without model calls', 'restored records have no tools and reject model steps', 'failed attempt session retained', 'Markdown and crops', 'idempotent jobs', 'revision conflicts', 'human correction preservation', 'provider failure', 'device revocation', 'mistake permission isolation', 'native mistake recognition', 'human mistake confirmation', 'current textbook links', 'intake cleanup without history'] }
+      const evidence = { ok: true, parsingCalls: calls.filter(call => call.parser).length, parserTools: calls.find(call => call.parser).tools, assertions: ['TLS authentication', 'one-time pairing and retry', 'origin rejection', 'workspace isolation', 'durable image upload and parsing intent', 'three concurrent pages', 'one page failure does not block the book', 'offline upload and queue retries do not rerun', 'native restricted parsing', 'separate background parsing and recognition records', 'native read-only history without model calls', 'restored records have no tools and reject model steps', 'failed attempt session retained', 'Markdown and crops', 'idempotent jobs', 'revision conflicts', 'human correction preservation', 'provider failure with durable retry', 'automatic source repair', 'automatic candidate repair', 'upload to confirmed book without extra commands', 'device revocation', 'mistake permission isolation', 'native mistake recognition', 'human mistake confirmation', 'current textbook links', 'intake cleanup without history'] }
       await writeFile(config.result, JSON.stringify(evidence, null, 2))
       return evidence
     },

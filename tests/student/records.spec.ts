@@ -67,6 +67,23 @@ async function courseFixture(requirement?: string) {
   return { ...fixture, request, selection, catalog, page, model, id: request.id }
 }
 
+it('commits automatic corrections through the SQL page revision guard and retains the previous draft', async () => {
+  const { textbooks } = await createFixture(), model = { provider: 'fixture', model: 'vision' }
+  await textbooks.command({ action: 'create', id: 'book', title: 'English', subject: 'english', expectedPages: 1 }, model)
+  const photo = await sharp({ create: { width: 2, height: 2, channels: 3, background: 'white' } }).png().toBuffer()
+  let page = await textbooks.upload({ bookId: 'book', pageId: 'page', position: 1, printedPage: '1', requestId: 'upload' }, photo, model)
+  page = await textbooks.savePage({ ...page, status: 'parsing' }, page.revision)
+  page = await textbooks.parsed(page, '# Initial draft', [], [])
+  const path = page.content!.path
+  page = (await textbooks.command({ action: 'queue', bookId: 'book', pageId: 'page', revision: page.revision }, model)).page!
+  page = await textbooks.savePage({ ...page, status: 'parsing', job: { ...page.job!, correction: { attempt: 1, feedback: 'Missing a word' } } }, page.revision)
+  const result = await textbooks.parsed(page, '# Corrected draft', [], [])
+  expect(result).toMatchObject({ status: 'review', revision: page.revision + 1, content: { path, source: 'agent' } })
+  expect(result.candidate).toBeUndefined()
+  expect((await textbooks.bytes(path)).toString()).toBe('# Corrected draft')
+  expect((await textbooks.bytes(`.study/textbooks/book/pages/page/content/revision-${page.revision}.md`)).toString()).toBe('# Initial draft')
+})
+
 it('admits a textbook once and submits the chosen material as a separate attachment', async () => {
   const f = await courseFixture()
   expect(await admitCourse(f.exec, 'request-1', recordHash('request-1'), f.selection, f.catalog.books)).toEqual(f.request)

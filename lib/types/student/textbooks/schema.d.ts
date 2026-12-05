@@ -106,6 +106,12 @@ export declare const pageSchema: z.ZodObject<{
         }, z.core.$strict>;
         sessionId: z.ZodOptional<z.ZodString>;
         startedAt: z.ZodOptional<z.ZodNumber>;
+        attempts: z.ZodOptional<z.ZodNumber>;
+        retryAt: z.ZodOptional<z.ZodNumber>;
+        correction: z.ZodOptional<z.ZodObject<{
+            attempt: z.ZodNumber;
+            feedback: z.ZodString;
+        }, z.core.$strict>>;
     }, z.core.$strict>>;
     error: z.ZodOptional<z.ZodString>;
 }, z.core.$strict>;
@@ -145,8 +151,11 @@ export declare const processingSchema: z.ZodObject<{
     sourceKey: z.ZodOptional<z.ZodString>;
     message: z.ZodOptional<z.ZodString>;
     retryUncertain: z.ZodBoolean;
+    automatic: z.ZodOptional<z.ZodBoolean>;
+    attempts: z.ZodOptional<z.ZodNumber>;
+    retryAt: z.ZodOptional<z.ZodNumber>;
 }, z.core.$strict>;
-/** Durable textbook processing progress; only explicit retries resume failed paid work. */
+/** Durable progress and bounded automatic recovery; reservations survive retries. */
 export type TextbookProcessing = z.infer<typeof processingSchema>;
 export declare const textbookCommand: z.ZodDiscriminatedUnion<[z.ZodObject<{
     action: z.ZodLiteral<"list">;

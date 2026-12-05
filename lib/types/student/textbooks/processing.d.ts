@@ -1,5 +1,5 @@
 import type { TextbookStore } from './store.ts';
-import { type TextbookProcessing } from './schema.ts';
+import { type TextbookProcessing, type TextbookPage } from './schema.ts';
 import { type PageCandidate, type CandidateInput } from './generator.ts';
 import { type ReviewRequest } from './reviewer.ts';
 /** Exact source identity includes ordering, exclusions, pending candidates and human revisions. */
@@ -61,6 +61,12 @@ export declare function textbookSnapshot(store: TextbookStore, bookId: string): 
             };
             sessionId?: string | undefined;
             startedAt?: number | undefined;
+            attempts?: number | undefined;
+            retryAt?: number | undefined;
+            correction?: {
+                attempt: number;
+                feedback: string;
+            } | undefined;
         } | undefined;
         error?: string | undefined;
     }[];
@@ -72,11 +78,12 @@ export interface ProcessingDependencies {
         id: string;
         scores: Record<string, number>;
     }>;
+    repair(page: TextbookPage, feedback: string): Promise<void>;
     generate(input: CandidateInput, sessionId: string): Promise<PageCandidate>;
     /** Serialize commits with upload/edit commands; model calls stay outside this boundary. */
     commit<T>(action: () => Promise<T>): Promise<T>;
     signal: AbortSignal;
 }
-/** Resume checkpoints; uncertain requests, changed sources and failed reviews never publish. */
+/** Resume checkpoints and bounded corrections; only reviewed source revisions publish. */
 export declare function processTextbook(store: TextbookStore, original: TextbookProcessing, deps: ProcessingDependencies): Promise<void>;
 //# sourceMappingURL=processing.d.ts.map

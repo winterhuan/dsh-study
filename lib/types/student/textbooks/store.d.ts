@@ -48,6 +48,7 @@ export declare class TextbookStore {
     private validateMarkdown;
     /** Apply a bounded user command; provider failures do not block photo admission. */
     command(command: TextbookCommand, model: TextbookModel): Promise<TextbookReply>;
+    private replacePage;
     private syncDirectory;
     private recover;
 }

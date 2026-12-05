@@ -48,7 +48,7 @@ export declare function reviewScores(request: ReviewRequest, input: unknown): {
         [k: string]: number;
     };
 };
-/** Reserve before dispatch. Pending or malformed responses require a new explicit retry job. */
+/** Reserve before dispatch; retry attempts retain uncertain charges and reuse completed reviews. */
 export declare function createTextbookReviewer(store: TextbookStore, options: {
     budget: number;
     job: string;

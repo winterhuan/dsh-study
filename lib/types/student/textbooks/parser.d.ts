@@ -8,6 +8,7 @@ import type { TextbookStore } from './store.ts';
  * @param page - currently claimed page and captured model route.
  * @param timeoutMs - maximum wall time before stopping this page's Agent.
  * @param signal - service disposal cancellation.
+ * @param commit - serialize the final save with desktop and phone operations.
  */
-export declare function parseTextbookPage(ctx: Context, store: TextbookStore, page: TextbookPage, timeoutMs: number, signal: AbortSignal): Promise<void>;
+export declare function parseTextbookPage(ctx: Context, store: TextbookStore, page: TextbookPage, timeoutMs: number, signal: AbortSignal, commit: <T>(action: () => Promise<T>) => Promise<T>): Promise<void>;
 //# sourceMappingURL=parser.d.ts.map

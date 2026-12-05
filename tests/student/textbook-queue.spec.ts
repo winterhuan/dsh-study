@@ -13,9 +13,11 @@ import { parseTextbookPage } from '../../src/student/textbooks/parser.ts'
 import { processTextbook } from '../../src/student/textbooks/processing.ts'
 
 vi.mock('../../src/student/textbooks/parser.ts', () => ({ parseTextbookPage: vi.fn() }))
-vi.mock('../../src/student/textbooks/processing.ts', () => ({ processTextbook: vi.fn() }))
+vi.mock('../../src/student/textbooks/processing.ts', async importOriginal => ({ ...await importOriginal<typeof import('../../src/student/textbooks/processing.ts')>(), processTextbook: vi.fn() }))
 
 it('parses new uploads while a book is generating and keeps book processing serial', async () => {
+  vi.stubEnv('TYPESAFE_API_KEY', 'fixture')
+  onTestFinished(() => vi.unstubAllEnvs())
   const cwd = await mkdtemp(join(tmpdir(), 'student-queue-'))
   const ctx = new Context(), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>()
   const parsed = Promise.withResolvers<void>(), secondBook = Promise.withResolvers<void>()
@@ -30,7 +32,7 @@ it('parses new uploads while a book is generating and keeps book processing seri
   for (const id of ['old-book', 'new-book']) await store.command({ action: 'create', id, title: id, subject: 'english', expectedPages: 1 }, model)
   await store.command({ action: 'process', bookId: 'old-book', requestId: 'old-processing', retryUncertain: false }, model)
   // Replace only the owner/filesystem boundary; queue admission and durable states are real.
-  const service = new StudentTextbooks(ctx, { host: '', port: 1, certFile: '', keyFile: '', parseTimeoutMs: 10000, pollIntervalMs: 60000 })
+  const service = new StudentTextbooks(ctx, { host: '', port: 1, certFile: '', keyFile: '', parseTimeoutMs: 10000, pollIntervalMs: 60000, reviewBudgetUsd: 1 })
   Reflect.set(service, 'store', () => store)
   Reflect.set(service, 'agent', async () => agent)
   const wake = (owner: { workspace: string; sessionId: string }) => Reflect.get(service, 'wake').call(service, owner)
@@ -62,4 +64,90 @@ it('parses new uploads while a book is generating and keeps book processing seri
   await secondBook.promise
   expect(maxBooks).toBe(1)
   expect(parseTextbookPage).toHaveBeenCalledOnce()
+})
+
+async function retryFixture() {
+  const cwd = await mkdtemp(join(tmpdir(), 'student-retry-')), ctx = new Context()
+  const model = { provider: 'fixture', model: 'vision' }
+  const agent = { id: 'learning', session: { header: { cwd } }, model: { current: () => model } } as Agent
+  onTestFinished(async () => { await ctx.fiber.dispose(); vi.restoreAllMocks(); await rm(cwd, { recursive: true, force: true }) })
+  await ctx.plugin(LocalFileSystem, { cwd })
+  const files = nodeStudyFiles(cwd)
+  files.write = async (path, content, intent, signal) => (await ctx.fs.writeText(await ctx.fs.resolve(path, { cwd, signal }), content, intent, signal)).version
+  const store = new TextbookStore(cwd, files)
+  await store.command({ action: 'create', id: 'book', title: 'English', subject: 'english', expectedPages: 1 }, model)
+  const image = await sharp({ create: { width: 20, height: 20, channels: 3, background: '#fff' } }).png().toBuffer()
+  await store.upload({ bookId: 'book', pageId: 'page', position: 1, printedPage: '', requestId: 'upload' }, image, model)
+  vi.mocked(parseTextbookPage).mockReset()
+  const create = (method = 'drain') => {
+    const serviceCtx = new Context()
+    onTestFinished(() => serviceCtx.fiber.dispose())
+    const service = new StudentTextbooks(serviceCtx, { host: '', port: 1, certFile: '', keyFile: '', parseTimeoutMs: 10000, pollIntervalMs: 60000, autoProcess: true, reviewBudgetUsd: 1 })
+    Reflect.set(service, 'store', () => store)
+    Reflect.set(service, 'agent', async () => agent)
+    return () => Reflect.get(service, method).call(service, { workspace: cwd, sessionId: agent.id }) as Promise<void>
+  }
+  return { store, create }
+}
+
+it('persists retry backoff and resumes after a service restart without duplicating a successful page', async () => {
+  const { store, create } = await retryFixture()
+  const now = vi.spyOn(Date, 'now').mockReturnValue(1_800_000_000_000)
+  vi.mocked(parseTextbookPage).mockRejectedValueOnce(new Error('provider overloaded')).mockImplementation(async (_ctx, _store, page) => { await store.parsed(page, '# Recovered', [], []) })
+  await create()()
+  let page = await store.page('book', 'page')
+  expect(page).toMatchObject({ status: 'queued', job: { attempts: 1, retryAt: 1_800_000_030_000 } })
+  const restarted = create()
+  await restarted()
+  expect(parseTextbookPage).toHaveBeenCalledTimes(1)
+  now.mockReturnValue(page.job!.retryAt!)
+  await restarted()
+  page = await store.page('book', 'page')
+  expect(page).toMatchObject({ status: 'review', job: { attempts: 2 } })
+  await restarted()
+  expect(parseTextbookPage).toHaveBeenCalledTimes(2)
+})
+
+it('resumes automatically when credentials become available and bounds processing retries across restarts', async () => {
+  const { store, create } = await retryFixture()
+  vi.stubEnv('TYPESAFE_API_KEY', '')
+  onTestFinished(() => vi.unstubAllEnvs())
+  const now = vi.spyOn(Date, 'now').mockReturnValue(1_800_000_000_000)
+  let page = await store.page('book', 'page')
+  page = await store.savePage({ ...page, status: 'parsing' }, page.revision)
+  await store.parsed(page, '# English', [], [])
+  vi.mocked(processTextbook).mockReset().mockImplementation(async (_store, job) => { await store.saveProcessing({ ...job, state: 'uncertain' }) })
+  await create('processBooks')()
+  expect(await store.processing('book')).toMatchObject({ state: 'budget', attempts: 0 })
+  expect(processTextbook).not.toHaveBeenCalled()
+  vi.stubEnv('TYPESAFE_API_KEY', 'fixture')
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    await create('processBooks')()
+    const job = (await store.processing('book'))!
+    expect(job.attempts).toBe(attempt)
+    if (attempt < 3) {
+      expect(job.state).toBe('queued')
+      await create('processBooks')()
+      expect(processTextbook).toHaveBeenCalledTimes(attempt)
+      now.mockReturnValue(job.retryAt!)
+    } else expect(job.state).toBe('uncertain')
+  }
+  await create('processBooks')()
+  expect(processTextbook).toHaveBeenCalledTimes(3)
+})
+
+it('stops after three attempts and automatically recovers legacy failures only once', async () => {
+  const { store, create } = await retryFixture()
+  const page = await store.page('book', 'page')
+  await store.savePage({ ...page, status: 'failed' }, page.revision)
+  const now = vi.spyOn(Date, 'now').mockReturnValue(1_800_000_000_000)
+  vi.mocked(parseTextbookPage).mockRejectedValue(new Error('provider unavailable'))
+  await create()()
+  const retry = await store.page('book', 'page')
+  expect(retry).toMatchObject({ status: 'queued', job: { attempts: 2 } })
+  now.mockReturnValue(retry.job!.retryAt!)
+  await create()()
+  expect(await store.page('book', 'page')).toMatchObject({ status: 'failed', job: { attempts: 3 } })
+  await create()()
+  expect(parseTextbookPage).toHaveBeenCalledTimes(2)
 })

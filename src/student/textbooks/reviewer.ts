@@ -29,7 +29,7 @@ export function reviewScores(request: ReviewRequest, input: unknown) {
   return { response, values }
 }
 
-/** Reserve before dispatch. Pending or malformed responses require a new explicit retry job. */
+/** Reserve before dispatch; retry attempts retain uncertain charges and reuse completed reviews. */
 export function createTextbookReviewer(store: TextbookStore, options: { budget: number; job: string; retryUncertain: boolean; signal: AbortSignal; apiKey: string; fetch?: typeof fetch }) {
   return async (request: ReviewRequest) => {
     options.signal.throwIfAborted()
@@ -50,7 +50,7 @@ export function createTextbookReviewer(store: TextbookStore, options: { budget: 
         method: 'POST', headers: { Authorization: `Bearer ${options.apiKey}`, 'Content-Type': 'application/json', 'TypeSafe-Danger-Zone-Images': 'true' },
         body, signal: AbortSignal.any([options.signal, AbortSignal.timeout(120_000)]),
       })
-      if (!reply.ok) throw new Error(`Review HTTP ${reply.status}`)
+      if (!reply.ok) throw new ProcessingError('uncertain', `审核服务返回 HTTP ${reply.status}，请检查服务网络与配置；已保留费用预留。`)
       const { response, values } = reviewScores(request, await reply.json())
       const latest = await store.record(path, ledgerSchema.parse)
       if (latest.value?.requests[id]?.job !== options.job || latest.value.requests[id]?.state !== 'pending') throw new Error('Review reservation changed')
@@ -58,7 +58,8 @@ export function createTextbookReviewer(store: TextbookStore, options: { budget: 
       latest.value.requests[id] = { state: 'done', job: options.job, response }
       await store.saveRecord(path, latest.value, latest.observed)
       return { id, scores: values }
-    } catch {
+    } catch (error) {
+      if (error instanceof ProcessingError) throw error
       throw new ProcessingError('uncertain', '审核没有返回可验证的完整结果，已保留费用预留；重试可能再次计费。')
     }
   }

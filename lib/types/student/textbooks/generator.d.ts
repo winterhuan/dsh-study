@@ -27,7 +27,8 @@ export interface CandidateInput {
         unit: string;
         title: string;
     };
-    next?: string;
+    next?: string; /** Supplied for a rejected candidate; absent for initial generation. */
+    feedback?: string;
 }
 /** Generate one page at a time with adjacent context; the caller owns checkpoints and publication. */
 export declare function generatePageCandidate(ctx: Context, workspace: string, route: TextbookModel, input: CandidateInput, sessionId: string, timeoutMs: number, signal: AbortSignal): Promise<PageCandidate>;

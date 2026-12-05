@@ -106,6 +106,12 @@ export declare class StudentTextbooks extends Service {
             };
             sessionId?: string | undefined;
             startedAt?: number | undefined;
+            attempts?: number | undefined;
+            retryAt?: number | undefined;
+            correction?: {
+                attempt: number;
+                feedback: string;
+            } | undefined;
         } | undefined;
         error?: string | undefined;
     }>;

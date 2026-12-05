@@ -16,7 +16,7 @@ export const candidateSchema = z.object({
   concepts: z.array(z.object({ name: text, definition: text, example: text, foundation: text, relatedNames: z.array(text).max(20) }).strict()).max(30),
 }).strict()
 export type PageCandidate = z.infer<typeof candidateSchema>
-export interface CandidateInput { textbook: string; page: { id: string; position: number; text: string }; previous?: { text: string; unit: string; title: string }; next?: string }
+export interface CandidateInput { textbook: string; page: { id: string; position: number; text: string }; previous?: { text: string; unit: string; title: string }; next?: string; /** Supplied for a rejected candidate; absent for initial generation. */ feedback?: string }
 
 /** Generate one page at a time with adjacent context; the caller owns checkpoints and publication. */
 export async function generatePageCandidate(ctx: Context, workspace: string, route: TextbookModel, input: CandidateInput, sessionId: string, timeoutMs: number, signal: AbortSignal): Promise<PageCandidate> {

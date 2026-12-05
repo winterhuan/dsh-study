@@ -31,7 +31,7 @@ async function fixture() {
   }
   const job = (await store.command({ action: 'process', bookId: 'book', requestId: 'job', retryUncertain: false }, model)).processing!
   const deps: ProcessingDependencies = {
-    signal, commit: action => action(),
+    signal, commit: action => action(), repair: vi.fn(async () => {}),
     review: vi.fn(async input => ({ id: digest(JSON.stringify(input)), scores: Object.fromEntries(Object.keys(input.questions).map(key => [key, key === 'unsupported' ? 0.05 : 0.95])) })),
     generate: vi.fn(async () => ({ unit: 'Numbers', title: 'Addition', supplemental: false, concepts: [{ name: 'Addition', definition: 'Combining numbers', example: '1 + 1', foundation: 'Counting', relatedNames: [] }] })),
   }
@@ -65,6 +65,51 @@ it('rejects a blanket acceptance reviewer before generating concepts', async () 
   await processTextbook(store, job, deps)
   expect(await store.processing('book')).toMatchObject({ state: 'needs-correction' })
   expect(deps.generate).not.toHaveBeenCalled()
+})
+
+it('reviews marked uncertainties instead of stopping before looking at the original', async () => {
+  const { store, job, deps } = await fixture()
+  const page = await store.page('book', 'page-1')
+  await store.savePage({ ...page, content: { ...page.content!, issues: ['Decorative handwriting is unreadable and marked in the draft.'] } }, page.revision)
+  await processTextbook(store, job, deps)
+  expect(await store.processing('book')).toMatchObject({ state: 'ready' })
+  expect(deps.review).toHaveBeenCalledWith(expect.objectContaining({ state: expect.objectContaining({ issues: ['Decorative handwriting is unreadable and marked in the draft.'] }) }))
+})
+
+it('regenerates a rejected knowledge candidate with feedback before publication', async () => {
+  const { store, job, deps } = await fixture(), review = deps.review
+  let rejected = false
+  deps.review = async input => {
+    const result = await review(input)
+    if ('definition' in input.questions && !rejected) { rejected = true; result.scores.definition = 0.1 }
+    return result
+  }
+  await processTextbook(store, { ...job, automatic: true }, deps)
+  expect(await store.processing('book')).toMatchObject({ state: 'queued' })
+  await processTextbook(store, (await store.processing('book'))!, deps)
+  expect(await store.processing('book')).toMatchObject({ state: 'ready' })
+  expect(deps.generate).toHaveBeenCalledWith(expect.objectContaining({ feedback: expect.stringContaining('definition') }), expect.any(String))
+})
+
+it('repairs empty teaching chapters and stops after three rejected candidates', async () => {
+  const { store, job, deps } = await fixture()
+  deps.generate = vi.fn(async () => ({ unit: 'Numbers', title: 'Addition', supplemental: false, concepts: [] }))
+  await processTextbook(store, { ...job, automatic: true }, deps)
+  expect(await store.processing('book')).toMatchObject({ state: 'queued' })
+  await processTextbook(store, (await store.processing('book'))!, deps)
+  await processTextbook(store, (await store.processing('book'))!, deps)
+  expect(await store.processing('book')).toMatchObject({ state: 'needs-correction', message: expect.stringContaining('目录修正仍未通过') })
+  expect(deps.generate).toHaveBeenCalledTimes(4)
+  expect(deps.generate).toHaveBeenLastCalledWith(expect.objectContaining({ feedback: expect.stringContaining('知识点候选') }), expect.any(String))
+  expect((await store.record('.study/textbooks/book/knowledge.json', value => value)).value).toBeUndefined()
+})
+
+it('retains HTTP status for network diagnosis without exposing the response body', async () => {
+  const { store } = await fixture()
+  const transport = vi.fn<typeof fetch>(async () => new Response('private response', { status: 451 }))
+  const review = createTextbookReviewer(store, { budget: 1, job: 'job', retryUncertain: false, apiKey: 'fixture', signal, fetch: transport })
+  await expect(review(request)).rejects.toMatchObject({ state: 'uncertain', message: expect.stringContaining('HTTP 451') })
+  expect(transport).toHaveBeenCalledOnce()
 })
 
 it('rejects source edits during generation and cannot overwrite a replacement job', async () => {
@@ -134,4 +179,59 @@ it('concurrent reviewers cannot dispatch twice for the same reservation', async 
   const outcomes = await Promise.allSettled(['one', 'two'].map(job => createTextbookReviewer(store, { ...options, job })(request)))
   expect(outcomes.filter(value => value.status === 'fulfilled')).toHaveLength(1)
   expect(transport).toHaveBeenCalledTimes(1)
+})
+
+it('queues an automatic source correction and resumes to a confirmed book', async () => {
+  const { store, job, deps } = await fixture(), review = deps.review
+  const old = await store.page('book', 'page-1'), original = await store.bytes(old.content!.path)
+  deps.review = async input => { const result = await review(input); if ('complete' in input.questions && !(await store.page('book', 'page-1')).job?.correction) result.scores.complete = 0.1; return result }
+  deps.repair = vi.fn(async (page, feedback) => {
+    const queued = (await store.command({ action: 'queue', bookId: page.bookId, pageId: page.id, revision: page.revision }, model)).page!
+    await store.savePage({ ...queued, job: { ...queued.job!, correction: { attempt: 1, feedback } } }, queued.revision)
+  })
+  await processTextbook(store, { ...job, automatic: true }, deps)
+  expect(await store.processing('book')).toMatchObject({ state: 'queued', attempts: 0 })
+  let page = await store.page('book', 'page-1')
+  page = await store.savePage({ ...page, status: 'parsing' }, page.revision)
+  await store.parsed(page, '# Corrected numbers\n\n1 + 1', [], [])
+  await processTextbook(store, (await store.processing('book'))!, deps)
+  expect(await store.processing('book')).toMatchObject({ state: 'ready' })
+  expect((await store.book('book')).confirmedAt).toBeDefined()
+  expect(await store.bytes(`.study/textbooks/book/pages/page-1/content/revision-${page.revision}.md`)).toEqual(original)
+  expect((await store.page('book', 'page-1')).candidate).toBeUndefined()
+})
+
+it('keeps manual corrections without publishing rejected content', async () => {
+  const { store, job, deps } = await fixture(), review = deps.review
+  const page = await store.page('book', 'page-1')
+  await store.command({ action: 'edit', bookId: page.bookId, pageId: page.id, revision: page.revision, markdown: '# Human text', position: 1, printedPage: '1', confirm: true, useCandidate: false }, model)
+  deps.review = async input => { const result = await review(input); if ('complete' in input.questions) result.scores.complete = 0.1; return result }
+  await processTextbook(store, { ...job, automatic: true }, deps)
+  expect(await store.processing('book')).toMatchObject({ state: 'needs-correction', message: expect.stringContaining('第 1 张') })
+  expect(deps.repair).not.toHaveBeenCalled()
+  expect((await store.bytes(page.content!.path)).toString()).toBe('# Human text')
+  expect((await store.record('.study/textbooks/book/knowledge.json', value => value)).value).toBeUndefined()
+})
+
+it('stops after two source corrections and preserves the rejected draft', async () => {
+  const { store, job, deps } = await fixture(), review = deps.review
+  const page = await store.page('book', 'page-1')
+  await store.savePage({ ...page, job: { ...page.job!, correction: { attempt: 2, feedback: 'previous review' } } }, page.revision)
+  deps.review = async input => { const result = await review(input); if ('complete' in input.questions) result.scores.complete = 0.1; return result }
+  await processTextbook(store, { ...job, automatic: true }, deps)
+  expect(await store.processing('book')).toMatchObject({ state: 'needs-correction', message: expect.stringContaining('第 1 张') })
+  expect(deps.repair).not.toHaveBeenCalled()
+  expect((await store.record('.study/textbooks/book/knowledge.json', value => value)).value).toBeUndefined()
+})
+
+it('automatically resumes pending generation while retaining completed checkpoints', async () => {
+  const { store, job, deps } = await fixture()
+  const candidate = await deps.generate({ textbook: '', page: { id: '', position: 1, text: '' } }, 'fixture-session')
+  await store.saveRecord('.study/textbooks/book/processing/job/page-1.json', { state: 'done', candidate, attempts: 1 }, undefined)
+  await store.saveRecord('.study/textbooks/book/processing/job/page-2.json', { state: 'pending', attempts: 1 }, undefined)
+  vi.mocked(deps.generate).mockClear()
+  await processTextbook(store, { ...job, automatic: true }, deps)
+  expect(await store.processing('book')).toMatchObject({ state: 'ready' })
+  expect(deps.generate).toHaveBeenCalledTimes(1)
+  expect(deps.generate).toHaveBeenCalledWith(expect.objectContaining({ page: expect.objectContaining({ id: 'page-2' }) }), expect.any(String))
 })
