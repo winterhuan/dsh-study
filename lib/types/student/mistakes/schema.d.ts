@@ -74,6 +74,12 @@ export declare const sourcePageSchema: z.ZodObject<{
     }>;
     error: z.ZodString;
     requestId: z.ZodString;
+    sessionId: z.ZodOptional<z.ZodString>;
+    startedAt: z.ZodOptional<z.ZodNumber>;
+    model: z.ZodOptional<z.ZodObject<{
+        provider: z.ZodString;
+        model: z.ZodString;
+    }, z.core.$strict>>;
 }, z.core.$strict>;
 export declare const captureSchema: z.ZodObject<{
     id: z.ZodString;
@@ -104,6 +110,12 @@ export declare const captureSchema: z.ZodObject<{
         }>;
         error: z.ZodString;
         requestId: z.ZodString;
+        sessionId: z.ZodOptional<z.ZodString>;
+        startedAt: z.ZodOptional<z.ZodNumber>;
+        model: z.ZodOptional<z.ZodObject<{
+            provider: z.ZodString;
+            model: z.ZodString;
+        }, z.core.$strict>>;
     }, z.core.$strict>>;
 }, z.core.$strict>;
 /** Intake metadata retaining only sources referenced after the intake closes. */

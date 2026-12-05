@@ -6,7 +6,7 @@ import { expect, it, onTestFinished } from 'vitest'
 import sharp from 'sharp'
 import { StudentRecordStore } from '../../src/student/records/store.ts'
 import { captureSchema, mistakeSchema, mistakeLinkKey } from '../../src/student/mistakes/schema.ts'
-import { recognitionSchema, recognizeMistakes } from '../../src/student/mistakes/parser.ts'
+import { recognitionSchema } from '../../src/student/mistakes/parser.ts'
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), 'student-mistakes-'))
   const record = new StudentRecordStore(join(root, 'records.sqlite'), root), store = record.mistakes
@@ -71,14 +71,7 @@ it('rejects unconfirmed facts as confirmed records and compares links independen
   expect(mistakeLinkKey(link)).toBe(mistakeLinkKey({ label: '书', contentSha256: link.contentSha256, pageId: 'p', bookId: 'b' }))
   expect(recognitionSchema.safeParse({ questions: [{ number: '', stem: '', answer: '', judgment: 'wrong', region: { x: .9, y: 0, width: .2, height: 1 } }] }).success).toBe(false)
 })
-it('never accepts interrupted or malformed model output as recognition', async () => {
-  const image = await sharp({ create: { width: 2, height: 2, channels: 3, background: '#fff' } }).png().toBuffer()
-  const ctx: Parameters<typeof recognizeMistakes>[0] = {
-    attachments: { admitPromptContent: async () => [] },
-    llm: {
-      resolveModelInfo: async () => ({ provider: 'test', id: 'test', name: 'Test', inputModalities: ['image'] }),
-      async *stream() { yield { type: 'text-delta', index: 0, text: '{"questions":[]}' }; yield { type: 'finish', reason: { kind: 'max-tokens' } } },
-    },
-  }
-  await expect(recognizeMistakes(ctx, image, { provider: 'test', model: 'test' }, new AbortController().signal)).rejects.toThrow('未完成')
+it('rejects malformed candidate submissions before they reach intake storage', () => {
+  expect(recognitionSchema.safeParse({ questions: [{}] }).success).toBe(false)
+  expect(recognitionSchema.safeParse({ questions: [] }).success).toBe(true)
 })

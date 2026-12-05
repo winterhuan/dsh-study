@@ -12,7 +12,7 @@ import type { MistakeStore } from './store.ts'
 const hash = (value: string | Buffer) => createHash('sha256').update(value).digest('hex')
 declare module '@deepseek-ai/cordis' { interface Context { studentMistakes: StudentMistakes } }
 export class StudentMistakes extends Service {
-  static inject = ['studentRecords', 'llm', 'attachments']
+  static inject = ['studentRecords', 'llm', 'attachments', 'agents', 'sessionTitle']
   private readonly jobs = new Map<string, Promise<void>>()
   private readonly shutdown = new AbortController()
   constructor(ctx: Context) {
@@ -93,9 +93,10 @@ export class StudentMistakes extends Service {
           const route = agent.model.current() ?? { provider: agent.options.provider ?? '', model: agent.options.model ?? '' }
           if (!route.provider || !route.model) throw new TextbookError('unavailable', '请先在 Student 选择视觉模型')
           page.state = 'running'; page.error = ''; page.requestId = command.operationId
+          page.sessionId = `mistake-${randomUUID()}`; page.startedAt = Date.now(); page.model = route
           store.write('batch/' + batch.id, command.revision, command.operationId, command, () => batch)
           const key = store.workspace + '/' + command.operationId
-          const work = this.parse(store, batch.id, page.id, command.operationId, route).finally(() => this.jobs.delete(key))
+          const work = this.parse(store, batch.id, page.id, command.operationId, route, page.sessionId, `错题识别 · ${batch.title} · 第 ${batch.pages.indexOf(page) + 1} 张`).finally(() => this.jobs.delete(key))
           this.jobs.set(key, work)
         }
       }
@@ -104,9 +105,9 @@ export class StudentMistakes extends Service {
     })
     return result
   }
-  private async parse(store: MistakeStore, batchId: string, pageId: string, requestId: string, route: { provider: string; model: string }) {
+  private async parse(store: MistakeStore, batchId: string, pageId: string, requestId: string, route: { provider: string; model: string }, sessionId: string, title: string) {
     try {
-      const candidates = await recognizeMistakes(this.ctx, store.image(batchId, pageId).bytes, route, AbortSignal.any([this.shutdown.signal, AbortSignal.timeout(600000)]))
+      const candidates = await recognizeMistakes(this.ctx, store.workspace, sessionId, title, store.image(batchId, pageId).bytes, route, AbortSignal.any([this.shutdown.signal, AbortSignal.timeout(600000)]))
       await this.ctx.studentRecords.run(store.workspace, async () => {
         const row = store.row('batch/' + batchId); if (!row?.value) return
         const batch = captureSchema.parse(row.value), page = batch.pages.find(p => p.id === pageId)

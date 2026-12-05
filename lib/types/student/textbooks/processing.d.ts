@@ -59,6 +59,8 @@ export declare function textbookSnapshot(store: TextbookStore, bookId: string): 
                 provider: string;
                 model: string;
             };
+            sessionId?: string | undefined;
+            startedAt?: number | undefined;
         } | undefined;
         error?: string | undefined;
     }[];
@@ -70,7 +72,7 @@ export interface ProcessingDependencies {
         id: string;
         scores: Record<string, number>;
     }>;
-    generate(input: CandidateInput): Promise<PageCandidate>;
+    generate(input: CandidateInput, sessionId: string): Promise<PageCandidate>;
     /** Serialize commits with upload/edit commands; model calls stay outside this boundary. */
     commit<T>(action: () => Promise<T>): Promise<T>;
     signal: AbortSignal;

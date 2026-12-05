@@ -6,9 +6,10 @@ import type { Translate } from './locales.ts'
 
 /** Session-bound callbacks; the view never receives management credentials or filesystem paths to mutate. */
 export interface TextbookActions {
+  openSession(id: string): Promise<void>
   command(input: TextbookCommand): Promise<TextbookReply>
   devices(revoke?: string): Promise<TextbookDevice[]>
-  upload(input: { bookId: string; pageId: string; position: number; printedPage: string; data: string }): Promise<TextbookReply>
+  upload(input: { bookId: string; pageId: string; position: number; printedPage: string; requestId?: string; data: string }): Promise<TextbookReply>
   image(bookId: string, pageId: string, kind: 'original' | 'asset', index: number, candidate: boolean, revision: number): Promise<{ data: string; mediaType: string }>
 }
 
@@ -109,7 +110,10 @@ export function TextbookLibrary({ api, t, scope }: { api: TextbookActions; t: Tr
     {book && <section>
       <h3>{book.title}</h3>
       <p>{t('tbProcessingHelp')}</p>
+      <p role="status">{Object.entries(statusKeys).map(([status, key]) => `${t(key)} ${pages.filter(item => !item.excluded && item.status === status).length}`).join(' · ')}</p>
+      <p>{t('tbSessionHelp')}</p>
       {processing && <p role="status">{t(processingKeys[processing.state])} · {processing.completedPages} / {processing.totalPages}{processing.message && ` · ${processing.message}`}</p>}
+      {processing?.sessionId && <button type="button" onClick={() => { void run(() => api.openSession(processing.sessionId!)) }}>{t('tbKnowledgeSession')} · {t('tbPage')} {processing.pagePosition}</button>}
       <button type="button" disabled={busy || !!processing && ['queued', 'reviewing', 'generating', 'checking'].includes(processing.state)} onClick={() => { void run(async () => { await api.command({ action: 'process', bookId: book.id, requestId: crypto.randomUUID(), retryUncertain: processing?.state === 'uncertain' }); await refresh() }) }}>{t(processing?.state === 'uncertain' ? 'tbRetryUncertain' : 'tbProcess')}</button>
       <p>{pages.filter(item => !item.excluded).length} / {book.expectedPages ?? '—'} · {book.confirmedAt ? t('tbComplete') : t('tbIncomplete')}</p>
       <form key={`${book.id}:${book.revision}`} onSubmit={event => { event.preventDefault(); const count = new FormData(event.currentTarget).get('count'); void run(async () => { await api.command({ action: 'configure', bookId: book.id, revision: book.revision, title: book.title, expectedPages: count ? Number(count) : null }); await refresh() }) }}>
@@ -122,7 +126,7 @@ export function TextbookLibrary({ api, t, scope }: { api: TextbookActions; t: Tr
           for (const file of files) {
             if (file.size > 20 * 1024 * 1024) throw new Error(t('tbPhotoSize'))
             const data = await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result).split(',')[1]!); reader.onerror = reject; reader.readAsDataURL(file) })
-            await api.upload({ bookId: book.id, pageId: crypto.randomUUID(), position: next++, printedPage: '', data })
+            await api.upload({ bookId: book.id, pageId: crypto.randomUUID(), position: next++, printedPage: '', requestId: crypto.randomUUID(), data })
           }
           await refresh()
         })
@@ -130,7 +134,7 @@ export function TextbookLibrary({ api, t, scope }: { api: TextbookActions; t: Tr
       <button type="button" disabled={busy || !pages.some(item => !item.excluded && (item.status === 'received' || item.status === 'failed'))} onClick={() => { void run(async () => { for (const item of pages.filter(item => !item.excluded && (item.status === 'received' || item.status === 'failed'))) await api.command({ action: 'queue', bookId: book.id, pageId: item.id, revision: item.revision, requestId: crypto.randomUUID() }); await refresh() }) }}>{t('tbParsePending')}</button>
       <p>{t('tbCompleteHelp')}</p>
       <button type="button" disabled={busy} onClick={() => { void run(async () => { await api.command({ action: 'complete', bookId: book.id, revision: book.revision }); await refresh() }) }}>{t('tbConfirmBook')}</button>
-      <ol>{pages.map(item => <li key={item.id}><button type="button" disabled={busy} onClick={() => { void run(() => choose(item)) }}>{item.position} · {item.printedPage || t('tbUnnumbered')} · {t(item.excluded ? 'tbExcluded' : statusKeys[item.status])}</button><button type="button" disabled={busy} onClick={() => { void run(async () => { await api.command({ action: 'exclude', bookId: item.bookId, pageId: item.id, revision: item.revision, excluded: !item.excluded }); await refresh() }) }}>{t(item.excluded ? 'tbRestore' : 'tbExclude')}</button>{item.error && <p>{item.error}</p>}</li>)}</ol>
+      <ol>{pages.map(item => <li key={item.id}><button type="button" disabled={busy} onClick={() => { void run(() => choose(item)) }}>{item.position} · {item.printedPage || t('tbUnnumbered')} · {t(item.excluded ? 'tbExcluded' : statusKeys[item.status])}</button><button type="button" disabled={busy} onClick={() => { void run(async () => { await api.command({ action: 'exclude', bookId: item.bookId, pageId: item.id, revision: item.revision, excluded: !item.excluded }); await refresh() }) }}>{t(item.excluded ? 'tbRestore' : 'tbExclude')}</button>{item.job?.sessionId ? <button type="button" onClick={() => { void run(() => api.openSession(item.job!.sessionId!)) }}>{t('tbOpenSession')}</button> : item.job && !['queued', 'received'].includes(item.status) && <span>{t('tbLegacySession')}</span>}{item.job && <small> · {item.job.model.provider} / {item.job.model.model}{item.job.startedAt && <> · {t('tbStarted')} <time dateTime={new Date(item.job.startedAt).toISOString()}>{new Date(item.job.startedAt).toLocaleTimeString()}</time></>}</small>}{item.error && <p role="alert">{item.error}</p>}</li>)}</ol>
     </section>}
     {page && <section>
       <h3>{t('tbPage')} {page.position}</h3>

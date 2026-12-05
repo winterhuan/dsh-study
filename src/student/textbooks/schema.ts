@@ -14,7 +14,7 @@ export const pageSchema = z.object({
   revision, status: z.enum(['received', 'queued', 'parsing', 'review', 'confirmed', 'failed']), updatedAt: z.number(), excluded: z.boolean().optional(),
   duplicateOf: textbookId.optional(),
   content: contentSchema.optional(), candidate: contentSchema.optional(),
-  job: z.object({ id: textbookId, model: modelSchema }).strict().optional(), error: z.string().max(1000).optional(),
+  job: z.object({ id: textbookId, model: modelSchema, sessionId: textbookId.optional(), startedAt: z.number().optional() }).strict().optional(), error: z.string().max(1000).optional(),
 }).strict()
 /** Persistent book identity; importing it never confirms a school curriculum. */
 export type Textbook = z.infer<typeof bookSchema>
@@ -29,6 +29,7 @@ export const processingSchema = z.object({
   format: z.literal(1), id: textbookId, bookId: textbookId, model: modelSchema,
   state: z.enum(['queued', 'reviewing', 'generating', 'checking', 'ready', 'needs-correction', 'budget', 'uncertain', 'failed', 'stale']),
   updatedAt: z.number(), completedPages: z.number().int().min(0), totalPages: z.number().int().min(0),
+  sessionId: textbookId.optional(), pagePosition: z.number().int().positive().optional(),
   sourceKey: z.string().optional(), message: z.string().max(1000).optional(), retryUncertain: z.boolean(),
 }).strict()
 /** Durable textbook processing progress; only explicit retries resume failed paid work. */
@@ -49,7 +50,7 @@ export const textbookCommand = z.discriminatedUnion('action', [
 ])
 /** Bounded wire command; upload carries a binary body on a separate route. */
 export type TextbookCommand = z.infer<typeof textbookCommand>
-export const uploadSchema = z.object({ bookId: textbookId, pageId: textbookId, position: z.coerce.number().int().min(1).max(2000), printedPage: z.string().max(40) }).strict()
+export const uploadSchema = z.object({ bookId: textbookId, pageId: textbookId, requestId: textbookId.optional(), position: z.coerce.number().int().min(1).max(2000), printedPage: z.string().max(40) }).strict()
 /** Upload identity is stable across retries and independent of printed page numbering. */
 export type TextbookUpload = z.infer<typeof uploadSchema>
 /** Same response format for the authenticated desktop and scoped mobile transport. */

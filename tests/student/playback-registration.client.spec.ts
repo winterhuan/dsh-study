@@ -23,6 +23,8 @@ it('keeps playback Session-bound while registering the primary knowledge library
     rpc: { call, open: unexpected }, start: unexpected, openWebSocket: unexpected,
   })
   await ctx.plugin({ inject: remoteInject, apply: applyRemote })
+  const subscribe = vi.spyOn(ctx.remote, '$on').mockImplementation(() => () => {})
+  onTestFinished(() => subscribe.mockRestore())
   await ctx.plugin(SlotRegistry)
   ctx.slots.register({ name: 'root', children: {
     main: { kind: 'keyed', scope: 'root' },
@@ -35,7 +37,8 @@ it('keeps playback Session-bound while registering the primary knowledge library
   ctx.provide('locale', { register: () => () => {}, bind: () => (key: keyof typeof en) => en[key] })
   ctx.provide('resources', { register: () => () => {} })
   const create = vi.fn().mockResolvedValue('new-learning')
-  ctx.provide('sessions', { list: createSnapshotStore({ byId: {} }), create })
+  const refresh = vi.fn(async () => {})
+  ctx.provide('sessions', { refresh, list: createSnapshotStore({ byId: {} }), create })
   ctx.provide('workspaces', { list: createSnapshotStore({ items: [{ workspaceId: 'books', sessionIds: ['playback-session'] }] }) })
   const openSession = vi.fn()
   ctx.provide('uiWorkspace', { openSession })
@@ -54,6 +57,18 @@ it('keeps playback Session-bound while registering the primary knowledge library
   expect(ctx.slots.entries('sidebar.panellist').some(entry => entry.options.id === 'student-knowledge')).toBe(true)
   expect(ctx.slots.entries('student.knowledge.mistakes')).toHaveLength(1)
   expect(ctx.slots.entries('student.mistakes')).toHaveLength(1)
+  const tools = ctx.slots.entries('student.knowledge.tools')[0]!
+  const { textbookActions } = (tools.inject as () => { textbookActions(id: StudentSessionId): { openSession(id: string): Promise<void> } })()
+  await textbookActions('playback-session' as StudentSessionId).openSession('textbook-complete')
+  expect(refresh).toHaveBeenCalledOnce()
+  expect(openSession).toHaveBeenLastCalledWith('textbook-complete')
+  expect(refresh.mock.invocationCallOrder[0]).toBeLessThan(openSession.mock.invocationCallOrder[0]!)
+  const removed = subscribe.mock.calls.find(([event]) => event === 'api-session/removed')![1] as (id: StudentSessionId) => void
+  removed('ordinary-session' as StudentSessionId)
+  expect(refresh).toHaveBeenCalledTimes(1)
+  removed('textbook-complete' as StudentSessionId)
+  removed('mistake-complete' as StudentSessionId)
+  expect(refresh).toHaveBeenCalledTimes(3)
   const entry = ctx.slots.entries('student.desk')[0]
   expect(entry?.inject).toBeTypeOf('function')
   const factory = entry!.inject as () => { openLesson: (sessionId: StudentSessionId, lessonId: string) => Promise<OpenmaicPlaybackResult> }

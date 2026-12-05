@@ -10,7 +10,7 @@ afterEach(() => { cleanup(); localStorage.clear() })
 it('exposes uncertain processing as an explicit potentially billed retry', async () => {
   const book: Textbook = { format: 1, id: 'book', title: 'Retry textbook', subject: 'math', expectedPages: 1, revision: 1 }
   const command = vi.fn<TextbookActions['command']>(async input => input.action === 'list' ? { books: [book] } : { book, pages: [], processing: { format: 1, id: 'old-job', bookId: book.id, model: { provider: 'fixture', model: 'fixture' }, state: 'uncertain', updatedAt: 0, completedPages: 0, totalPages: 1, retryUncertain: false } })
-  const api: TextbookActions = { command, devices: async () => [], upload: vi.fn(), image: vi.fn() }
+  const api: TextbookActions = { openSession: vi.fn(async () => {}), command, devices: async () => [], upload: vi.fn(), image: vi.fn() }
   render(<TextbookLibrary api={api} t={key => en[key]} scope="retry-test" />)
   fireEvent.click(await screen.findByRole('button', { name: book.title }))
   const retry = await screen.findByRole('button', { name: en.tbRetryUncertain })
@@ -33,7 +33,7 @@ it('restores the whole draft with its original revision and requires an explicit
     }
     throw new Error(`Unexpected ${input.action}`)
   })
-  const api: TextbookActions = { command, devices: async () => [], upload: vi.fn(), image: async () => ({ data: '', mediaType: 'image/png' }) }
+  const api: TextbookActions = { openSession: vi.fn(async () => {}), command, devices: async () => [], upload: vi.fn(), image: async () => ({ data: '', mediaType: 'image/png' }) }
   render(<TextbookLibrary api={api} t={key => en[key]} scope="test" />)
   fireEvent.click(await screen.findByRole('button', { name: book.title }))
   fireEvent.click(await screen.findByRole('button', { name: '1 · 1 · Needs proofreading' }))
@@ -50,4 +50,25 @@ it('restores the whole draft with its original revision and requires an explicit
   fireEvent.click(save())
   await waitFor(() => expect(localStorage.getItem('student:textbook:test:page')).toBeNull())
   expect(command.mock.calls.some(([input]) => input.action === 'edit' && input.revision === 5 && input.position === 2 && input.printedPage === 'cover')).toBe(true)
+})
+
+it('shows queue counts and opens the exact parsing and knowledge sessions without launching work', async () => {
+  const book: Textbook = { format: 1, id: 'book', title: 'English', subject: 'english', expectedPages: 4, revision: 1 }
+  const pages: TextbookPage[] = ['received', 'queued', 'parsing', 'failed'].map((status, i) => ({
+    format: 1, id: `page-${i}`, bookId: book.id, position: i + 1, printedPage: '', original: '', sha256: 'a'.repeat(64), width: 100, height: 100, mediaType: 'image/png', revision: 1, status: status as TextbookPage['status'], updatedAt: 0,
+    ...(status === 'received' ? {} : { job: { id: `job-${i}`, model: { provider: 'test', model: 'vision' }, ...(status === 'parsing' ? { sessionId: 'textbook-session', startedAt: 1000 } : {}) } }),
+    ...(status === 'failed' ? { error: 'Model unavailable' } : {}),
+  }))
+  const command = vi.fn<TextbookActions['command']>(async input => input.action === 'list' ? { books: [book] } : { book, pages, processing: { format: 1, id: 'processing', bookId: book.id, model: { provider: 'test', model: 'vision' }, state: 'generating', updatedAt: 0, totalPages: 4, completedPages: 4, retryUncertain: false, sessionId: 'knowledge-session', pagePosition: 1 } })
+  const api: TextbookActions = { openSession: vi.fn(async () => {}), command, devices: async () => [], upload: vi.fn(), image: vi.fn() }
+  render(<TextbookLibrary api={api} t={key => en[key]} scope="sessions" />)
+  fireEvent.click(await screen.findByRole('button', { name: book.title }))
+  fireEvent.click(await screen.findByRole('button', { name: en.tbOpenSession }))
+  expect(api.openSession).toHaveBeenLastCalledWith('textbook-session')
+  fireEvent.click(screen.getByRole('button', { name: `${en.tbKnowledgeSession} · ${en.tbPage} 1` }))
+  expect(api.openSession).toHaveBeenLastCalledWith('knowledge-session')
+  expect(screen.getByText(/Photo received 1 · Queued 1 · Parsing 1/)).toBeTruthy()
+  expect(screen.getByText(en.tbLegacySession)).toBeTruthy()
+  expect(screen.getByRole('alert').textContent).toBe('Model unavailable')
+  expect(command.mock.calls.every(([input]) => ['list', 'book'].includes(input.action))).toBe(true)
 })

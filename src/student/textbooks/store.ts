@@ -169,13 +169,15 @@ export class TextbookStore {
   }
 
   /** Receive original bytes idempotently; decoding precedes durable acceptance. */
-  async upload(request: TextbookUpload, bytes: Buffer): Promise<TextbookPage> {
+  async upload(request: TextbookUpload, bytes: Buffer, model?: TextbookModel): Promise<TextbookPage> {
+    if (request.requestId && !model) throw new TextbookError('unavailable', '请先在 Student 中选择视觉模型。')
     const book = await this.book(request.bookId)
     if (!bytes.length || bytes.length > maxPhotoBytes) throw new TextbookError('invalid', '照片须为 1 字节至 20 MB。')
     const path = pagePath(request.bookId, request.pageId)
     const existing = await this.load(`${path}/page.json`, pageSchema.parse)
     if (existing) {
       if (existing.value.sha256 !== hash(bytes)) throw new TextbookError('conflict', '页面 ID 已用于其他照片。')
+      if (request.requestId && existing.value.status === 'received' && !existing.value.excluded) return (await this.command({ action: 'queue', bookId: request.bookId, pageId: request.pageId, revision: existing.value.revision, requestId: request.requestId }, model!)).page!
       return existing.value
     }
     const meta = await sharp(bytes, { limitInputPixels: 60_000_000, failOn: 'error' }).metadata()
@@ -183,7 +185,7 @@ export class TextbookStore {
     const normalized = await sharp(bytes, { limitInputPixels: 60_000_000 }).rotate().png().toBuffer({ resolveWithObject: true })
     const original = `${path}/original.${meta.format === 'jpeg' ? 'jpg' : meta.format}`
     await this.put(original, bytes)
-    const page: TextbookPage = { format: 1, id: request.pageId, bookId: request.bookId, position: request.position, printedPage: request.printedPage, sha256: hash(bytes), original, mediaType: `image/${meta.format}` as TextbookPage['mediaType'], width: normalized.info.width, height: normalized.info.height, revision: 1, status: 'received', updatedAt: Date.now() }
+    const page: TextbookPage = { format: 1, id: request.pageId, bookId: request.bookId, position: request.position, printedPage: request.printedPage, sha256: hash(bytes), original, mediaType: `image/${meta.format}` as TextbookPage['mediaType'], width: normalized.info.width, height: normalized.info.height, revision: 1, status: request.requestId ? 'queued' : 'received', ...(request.requestId ? { job: { id: request.requestId, model: model! } } : {}), updatedAt: Date.now() }
     if (book.confirmedAt !== undefined) await this.updateBook({ ...book, confirmedAt: undefined }, book.revision)
     await this.write(`${path}/page.json`, page)
     return this.page(request.bookId, request.pageId)

@@ -56,3 +56,26 @@ it('keeps confirmed questions and pending intake in their subject notebooks', ()
   expect(screen.getByText('english question')).toBeTruthy()
   expect(screen.queryByText('math question')).toBeNull()
 })
+
+it('shows recognition states and opens the saved session without starting recognition', () => {
+  const photo = { sha256: 'a'.repeat(64), mediaType: 'image/png', width: 100, height: 100, error: '', requestId: '' }
+  const batch = captureSchema.parse({ id: 'batch', title: 'English exam', subject: 'english', date: '', closed: false, pages: [
+    { ...photo, id: 'new', state: 'received' },
+    { ...photo, id: 'active', state: 'running', sessionId: 'mistake-session', startedAt: 1000, model: { provider: 'test', model: 'vision' } },
+    { ...photo, id: 'old', state: 'failed', error: 'Recognition interrupted' },
+  ] })
+  const api = { command: vi.fn(), openSession: vi.fn(async () => {}) }
+  const props = { sessionId: SessionId('shelves'), t: (key: keyof typeof en) => en[key], mistakeActions: () => api, useResource: () => ({ status: 'live', value: { rows: [{ key: 'batch/batch', revision: 1, operationId: 'create', value: batch }], links: [] } }) }
+  render(<MistakePanel {...props as never} />)
+  fireEvent.click(screen.getByRole('button', { name: /English notebook/ }))
+  fireEvent.click(screen.getByRole('button', { name: en.pending }))
+  fireEvent.click(screen.getByRole('button', { name: batch.title }))
+  expect(screen.getByText(en.received)).toBeTruthy()
+  expect(screen.getByText(/Recognizing · test/)).toBeTruthy()
+  expect(screen.getByText(en.recognitionFailed)).toBeTruthy()
+  expect(screen.getByRole('alert').textContent).toBe('Recognition interrupted')
+  expect(screen.getByText(en.legacySession)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: en.openSession }))
+  expect(api.openSession).toHaveBeenCalledWith('mistake-session')
+  expect(api.command).not.toHaveBeenCalled()
+})

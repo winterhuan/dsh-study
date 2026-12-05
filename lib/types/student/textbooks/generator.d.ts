@@ -1,3 +1,4 @@
+/** Source-limited native Agent for lesson and concept candidates, without curriculum tools. */
 import type { Context } from '@deepseek-ai/cordis';
 import { z } from 'zod';
 import type { TextbookModel } from './schema.ts';
@@ -18,6 +19,7 @@ export interface CandidateInput {
     textbook: string;
     page: {
         id: string;
+        position: number;
         text: string;
     };
     previous?: {
@@ -28,5 +30,5 @@ export interface CandidateInput {
     next?: string;
 }
 /** Generate one page at a time with adjacent context; the caller owns checkpoints and publication. */
-export declare function generatePageCandidate(ctx: Context, workspace: string, route: TextbookModel, input: CandidateInput, timeoutMs: number, signal: AbortSignal): Promise<PageCandidate>;
+export declare function generatePageCandidate(ctx: Context, workspace: string, route: TextbookModel, input: CandidateInput, sessionId: string, timeoutMs: number, signal: AbortSignal): Promise<PageCandidate>;
 //# sourceMappingURL=generator.d.ts.map

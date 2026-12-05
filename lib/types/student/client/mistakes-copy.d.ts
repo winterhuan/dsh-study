@@ -1,5 +1,12 @@
 export declare const NS: "studentMistakes";
 export declare const zh: {
+    readonly openSession: "查看解析会话";
+    readonly legacySession: "旧任务未关联会话";
+    readonly received: "已收图，尚未识别";
+    readonly recognizing: "正在识别";
+    readonly recognized: "识别完成，待人工核对";
+    readonly recognitionFailed: "识别失败";
+    readonly started: "开始于";
     readonly subjectNotebook: "学科错题本";
     readonly emptyCover: "还没有错题";
     readonly awaiting: "题待核对";

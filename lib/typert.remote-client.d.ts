@@ -21,7 +21,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     textbookImage: (sessionId: StudentSessionId, bookId: string, pageId: string, kind: 'original' | 'asset', index: number, candidate: boolean, revision: number, signal?: AbortSignal) => Promise<RemoteResult<{ data: string; mediaType: string; }>>
     textbookPair: (sessionId: StudentSessionId, signal?: AbortSignal) => Promise<RemoteResult<TextbookPairing>>
     textbooks: (sessionId: StudentSessionId, request: TextbookCommand, signal?: AbortSignal) => Promise<RemoteResult<TextbookReply>>
-    textbookUpload: (sessionId: StudentSessionId, request: { bookId: string; pageId: string; position: number; printedPage: string; data: string; }, signal?: AbortSignal) => Promise<RemoteResult<TextbookReply>>
+    textbookUpload: (sessionId: StudentSessionId, request: { bookId: string; pageId: string; position: number; printedPage: string; requestId?: string; data: string; }, signal?: AbortSignal) => Promise<RemoteResult<TextbookReply>>
     watch: (sessionId: StudentSessionId, request: StudentQueryRequest, signal?: AbortSignal) => RemoteStreamHandle<StudentWatchFrame, never>
   }
   interface TypertRemoteNamespace$73747564656e744f70656e6d616963506c61796261636b {
@@ -43,7 +43,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'student/textbookImage': (sessionId: StudentSessionId, bookId: string, pageId: string, kind: 'original' | 'asset', index: number, candidate: boolean, revision: number, signal?: AbortSignal) => Promise<RemoteResult<{ data: string; mediaType: string; }>>
     'student/textbookPair': (sessionId: StudentSessionId, signal?: AbortSignal) => Promise<RemoteResult<TextbookPairing>>
     'student/textbooks': (sessionId: StudentSessionId, request: TextbookCommand, signal?: AbortSignal) => Promise<RemoteResult<TextbookReply>>
-    'student/textbookUpload': (sessionId: StudentSessionId, request: { bookId: string; pageId: string; position: number; printedPage: string; data: string; }, signal?: AbortSignal) => Promise<RemoteResult<TextbookReply>>
+    'student/textbookUpload': (sessionId: StudentSessionId, request: { bookId: string; pageId: string; position: number; printedPage: string; requestId?: string; data: string; }, signal?: AbortSignal) => Promise<RemoteResult<TextbookReply>>
     'student/watch': (sessionId: StudentSessionId, request: StudentQueryRequest, signal?: AbortSignal) => RemoteStreamHandle<StudentWatchFrame, never>
     'studentOpenmaicPlayback/open': (sessionId: StudentSessionId, lessonId: string, signal?: AbortSignal) => Promise<RemoteResult<OpenmaicPlaybackResult>>
     'studentOpenmaicSettings/describe': (signal?: AbortSignal) => Promise<RemoteResult<OpenmaicCredentialSettings>>
@@ -68,7 +68,7 @@ export declare const TYPERT_REMOTE: TypertRemoteInfo<{
   readonly 'student/textbookImage': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'bookId': string; readonly 'pageId': string; readonly 'kind': 'original' | 'asset'; readonly 'index': number; readonly 'candidate': boolean; readonly 'revision': number }, { data: string; mediaType: string; }>
   readonly 'student/textbookPair': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId }, TextbookPairing>
   readonly 'student/textbooks': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': TextbookCommand }, TextbookReply>
-  readonly 'student/textbookUpload': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': { bookId: string; pageId: string; position: number; printedPage: string; data: string; } }, TextbookReply>
+  readonly 'student/textbookUpload': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': { bookId: string; pageId: string; position: number; printedPage: string; requestId?: string; data: string; } }, TextbookReply>
   readonly 'student/watch': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': StudentQueryRequest }, StudentWatchFrame, 'stream'>
   readonly 'studentOpenmaicPlayback/open': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'lessonId': string }, OpenmaicPlaybackResult>
   readonly 'studentOpenmaicSettings/describe': TypertRemoteMethod<{  }, OpenmaicCredentialSettings>

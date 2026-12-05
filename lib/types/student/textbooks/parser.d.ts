@@ -1,3 +1,4 @@
+/** Native Harness execution limited to submitting one textbook page. */
 import type { Context } from '@deepseek-ai/cordis';
 import { type TextbookPage } from './schema.ts';
 import type { TextbookStore } from './store.ts';

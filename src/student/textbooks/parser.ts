@@ -1,10 +1,11 @@
 /** Native Harness execution limited to submitting one textbook page. */
-import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import { installModelSelection } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { SessionId } from '@deepseek-ai/dsh-session'
+import type {} from '@deepseek-ai/dsh-session-title'
+import type {} from '@deepseek-ai/dsh-workspace'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { z } from 'zod'
 import sharp from 'sharp'
@@ -26,11 +27,9 @@ const resultSchema = z.object({
 export async function parseTextbookPage(ctx: Context, store: TextbookStore, page: TextbookPage, timeoutMs: number, signal: AbortSignal): Promise<void> {
   signal = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
   const route = page.job!.model
-  const model = await ctx.llm.resolveModelInfo(route.provider, route.model)
-  if (model.inputModalities && !model.inputModalities.includes('image')) throw new TextbookError('unavailable', '当前模型不支持图片，请在 Student 中选择视觉模型后重试。')
   let submitted = false
   const handle = await ctx.agents.create({
-    sessionId: brandString<SessionId>(`textbook-${randomUUID()}`), meta: { cwd: store.workspace, origin: 'subagent' }, agentOptions: route, signal,
+    sessionId: brandString<SessionId>(page.job!.sessionId!), meta: { cwd: store.workspace }, agentOptions: route, signal,
     setup(agentCtx) {
       installModelSelection(agentCtx)
       agentCtx.effect(() => agentCtx.tools.restrict({ allow: [] }))
@@ -57,6 +56,10 @@ export async function parseTextbookPage(ctx: Context, store: TextbookStore, page
   const stop = () => handle.agent.cancel({ kind: 'disposed' })
   signal.addEventListener('abort', stop, { once: true })
   try {
+    ctx.sessionTitle.rename(handle.agent.session, `课本解析 · ${(await store.book(page.bookId)).title} · 第 ${page.position} 张`)
+    await (await ctx.get('workspaceRegistry')?.resolveByPath(store.workspace))?.attachSession(handle.agent.id)
+    const model = await ctx.llm.resolveModelInfo(route.provider, route.model, signal)
+    if (model.inputModalities && !model.inputModalities.includes('image')) throw new TextbookError('unavailable', '当前模型不支持图片，请在 Student 中选择视觉模型后重试。')
     signal.throwIfAborted()
     const upright = await sharp(await store.bytes(page.original), { limitInputPixels: 60_000_000 }).rotate().jpeg({ quality: 95 }).toBuffer()
     const content = await ctx.attachments.admitPromptContent([

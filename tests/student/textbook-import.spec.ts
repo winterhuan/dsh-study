@@ -27,6 +27,19 @@ async function fixture() {
 }
 
 describe('durable textbook import', () => {
+  it('persists an upload and its parsing request together and never reruns an acknowledged request', async () => {
+    const { cwd, store, image, upload } = await fixture()
+    const request = uploadSchema.parse({ ...upload, requestId: 'upload-parse' })
+    const queued = await store.upload(request, image, model)
+    expect(queued).toMatchObject({ status: 'queued', job: { id: 'upload-parse', model } })
+    const reopened = new TextbookStore(cwd, nodeStudyFiles(cwd))
+    expect(await reopened.page('math', upload.pageId)).toMatchObject({ status: 'queued', job: { id: 'upload-parse' } })
+    const parsing = await store.savePage({ ...queued, status: 'parsing' }, queued.revision)
+    const complete = await store.parsed(parsing, '# 课文', [], [])
+    expect(await store.upload(request, image, model)).toEqual(complete)
+    expect((await store.command({ action: 'queue', bookId: 'math', pageId: upload.pageId, revision: queued.revision, requestId: request.requestId }, model)).page).toEqual(complete)
+  })
+
   it('requires explicit canonical duplicates and invalidates completeness if their original is excluded', async () => {
     const { store, image, upload } = await fixture()
     let book = (await store.command({ action: 'configure', bookId: 'math', revision: 1, title: '数学', expectedPages: 2 }, model)).book!

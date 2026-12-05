@@ -2,6 +2,7 @@ import type { TextbookCommand, TextbookReply, TextbookDevice } from '../types.ts
 import type { Translate } from './locales.ts';
 /** Session-bound callbacks; the view never receives management credentials or filesystem paths to mutate. */
 export interface TextbookActions {
+    openSession(id: string): Promise<void>;
     command(input: TextbookCommand): Promise<TextbookReply>;
     devices(revoke?: string): Promise<TextbookDevice[]>;
     upload(input: {
@@ -9,6 +10,7 @@ export interface TextbookActions {
         pageId: string;
         position: number;
         printedPage: string;
+        requestId?: string;
         data: string;
     }): Promise<TextbookReply>;
     image(bookId: string, pageId: string, kind: 'original' | 'asset', index: number, candidate: boolean, revision: number): Promise<{

@@ -17,6 +17,7 @@ import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { PropsLocale, PropsRuntime, PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots'
 import { IconPlayOutlineRegular, IconLayersOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import { useEffect } from 'react'
+import { brandString } from '@deepseek-ai/dsh-brand'
 import { NS, zh, en } from './locales.ts'
 import { TextbookLibrary, type TextbookActions } from './textbooks-view.tsx'
 import { LearningSidebar, KnowledgeHome } from './learning-content.tsx'
@@ -32,6 +33,7 @@ export const name = 'student'
 export const inject = ['slots', 'sessions', 'workspaces', 'uiSession', 'uiWorkspace', 'locale', 'sidebarRightTabs', 'sidebarRight', 'remote', 'resources', 'conversation', 'layout']
 const knowledgePanel = 'student-knowledge' as MainPanelId
 function studentCallbacks(scope: Context) {
+  const openSession = async (id: string) => { await scope.sessions.refresh(); scope.uiWorkspace.openSession(brandString<StudentSessionId>(id)) }
   return {
     openKnowledge: () => scope.layout.selectPanel(knowledgePanel),
     draftTutoring: (sessionId: StudentSessionId, prompt: string) => {
@@ -43,9 +45,11 @@ function studentCallbacks(scope: Context) {
       input.focus()
     },
     mistakeActions: (sessionId: StudentSessionId): MistakeActions => ({
+      openSession,
       async command(request) { const result = await scope.remote.student.mistakes(sessionId, request, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value },
     }),
     textbookActions: (sessionId: StudentSessionId): TextbookActions => ({
+      openSession,
       async command(request) { const result = await scope.remote.student.textbooks(sessionId, request, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value },
       async devices(revoke) { const result = await scope.remote.student.textbookDevices(sessionId, revoke, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value },
       async upload(request) { const result = await scope.remote.student.textbookUpload(sessionId, request, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value },
@@ -80,6 +84,10 @@ function Sidebar({ sessionId, useTabInfo, useSession, useSessions, renderSlot }:
 /** Register the learning desk inside DSH's existing session sidebar. */
 export async function apply(context: Context): Promise<void> {
   await mountStudentResource(context)
+  // DSH removes disposed Agents from the live list; reload their durable Session summaries.
+  context.remote.$on('api-session/removed', id => {
+    if (id.startsWith('textbook-') || id.startsWith('mistake-')) void context.sessions.refresh().catch(error => context.logger.warn(`Student session list refresh failed: ${String(error)}`))
+  })
   registerOpenmaicSettings(context)
   context.effect(() => context.locale.register(mistakeNS, { zh: mistakeZh, en: mistakeEn }), 'student: mistakes dictionaries')
   context.effect(() => context.locale.register(NS, { zh, en }), 'student: dictionaries')

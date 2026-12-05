@@ -1,4 +1,4 @@
-/** One image call produces temporary candidates without creating an Agent Session. */
+/** Restricted native Agent submits candidates; the service owns durable intake updates. */
 import type { Context } from '@deepseek-ai/cordis';
 import { z } from 'zod';
 export declare const recognitionSchema: z.ZodObject<{
@@ -19,10 +19,8 @@ export declare const recognitionSchema: z.ZodObject<{
         }, z.core.$strict>;
     }, z.core.$strict>>;
 }, z.core.$strict>;
-export declare function recognizeMistakes(ctx: {
-    llm: Pick<Context['llm'], 'resolveModelInfo' | 'stream'>;
-    attachments: Pick<Context['attachments'], 'admitPromptContent'>;
-}, bytes: Buffer, route: {
+/** Keep the image, model request and candidate submission in a visible Session; aborts never return candidates. */
+export declare function recognizeMistakes(ctx: Context, workspace: string, sessionId: string, title: string, bytes: Buffer, route: {
     provider: string;
     model: string;
 }, signal: AbortSignal): Promise<{

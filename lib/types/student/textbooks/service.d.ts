@@ -41,6 +41,7 @@ export declare class StudentTextbooks extends Service {
     private readonly shutdown;
     private readonly pairings;
     private readonly jobs;
+    private readonly wakeups;
     private readonly operations;
     private server?;
     private certificate?;
@@ -53,7 +54,7 @@ export declare class StudentTextbooks extends Service {
     private serialize;
     /** Apply a desktop or device command with the same filesystem ownership and validation. */
     command(agent: Agent, input: TextbookCommand): Promise<TextbookReply>;
-    /** Receive a photo without making a model request. */
+    /** Accept the original and optional parsing intent together, then let the Host finish independently. */
     upload(agent: Agent, input: unknown, bytes: Buffer): Promise<{
         format: 1;
         id: string;
@@ -100,6 +101,8 @@ export declare class StudentTextbooks extends Service {
                 provider: string;
                 model: string;
             };
+            sessionId?: string | undefined;
+            startedAt?: number | undefined;
         } | undefined;
         error?: string | undefined;
     }>;

@@ -81,6 +81,7 @@ export declare class StudentRemote extends TypertRemoteService {
         pageId: string;
         position: number;
         printedPage: string;
+        requestId?: string;
         data: string;
     }, signal: AbortSignal): Promise<TextbookReply>;
     /** Read a page-owned image for desktop proofreading without exposing arbitrary workspace paths.

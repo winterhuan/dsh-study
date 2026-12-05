@@ -15,7 +15,7 @@ import type {} from '@deepseek-ai/dsh-typert-registry'
 import s from '@deepseek-ai/schemastery'
 import { z } from 'zod'
 import { applicationStudyFiles } from '../files/application.ts'
-import { textbookCommand, uploadSchema, textbookId, TextbookError, type TextbookCommand, type TextbookReply } from './schema.ts'
+import { textbookCommand, uploadSchema, textbookId, TextbookError, type TextbookCommand, type TextbookReply, type TextbookPage } from './schema.ts'
 import { TextbookStore } from './store.ts'
 import { parseTextbookPage } from './parser.ts'
 import { createTextbookReviewer } from './reviewer.ts'
@@ -40,11 +40,12 @@ declare module '@deepseek-ai/cordis' { interface Context { /** Workspace-scoped 
 
 /** Shared Host service; the LAN listener exposes no general DSH API. */
 export class StudentTextbooks extends Service {
-  static inject = ['credentials', 'agents', 'attachments', 'llm', 'typert', 'studentMistakes']
+  static inject = ['credentials', 'agents', 'attachments', 'llm', 'typert', 'studentMistakes', 'sessionTitle']
   static Config = textbookConfig
   private readonly shutdown = new AbortController()
   private readonly pairings = new Map<string, Owner & { expiresAt: number; mistakes: boolean; device?: Device }>()
   private readonly jobs = new Map<string, Promise<void>>()
+  private readonly wakeups = new Map<string, () => void>()
   private readonly operations = new Map<string, Promise<unknown>>()
   private server?: Server
   private certificate?: X509Certificate
@@ -118,10 +119,18 @@ export class StudentTextbooks extends Service {
     return { ...reply, workspaceId: digest(owner.workspace) }
   }
 
-  /** Receive a photo without making a model request. */
+  /** Accept the original and optional parsing intent together, then let the Host finish independently. */
   async upload(agent: Agent, input: unknown, bytes: Buffer) {
     const request = uploadSchema.parse(input)
-    return this.serialize(this.owner(agent).workspace, () => this.store(agent).upload(request, bytes))
+    const owner = this.owner(agent)
+    const model = agent.model.current() ?? { provider: agent.options.provider ?? '', model: agent.options.model ?? '' }
+    if (request.requestId) {
+      if (!model.provider || !model.model) throw new TextbookError('unavailable', '请先在 Student 中选择视觉模型。')
+      await this.ctx.credentials.modifyRecord(credentialKey(scope, `workspace-${digest(owner.workspace)}`), async () => ({ kind: 'grant', payload: owner }))
+    }
+    const page = await this.serialize(owner.workspace, () => this.store(agent).upload(request, bytes, model))
+    if (request.requestId) this.wake(owner)
+    return page
   }
 
   /** Read only a file referenced by the selected page, never a caller-supplied path. */
@@ -162,7 +171,8 @@ export class StudentTextbooks extends Service {
   }
 
   private wake(owner: Owner) {
-    if (this.shutdown.signal.aborted || this.jobs.has(owner.workspace)) return
+    if (this.shutdown.signal.aborted) return
+    if (this.jobs.has(owner.workspace)) { this.wakeups.get(owner.workspace)?.(); return }
     const work = this.drain(owner).catch(() => this.ctx.logger.warn('Student textbook queue could not run; original files are retained.')).finally(() => this.jobs.delete(owner.workspace))
     this.jobs.set(owner.workspace, work)
   }
@@ -176,23 +186,41 @@ export class StudentTextbooks extends Service {
 
   private async drain(owner: Owner) {
     const store = this.store(await this.agent(owner))
-    for (const book of await store.books()) for (const original of await store.pages(book.id)) {
-      if (this.shutdown.signal.aborted) return
-      if (!original.job || original.excluded || !['queued', 'parsing'].includes(original.status)) continue
+    const running = new Map<string, Promise<void>>()
+    let failure: unknown
+    const parse = async (original: TextbookPage) => {
       const page = await this.serialize(owner.workspace, async () => {
-        const current = await store.page(book.id, original.id)
+        const current = await store.page(original.bookId, original.id)
         if (!['queued', 'parsing'].includes(current.status) || !current.job || current.excluded) return undefined
-        return store.savePage({ ...current, status: 'parsing', error: undefined }, current.revision)
+        return store.savePage({ ...current, status: 'parsing', job: { ...current.job, sessionId: `textbook-${randomUUID()}`, startedAt: Date.now() }, error: undefined }, current.revision)
       })
-      if (!page) continue
+      if (!page) return
       try { await parseTextbookPage(this.ctx, store, page, this.config.parseTimeoutMs, this.shutdown.signal) }
       catch (error) {
         await this.serialize(owner.workspace, async () => {
-          const current = await store.page(book.id, page.id)
+          const current = await store.page(page.bookId, page.id)
           if (current.job?.id === page.job?.id && current.status === 'parsing') await store.savePage({ ...current, status: this.shutdown.signal.aborted ? 'queued' : 'failed', error: error instanceof TextbookError ? error.message : '解析失败，请检查模型连接后重试。原图与已校对内容均已保留。' }, current.revision)
         })
       }
     }
+    try {
+      while (!this.shutdown.signal.aborted && !failure) {
+        const changed = Promise.withResolvers<void>()
+        this.wakeups.set(owner.workspace, changed.resolve)
+        for (const book of await store.books()) for (const page of await store.pages(book.id)) {
+          if (running.size >= 3 || failure) break
+          if (!page.job || page.excluded || !['queued', 'parsing'].includes(page.status) || running.has(page.id)) continue
+          const work = parse(page).catch(error => { failure = error }).finally(() => { running.delete(page.id); this.wakeups.get(owner.workspace)?.() })
+          running.set(page.id, work)
+        }
+        if (!running.size) break
+        await Promise.race([...running.values(), changed.promise])
+      }
+    } finally {
+      this.wakeups.delete(owner.workspace)
+      await Promise.allSettled(running.values())
+    }
+    if (failure) throw failure
     for (const book of await store.books()) {
       if (this.shutdown.signal.aborted) return
       let job = await store.processing(book.id)
@@ -209,7 +237,7 @@ export class StudentTextbooks extends Service {
         signal: this.shutdown.signal,
         commit: action => this.serialize(owner.workspace, action),
         review: createTextbookReviewer(store, { budget: this.config.reviewBudgetUsd ?? 0, job: job.id, retryUncertain: job.retryUncertain, apiKey: process.env.TYPESAFE_API_KEY ?? '', signal: this.shutdown.signal }),
-        generate: input => generatePageCandidate(this.ctx, store.workspace, job!.model, input, this.config.parseTimeoutMs, this.shutdown.signal),
+        generate: (input, sessionId) => generatePageCandidate(this.ctx, store.workspace, job!.model, input, sessionId, this.config.parseTimeoutMs, this.shutdown.signal),
       })
     }
   }

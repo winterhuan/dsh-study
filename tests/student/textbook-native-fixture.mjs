@@ -13,7 +13,7 @@ import { pathToFileURL } from 'node:url'
 const runtime = createRequire(process.env.STUDENT_TEST_DSH_BIN)
 const { LlmAdapter } = await import(pathToFileURL(runtime.resolve('@deepseek-ai/dsh-llm')))
 const { defineTool } = await import(pathToFileURL(runtime.resolve('@deepseek-ai/dsh-tools')))
-export const inject = ['llm', 'tools', 'studentTextbooks', 'studentMistakes', 'agents']
+export const inject = ['llm', 'tools', 'studentTextbooks', 'studentMistakes', 'agents', 'sessionTitle']
 
 export function apply(ctx, config) {
   if (config.review) ctx.effect(() => {
@@ -28,6 +28,9 @@ export function apply(ctx, config) {
   })
   const calls = []
   let failParse = false
+  const activeBatch = new Set(), batchSessions = new Set()
+  let maxBatch = 0
+  const batchGate = Promise.withResolvers()
   class Fixture extends LlmAdapter {
     async listModels(provider) { return [{ provider, id: 'textbook-fixture', name: 'Textbook fixture', inputModalities: ['text', 'image'], contextWindow: 128000, maxTokens: 8000 }] }
     async *stream(options) {
@@ -41,23 +44,46 @@ export function apply(ctx, config) {
       const names = (options.tools ?? []).map(tool => tool.name)
       const parser = names.includes('textbook_submit')
       const generator = names.includes('textbook_knowledge_submit')
+      const recognizer = names.includes('mistake_submit')
+      if (parser || generator || recognizer) {
+        const active = ctx.agents.get(options.sessionId)
+        assert.equal(active.session.header.origin, undefined, 'Recognition must be visible in the workspace session list')
+        if (config.ui) assert.ok((await ctx.get('workspaceRegistry').resolveByPath(active.session.header.cwd)).sessionIds.includes(active.id), 'Recognition must join its workspace session list')
+        assert.match(ctx.sessionTitle.get(active.session).title, /^(课本解析|课本知识|错题识别) · .+ · 第 \d+ 张$/u)
+      }
+      if (recognizer) assert.deepEqual(names, ['mistake_submit'])
       if (generator) assert.deepEqual(names, ['textbook_knowledge_submit'])
-      if (!parser && !generator && !config.ui) assert.ok(names.includes('verify_textbooks'), `Missing verification tool; service ready: ${!!ctx.studentTextbooks}; tools: ${names.join(',')}`)
-      calls.push({ parser, tools: names })
+      if (!parser && !generator && !recognizer && !config.ui) assert.ok(names.includes('verify_textbooks'), `Missing verification tool; service ready: ${!!ctx.studentTextbooks}; tools: ${names.join(',')}`)
+      calls.push({ parser, generator, recognizer, sessionId: options.sessionId, tools: names })
       if (parser) {
         assert.deepEqual(names, ['textbook_submit'], 'Parsing must not receive shell, general file or admin tools')
         if (failParse) throw new Error('Deterministic provider offline')
       }
-      if (config.ui && !parser && !generator && options.sessionId) { const agent = ctx.agents.get(options.sessionId); if (agent && !agent.session.header.parentSession) await seedMistakeWeb(ctx, agent) }
-      if (options.messages.at(-1)?.role === 'tool' || config.ui && !parser && !generator) {
+      if (parser && ctx.sessionTitle.get(ctx.agents.get(options.sessionId).session).title.includes('并发课本')) {
+        if (options.messages.at(-1)?.role === 'tool') activeBatch.delete(options.sessionId)
+        else {
+          batchSessions.add(options.sessionId); activeBatch.add(options.sessionId); maxBatch = Math.max(maxBatch, activeBatch.size)
+          if (batchSessions.size === 3) batchGate.resolve()
+          await batchGate.promise
+          if (ctx.sessionTitle.get(ctx.agents.get(options.sessionId).session).title.endsWith('第 2 张')) { activeBatch.delete(options.sessionId); throw new Error('One failed photo') }
+        }
+      }
+      if (config.ui && !parser && !generator && !recognizer && options.sessionId) { const agent = ctx.agents.get(options.sessionId); if (agent && !agent.session.header.parentSession) await seedMistakeWeb(ctx, agent) }
+      if (options.messages.at(-1)?.role === 'tool' || config.ui && !parser && !generator && !recognizer) {
         yield { type: 'block-start', index: 0, blockType: 'text' }
         yield { type: 'text-delta', index: 0, text: 'Saved.' }
         yield { type: 'block-end', index: 0, block: { type: 'text', text: 'Saved.' } }
         yield { type: 'finish', reason: { kind: 'stop' } }
         return
       }
-      const name = parser ? 'textbook_submit' : generator ? 'textbook_knowledge_submit' : 'verify_textbooks'
+      const name = parser ? 'textbook_submit' : generator ? 'textbook_knowledge_submit' : recognizer ? 'mistake_submit' : 'verify_textbooks'
       const args = parser ? { markdown: ['# 完整课文', '$a < b$', '|字|音|\n|---|---|\n|学|xué|', '![插图](asset:1)'].join('\n\n'), issues: config.review ? [] : ['请核对原图中的小字'], crops: [{ left: 10, top: 10, width: 40, height: 30 }] } : generator ? { json: JSON.stringify({ unit: '测试单元', title: '完整课文', supplemental: false, concepts: [{ name: '比较大小', definition: '小于表示数值比较关系', example: 'a < b', foundation: '数的顺序', relatedNames: [] }] }) } : {}
+      if (recognizer) {
+        args.json = JSON.stringify({ questions: [{ number: '12', stem: '27 + 8 = ?', answer: '34', judgment: 'wrong', region: { x: 0.1, y: 0.1, width: 0.8, height: 0.6 } }] })
+        const title = ctx.sessionTitle.get(ctx.agents.get(options.sessionId).session).title
+        if (title.includes('Interrupted')) { yield { type: 'finish', reason: { kind: 'max-tokens' } }; return }
+        if (title.includes('Malformed')) args.json = '{"questions":[{}]}'
+      }
       const id = randomUUID()
       yield { type: 'block-start', index: 0, blockType: 'tool-call' }
       yield { type: 'tool-call-delta', index: 0, id, name, argumentsDelta: JSON.stringify(args) }
@@ -92,19 +118,23 @@ export function apply(ctx, config) {
       assert.equal((await http('/command', { action: 'list', workspace: '/tmp' })).status, 400)
       assert.equal((await http('/command', { action: 'create', id: 'book', title: '测试课本', subject: 'math', expectedPages: 1 })).status, 200)
       const photo = await readFile(config.photo)
-      const uploadPath = '/upload?bookId=book&pageId=page-1&position=1&printedPage=1'
+      const uploadPath = '/upload?bookId=book&pageId=page-1&position=1&printedPage=1&requestId=parse-first'
       let page = (await http(uploadPath, photo)).json.page
-      assert.equal((await http(uploadPath, photo)).json.page.revision, page.revision)
+      assert.equal(page.job.id, 'parse-first')
+      assert.equal((await http(uploadPath, photo)).json.page.job.id, 'parse-first')
       assert.equal((await http('/file?bookId=book&pageId=page-1&kind=original')).bytes.compare(photo), 0)
       const command = body => service.command(agent, body)
       const job = { action: 'queue', bookId: 'book', pageId: page.id, revision: page.revision, requestId: 'parse-first' }
-      await command(job)
       async function waitFor(status) {
         const deadline = Date.now() + 30000
         do { const reply = await command({ action: 'page', bookId: 'book', pageId: 'page-1' }); if (reply.page.status === status) return reply; if (reply.page.status === 'failed') throw new Error(JSON.stringify({ page: reply.page, calls })); await setTimeout(100) } while (Date.now() < deadline)
         throw new Error(`Page never reached ${status}`)
       }
       let result = await waitFor('review')
+      assert.match(result.page.job.sessionId, /^textbook-/u)
+      assert.ok(calls.some(call => call.parser && call.sessionId === result.page.job.sessionId))
+      assert.ok(result.page.job.startedAt > 0)
+      const firstSession = result.page.job.sessionId
       assert.match(result.markdown, /完整课文/u)
       assert.match(result.markdown, /\.\.\/assets\//u)
       assert.equal((await command(job)).page.revision, result.page.revision, 'Lost queue acknowledgments must not run the model twice')
@@ -117,19 +147,42 @@ export function apply(ctx, config) {
       assert.equal((await http('/command', { action: 'edit', bookId: 'book', pageId: 'page-1', revision, markdown: 'stale', position: 1, printedPage: '1', confirm: true, useCandidate: false })).status, 409)
       const book = (await command({ action: 'book', bookId: 'book' })).book
       assert.ok((await command({ action: 'complete', bookId: 'book', revision: book.revision })).book.confirmedAt)
-      await verifyMistakes(ctx, agent, http, photo)
+      await verifyMistakes(ctx, agent, http, photo, calls)
       await command({ action: 'queue', bookId: 'book', pageId: 'page-1', revision: result.page.revision, requestId: 'parse-again' })
       result = await waitFor('review')
       assert.equal(result.markdown, '# 人工校对后的完整课文')
       assert.match(result.candidateMarkdown, /完整课文/u)
+      assert.notEqual(result.page.job.sessionId, firstSession)
       failParse = true
       await command({ action: 'queue', bookId: 'book', pageId: 'page-1', revision: result.page.revision, requestId: 'parse-offline' })
       result = await waitFor('failed')
+      assert.ok(calls.some(call => call.parser && call.sessionId === result.page.job.sessionId))
       assert.equal(result.markdown, '# 人工校对后的完整课文')
       assert.equal((await http('/file?bookId=book&pageId=page-1&kind=original')).bytes.compare(photo), 0)
+      failParse = false
+      await command({ action: 'create', id: 'parallel', title: '并发课本', subject: 'math', expectedPages: 5 })
+      const uploaded = await Promise.all(Array.from({ length: 5 }, (_, i) => http(`/upload?bookId=parallel&pageId=parallel-${i + 1}&position=${i + 1}&printedPage=&requestId=parallel-${i + 1}`, photo)))
+      assert.ok(uploaded.every(reply => reply.status === 200 && reply.json.page.job))
+      const batchDeadline = Date.now() + 30000
+      let parallel
+      do {
+        parallel = await command({ action: 'book', bookId: 'parallel' })
+        if (parallel.pages.every(page => ['review', 'failed'].includes(page.status))) break
+        await setTimeout(50)
+      } while (Date.now() < batchDeadline)
+      assert.equal(parallel.pages.filter(page => page.status === 'review').length, 4, 'Upload alone must finish all remaining pages after one failure')
+      assert.equal(parallel.pages.filter(page => page.status === 'failed').length, 1)
+      assert.equal(maxBatch, 3, 'At most three page Agents run together, and more than one must run')
+      assert.equal(batchSessions.size, 5)
+      for (const page of parallel.pages) {
+        const retry = (await http(`/upload?bookId=parallel&pageId=${page.id}&position=${page.position}&printedPage=&requestId=${page.id}`, photo)).json.page
+        assert.equal(retry.job.sessionId, page.job.sessionId)
+        const receipt = await command({ action: 'queue', bookId: 'parallel', pageId: page.id, revision: 1, requestId: page.id })
+        assert.equal(receipt.page.job.sessionId, page.job.sessionId, 'Offline retry must acknowledge the completed upload request')
+      }
       await service.devices(agent, device.id)
       assert.equal((await http('/command', { action: 'list' })).status, 401)
-      const evidence = { ok: true, parsingCalls: calls.filter(call => call.parser).length, parserTools: calls.find(call => call.parser).tools, assertions: ['TLS authentication', 'one-time pairing and retry', 'origin rejection', 'workspace isolation', 'durable image upload', 'native restricted parsing', 'Markdown and crops', 'idempotent jobs', 'revision conflicts', 'human correction preservation', 'provider failure', 'device revocation', 'mistake permission isolation', 'native mistake recognition', 'human mistake confirmation', 'current textbook links', 'intake cleanup without history'] }
+      const evidence = { ok: true, parsingCalls: calls.filter(call => call.parser).length, parserTools: calls.find(call => call.parser).tools, assertions: ['TLS authentication', 'one-time pairing and retry', 'origin rejection', 'workspace isolation', 'durable image upload and parsing intent', 'three concurrent pages', 'one page failure does not block the book', 'offline upload and queue retries do not rerun', 'native restricted parsing', 'visible titled parsing and recognition sessions', 'failed attempt session retained', 'Markdown and crops', 'idempotent jobs', 'revision conflicts', 'human correction preservation', 'provider failure', 'device revocation', 'mistake permission isolation', 'native mistake recognition', 'human mistake confirmation', 'current textbook links', 'intake cleanup without history'] }
       await writeFile(config.result, JSON.stringify(evidence, null, 2))
       return evidence
     },

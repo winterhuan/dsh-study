@@ -1,6 +1,6 @@
 /** Current paper mistakes and temporary intake data, without revision archives. */
 import { z } from 'zod'
-import { textbookId, TextbookError } from '../textbooks/schema.ts'
+import { textbookId, modelSchema, TextbookError } from '../textbooks/schema.ts'
 const text = z.string().max(8000)
 export const regionSchema = z.object({ pageId: textbookId, x: z.number().min(0).max(1), y: z.number().min(0).max(1), width: z.number().positive().max(1), height: z.number().positive().max(1) }).strict().refine(r => r.x + r.width <= 1.001 && r.y + r.height <= 1.001, 'Region outside image')
 export const mistakeLinkSchema = z.object({ bookId: textbookId, pageId: textbookId, lessonId: textbookId.optional(), conceptId: textbookId.optional(), indexSha256: z.string().regex(/^[a-f0-9]{64}$/u).optional(), contentSha256: z.string().regex(/^[a-f0-9]{64}$/u), label: z.string().max(300) }).strict()
@@ -11,7 +11,7 @@ export const mistakeSchema = z.object({ id: textbookId, batchId: textbookId, num
 export type Mistake = z.infer<typeof mistakeSchema>
 /** Confirmed textbook destination and source digests used to detect changes. */
 export type MistakeLink = z.infer<typeof mistakeLinkSchema>
-export const sourcePageSchema = z.object({ id: textbookId, sha256: z.string().regex(/^[a-f0-9]{64}$/u), mediaType: z.enum(['image/jpeg', 'image/png', 'image/webp']), width: z.number().int().positive(), height: z.number().int().positive(), state: z.enum(['received', 'running', 'ready', 'failed']), error: z.string(), requestId: z.string() }).strict()
+export const sourcePageSchema = z.object({ id: textbookId, sha256: z.string().regex(/^[a-f0-9]{64}$/u), mediaType: z.enum(['image/jpeg', 'image/png', 'image/webp']), width: z.number().int().positive(), height: z.number().int().positive(), state: z.enum(['received', 'running', 'ready', 'failed']), error: z.string(), requestId: z.string(), sessionId: textbookId.optional(), startedAt: z.number().optional(), model: modelSchema.optional() }).strict()
 export const captureSchema = z.object({ id: textbookId, title: z.string().min(1).max(200), subject: z.enum(['math', 'chinese', 'english', 'other']), date: z.string().max(40), closed: z.boolean(), pages: z.array(sourcePageSchema).max(40) }).strict()
 /** Intake metadata retaining only sources referenced after the intake closes. */
 export type Capture = z.infer<typeof captureSchema>

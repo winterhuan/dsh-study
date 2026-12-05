@@ -1,5 +1,6 @@
 /** Recoverable transcription review, candidate generation and source-bound knowledge publication. */
 import { z } from 'zod'
+import { randomUUID } from 'node:crypto'
 import { knowledgeIndexSchema, type KnowledgeIndex } from '../knowledge/schema.ts'
 import type { TextbookStore } from './store.ts'
 import { type TextbookProcessing, TextbookError } from './schema.ts'
@@ -16,7 +17,7 @@ export async function textbookSnapshot(store: TextbookStore, bookId: string) {
 
 export interface ProcessingDependencies {
   review(request: ReviewRequest): Promise<{ id: string; scores: Record<string, number> }>
-  generate(input: CandidateInput): Promise<PageCandidate>
+  generate(input: CandidateInput, sessionId: string): Promise<PageCandidate>
   /** Serialize commits with upload/edit commands; model calls stay outside this boundary. */
   commit<T>(action: () => Promise<T>): Promise<T>
   signal: AbortSignal
@@ -79,7 +80,9 @@ export async function processTextbook(store: TextbookStore, original: TextbookPr
       await store.saveRecord(path, { state: 'pending' }, saved.observed)
       const previous = candidates.at(-1)
       let candidate: PageCandidate
-      try { candidate = candidateSchema.parse(await deps.generate({ textbook: book.title, page: { id: page.id, text: texts[i]! }, ...(previous ? { previous: { text: texts[i - 1]!, unit: previous.unit, title: previous.title } } : {}), ...(texts[i + 1] ? { next: texts[i + 1]! } : {}) })) }
+      const sessionId = `textbook-knowledge-${randomUUID()}`
+      await update({ sessionId, pagePosition: page.position })
+      try { candidate = candidateSchema.parse(await deps.generate({ textbook: book.title, page: { id: page.id, position: page.position, text: texts[i]! }, ...(previous ? { previous: { text: texts[i - 1]!, unit: previous.unit, title: previous.title } } : {}), ...(texts[i + 1] ? { next: texts[i + 1]! } : {}) }, sessionId)) }
       catch { throw new ProcessingError('uncertain', '目录生成未返回完整候选，可能已计费；重新生成可能再次计费。') }
       const pending = await store.record(path, checkpointSchema.parse)
       await store.saveRecord(path, { state: 'done', candidate }, pending.observed)

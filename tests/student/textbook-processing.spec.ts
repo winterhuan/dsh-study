@@ -41,7 +41,8 @@ async function fixture() {
 it('reviews arbitrary books, merges lesson continuations and publishes without learner mastery files', async () => {
   const { store, job, deps, cwd, files } = await fixture()
   await processTextbook(store, job, deps)
-  expect(await store.processing('book')).toMatchObject({ state: 'ready', completedPages: 2 })
+  expect(await store.processing('book')).toMatchObject({ state: 'ready', completedPages: 2, sessionId: expect.stringMatching(/^textbook-knowledge-/u), pagePosition: 2 })
+  expect(deps.generate).toHaveBeenLastCalledWith(expect.objectContaining({ page: expect.objectContaining({ position: 2 }) }), (await store.processing('book'))!.sessionId)
   const catalog = await readKnowledge(cwd, files, { kind: 'catalog' }, signal)
   expect(catalog.kind === 'catalog' && catalog.books[0]).toMatchObject({ indexState: 'current', index: { lessons: [{ pageIds: ['page-1', 'page-2'] }] } })
   expect((await store.pages('book')).every(page => page.status === 'confirmed')).toBe(true)
@@ -68,10 +69,10 @@ it('rejects a blanket acceptance reviewer before generating concepts', async () 
 
 it('rejects source edits during generation and cannot overwrite a replacement job', async () => {
   const { store, job, deps } = await fixture(), generate = deps.generate
-  deps.generate = async input => {
+  deps.generate = async (input, sessionId) => {
     const page = await store.page('book', 'page-1')
     await store.savePage({ ...page, printedPage: 'changed' }, page.revision)
-    return generate(input)
+    return generate(input, sessionId)
   }
   await processTextbook(store, job, deps)
   expect(await store.processing('book')).toMatchObject({ state: 'stale' })
@@ -82,7 +83,7 @@ it('rejects source edits during generation and cannot overwrite a replacement jo
 
 it('resumes completed generation checkpoints but never silently repeats interrupted generation', async () => {
   const { store, job, deps } = await fixture()
-  await store.saveRecord('.study/textbooks/book/processing/job/page-1.json', { state: 'done', candidate: await deps.generate({ textbook: '', page: { id: '', text: '' } }) }, undefined)
+  await store.saveRecord('.study/textbooks/book/processing/job/page-1.json', { state: 'done', candidate: await deps.generate({ textbook: '', page: { id: '', position: 1, text: '' } }, 'fixture-session') }, undefined)
   await store.saveRecord('.study/textbooks/book/processing/job/page-2.json', { state: 'pending' }, undefined)
   vi.mocked(deps.generate).mockClear()
   await processTextbook(store, job, deps)

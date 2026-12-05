@@ -37,7 +37,7 @@ export declare class TextbookStore {
     /** Update one record with a caller-observed revision and filesystem version. */
     savePage(page: TextbookPage, expected: number): Promise<TextbookPage>;
     /** Receive original bytes idempotently; decoding precedes durable acceptance. */
-    upload(request: TextbookUpload, bytes: Buffer): Promise<TextbookPage>;
+    upload(request: TextbookUpload, bytes: Buffer, model?: TextbookModel): Promise<TextbookPage>;
     /** Save cropped illustrations and a Markdown revision without replacing an existing human edit. */
     parsed(page: TextbookPage, markdown: string, issues: string[], crops: {
         left: number;

@@ -104,6 +104,8 @@ export declare const pageSchema: z.ZodObject<{
             provider: z.ZodString;
             model: z.ZodString;
         }, z.core.$strict>;
+        sessionId: z.ZodOptional<z.ZodString>;
+        startedAt: z.ZodOptional<z.ZodNumber>;
     }, z.core.$strict>>;
     error: z.ZodOptional<z.ZodString>;
 }, z.core.$strict>;
@@ -138,6 +140,8 @@ export declare const processingSchema: z.ZodObject<{
     updatedAt: z.ZodNumber;
     completedPages: z.ZodNumber;
     totalPages: z.ZodNumber;
+    sessionId: z.ZodOptional<z.ZodString>;
+    pagePosition: z.ZodOptional<z.ZodNumber>;
     sourceKey: z.ZodOptional<z.ZodString>;
     message: z.ZodOptional<z.ZodString>;
     retryUncertain: z.ZodBoolean;
@@ -213,6 +217,7 @@ export type TextbookCommand = z.infer<typeof textbookCommand>;
 export declare const uploadSchema: z.ZodObject<{
     bookId: z.ZodString;
     pageId: z.ZodString;
+    requestId: z.ZodOptional<z.ZodString>;
     position: z.ZodCoercedNumber<unknown>;
     printedPage: z.ZodString;
 }, z.core.$strict>;

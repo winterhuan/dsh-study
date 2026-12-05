@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID, randomBytes } from 'node:crypto'
 import { setTimeout } from 'node:timers/promises'
-export async function verifyMistakes(ctx, agent, http, photo) {
+export async function verifyMistakes(ctx, agent, http, photo, calls) {
   assert.equal((await http('/mistakes/command', { action: 'changes', after: 0 })).status, 401, 'Old textbook grants cannot access mistakes')
   const pair = ctx.studentTextbooks.pair(agent, true)
   const device = { code: pair.code, id: randomUUID(), name: 'Mistake test', token: randomBytes(32).toString('base64url') }
@@ -27,6 +27,9 @@ export async function verifyMistakes(ctx, agent, http, photo) {
   }
   assert.ok(question, 'The actual runtime must submit recognition')
   assert.equal(question.value.confirmed, false)
+  assert.match(batch.value.pages[0].sessionId, /^mistake-/u)
+  assert.ok(batch.value.pages[0].startedAt > 0)
+  assert.ok(calls.some(call => call.recognizer && call.sessionId === batch.value.pages[0].sessionId))
   await command(recognize)
   const link = (await command({ action: 'links', after: 0 })).links[0]
   assert.ok(link, 'Confirmed textbook page can be linked')
@@ -44,6 +47,24 @@ export async function verifyMistakes(ctx, agent, http, photo) {
   const deletion = { action: 'delete', id: question.value.id, revision: saved.revision, operationId: 'delete-mistake' }
   await command(deletion); await command(deletion)
   assert.equal((await call('image?batchId=mistakes&pageId=source')).status, 404)
+  for (const title of ['Interrupted', 'Malformed']) {
+    await command({ action: 'create', operationId: `create-${title}`, revision: 0, id: title, title, subject: 'math', date: '2026-12-05' })
+    const uploaded = await call(`upload?batchId=${title}&pageId=source`, photo)
+    await command({ action: 'recognize', operationId: `recognize-${title}`, revision: uploaded.json.saved.revision, id: title, pageId: 'source' })
+    let failed = false
+    const deadline = Date.now() + 10000
+    while (Date.now() < deadline) {
+      const state = await command({ action: 'changes', after: 0 })
+      const page = state.rows.find(r => r.key === `batch/${title}`).value.pages[0]
+      if (page.state === 'failed') {
+        assert.ok(page.sessionId)
+        assert.ok(!state.rows.some(r => r.key.startsWith('question/') && r.value?.batchId === title), 'Incomplete recognition never saves candidates')
+        failed = true; break
+      }
+      await setTimeout(25)
+    }
+    assert.ok(failed, `${title} recognition must fail`)
+  }
   await ctx.studentTextbooks.devices(agent, device.id)
   assert.equal((await call('command', { action: 'changes', after: 0 })).status, 401)
 }
