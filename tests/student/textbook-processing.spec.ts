@@ -8,7 +8,7 @@ import { expect, it, onTestFinished, vi } from 'vitest'
 import { TextbookStore } from '../../src/student/textbooks/store.ts'
 import { nodeStudyFiles } from '../../src/student/files/node.ts'
 import { processTextbook, type ProcessingDependencies } from '../../src/student/textbooks/processing.ts'
-import { createTextbookReviewer, digest, question, REVIEW_MODEL, REVIEW_RESERVE, reviewScores, type ReviewRequest } from '../../src/student/textbooks/reviewer.ts'
+import { createTextbookReviewer, digest, question, REVIEW_MODEL, REVIEW_RESERVE, reviewScores, transcriptionBlocks, type ReviewRequest } from '../../src/student/textbooks/reviewer.ts'
 import { readKnowledge } from '../../src/student/knowledge/read.ts'
 
 const model = { provider: 'test', model: 'fixture' }
@@ -258,4 +258,13 @@ it('gives automatic corrections the rejected block and review criterion', async 
   await processTextbook(store, { ...job, automatic: true }, deps)
   expect(deps.repair).toHaveBeenCalledWith(expect.anything(), expect.stringContaining('Numbers'))
   expect(deps.repair).toHaveBeenCalledWith(expect.anything(), expect.stringContaining('0.1'))
+})
+
+
+it('keeps table rows and long prose words intact during literal review', () => {
+  const rows = Array.from({ length: 12 }, (_, i) => `| Unit ${i} | A complete lesson name with its page reference (p. ${i + 1}) |`)
+  expect(transcriptionBlocks(['| Unit | Lesson |', '| :--- | ---: |', ...rows].join('\n'))).toEqual(['| Unit | Lesson |', ...rows])
+  const prose = 'textbook '.repeat(150), blocks = transcriptionBlocks(prose)
+  expect(blocks.join('')).toBe(prose)
+  expect(blocks.every(block => block.length <= 600 && /textbook $/u.test(block))).toBe(true)
 })
