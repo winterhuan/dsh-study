@@ -262,7 +262,9 @@ it('reviews source text separately from image paths and unreadable annotations w
   const { store, job, deps } = await fixture(markdown)
   const page = await store.page('book', 'page-1'), original = await store.bytes(page.content!.path)
   await processTextbook(store, job, deps)
-  const request = vi.mocked(deps.review).mock.calls.map(([input]) => input).find(input => 'missing_text' in input.questions)!
+  const requests = vi.mocked(deps.review).mock.calls.map(([input]) => input)
+  const request = requests.find(input => 'text_0' in input.questions)!
+  const completeness = requests.find(input => 'missing_text' in input.questions)!
   const blocks = Object.entries(request.questions).filter(([key]) => key.startsWith('text_')).map(([, value]) => value.instructions)
   expect(JSON.stringify(blocks)).not.toMatch(/assets|Flower|待核对|---|\*\*\*/u)
   expect(blocks).toContainEqual(expect.objectContaining({ block: expect.stringMatching(/^Before +image-[a-f0-9]{64} +after\.$/u) }))
@@ -271,7 +273,13 @@ it('reviews source text separately from image paths and unreadable annotations w
   expect(request.assets![images[0]!]).toMatchObject({ type: 'image' })
   expect(JSON.stringify(blocks)).toContain('$1 + 1$')
   expect(JSON.stringify(blocks)).toContain('Long source text.')
-  expect(request).toMatchObject({ state: { transcription: original.toString(), illustrations: [expect.anything()] }, questions: { uncertainty: expect.anything() } })
+  expect(request).toMatchObject({ state: { transcription: original.toString() }, questions: { uncertainty: expect.anything() } })
+  expect(request.state).not.toHaveProperty('illustrations')
+  expect(request.questions).not.toHaveProperty('missing_text')
+  expect(completeness).toMatchObject({ state: { transcription: original.toString(), illustrations: [expect.anything()] } })
+  expect(completeness.state).not.toHaveProperty('issues')
+  expect(Object.keys(completeness.questions)).toEqual(['missing_text', 'missing_illustration'])
+  for (const input of [request, completeness]) for (const id of Object.keys(input.assets!)) expect(JSON.stringify({ state: input.state, questions: input.questions })).toContain(id)
   expect(await store.bytes(page.content!.path)).toEqual(original)
 })
 

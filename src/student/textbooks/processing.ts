@@ -64,13 +64,19 @@ export async function processTextbook(store: TextbookStore, original: TextbookPr
       const photo = await asset(page.original), illustrations = []
       for (const image of page.content!.assets) illustrations.push({ image: await asset(image.path), crop: image })
       const blocks = transcriptionBlocks(texts[i]!, Object.fromEntries(illustrations.map(item => [`../assets/${item.crop.path.split('/').at(-1)}`, item.image])))
-      try { await review({ model: REVIEW_MODEL, state: { page: photo, transcription: texts[i], illustrations, issues: page.content!.issues }, assets, questions: {
-        missing_text: { type: 'noul', instructions: 'Is there a readable printed passage or exercise on page that is absent from transcription and the retained illustrations?', criteria: { true: 'A printed passage or exercise is missing.', false: 'The printed passages and exercises are retained in text or illustrations. Check only the main textbook page. Ignore reward stickers, illegible handwriting, decorative borders, and partial neighboring pages visible along photo edges.' } },
-        missing_illustration: { type: 'noul', instructions: 'Is there a teaching diagram or illustration on page that is missing from the retained illustrations?', criteria: { true: 'A teaching illustration, graph or diagram is missing or cut off.', false: 'The teaching illustrations are retained. A page without teaching illustrations also satisfies this. Check only the main textbook page. Ignore reward stickers, illegible handwriting, decorative borders, and partial neighboring pages visible along photo edges.' } },
-        unanswered: question('The transcription adds no answers or worked solutions absent from the printed source. Answers or examples already printed are allowed. If the source page has no exercises, this claim is satisfied. Unreadable text explicitly marked as uncertain is not an invented answer.'),
-        uncertainty: question('Readable printed textbook content is not replaced by uncertainty markers or guesses. Reward stickers and illegible handwriting may be omitted or marked; they do not require correction.'),
-        ...Object.fromEntries(blocks.map((block, j) => [`text_${j}`, question({ claim: 'This transcription block matches the readable printed textbook characters, numbers, symbols and pinyin tones. Ignore Markdown layout, reward stickers and illegible handwriting.', block })])),
-      } }) } catch (error) {
+      try {
+        await review({ model: REVIEW_MODEL, state: { page: photo, transcription: texts[i], illustrations }, assets, questions: {
+          missing_text: { type: 'noul', instructions: 'Is there a readable printed passage or exercise on page that is absent from transcription and the retained illustrations?', criteria: { true: 'A printed passage or exercise is missing.', false: 'The printed passages and exercises are retained in text or illustrations. Check only the main textbook page. Ignore reward stickers, illegible handwriting, decorative borders, and partial neighboring pages visible along photo edges.' } },
+          missing_illustration: { type: 'noul', instructions: 'Is there a teaching diagram or illustration on page that is missing from the retained illustrations?', criteria: { true: 'A teaching illustration, graph or diagram is missing or cut off.', false: 'The teaching illustrations are retained. A page without teaching illustrations also satisfies this. Check only the main textbook page. Ignore reward stickers, illegible handwriting, decorative borders, and partial neighboring pages visible along photo edges.' } },
+        } })
+        // Unrelated crops can be mistaken for the source page during literal comparison.
+        const literalAssets = Object.fromEntries(Object.entries(assets).filter(([id]) => id === photo || blocks.some(block => block.includes(id))))
+        await review({ model: REVIEW_MODEL, state: { page: photo, transcription: texts[i], issues: page.content!.issues }, assets: literalAssets, questions: {
+          unanswered: question('The transcription adds no answers or worked solutions absent from the printed source. Answers or examples already printed are allowed. If the source page has no exercises, this claim is satisfied. Unreadable text explicitly marked as uncertain is not an invented answer.'),
+          uncertainty: question('Readable printed textbook content is not replaced by uncertainty markers or guesses. Reward stickers and illegible handwriting may be omitted or marked; they do not require correction.'),
+          ...Object.fromEntries(blocks.map((block, j) => [`text_${j}`, question({ claim: 'This transcription block matches the readable printed textbook characters, numbers, symbols and pinyin tones. Ignore Markdown layout, reward stickers and illegible handwriting.', block })])),
+        } })
+      } catch (error) {
         if (!(error instanceof ProcessingError) || error.state !== 'needs-correction') throw error
         if (!job.automatic || page.content!.source !== 'agent' || page.status !== 'review' || (page.job?.correction?.attempt ?? 0) >= 2) throw new ProcessingError('needs-correction', `第 ${page.position} 张仍未通过审核，请核对原图或补拍：${error.message}`)
         await current()
