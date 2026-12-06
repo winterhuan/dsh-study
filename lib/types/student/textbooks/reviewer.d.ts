@@ -62,6 +62,7 @@ export declare function createTextbookReviewer(store: TextbookStore, options: {
     retryUncertain: boolean;
     signal: AbortSignal;
     apiKey: string;
+    baseUrl?: string | undefined;
     fetch?: typeof fetch;
 }): (request: ReviewRequest) => Promise<{
     id: string;

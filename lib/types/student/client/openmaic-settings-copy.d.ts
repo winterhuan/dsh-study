@@ -2,6 +2,16 @@
 export declare const NS: "studentOpenmaicSettings";
 export declare const zh: {
     nav: string;
+    jevTitle: string;
+    jevBaseUrl: string;
+    jevApiKey: string;
+    jevSave: string;
+    jevBaseUrlHint: string;
+    jevApiKeyHint: string;
+    jevUrlInvalid: string;
+    jevSaveFailed: string;
+    writeOnly: string;
+    reset: string;
     title: string;
     description: string;
     accessCode: string;

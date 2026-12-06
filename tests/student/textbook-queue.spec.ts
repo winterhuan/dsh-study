@@ -6,17 +6,18 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import sharp from 'sharp'
 import { expect, it, onTestFinished, vi } from 'vitest'
-import { StudentTextbooks } from '../../src/student/textbooks/service.ts'
+import { StudentTextbooks, textbookConfig, type TextbookConfig } from '../../src/student/textbooks/service.ts'
 import { TextbookStore } from '../../src/student/textbooks/store.ts'
 import { nodeStudyFiles } from '../../src/student/files/node.ts'
 import { parseTextbookPage } from '../../src/student/textbooks/parser.ts'
 import { processTextbook } from '../../src/student/textbooks/processing.ts'
+import { question, REVIEW_MODEL } from '../../src/student/textbooks/reviewer.ts'
 
 vi.mock('../../src/student/textbooks/parser.ts', () => ({ parseTextbookPage: vi.fn() }))
 vi.mock('../../src/student/textbooks/processing.ts', async importOriginal => ({ ...await importOriginal<typeof import('../../src/student/textbooks/processing.ts')>(), processTextbook: vi.fn() }))
 
 it('parses new uploads while a book is generating and keeps book processing serial', async () => {
-  vi.stubEnv('TYPESAFE_API_KEY', 'fixture')
+  vi.stubEnv('TYPESAFE_API_KEY', '')
   onTestFinished(() => vi.unstubAllEnvs())
   const cwd = await mkdtemp(join(tmpdir(), 'student-queue-'))
   const ctx = new Context(), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>()
@@ -32,7 +33,7 @@ it('parses new uploads while a book is generating and keeps book processing seri
   for (const id of ['old-book', 'new-book']) await store.command({ action: 'create', id, title: id, subject: 'english', expectedPages: 1 }, model)
   await store.command({ action: 'process', bookId: 'old-book', requestId: 'old-processing', retryUncertain: false }, model)
   // Replace only the owner/filesystem boundary; queue admission and durable states are real.
-  const service = new StudentTextbooks(ctx, { host: '', port: 1, certFile: '', keyFile: '', parseTimeoutMs: 10000, pollIntervalMs: 60000, reviewBudgetUsd: 1 })
+  const service = new StudentTextbooks(ctx, { host: '', port: 1, certFile: '', keyFile: '', parseTimeoutMs: 10000, pollIntervalMs: 60000, reviewBudgetUsd: 1, jevApiKey: { get: () => 'configured-key' } })
   Reflect.set(service, 'store', () => store)
   Reflect.set(service, 'agent', async () => agent)
   const wake = (owner: { workspace: string; sessionId: string }) => Reflect.get(service, 'wake').call(service, owner)
@@ -57,7 +58,7 @@ it('parses new uploads while a book is generating and keeps book processing seri
   await parsed.promise
   expect((await store.page('new-book', 'new-page')).status).toBe('review')
   expect(activeBooks).toBe(1)
-  await store.command({ action: 'process', bookId: 'new-book', requestId: 'new-processing', retryUncertain: false }, model)
+  await service.command(agent, { action: 'process', bookId: 'new-book', requestId: 'new-processing', retryUncertain: false })
   wake(owner)
   expect(processTextbook).toHaveBeenCalledTimes(1)
   release.resolve()
@@ -79,16 +80,45 @@ async function retryFixture() {
   const image = await sharp({ create: { width: 20, height: 20, channels: 3, background: '#fff' } }).png().toBuffer()
   await store.upload({ bookId: 'book', pageId: 'page', position: 1, printedPage: '', requestId: 'upload' }, image, model)
   vi.mocked(parseTextbookPage).mockReset()
-  const create = (method = 'drain') => {
+  const create = (method = 'drain', config: Partial<TextbookConfig> = {}) => {
     const serviceCtx = new Context()
     onTestFinished(() => serviceCtx.fiber.dispose())
-    const service = new StudentTextbooks(serviceCtx, { host: '', port: 1, certFile: '', keyFile: '', parseTimeoutMs: 10000, pollIntervalMs: 60000, autoProcess: true, reviewBudgetUsd: 1 })
+    const service = new StudentTextbooks(serviceCtx, { host: '', port: 1, certFile: '', keyFile: '', parseTimeoutMs: 10000, pollIntervalMs: 60000, autoProcess: true, reviewBudgetUsd: 1, ...config })
     Reflect.set(service, 'store', () => store)
     Reflect.set(service, 'agent', async () => agent)
     return () => Reflect.get(service, method).call(service, { workspace: cwd, sessionId: agent.id }) as Promise<void>
   }
   return { store, create }
 }
+
+it('provides a secret Jev key field and rejects invalid review base URLs', () => {
+  const defaults = textbookConfig({})
+  expect(defaults.jevBaseUrl?.get()).toBe('https://api.typesafe.ai')
+  expect(defaults.jevApiKey?.get()).toBe('')
+  expect(textbookConfig.dict!.jevBaseUrl!.meta.volatile).toBe(true)
+  expect(textbookConfig.dict!.jevApiKey!.meta.volatile).toBe(true)
+  expect(textbookConfig.dict!.jevApiKey!.meta.role).toBe('secret')
+  for (const jevBaseUrl of ['file:///tmp/review', 'https://user:secret@example.test', 'https://example.test?token=secret']) {
+    expect(() => textbookConfig({ jevBaseUrl })).toThrow()
+  }
+})
+
+it.each(['', 'environment-key'])('uses configured Jev connection when the environment key is %j', async environmentKey => {
+  const { store, create } = await retryFixture()
+  vi.stubEnv('TYPESAFE_API_KEY', environmentKey)
+  onTestFinished(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals() })
+  const transport = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ model: REVIEW_MODEL, usage: { input_tokens: 1 }, answers: { faithful: { type: 'noul', noul: 0.95 } } })))
+  vi.stubGlobal('fetch', transport)
+  const page = await store.page('book', 'page')
+  await store.parsed(await store.savePage({ ...page, status: 'parsing' }, page.revision), '# English', [], [])
+  vi.mocked(processTextbook).mockReset().mockImplementation(async (_store, job, deps) => {
+    await deps.review({ model: REVIEW_MODEL, state: 'source', questions: { faithful: question('Faithful') } })
+    await store.saveProcessing({ ...job, state: 'ready' })
+  })
+  await create('processBooks', { jevBaseUrl: { get: () => 'http://127.0.0.1:9999/review/' }, jevApiKey: { get: () => ' configured-key ' } })()
+  expect(transport).toHaveBeenCalledWith('http://127.0.0.1:9999/review/v1/systemone', expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'Bearer configured-key' }) }))
+  expect(await store.processing('book')).toMatchObject({ state: 'ready' })
+})
 
 it('persists retry backoff and resumes after a service restart without duplicating a successful page', async () => {
   const { store, create } = await retryFixture()

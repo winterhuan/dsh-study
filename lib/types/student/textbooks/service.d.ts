@@ -1,4 +1,4 @@
-import { Context, Service } from '@deepseek-ai/cordis';
+import { Context, Service, type Volatile } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import s from '@deepseek-ai/schemastery';
 import { type TextbookCommand, type TextbookReply } from './schema.ts';
@@ -12,8 +12,32 @@ export interface TextbookConfig {
     pollIntervalMs: number;
     reviewBudgetUsd?: number;
     autoProcess?: boolean;
+    jevBaseUrl?: Volatile<string>;
+    jevApiKey?: Volatile<string>;
 }
-export declare const textbookConfig: s<TextbookConfig>;
+export declare const textbookConfig: s<Schemastery.ObjectS<NoInfer<{
+    host: s<string, string, "defined">;
+    port: s<number, number, "defined">;
+    certFile: s<string, string, "defined">;
+    keyFile: s<string, string, "defined">;
+    parseTimeoutMs: s<number, number, "defined">;
+    pollIntervalMs: s<number, number, "defined">;
+    reviewBudgetUsd: s<number, number, "defined">;
+    autoProcess: s<boolean, boolean, "defined">;
+    jevBaseUrl: s<string, string, "volatile-defined">;
+    jevApiKey: s<string, string, "volatile-defined">;
+}>>, Schemastery.ObjectT<NoInfer<{
+    host: s<string, string, "defined">;
+    port: s<number, number, "defined">;
+    certFile: s<string, string, "defined">;
+    keyFile: s<string, string, "defined">;
+    parseTimeoutMs: s<number, number, "defined">;
+    pollIntervalMs: s<number, number, "defined">;
+    reviewBudgetUsd: s<number, number, "defined">;
+    autoProcess: s<boolean, boolean, "defined">;
+    jevBaseUrl: s<string, string, "volatile-defined">;
+    jevApiKey: s<string, string, "volatile-defined">;
+}>>, "plain">;
 /** One-time pairing information copied from the authenticated Mac UI. */
 export interface TextbookPairing {
     version: 1;
@@ -37,7 +61,6 @@ declare module '@deepseek-ai/cordis' {
 export declare class StudentTextbooks extends Service {
     private readonly config;
     static inject: string[];
-    static Config: s<TextbookConfig>;
     private readonly shutdown;
     private readonly pairings;
     private readonly jobs;
@@ -49,6 +72,7 @@ export declare class StudentTextbooks extends Service {
     private server?;
     private certificate?;
     constructor(ctx: Context, config: TextbookConfig);
+    private get reviewApiKey();
     [Service.init](): Promise<void>;
     /** Resolve a previously authorized Session and reject moved workspaces. */
     private agent;

@@ -10,6 +10,7 @@ import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-cli
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { useRef, useState } from 'react'
 import type { OpenmaicCredentialField, OpenmaicCredentialSettings } from '../openmaic/settings.ts'
+import { JevSettings } from './jev-settings.tsx'
 import { NS, en, zh } from './openmaic-settings-copy.ts'
 import css from './openmaic-settings.module.css'
 
@@ -32,12 +33,15 @@ export function OpenmaicSettingsCard(props: CardProps) {
   const [revision, refresh] = useState(0)
   const state = props.useResource<'student-openmaic-settings'>(props.view === 'summary' ? '' : `dsh-resource://student-openmaic-settings/current?revision=${revision}`)
   if (props.view === 'summary') return props.t('description')
-  return <section className={css.section} aria-label={props.t('title')}>
+  return <div className={css.section}>
+    <JevSettings form={props.form} t={props.t} notify={props.notify} />
+    <section className={css.section} aria-label={props.t('title')}>
     <h3 className={css.title}>{props.t('title')}</h3>
     {state.status === 'failed' && <div className={css.error} role="alert">{props.t('loadFailed')} <Button size="sm" onClick={() => refresh(value => value + 1)}>{props.t('retry')}</Button></div>}
     {!state.value && state.status !== 'failed' && <div className={css.loading} role="status" aria-label={props.t('loading')}><IconLoadingOutlineRegular size={24} /></div>}
     {state.value && <CredentialForm key={JSON.stringify(fields.map(field => state.value![field].ref))} {...props} settings={state.value} unavailable={state.status !== 'live'} />}
-  </section>
+    </section>
+  </div>
 }
 
 function CredentialForm({ settings, unavailable, save, notify, t }: Actions & Pick<CardProps, 't'> & { settings: OpenmaicCredentialSettings; unavailable: boolean }) {

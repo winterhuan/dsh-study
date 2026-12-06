@@ -52,7 +52,8 @@ export function reviewScores(request: ReviewRequest, input: unknown) {
 }
 
 /** Reserve before dispatch; retry attempts retain uncertain charges and reuse completed reviews. */
-export function createTextbookReviewer(store: TextbookStore, options: { budget: number; job: string; retryUncertain: boolean; signal: AbortSignal; apiKey: string; fetch?: typeof fetch }) {
+export function createTextbookReviewer(store: TextbookStore, options: { budget: number; job: string; retryUncertain: boolean; signal: AbortSignal; apiKey: string; baseUrl?: string | undefined; fetch?: typeof fetch }) {
+  const endpoint = `${(options.baseUrl ?? 'https://api.typesafe.ai').replace(/\/+$/u, '')}/v1/systemone`
   return async (request: ReviewRequest) => {
     options.signal.throwIfAborted()
     const body = JSON.stringify(request), id = digest(body), path = '.study/textbooks/.review/ledger.json'
@@ -62,13 +63,13 @@ export function createTextbookReviewer(store: TextbookStore, options: { budget: 
     const cached = ledger.requests[id]
     if (cached?.state === 'done' && cached.response) return { id, scores: reviewScores(request, cached.response).values }
     if (cached && (!options.retryUncertain || cached.job === options.job)) throw new ProcessingError('uncertain', '上次审核请求可能已计费。请明确选择重试未返回的请求。')
-    if (!options.apiKey) throw new ProcessingError('failed', '请在 Student 服务端配置 TYPESAFE_API_KEY。')
+    if (!options.apiKey) throw new ProcessingError('failed', '请在 Study 插件配置中填写 Jev API Key，或设置服务端 TYPESAFE_API_KEY。')
     if (!Number.isFinite(options.budget) || ledger.spent + REVIEW_RESERVE > options.budget) throw new ProcessingError('budget', '工作区累计审核预算不足，请调整 reviewBudgetUsd 后重试。')
     ledger.spent += REVIEW_RESERVE
     ledger.requests[id] = { state: 'pending', job: options.job }
     await store.saveRecord(path, ledger, old.observed)
     try {
-      const reply = await (options.fetch ?? fetch)('https://api.typesafe.ai/v1/systemone', {
+      const reply = await (options.fetch ?? fetch)(endpoint, {
         method: 'POST', headers: { Authorization: `Bearer ${options.apiKey}`, 'Content-Type': 'application/json', 'TypeSafe-Danger-Zone-Images': 'true' },
         body, signal: AbortSignal.any([options.signal, AbortSignal.timeout(120_000)]),
       })

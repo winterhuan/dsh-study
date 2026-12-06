@@ -177,6 +177,7 @@ it('retains HTTP status for network diagnosis without exposing the response body
   const review = createTextbookReviewer(store, { budget: 1, job: 'job', retryUncertain: false, apiKey: 'fixture', signal, fetch: transport })
   await expect(review(request)).rejects.toMatchObject({ state: 'uncertain', message: expect.stringContaining('HTTP 451') })
   expect(transport).toHaveBeenCalledOnce()
+  expect(transport).toHaveBeenCalledWith('https://api.typesafe.ai/v1/systemone', expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'Bearer fixture' }) }))
 })
 
 it('rejects source edits during generation and cannot overwrite a replacement job', async () => {

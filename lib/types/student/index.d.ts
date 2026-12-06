@@ -14,7 +14,61 @@ export interface StudentHostConfig extends StudentTransportConfig {
     openmaic: StudentOpenmaicConfig;
     textbooks: TextbookConfig;
 }
-export declare const Config: z<StudentHostConfig>;
+export declare const Config: z<Schemastery.ObjectS<NoInfer<{
+    refreshIntervalMs: z<number, number, "defined">;
+    maxWireBytes: z<number, number, "defined">;
+    openmaic: z<StudentOpenmaicConfig, StudentOpenmaicConfig, "defined">;
+    textbooks: z<Schemastery.ObjectS<NoInfer<{
+        host: z<string, string, "defined">;
+        port: z<number, number, "defined">;
+        certFile: z<string, string, "defined">;
+        keyFile: z<string, string, "defined">;
+        parseTimeoutMs: z<number, number, "defined">;
+        pollIntervalMs: z<number, number, "defined">;
+        reviewBudgetUsd: z<number, number, "defined">;
+        autoProcess: z<boolean, boolean, "defined">;
+        jevBaseUrl: z<string, string, "volatile-defined">;
+        jevApiKey: z<string, string, "volatile-defined">;
+    }>>, Schemastery.ObjectT<NoInfer<{
+        host: z<string, string, "defined">;
+        port: z<number, number, "defined">;
+        certFile: z<string, string, "defined">;
+        keyFile: z<string, string, "defined">;
+        parseTimeoutMs: z<number, number, "defined">;
+        pollIntervalMs: z<number, number, "defined">;
+        reviewBudgetUsd: z<number, number, "defined">;
+        autoProcess: z<boolean, boolean, "defined">;
+        jevBaseUrl: z<string, string, "volatile-defined">;
+        jevApiKey: z<string, string, "volatile-defined">;
+    }>>, "defined">;
+}>>, Schemastery.ObjectT<NoInfer<{
+    refreshIntervalMs: z<number, number, "defined">;
+    maxWireBytes: z<number, number, "defined">;
+    openmaic: z<StudentOpenmaicConfig, StudentOpenmaicConfig, "defined">;
+    textbooks: z<Schemastery.ObjectS<NoInfer<{
+        host: z<string, string, "defined">;
+        port: z<number, number, "defined">;
+        certFile: z<string, string, "defined">;
+        keyFile: z<string, string, "defined">;
+        parseTimeoutMs: z<number, number, "defined">;
+        pollIntervalMs: z<number, number, "defined">;
+        reviewBudgetUsd: z<number, number, "defined">;
+        autoProcess: z<boolean, boolean, "defined">;
+        jevBaseUrl: z<string, string, "volatile-defined">;
+        jevApiKey: z<string, string, "volatile-defined">;
+    }>>, Schemastery.ObjectT<NoInfer<{
+        host: z<string, string, "defined">;
+        port: z<number, number, "defined">;
+        certFile: z<string, string, "defined">;
+        keyFile: z<string, string, "defined">;
+        parseTimeoutMs: z<number, number, "defined">;
+        pollIntervalMs: z<number, number, "defined">;
+        reviewBudgetUsd: z<number, number, "defined">;
+        autoProcess: z<boolean, boolean, "defined">;
+        jevBaseUrl: z<string, string, "volatile-defined">;
+        jevApiKey: z<string, string, "volatile-defined">;
+    }>>, "defined">;
+}>>, "plain">;
 /** Register Student reads, textbook management and course access for the Host lifetime. */
 export declare function apply(context: Context, config: StudentHostConfig): Promise<void>;
 //# sourceMappingURL=index.d.ts.map
