@@ -135,7 +135,7 @@ function Inspector(props: BookProps) {
       <div className={css.example}><h3>{t('example')}</h3><p>{concept.example}</p></div>
       <div className={css.detailGroup}><h3>{t('relations')}</h3><p className={css.note}>{t('basis')} · {concept.foundation}</p>{concept.related.map(id => concepts.find(item => item.id === id)!).map(item => <button key={item.id} className={css.relation} onClick={() => chooseConcept(props, item)}>{item.name}<span aria-hidden="true">↗</span></button>)}</div>
       {concept.sources.map(source => <div className={css.sourceCard} key={`${source.lessonId}:${source.pageId}`}><strong>{reviewed(book)?.lessons.find(item => item.id === source.lessonId)?.title}</strong><Button variant="outline" size="sm" onClick={() => sourceSelection(props, source, 'read')}>{t('viewSource')}</Button><button className={css.relation} onClick={() => sourceSelection(props, source, 'original')}>{t('original')} · {pageLabel(book.pages.find(item => item.id === source.pageId)!)}</button></div>)}
-      <p className={css.note}>{t(book.index && 'method' in book.index.review ? 'directAssociationNote' : 'associationNote')}</p>
+      <p className={css.note}>{t('associationNote')}</p>
     </div>}
   </aside>
 }
@@ -212,7 +212,7 @@ function ConceptMap(props: BookProps) {
       <div className={css.graphCenter}><p>{t('knowledge')}</p><h2>{concept.name}</h2><p>{concept.definition}</p></div>
       {concept.related.length > 0 && <><div className={css.connector} aria-hidden="true" /><div className={css.graphBranches}>{concept.related.map(id => reviewed(book)!.concepts.find(item => item.id === id)!).map(item => <button key={item.id} onClick={() => chooseConcept(props, item)}><span>{t('related')}</span><h3>{item.name}</h3><span aria-hidden="true">↗</span></button>)}</div></>}
       {concept.sources.map(source => <button key={`${source.lessonId}:${source.pageId}`} className={css.graphSource} onClick={() => sourceSelection(props, source, 'read')}><span>{t('linkedLessons')}</span><strong>{reviewed(book)?.lessons.find(item => item.id === source.lessonId)?.title}</strong><span>{t('viewLesson')} →</span></button>)}
-    </div><p className={css.note}>{t(book.index && 'method' in book.index.review ? 'directAssociationNote' : 'associationNote')}</p></div>}
+    </div><p className={css.note}>{t('associationNote')}</p></div>}
   </section>
 }
 
@@ -301,7 +301,6 @@ export function KnowledgeContent(props: ReadProps & { books: KnowledgeBook[] }) 
           : <span aria-current="page">{inLesson ? book.book.title : t('catalog')}</span>}
       </nav>}
       {selection.view !== 'library' && book.indexState !== 'current' && <p className={css.notice} role="status">{t(book.indexState)}</p>}
-      {selection.view !== 'library' && book.index && 'method' in book.index.review && <p className={css.notice} role="status">{t('directReview')} · {book.index.review.author} · {book.index.review.note}</p>}
       {selection.view === 'library' && <Shelf {...context} />}
       {selection.view === 'catalog' && <BookCatalog key={book.book.id} {...context} />}
       {inLesson && <>

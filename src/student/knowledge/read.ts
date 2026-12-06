@@ -55,13 +55,12 @@ export async function readKnowledge(workspace: string, files: StudyFiles, reques
             if (hash(markdown) !== source.contentSha256) { current = false; break }
           }
           entry.index = index
-          if ('model' in index.review) for (const id of index.review.adjudications ?? []) {
+          for (const id of index.review.adjudications ?? []) {
             const saved = await store.record(`.study/textbooks/${book.id}/reviews/${id}.independent.json`, value => z.object({ receipt: adjudicationReceiptSchema }).parse(value).receipt)
             const receipt = saved.value, source = index.pages.find(page => page.id === receipt?.pageId)
             if (!receipt || receipt.id !== id || !index.review.requests.includes(receipt.requestId) || source?.sha256 !== receipt.photoSha256 || source.contentSha256 !== receipt.contentSha256 || receipt.result.checks.some(item => item.verdict !== 'accepted')) throw new TextbookError('invalid', '独立复核证据缺失或与当前来源不符，请重新审核')
           }
-          const accepted = 'method' in index.review || (index.review.uncontestedMinimumScore ?? index.review.minimumScore) >= index.review.threshold
-          entry.indexState = current ? accepted ? 'current' : 'unreviewed' : 'stale'
+          entry.indexState = current ? (index.review.uncontestedMinimumScore ?? index.review.minimumScore) >= index.review.threshold ? 'current' : 'unreviewed' : 'stale'
         } catch (error) {
           signal.throwIfAborted()
           entry.indexState = 'invalid'

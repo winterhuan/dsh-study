@@ -23,13 +23,10 @@ const concept = z.object({ id: textbookId, name: text, definition: text, example
 export const knowledgeIndexSchema = z.object({
   format: z.literal(1), bookId: textbookId,
   pages: z.array(fingerprint).min(1).max(2000), lessons: z.array(lesson).min(1).max(1000), concepts: z.array(concept).max(1000),
-  review: z.union([
-    z.object({ model: z.string().regex(/^jev-/u), candidateSha256: digest, at: z.string().datetime(), requests: z.array(digest).min(1).max(5000), minimumScore: z.number().min(0).max(1), threshold: z.number().min(0.7).max(1), uncontestedMinimumScore: z.number().min(0).max(1).optional(), adjudications: z.array(digest).min(1).max(5000).optional() }).strict(),
-    z.object({ method: z.literal('direct-agent'), author: text, candidateSha256: digest, at: z.string().datetime(), note: text }).strict(),
-  ]),
+  review: z.object({ model: z.string().regex(/^jev-/u), candidateSha256: digest, at: z.string().datetime(), requests: z.array(digest).min(1).max(5000), minimumScore: z.number().min(0).max(1), threshold: z.number().min(0.7).max(1), uncontestedMinimumScore: z.number().min(0).max(1).optional(), adjudications: z.array(digest).min(1).max(5000).optional() }).strict(),
 }).strict().superRefine((index, ctx) => {
   const fail = (message: string) => ctx.addIssue({ code: 'custom', message })
-  if ('model' in index.review && (!!index.review.adjudications !== (index.review.uncontestedMinimumScore !== undefined) || (index.review.uncontestedMinimumScore ?? 1) < index.review.minimumScore)) fail('Independent review requires evidence and the unchanged original minimum score')
+  if (!!index.review.adjudications !== (index.review.uncontestedMinimumScore !== undefined) || (index.review.uncontestedMinimumScore ?? 1) < index.review.minimumScore) fail('Independent review requires evidence and the unchanged original minimum score')
   for (const items of [index.pages, index.lessons, index.concepts]) if (new Set(items.map(item => item.id)).size !== items.length) fail('Duplicate knowledge identity')
   const pages = new Set(index.pages.map(page => page.id)), assigned = new Set<string>()
   if (index.pages.some((page, i) => i > 0 && page.position <= index.pages[i - 1]!.position)) fail('Source positions must be unique and increasing')
