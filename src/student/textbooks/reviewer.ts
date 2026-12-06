@@ -20,18 +20,22 @@ export class ProcessingError extends Error {
 
 /** Source text blocks for literal comparison; the full draft remains in completeness and uncertainty reviews.
  * @param markdown - saved transcription, including retained image references and proofreading markers.
- * @returns bounded text blocks with image markup, layout-only nodes and unreadable markers excluded from literal comparison.
+ * @param images - saved image URLs mapped to review asset references for inline symbols.
+ * @returns bounded text blocks with inline images retained and layout-only nodes excluded.
  */
-export function transcriptionBlocks(markdown: string): string[] {
-  const excluded: { start: number; end: number }[] = []
+export function transcriptionBlocks(markdown: string, images: Record<string, string> = {}): string[] {
+  const excluded: { start: number; end: number; replacement: string }[] = []
   function visit(node: ReturnType<typeof fromMarkdown>['children'][number]) {
-    if (node.type === 'image' || node.type === 'thematicBreak') excluded.push({ start: node.position!.start.offset!, end: node.position!.end.offset! })
+    if (node.type === 'image' || node.type === 'thematicBreak') excluded.push({ start: node.position!.start.offset!, end: node.position!.end.offset!, replacement: node.type === 'image' && images[node.url] ? ` ${images[node.url]} ` : '' })
     if ('children' in node) for (const child of node.children) visit(child)
   }
   for (const node of fromMarkdown(markdown).children) visit(node)
-  for (const span of excluded.reverse()) markdown = markdown.slice(0, span.start) + markdown.slice(span.end)
+  for (const span of excluded.reverse()) markdown = markdown.slice(0, span.start) + span.replacement + markdown.slice(span.end)
   return markdown.replaceAll('[待核对]', '').split(/\n+/u)
-    .filter(line => line.trim() && !/^\s*(?:\|\s*){2,}$/u.test(line) && !/^\s*(?:>\s*)+$/u.test(line) && !/^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)*\|?\s*$/u.test(line))
+    .filter(line => {
+      for (const image of Object.values(images)) line = line.replaceAll(image, '')
+      return line.trim() && !/^\s*(?:\|\s*){2,}$/u.test(line) && !/^\s*(?:>\s*)+$/u.test(line) && !/^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)*\|?\s*$/u.test(line)
+    })
     .flatMap(line => line.match(/.{1,599}(?:\s|$)|.{1,600}/gu) ?? [])
 }
 

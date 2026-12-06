@@ -258,14 +258,17 @@ it('automatically resumes pending generation while retaining completed checkpoin
 
 
 it('reviews source text separately from image paths and unreadable annotations without dropping adjacent text', async () => {
-  const markdown = `# Numbers\n\nBefore ![Flower [待核对]](asset:1) after.\n\n---\n\n***\n\n[待核对]\n\n$1 + 1$\n\n${'Long source text. '.repeat(60)}`
+  const markdown = `# Numbers\n\nBefore ![Flower [待核对]](asset:1) after.\n\n![Flower](asset:1)\n\n| ![Flower](asset:1) | |\n\n---\n\n***\n\n[待核对]\n\n$1 + 1$\n\n${'Long source text. '.repeat(60)}`
   const { store, job, deps } = await fixture(markdown)
   const page = await store.page('book', 'page-1'), original = await store.bytes(page.content!.path)
   await processTextbook(store, job, deps)
   const request = vi.mocked(deps.review).mock.calls.map(([input]) => input).find(input => 'missing_text' in input.questions)!
   const blocks = Object.entries(request.questions).filter(([key]) => key.startsWith('text_')).map(([, value]) => value.instructions)
   expect(JSON.stringify(blocks)).not.toMatch(/assets|Flower|待核对|---|\*\*\*/u)
-  expect(JSON.stringify(blocks)).toContain('Before  after.')
+  expect(blocks).toContainEqual(expect.objectContaining({ block: expect.stringMatching(/^Before +image-[a-f0-9]{64} +after\.$/u) }))
+  const images = JSON.stringify(blocks).match(/image-[a-f0-9]{64}/gu)!
+  expect(images).toHaveLength(1)
+  expect(request.assets![images[0]!]).toMatchObject({ type: 'image' })
   expect(JSON.stringify(blocks)).toContain('$1 + 1$')
   expect(JSON.stringify(blocks)).toContain('Long source text.')
   expect(request).toMatchObject({ state: { transcription: original.toString(), illustrations: [expect.anything()] }, questions: { uncertainty: expect.anything() } })

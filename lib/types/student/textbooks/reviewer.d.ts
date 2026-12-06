@@ -35,9 +35,10 @@ export declare class ProcessingError extends Error {
 }
 /** Source text blocks for literal comparison; the full draft remains in completeness and uncertainty reviews.
  * @param markdown - saved transcription, including retained image references and proofreading markers.
- * @returns bounded text blocks with image markup, layout-only nodes and unreadable markers excluded from literal comparison.
+ * @param images - saved image URLs mapped to review asset references for inline symbols.
+ * @returns bounded text blocks with inline images retained and layout-only nodes excluded.
  */
-export declare function transcriptionBlocks(markdown: string): string[];
+export declare function transcriptionBlocks(markdown: string, images?: Record<string, string>): string[];
 /** Normalize defect questions to acceptance scores; missing answers can never pass a review. */
 export declare function reviewScores(request: ReviewRequest, input: unknown): {
     response: {
