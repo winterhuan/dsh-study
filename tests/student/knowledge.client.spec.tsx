@@ -55,6 +55,18 @@ it('reads whole lessons, switches precise sources, and follows map links back to
   expect(screen.getByText('Text from book0 page3')).toBeTruthy()
 })
 
+it('shows direct agent attribution and avoids claiming Jev approval for its concept map', () => {
+  const { props, rerender } = fixture()
+  const direct = structuredClone(books)
+  direct[0]!.index!.review = { method: 'direct-agent', author: 'Codex', at: '2026-12-06T00:00:00Z', candidateSha256: 'a'.repeat(64), note: 'Appendices not supplied.' }
+  rerender(<KnowledgeContent {...props} books={direct} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Chinese' }))
+  expect(screen.getByRole('status').textContent).toContain('Codex · Appendices not supplied.')
+  fireEvent.click(screen.getByRole('tab', { name: en.knowledgeMap }))
+  expect(screen.getAllByText(en.directAssociationNote)).toHaveLength(2)
+  expect(screen.queryByText(en.associationNote)).toBeNull()
+})
+
 it('opens the primary library directly on the school books and keeps study actions out of the reader', () => {
   const { props, unmount } = fixture()
   unmount()

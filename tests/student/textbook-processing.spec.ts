@@ -28,7 +28,9 @@ it('resumes a false source rejection through independent evidence without changi
   expect(catalog.kind === 'catalog' && catalog.books[0]).toMatchObject({ indexState: 'current', index: { review: { minimumScore: 0.65, uncontestedMinimumScore: 0.95, adjudications: [expect.any(String), expect.any(String)] } } })
   expect(adjudicate).toHaveBeenCalledTimes(2)
   if (catalog.kind !== 'catalog') throw new Error('Missing catalog')
-  const id = catalog.books[0]!.index!.review.adjudications![0]!
+  const receipt = catalog.books[0]!.index!.review
+  if (!('model' in receipt)) throw new Error('Expected Jev review')
+  const id = receipt.adjudications![0]!
   const path = `.study/textbooks/book/reviews/${id}.independent.json`
   expect((await store.record(path, value => value)).value).toMatchObject({ receipt: { rejectedScores: { missing_text: 0.65 }, result: { checks: [{ verdict: 'accepted' }] } } })
   await rm(join(cwd, path))

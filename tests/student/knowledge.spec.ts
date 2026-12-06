@@ -47,6 +47,7 @@ it('rejects broken evidence and tampered indices, and marks changed content stal
   broken.concepts = []
   broken.lessons.push({ ...broken.lessons[0]!, id: 'duplicate' })
   expect(knowledgeIndexSchema.safeParse(broken).success).toBe(false)
+  if (!('model' in index.review)) throw new Error('Expected model review')
   index.review.minimumScore = 0.5
   await save()
   expect(await read({ kind: 'catalog' })).toMatchObject({ books: [{ indexState: 'unreviewed' }] })
@@ -55,6 +56,20 @@ it('rejects broken evidence and tampered indices, and marks changed content stal
   await writeFile(join(cwd, page.content!.path), 'Changed under the same file name')
   expect(await read({ kind: 'catalog' })).toMatchObject({ books: [{ indexState: 'stale' }] })
   index.lessons[0]!.title = 'Unaudited replacement'
+  await save()
+  expect(await read({ kind: 'catalog' })).toMatchObject({ books: [{ indexState: 'invalid', index: null }] })
+})
+
+it('reads a direct agent index with explicit attribution and still rejects mixed receipts, changed sources and tampering', async () => {
+  const { cwd, index, page, save, read } = await fixture()
+  index.review = { method: 'direct-agent', author: 'Codex', candidateSha256: index.review.candidateSha256, at: '2026-12-06T00:00:00Z', note: 'Checked against the supplied photographs; not human proofreading.' }
+  expect(knowledgeIndexSchema.safeParse({ ...index, review: { ...index.review, minimumScore: 1 } }).success).toBe(false)
+  expect(knowledgeIndexSchema.safeParse({ ...index, review: { ...index.review, note: '' } }).success).toBe(false)
+  await save()
+  expect(await read({ kind: 'catalog' })).toMatchObject({ books: [{ indexState: 'current', index: { review: index.review } }] })
+  await writeFile(join(cwd, page.content!.path), 'Changed source')
+  expect(await read({ kind: 'catalog' })).toMatchObject({ books: [{ indexState: 'stale' }] })
+  index.lessons[0]!.title = 'Changed directory'
   await save()
   expect(await read({ kind: 'catalog' })).toMatchObject({ books: [{ indexState: 'invalid', index: null }] })
 })

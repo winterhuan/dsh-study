@@ -39,6 +39,8 @@ export declare const zh: {
     relations: string;
     viewSource: string;
     associationNote: string;
+    directAssociationNote: string;
+    directReview: string;
     overview: string;
     knowledgeMap: string;
     other: string;

@@ -185,7 +185,7 @@ export async function processTextbook(store: TextbookStore, original: TextbookPr
       foundation: question('The foundation is correct and helps explain this source concept.'), relations: question('Every listed relation is a useful learning connection; an empty relation list satisfies this claim.'),
     } }) } catch (error) { await correctCandidate(pages.find(page => page.id === concept.sources[0]!.pageId)!, error); return }
     }
-    index.review = { ...index.review, requests, minimumScore: Math.min(...scores), ...(adjudications.length ? { uncontestedMinimumScore: Math.min(...uncontestedScores), adjudications } : {}), at: new Date().toISOString() }
+    index.review = { model: REVIEW_MODEL, candidateSha256: index.review.candidateSha256, threshold: REVIEW_THRESHOLD, requests, minimumScore: Math.min(...scores), ...(adjudications.length ? { uncontestedMinimumScore: Math.min(...uncontestedScores), adjudications } : {}), at: new Date().toISOString() }
     knowledgeIndexSchema.parse(index)
     await deps.commit(async () => {
       await current()

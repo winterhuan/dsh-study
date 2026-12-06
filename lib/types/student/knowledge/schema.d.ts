@@ -52,7 +52,7 @@ export declare const knowledgeIndexSchema: z.ZodObject<{
         }, z.core.$strict>>;
         related: z.ZodArray<z.ZodString>;
     }, z.core.$strict>>;
-    review: z.ZodObject<{
+    review: z.ZodUnion<readonly [z.ZodObject<{
         model: z.ZodString;
         candidateSha256: z.ZodString;
         at: z.ZodString;
@@ -61,7 +61,13 @@ export declare const knowledgeIndexSchema: z.ZodObject<{
         threshold: z.ZodNumber;
         uncontestedMinimumScore: z.ZodOptional<z.ZodNumber>;
         adjudications: z.ZodOptional<z.ZodArray<z.ZodString>>;
-    }, z.core.$strict>;
+    }, z.core.$strict>, z.ZodObject<{
+        method: z.ZodLiteral<"direct-agent">;
+        author: z.ZodString;
+        candidateSha256: z.ZodString;
+        at: z.ZodString;
+        note: z.ZodString;
+    }, z.core.$strict>]>;
 }, z.core.$strict>;
 /** Reviewed directory and concepts stored beside one imported textbook. */
 export type KnowledgeIndex = z.infer<typeof knowledgeIndexSchema>;
