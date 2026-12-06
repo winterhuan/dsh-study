@@ -13,6 +13,14 @@ export declare function textbookSnapshot(store: TextbookStore, bookId: string): 
         expectedPages: number | null;
         revision: number;
         confirmedAt?: number | undefined;
+        organization?: {
+            key: string;
+            state: "running" | "ready" | "needs-correction" | "failed";
+            attempts: number;
+            sessionId: string;
+            message: string;
+            retryAt?: number | undefined;
+        } | undefined;
     };
     pages: {
         format: 1;
@@ -26,10 +34,15 @@ export declare function textbookSnapshot(store: TextbookStore, bookId: string): 
         height: number;
         original: string;
         revision: number;
-        status: "received" | "queued" | "parsing" | "review" | "confirmed" | "failed";
+        status: "failed" | "received" | "queued" | "parsing" | "review" | "confirmed";
         updatedAt: number;
         excluded?: boolean | undefined;
         duplicateOf?: string | undefined;
+        selection?: {
+            source: "manual" | "automatic";
+            reason: string;
+            replacementId?: string | undefined;
+        } | undefined;
         content?: {
             path: string;
             assets: {

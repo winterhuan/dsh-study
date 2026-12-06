@@ -29,9 +29,9 @@ export declare const lessonSchema: z.ZodObject<{
     id: z.ZodString;
     status: z.ZodEnum<{
         unknown: "unknown";
+        ready: "ready";
         failed: "failed";
         generating: "generating";
-        ready: "ready";
         planned: "planned";
     }>;
     createdAt: z.ZodString;

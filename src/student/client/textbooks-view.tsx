@@ -33,6 +33,7 @@ export function TextbookLibrary({ api, t, scope }: { api: TextbookActions; t: Tr
   const [devices, setDevices] = useState<TextbookDevice[]>([])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [showExcluded, setShowExcluded] = useState(false)
   const generation = useRef(0)
   const refreshGeneration = useRef(0)
   const page = selected?.page
@@ -112,6 +113,7 @@ export function TextbookLibrary({ api, t, scope }: { api: TextbookActions; t: Tr
       <p>{t('tbProcessingHelp')}</p>
       <p role="status">{Object.entries(statusKeys).map(([status, key]) => `${t(key)} ${pages.filter(item => !item.excluded && item.status === status).length}`).join(' · ')}</p>
       <p>{t('tbSessionHelp')}</p>
+      {book.organization && <p role="status">{book.organization.message}</p>}
       {processing && <p role="status">{t(processingKeys[processing.state])} · {processing.completedPages} / {processing.totalPages}{processing.message && ` · ${processing.message}`}</p>}
       {processing?.sessionId && <button type="button" onClick={() => { void run(() => api.openSession(processing.sessionId!)) }}>{t('tbKnowledgeSession')} · {t('tbPage')} {processing.pagePosition}</button>}
       <button type="button" disabled={busy || !!processing && ['queued', 'reviewing', 'generating', 'checking'].includes(processing.state)} onClick={() => { void run(async () => { await api.command({ action: 'process', bookId: book.id, requestId: crypto.randomUUID(), retryUncertain: processing?.state === 'uncertain' }); await refresh() }) }}>{t(processing?.state === 'uncertain' ? 'tbRetryUncertain' : 'tbProcess')}</button>
@@ -134,10 +136,12 @@ export function TextbookLibrary({ api, t, scope }: { api: TextbookActions; t: Tr
       <button type="button" disabled={busy || !pages.some(item => !item.excluded && (item.status === 'received' || item.status === 'failed'))} onClick={() => { void run(async () => { for (const item of pages.filter(item => !item.excluded && (item.status === 'received' || item.status === 'failed'))) await api.command({ action: 'queue', bookId: book.id, pageId: item.id, revision: item.revision, requestId: crypto.randomUUID() }); await refresh() }) }}>{t('tbParsePending')}</button>
       <p>{t('tbCompleteHelp')}</p>
       <button type="button" disabled={busy} onClick={() => { void run(async () => { await api.command({ action: 'complete', bookId: book.id, revision: book.revision }); await refresh() }) }}>{t('tbConfirmBook')}</button>
-      <ol>{pages.map(item => <li key={item.id}><button type="button" disabled={busy} onClick={() => { void run(() => choose(item)) }}>{item.position} · {item.printedPage || t('tbUnnumbered')} · {t(item.excluded ? 'tbExcluded' : statusKeys[item.status])}</button><button type="button" disabled={busy} onClick={() => { void run(async () => { await api.command({ action: 'exclude', bookId: item.bookId, pageId: item.id, revision: item.revision, excluded: !item.excluded }); await refresh() }) }}>{t(item.excluded ? 'tbRestore' : 'tbExclude')}</button>{item.job?.sessionId ? <button type="button" onClick={() => { void run(() => api.openSession(item.job!.sessionId!)) }}>{t('tbOpenSession')}</button> : item.job && !['queued', 'received'].includes(item.status) && <span>{t('tbLegacySession')}</span>}{item.job && <small> · {item.job.model.provider} / {item.job.model.model}{item.job.startedAt && <> · {t('tbStarted')} <time dateTime={new Date(item.job.startedAt).toISOString()}>{new Date(item.job.startedAt).toLocaleTimeString()}</time></>}</small>}{item.error && <p role="alert">{item.error}</p>}</li>)}</ol>
+      {pages.some(item => item.excluded) && <label><input type="checkbox" checked={showExcluded} onChange={event => setShowExcluded(event.currentTarget.checked)} />{t('tbShowExcluded')} ({pages.filter(item => item.excluded).length})</label>}
+      <ol>{pages.filter(item => showExcluded || !item.excluded).map(item => <li key={item.id}><button type="button" disabled={busy} onClick={() => { void run(() => choose(item)) }}>{item.position} · {item.printedPage || t('tbUnnumbered')} · {t(item.excluded ? 'tbExcluded' : statusKeys[item.status])}</button><button type="button" disabled={busy} onClick={() => { void run(async () => { await api.command({ action: 'exclude', bookId: item.bookId, pageId: item.id, revision: item.revision, excluded: !item.excluded }); await refresh() }) }}>{t(item.excluded ? 'tbRestore' : 'tbExclude')}</button>{item.job?.sessionId ? <button type="button" onClick={() => { void run(() => api.openSession(item.job!.sessionId!)) }}>{t('tbOpenSession')}</button> : item.job && !['queued', 'received'].includes(item.status) && <span>{t('tbLegacySession')}</span>}{item.job && <small> · {item.job.model.provider} / {item.job.model.model}{item.job.startedAt && <> · {t('tbStarted')} <time dateTime={new Date(item.job.startedAt).toISOString()}>{new Date(item.job.startedAt).toLocaleTimeString()}</time></>}</small>}{item.error && <p role="alert">{item.error}</p>}</li>)}</ol>
     </section>}
     {page && <section>
       <h3>{t('tbPage')} {page.position}</h3>
+      {page.selection && <p role="status">{page.selection.reason}</p>}
       <label>{t('tbDuplicate')}<select disabled={busy} value={page.duplicateOf ?? ''} onChange={event => { const duplicateOf = event.currentTarget.value || null; void run(async () => { await api.command({ action: 'duplicate', bookId: page.bookId, pageId: page.id, revision: page.revision, duplicateOf }); await choose(page); await refresh() }) }}>
         <option value="">{t('tbNotDuplicate')}</option>
         {pages.filter(item => item.id !== page.id && !item.excluded && !item.duplicateOf && item.sha256 === page.sha256).map(item => <option key={item.id} value={item.id}>{item.position} · {item.printedPage || t('tbUnnumbered')}</option>)}

@@ -8,6 +8,7 @@ import sharp from 'sharp'
 import { fromMarkdown } from 'mdast-util-from-markdown'
 import type { StudyFiles } from '../files/read.ts'
 import { bookSchema, pageSchema, processingSchema, textbookId, TextbookError, type Textbook, type TextbookPage, type TextbookContent, type TextbookModel, type TextbookUpload, type TextbookCommand, type TextbookReply, type TextbookProcessing } from './schema.ts'
+import { organizationKey, organizedPages, validateOrganization, type OrganizationInput, type OrganizationPlan } from './organization.ts'
 
 const root = '.study/textbooks'
 const maxPhotoBytes = 20 * 1024 * 1024
@@ -168,6 +169,33 @@ export class TextbookStore {
     return next
   }
 
+  /** Persist bounded organization retries without changing page data. */
+  async saveOrganization(book: Textbook, organization: NonNullable<Textbook['organization']>) {
+    return this.updateBook({ ...book, organization }, book.revision)
+  }
+
+  /** Commit the whole selection atomically; concurrent uploads or edits invalidate the plan. */
+  async organize(input: OrganizationInput, value: OrganizationPlan): Promise<void> {
+    if (!this.files.writeBatch) throw new TextbookError('unavailable', '自动整理需要支持事务的 Student 记录库')
+    const plan = validateOrganization(value, input), current = { book: await this.book(input.book.id), pages: await this.pages(input.book.id) }
+    if (current.book.revision !== input.book.revision || organizationKey(current) !== organizationKey(input) || current.pages.some(page => input.pages.find(old => old.id === page.id)?.revision !== page.revision)) throw new TextbookError('conflict', '整理期间照片或校对内容已改变，将按新内容重新整理')
+    const pages = organizedPages(input, plan), retained = pages.filter(page => !page.excluded).length
+    const removed = input.pages.filter(page => !page.excluded).length - retained
+    const issues = [...plan.issues, ...plan.pages.filter(page => page.action === 'uncertain').map(page => page.reason)]
+    const organization = { ...input.book.organization!, key: organizationKey({ book: input.book, pages }), state: issues.length ? 'needs-correction' as const : 'ready' as const, message: `已整理 ${retained} 页，排除 ${removed} 张；原图可恢复${issues.length ? `。${issues.join('；')}` : ''}`.slice(0, 2000), retryAt: undefined }
+    const book = bookSchema.parse({ ...input.book, confirmedAt: undefined, expectedPages: input.book.expectedPages === input.pages.filter(page => !page.excluded).length ? retained : input.book.expectedPages, revision: input.book.revision + 1, organization })
+    const values = [{ path: `${bookPath(book.id)}/book.json`, value: book }, ...pages.map(page => ({ path: `${pagePath(book.id, page.id)}/page.json`, value: pageSchema.parse({ ...page, revision: page.revision + 1, updatedAt: Date.now() }) }))]
+    const changes = []
+    for (const item of values) {
+      const observed = await this.files.stat(item.path, signal())
+      if (!observed) throw new TextbookError('conflict', '整理期间课本记录已改变')
+      const latest = item.path.endsWith('/book.json') ? await this.book(book.id) : await this.page(book.id, item.value.id)
+      if (latest.revision !== item.value.revision - 1) throw new TextbookError('conflict', '整理期间课本记录已改变')
+      changes.push({ path: item.path, body: JSON.stringify(item.value), expected: String(observed.version) })
+    }
+    await this.files.writeBatch(changes, signal())
+  }
+
   /** Receive original bytes idempotently; decoding precedes durable acceptance. */
   async upload(request: TextbookUpload, bytes: Buffer, model?: TextbookModel): Promise<TextbookPage> {
     if (request.requestId && !model) throw new TextbookError('unavailable', '请先在 Student 中选择视觉模型。')
@@ -251,6 +279,7 @@ export class TextbookStore {
       const path = `${bookPath(book.id)}/processing.json`
       const prior = await this.record(path, processingSchema.parse)
       if (prior.value?.id === command.requestId) return { book, processing: prior.value }
+      if (book.organization && ['failed', 'needs-correction'].includes(book.organization.state)) await this.updateBook({ ...book, organization: undefined }, book.revision)
       const processing: TextbookProcessing = { format: 1, id: command.requestId, bookId: book.id, model, state: 'queued', updatedAt: Date.now(), completedPages: 0, totalPages: 0, retryUncertain: command.retryUncertain }
       await this.saveRecord(path, processing, prior.observed)
       return { book, processing }
@@ -268,13 +297,13 @@ export class TextbookStore {
     if (command.action === 'queue' && command.requestId && page.job?.id === command.requestId) return { page }
     if (command.revision !== page.revision) throw new TextbookError('conflict', '页面已更新，请先同步并核对修订。')
     if (book.confirmedAt !== undefined) await this.updateBook({ ...book, confirmedAt: undefined }, book.revision)
-    if (command.action === 'exclude') return { page: await this.savePage({ ...page, excluded: command.excluded, status: page.status === 'parsing' || page.status === 'queued' ? 'received' : page.status }, page.revision) }
+    if (command.action === 'exclude') return { page: await this.savePage({ ...page, excluded: command.excluded, selection: { source: 'manual', reason: command.excluded ? '手动排除' : '手动保留' }, status: page.status === 'parsing' || page.status === 'queued' ? 'received' : page.status }, page.revision) }
     if (command.action === 'duplicate') {
       if (command.duplicateOf) {
         const original = await this.page(book.id, command.duplicateOf)
         if (original.id === page.id || original.excluded || original.duplicateOf || original.sha256 !== page.sha256) throw new TextbookError('invalid', '请选择同一本书中未排除的相同原图页面')
       }
-      return { page: await this.savePage({ ...page, duplicateOf: command.duplicateOf ?? undefined }, page.revision) }
+      return { page: await this.savePage({ ...page, duplicateOf: command.duplicateOf ?? undefined, selection: { source: 'manual', reason: '手动指定页面重复关系' } }, page.revision) }
     }
     if (command.action === 'queue') {
       if (page.excluded) throw new TextbookError('invalid', '请先恢复此页面，再重新解析。')

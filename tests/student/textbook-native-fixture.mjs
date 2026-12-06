@@ -53,17 +53,36 @@ export function apply(ctx, config) {
       const parser = names.includes('textbook_submit')
       const generator = names.includes('textbook_knowledge_submit')
       const adjudicator = names.includes('textbook_review_submit')
+      const organizer = names.includes('textbook_organization_submit')
       const recognizer = names.includes('mistake_submit')
-      if (parser || generator || recognizer || adjudicator) {
+      if (parser || generator || recognizer || adjudicator || organizer) {
         const active = ctx.agents.get(options.sessionId)
         assert.match(active.session.header.cwd, /student-imports/u, 'Import workers must use a separate background project')
         if (config.ui) assert.ok((await ctx.get('workspaceRegistry').resolveByPath(active.session.header.cwd)).sessionIds.includes(active.id))
-        assert.match(ctx.sessionTitle.get(active.session).title, /^(课本解析|课本知识|课本复核|错题识别) · .+ · 第 \d+ 张$/u)
+        assert.match(ctx.sessionTitle.get(active.session).title, /^(?:(课本解析|课本知识|课本复核|错题识别) · .+ · 第 \d+ 张|课本整理 · .+)$/u)
       }
       if (recognizer) assert.deepEqual(names, ['mistake_submit'])
       if (generator) { assert.deepEqual(names, ['textbook_knowledge_submit']); assert.match(JSON.stringify(options.messages.filter(message => message.role === 'system')), /Ignore reward stickers and illegible handwriting/u) }
-      if (!parser && !generator && !recognizer && !adjudicator && !config.ui) assert.ok(names.includes('verify_textbooks'), `Missing verification tool; service ready: ${!!ctx.studentTextbooks}; tools: ${names.join(',')}`)
-      calls.push({ parser, generator, recognizer, adjudicator, sessionId: options.sessionId, tools: names })
+      if (!parser && !generator && !recognizer && !adjudicator && !organizer && !config.ui) assert.ok(names.includes('verify_textbooks'), `Missing verification tool; service ready: ${!!ctx.studentTextbooks}; tools: ${names.join(',')}`)
+      calls.push({ parser, generator, recognizer, adjudicator, organizer, sessionId: options.sessionId, tools: names })
+      if (organizer) {
+        assert.deepEqual(names, ['textbook_organization_submit', 'textbook_photos'])
+        const input = JSON.parse(options.messages.filter(message => message.role === 'user').flatMap(message => message.content).find(part => part.type === 'text' && part.text.startsWith('{"title":')).text)
+        const tools = options.messages.filter(message => message.role === 'tool')
+        if (tools.length >= 2) { yield { type: 'finish', reason: { kind: 'stop' } }; return }
+        const name = tools.length ? 'textbook_organization_submit' : 'textbook_photos'
+        if (tools.length) assert.ok(tools.flatMap(message => message.content).some(part => part.type === 'image'), 'Photo inspection must deliver durable images to the model')
+        const sorting = input.title === '乱序课本' && input.photos.length === 3
+        const good = sorting ? input.photos.find(page => page.position === 3).id : '', bad = sorting ? input.photos.find(page => page.position === 2).id : '', second = sorting ? input.photos.find(page => page.position === 1).id : ''
+        const ordered = sorting ? [good, second, bad].map(id => input.photos.find(page => page.id === id)) : input.photos
+        const args = tools.length ? { json: JSON.stringify({ pages: ordered.map(page => ({ id: page.id, printedPage: page.id === second ? '2' : sorting ? '1' : page.printedPage, action: page.id === bad ? 'duplicate' : 'keep', replacementId: page.id === bad ? good : null, reason: page.id === bad ? '同页的局部照片，完整拍摄保留全部图文' : '完整教材页，按印刷页码保留' })), issues: [] }) } : { ids: input.photos.map(page => page.id), detail: true }
+        const id = randomUUID()
+        yield { type: 'block-start', index: 0, blockType: 'tool-call' }
+        yield { type: 'tool-call-delta', index: 0, id, name, argumentsDelta: JSON.stringify(args) }
+        yield { type: 'block-end', index: 0, block: { type: 'tool-call', id, name, arguments: JSON.stringify(args) } }
+        yield { type: 'finish', reason: { kind: 'tool-calls' } }
+        return
+      }
       if (parser) {
         assert.deepEqual(names, ['textbook_submit'], 'Parsing must not receive shell, general file or admin tools')
         assert.match(JSON.stringify(options.messages.filter(message => message.role === 'system')), /Omit reward stickers and illegible handwriting/u)
@@ -158,6 +177,10 @@ export function apply(ctx, config) {
         throw new Error(`Page never reached ${status}`)
       }
       let result = await waitFor('review')
+      const organizedBy = Date.now() + 30000
+      while ((await command({ action: 'book', bookId: 'book' })).book.organization?.state !== 'ready' && Date.now() < organizedBy) await setTimeout(50)
+      assert.equal((await command({ action: 'book', bookId: 'book' })).book.organization?.state, 'ready')
+      result = await command({ action: 'page', bookId: 'book', pageId: 'page-1' })
       assert.match(result.page.job.sessionId, /^textbook-/u)
       assert.ok(calls.some(call => call.parser && call.sessionId === result.page.job.sessionId))
       assert.ok(result.page.job.startedAt > 0)
@@ -248,9 +271,28 @@ export function apply(ctx, config) {
       assert.ok(calls.some(call => call.adjudicator), 'Rejected checks must receive independent review')
       assert.ok(autoFailures >= 3, 'Transient failure and rejected draft must both recover')
       assert.equal((await http('/file?bookId=automatic&pageId=auto-page&kind=original')).bytes.compare(photo), 0)
+      await command({ action: 'create', id: 'ordering', title: '乱序课本', subject: 'math', expectedPages: null })
+      const sharp = (await import('sharp')).default
+      const orderPhotos = new Map()
+      for (const [i, id] of ['order-two', 'order-bad', 'order-good'].entries()) {
+        const image = await sharp({ create: { width: 120, height: 160, channels: 3, background: { r: i * 70, g: 120, b: 200 } } }).png().toBuffer()
+        orderPhotos.set(id, image)
+        await http(`/upload?bookId=ordering&pageId=${id}&position=${i + 1}&printedPage=&requestId=${id}`, image)
+      }
+      const orderDeadline = Date.now() + 30000
+      let ordering
+      do { ordering = await command({ action: 'book', bookId: 'ordering' }); if (ordering.book.organization?.state === 'ready') break; await setTimeout(50) } while (Date.now() < orderDeadline)
+      assert.equal(ordering.book.organization?.state, 'ready', JSON.stringify(ordering.book))
+      assert.deepEqual(ordering.pages.filter(page => !page.excluded).map(page => [page.id, page.position, page.printedPage]), [['order-good', 1, '1'], ['order-two', 2, '2']])
+      const replay = (await http('/upload?bookId=ordering&pageId=order-bad&position=2&printedPage=&requestId=order-bad', orderPhotos.get('order-bad'))).json.page
+      assert.equal(replay.excluded, true)
+      assert.equal(replay.selection.replacementId, 'order-good')
+      assert.equal((await http('/file?bookId=ordering&pageId=order-bad&kind=original')).bytes.compare(orderPhotos.get('order-bad')), 0)
       await service.devices(agent, device.id)
       assert.equal((await http('/command', { action: 'list' })).status, 401)
       const evidence = { ok: true, parsingCalls: calls.filter(call => call.parser).length, parserTools: calls.find(call => call.parser).tools, assertions: ['TLS authentication', 'one-time pairing and retry', 'origin rejection', 'workspace isolation', 'durable image upload and parsing intent', 'three concurrent pages', 'one page failure does not block the book', 'offline upload and queue retries do not rerun', 'native restricted parsing', 'separate background parsing and recognition records', 'native read-only history without model calls', 'restored records have no tools and reject model steps', 'failed attempt session retained', 'Markdown and crops', 'idempotent jobs', 'revision conflicts', 'human correction preservation', 'provider failure with durable retry', 'automatic source repair', 'automatic candidate repair', 'upload to confirmed book without extra commands', 'device revocation', 'mistake permission isolation', 'native mistake recognition', 'human mistake confirmation', 'current textbook links', 'intake cleanup without history'] }
+      evidence.organizationCalls = calls.filter(call => call.organizer).length
+      evidence.assertions.push('native visual page organization', 'whole selection committed atomically', 'out-of-order pages and partial duplicate selection', 'excluded originals retained', 'phone upload replay preserves exclusions')
       await writeFile(config.result, JSON.stringify(evidence, null, 2))
       return evidence
     },

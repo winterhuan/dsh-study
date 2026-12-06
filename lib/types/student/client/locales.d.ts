@@ -66,6 +66,7 @@ export declare const zh: {
     tbExcluded: string;
     tbExclude: string;
     tbRestore: string;
+    tbShowExcluded: string;
     tbSavedVersion: string;
     taskReadOnly: string;
     tbOpenSession: string;

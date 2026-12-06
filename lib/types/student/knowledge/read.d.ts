@@ -15,6 +15,14 @@ export declare function selectedKnowledgeLesson(books: KnowledgeBook[], selectio
         expectedPages: number | null;
         revision: number;
         confirmedAt?: number | undefined;
+        organization?: {
+            key: string;
+            state: "running" | "ready" | "needs-correction" | "failed";
+            attempts: number;
+            sessionId: string;
+            message: string;
+            retryAt?: number | undefined;
+        } | undefined;
     };
     lesson: {
         id: string;

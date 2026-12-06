@@ -7,6 +7,22 @@ import type { Textbook, TextbookPage } from '../../src/student/types.ts'
 
 afterEach(() => { cleanup(); localStorage.clear(); vi.useRealTimers() })
 
+it('hides excluded shots until requested and explains the retained replacement', async () => {
+  const reason = '局部误拍，完整照片已保留'
+  const book: Textbook = { format: 1, id: 'book', title: 'Organized math', subject: 'math', expectedPages: 1, revision: 2, organization: { key: 'organized', state: 'ready', attempts: 1, sessionId: 'order', message: '已整理 1 页，排除 1 张；原图可恢复' } }
+  const page: TextbookPage = { format: 1, id: 'bad-shot', bookId: book.id, position: 2, printedPage: '1', original: '', sha256: 'a'.repeat(64), width: 100, height: 100, mediaType: 'image/png', revision: 2, status: 'review', updatedAt: 0, excluded: true, selection: { source: 'automatic', replacementId: 'good-shot', reason } }
+  const command = vi.fn<TextbookActions['command']>(async input => input.action === 'list' ? { books: [book] } : input.action === 'page' ? { page } : { book, pages: [page] })
+  const api: TextbookActions = { openSession: vi.fn(), command, devices: async () => [], upload: vi.fn(), image: async () => ({ data: '', mediaType: 'image/png' }) }
+  render(<TextbookLibrary api={api} t={key => en[key]} scope="organization" />)
+  fireEvent.click(await screen.findByRole('button', { name: book.title }))
+  await screen.findByText(book.organization!.message)
+  expect(screen.queryByRole('button', { name: '2 · 1 · Excluded (original retained)' })).toBeNull()
+  fireEvent.click(screen.getByRole('checkbox', { name: /Show excluded photos/ }))
+  fireEvent.click(await screen.findByRole('button', { name: '2 · 1 · Excluded (original retained)' }))
+  expect(await screen.findByText(reason)).toBeTruthy()
+  expect(screen.getByRole('button', { name: en.tbRestore })).toBeTruthy()
+})
+
 it('observes automatic processing that starts after the parsing queue becomes idle', async () => {
   const book: Textbook = { format: 1, id: 'book', title: 'Automatic textbook', subject: 'english', expectedPages: 1, revision: 1 }
   let ready = false

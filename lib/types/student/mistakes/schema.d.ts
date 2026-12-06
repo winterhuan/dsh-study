@@ -67,10 +67,10 @@ export declare const sourcePageSchema: z.ZodObject<{
     width: z.ZodNumber;
     height: z.ZodNumber;
     state: z.ZodEnum<{
-        received: "received";
-        failed: "failed";
-        ready: "ready";
         running: "running";
+        ready: "ready";
+        failed: "failed";
+        received: "received";
     }>;
     error: z.ZodString;
     requestId: z.ZodString;
@@ -103,10 +103,10 @@ export declare const captureSchema: z.ZodObject<{
         width: z.ZodNumber;
         height: z.ZodNumber;
         state: z.ZodEnum<{
-            received: "received";
-            failed: "failed";
-            ready: "ready";
             running: "running";
+            ready: "ready";
+            failed: "failed";
+            received: "received";
         }>;
         error: z.ZodString;
         requestId: z.ZodString;

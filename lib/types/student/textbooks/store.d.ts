@@ -1,5 +1,6 @@
 import type { StudyFiles } from '../files/read.ts';
 import { type Textbook, type TextbookPage, type TextbookModel, type TextbookUpload, type TextbookCommand, type TextbookReply, type TextbookProcessing } from './schema.ts';
+import { type OrganizationInput, type OrganizationPlan } from './organization.ts';
 /** A workspace-bound store. Metadata writes use the existing DSH filesystem CAS. */
 export declare class TextbookStore {
     readonly workspace: string;
@@ -36,6 +37,26 @@ export declare class TextbookStore {
     bytes(path: string): Promise<Buffer>;
     /** Update one record with a caller-observed revision and filesystem version. */
     savePage(page: TextbookPage, expected: number): Promise<TextbookPage>;
+    /** Persist bounded organization retries without changing page data. */
+    saveOrganization(book: Textbook, organization: NonNullable<Textbook['organization']>): Promise<{
+        format: 1;
+        id: string;
+        title: string;
+        subject: "other" | "chinese" | "math" | "english";
+        expectedPages: number | null;
+        revision: number;
+        confirmedAt?: number | undefined;
+        organization?: {
+            key: string;
+            state: "running" | "ready" | "needs-correction" | "failed";
+            attempts: number;
+            sessionId: string;
+            message: string;
+            retryAt?: number | undefined;
+        } | undefined;
+    }>;
+    /** Commit the whole selection atomically; concurrent uploads or edits invalidate the plan. */
+    organize(input: OrganizationInput, value: OrganizationPlan): Promise<void>;
     /** Receive original bytes idempotently; decoding precedes durable acceptance. */
     upload(request: TextbookUpload, bytes: Buffer, model?: TextbookModel): Promise<TextbookPage>;
     /** Save cropped illustrations and a Markdown revision without replacing an existing human edit. */

@@ -94,10 +94,15 @@ export declare class StudentTextbooks extends Service {
         height: number;
         original: string;
         revision: number;
-        status: "received" | "queued" | "parsing" | "review" | "confirmed" | "failed";
+        status: "failed" | "received" | "queued" | "parsing" | "review" | "confirmed";
         updatedAt: number;
         excluded?: boolean | undefined;
         duplicateOf?: string | undefined;
+        selection?: {
+            source: "manual" | "automatic";
+            reason: string;
+            replacementId?: string | undefined;
+        } | undefined;
         content?: {
             path: string;
             assets: {

@@ -7,12 +7,14 @@ const label = z.string().trim().min(1).max(200)
 export const modelSchema = z.object({ provider: label, model: label }).strict()
 export const assetSchema = z.object({ path: z.string().max(300), left: z.number().int().min(0), top: z.number().int().min(0), width: z.number().int().positive(), height: z.number().int().positive() }).strict()
 export const contentSchema = z.object({ path: z.string().max(300), assets: z.array(assetSchema).max(40), issues: z.array(z.string().max(1000)).max(100), source: z.enum(['agent', 'manual']) }).strict()
-export const bookSchema = z.object({ format: z.literal(1), id: textbookId, title: label, subject: z.enum(['chinese', 'math', 'english', 'other']), expectedPages: z.number().int().min(1).max(2000).nullable(), revision, confirmedAt: z.number().optional() }).strict()
+export const organizationSchema = z.object({ key: z.string(), state: z.enum(['running', 'ready', 'needs-correction', 'failed']), attempts: z.number().int().nonnegative(), sessionId: textbookId, message: z.string().max(2000), retryAt: z.number().optional() }).strict()
+export const bookSchema = z.object({ format: z.literal(1), id: textbookId, title: label, subject: z.enum(['chinese', 'math', 'english', 'other']), expectedPages: z.number().int().min(1).max(2000).nullable(), revision, confirmedAt: z.number().optional(), organization: organizationSchema.optional() }).strict()
 export const pageSchema = z.object({
   format: z.literal(1), id: textbookId, bookId: textbookId, position: z.number().int().min(1).max(2000), printedPage: z.string().max(40),
   sha256: z.string().regex(/^[a-f0-9]{64}$/u), mediaType: z.enum(['image/jpeg', 'image/png', 'image/webp']), width: z.number().int().positive(), height: z.number().int().positive(), original: z.string().max(300),
   revision, status: z.enum(['received', 'queued', 'parsing', 'review', 'confirmed', 'failed']), updatedAt: z.number(), excluded: z.boolean().optional(),
   duplicateOf: textbookId.optional(),
+  selection: z.object({ source: z.enum(['automatic', 'manual']), reason: z.string().max(1000), replacementId: textbookId.optional() }).strict().optional(),
   content: contentSchema.optional(), candidate: contentSchema.optional(),
   job: z.object({ id: textbookId, model: modelSchema, sessionId: textbookId.optional(), startedAt: z.number().optional(), attempts: z.number().int().nonnegative().optional(), retryAt: z.number().optional(), correction: z.object({ attempt: z.number().int().positive(), feedback: z.string().max(12000) }).strict().optional() }).strict().optional(), error: z.string().max(1000).optional(),
 }).strict()

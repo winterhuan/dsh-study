@@ -43,7 +43,10 @@ export function applicationStudyFiles(exec: Pick<ToolExecution, 'agent' | 'signa
   if (!store) return source
   const records = exec.agent!.ctx.get('studentRecords')!
   const files = store.files(source)
-  return { ...files, async write(path, body, intent, signal) {
+  return { ...files, async writeBatch(changes, signal) {
+    records.assertProtected(exec)
+    await records.commit(store, changes, signal)
+  }, async write(path, body, intent, signal) {
     if (!formalRecordPath(path)) return files.write!(path, body, intent, signal)
     records.assertProtected(exec)
     await records.commit(store, [{ path, body, expected: 'version' in intent ? String(intent.version) : null }], signal)

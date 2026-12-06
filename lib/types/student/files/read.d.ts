@@ -12,6 +12,12 @@ export interface StudyFiles {
     }[]>;
     read(path: string, signal: AbortSignal, limit: number): Promise<Uint8Array>;
     write?(path: string, content: string, intent: FsWriteIntent, signal: AbortSignal): Promise<FsVersion>;
+    /** Atomically replace related records against their observed versions; unavailable on plain filesystems. */
+    writeBatch?(changes: {
+        path: string;
+        body: string;
+        expected: string | null;
+    }[], signal: AbortSignal): Promise<void>;
     remove?(path: string, version: FsVersion, signal: AbortSignal): Promise<void>;
 }
 //# sourceMappingURL=read.d.ts.map

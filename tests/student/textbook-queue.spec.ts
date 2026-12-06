@@ -12,8 +12,11 @@ import { nodeStudyFiles } from '../../src/student/files/node.ts'
 import { parseTextbookPage } from '../../src/student/textbooks/parser.ts'
 import { processTextbook } from '../../src/student/textbooks/processing.ts'
 import { question, REVIEW_MODEL } from '../../src/student/textbooks/reviewer.ts'
+import { StudentRecordStore } from '../../src/student/records/store.ts'
+import { organizeTextbook } from '../../src/student/textbooks/organizer.ts'
 
 vi.mock('../../src/student/textbooks/parser.ts', () => ({ parseTextbookPage: vi.fn() }))
+vi.mock('../../src/student/textbooks/organizer.ts', () => ({ organizeTextbook: vi.fn() }))
 vi.mock('../../src/student/textbooks/processing.ts', async importOriginal => ({ ...await importOriginal<typeof import('../../src/student/textbooks/processing.ts')>(), processTextbook: vi.fn() }))
 
 it('parses new uploads while a book is generating and keeps book processing serial', async () => {
@@ -75,7 +78,10 @@ async function retryFixture() {
   await ctx.plugin(LocalFileSystem, { cwd })
   const files = nodeStudyFiles(cwd)
   files.write = async (path, content, intent, signal) => (await ctx.fs.writeText(await ctx.fs.resolve(path, { cwd, signal }), content, intent, signal)).version
-  const store = new TextbookStore(cwd, files)
+  const records = new StudentRecordStore(join(cwd, 'records.sqlite'), cwd)
+  onTestFinished(() => records.close())
+  const store = new TextbookStore(cwd, records.files(files))
+  vi.mocked(organizeTextbook).mockReset().mockImplementation(async (_ctx, _store, _route, input) => ({ pages: input.pages.filter(page => !page.excluded).map(page => ({ id: page.id, printedPage: page.printedPage, action: 'keep', replacementId: null, reason: '完整教材页，保留现有顺序' })), issues: [] }))
   await store.command({ action: 'create', id: 'book', title: 'English', subject: 'english', expectedPages: 1 }, model)
   const image = await sharp({ create: { width: 20, height: 20, channels: 3, background: '#fff' } }).png().toBuffer()
   await store.upload({ bookId: 'book', pageId: 'page', position: 1, printedPage: '', requestId: 'upload' }, image, model)
@@ -180,4 +186,37 @@ it('stops after three attempts and automatically recovers legacy failures only o
   expect(await store.page('book', 'page')).toMatchObject({ status: 'failed', job: { attempts: 3 } })
   await create()()
   expect(parseTextbookPage).toHaveBeenCalledTimes(2)
+})
+
+it('organizes without a total count, reuses its selection and still waits for completeness before review', async () => {
+  const { store, create } = await retryFixture()
+  await store.command({ action: 'configure', bookId: 'book', revision: 1, title: 'English', expectedPages: null }, { provider: 'fixture', model: 'vision' })
+  const page = await store.page('book', 'page')
+  await store.parsed(await store.savePage({ ...page, status: 'parsing' }, page.revision), '# English', [], [])
+  vi.mocked(processTextbook).mockReset()
+  await create('processBooks')()
+  expect((await store.book('book')).organization?.state).toBe('ready')
+  expect(organizeTextbook).toHaveBeenCalledOnce()
+  expect(processTextbook).not.toHaveBeenCalled()
+  await create('processBooks')()
+  expect(organizeTextbook).toHaveBeenCalledOnce()
+})
+
+it('persists bounded organizer failures and never changes pages on an unsuccessful attempt', async () => {
+  const { store, create } = await retryFixture()
+  const page = await store.page('book', 'page')
+  await store.parsed(await store.savePage({ ...page, status: 'parsing' }, page.revision), '# English', [], [])
+  const original = await store.pages('book'), now = vi.spyOn(Date, 'now').mockReturnValue(1_800_000_000_000)
+  vi.mocked(organizeTextbook).mockRejectedValue(new Error('temporary failure'))
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    await create('processBooks')()
+    const book = await store.book('book')
+    expect(book.organization).toMatchObject({ state: 'failed', attempts: attempt })
+    expect(await store.pages('book')).toEqual(original)
+    await create('processBooks')()
+    expect(organizeTextbook).toHaveBeenCalledTimes(attempt)
+    now.mockReturnValue(book.organization!.retryAt!)
+  }
+  await create('processBooks')()
+  expect(organizeTextbook).toHaveBeenCalledTimes(3)
 })

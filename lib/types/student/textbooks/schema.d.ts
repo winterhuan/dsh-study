@@ -27,6 +27,19 @@ export declare const contentSchema: z.ZodObject<{
         manual: "manual";
     }>;
 }, z.core.$strict>;
+export declare const organizationSchema: z.ZodObject<{
+    key: z.ZodString;
+    state: z.ZodEnum<{
+        running: "running";
+        ready: "ready";
+        "needs-correction": "needs-correction";
+        failed: "failed";
+    }>;
+    attempts: z.ZodNumber;
+    sessionId: z.ZodString;
+    message: z.ZodString;
+    retryAt: z.ZodOptional<z.ZodNumber>;
+}, z.core.$strict>;
 export declare const bookSchema: z.ZodObject<{
     format: z.ZodLiteral<1>;
     id: z.ZodString;
@@ -40,6 +53,19 @@ export declare const bookSchema: z.ZodObject<{
     expectedPages: z.ZodNullable<z.ZodNumber>;
     revision: z.ZodNumber;
     confirmedAt: z.ZodOptional<z.ZodNumber>;
+    organization: z.ZodOptional<z.ZodObject<{
+        key: z.ZodString;
+        state: z.ZodEnum<{
+            running: "running";
+            ready: "ready";
+            "needs-correction": "needs-correction";
+            failed: "failed";
+        }>;
+        attempts: z.ZodNumber;
+        sessionId: z.ZodString;
+        message: z.ZodString;
+        retryAt: z.ZodOptional<z.ZodNumber>;
+    }, z.core.$strict>>;
 }, z.core.$strict>;
 export declare const pageSchema: z.ZodObject<{
     format: z.ZodLiteral<1>;
@@ -58,16 +84,24 @@ export declare const pageSchema: z.ZodObject<{
     original: z.ZodString;
     revision: z.ZodNumber;
     status: z.ZodEnum<{
+        failed: "failed";
         received: "received";
         queued: "queued";
         parsing: "parsing";
         review: "review";
         confirmed: "confirmed";
-        failed: "failed";
     }>;
     updatedAt: z.ZodNumber;
     excluded: z.ZodOptional<z.ZodBoolean>;
     duplicateOf: z.ZodOptional<z.ZodString>;
+    selection: z.ZodOptional<z.ZodObject<{
+        source: z.ZodEnum<{
+            manual: "manual";
+            automatic: "automatic";
+        }>;
+        reason: z.ZodString;
+        replacementId: z.ZodOptional<z.ZodString>;
+    }, z.core.$strict>>;
     content: z.ZodOptional<z.ZodObject<{
         path: z.ZodString;
         assets: z.ZodArray<z.ZodObject<{
@@ -127,8 +161,8 @@ export declare const adjudicationSchema: z.ZodObject<{
     checks: z.ZodArray<z.ZodObject<{
         check: z.ZodString;
         verdict: z.ZodEnum<{
-            accepted: "accepted";
             "needs-correction": "needs-correction";
+            accepted: "accepted";
             uncertain: "uncertain";
         }>;
         originalEvidence: z.ZodString;
@@ -155,8 +189,8 @@ export declare const adjudicationReceiptSchema: z.ZodObject<{
         checks: z.ZodArray<z.ZodObject<{
             check: z.ZodString;
             verdict: z.ZodEnum<{
-                accepted: "accepted";
                 "needs-correction": "needs-correction";
+                accepted: "accepted";
                 uncertain: "uncertain";
             }>;
             originalEvidence: z.ZodString;
@@ -174,14 +208,14 @@ export declare const processingSchema: z.ZodObject<{
         model: z.ZodString;
     }, z.core.$strict>;
     state: z.ZodEnum<{
-        queued: "queued";
-        failed: "failed";
+        ready: "ready";
         "needs-correction": "needs-correction";
+        failed: "failed";
+        queued: "queued";
         uncertain: "uncertain";
         reviewing: "reviewing";
         generating: "generating";
         checking: "checking";
-        ready: "ready";
         budget: "budget";
         stale: "stale";
     }>;
