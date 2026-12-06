@@ -10,10 +10,76 @@ import { nodeStudyFiles } from '../../src/student/files/node.ts'
 import { processTextbook, type ProcessingDependencies } from '../../src/student/textbooks/processing.ts'
 import { createTextbookReviewer, digest, question, REVIEW_MODEL, REVIEW_RESERVE, reviewScores, transcriptionBlocks, type ReviewRequest } from '../../src/student/textbooks/reviewer.ts'
 import { readKnowledge } from '../../src/student/knowledge/read.ts'
+import { parseAdjudication } from '../../src/student/textbooks/adjudicator.ts'
 
 const model = { provider: 'test', model: 'fixture' }
 const signal = new AbortController().signal
 const request: ReviewRequest = { model: REVIEW_MODEL, state: 'source', questions: { faithful: question('Faithful') } }
+
+it('resumes a false source rejection through independent evidence without changing Jev scores', async () => {
+  const { store, job, deps, cwd, files } = await fixture(), review = deps.review
+  deps.review = async input => { const result = await review(input); if ('missing_text' in input.questions) result.scores.missing_text = 0.65; return result }
+  const adjudicate = vi.fn(async () => ({ checks: [{ check: 'missing_text', verdict: 'accepted', originalEvidence: 'The top heading says Numbers; the middle contains the addition expression.', transcriptionEvidence: '# Numbers and the addition expression are both retained.', reason: 'All printed content on the original is present in the transcription.' }] }))
+  Object.assign(deps, { adjudicate })
+  await processTextbook(store, { ...job, automatic: true }, deps)
+  expect(await store.processing('book')).toMatchObject({ state: 'ready' })
+  expect(deps.repair).not.toHaveBeenCalled()
+  const catalog = await readKnowledge(cwd, files, { kind: 'catalog' }, signal)
+  expect(catalog.kind === 'catalog' && catalog.books[0]).toMatchObject({ indexState: 'current', index: { review: { minimumScore: 0.65, uncontestedMinimumScore: 0.95, adjudications: [expect.any(String), expect.any(String)] } } })
+  expect(adjudicate).toHaveBeenCalledTimes(2)
+  if (catalog.kind !== 'catalog') throw new Error('Missing catalog')
+  const id = catalog.books[0]!.index!.review.adjudications![0]!
+  const path = `.study/textbooks/book/reviews/${id}.independent.json`
+  expect((await store.record(path, value => value)).value).toMatchObject({ receipt: { rejectedScores: { missing_text: 0.65 }, result: { checks: [{ verdict: 'accepted' }] } } })
+  await rm(join(cwd, path))
+  const invalid = await readKnowledge(cwd, files, { kind: 'catalog' }, signal)
+  expect(invalid.kind === 'catalog' && invalid.books[0]!.indexState).toBe('invalid')
+})
+
+it('reuses completed independent evidence after interruption and invalidates it on a source edit', async () => {
+  const { store, job, deps } = await fixture(), review = deps.review, adjudicate = deps.adjudicate
+  deps.review = async input => { const result = await review(input); if ('missing_text' in input.questions) result.scores.missing_text = 0.65; return result }
+  deps.adjudicate = vi.fn(async (input, sessionId) => ({ checks: (await adjudicate(input, sessionId)).checks.map(check => ({ ...check, verdict: 'accepted' as const })) }))
+  deps.generate = vi.fn(async () => { throw new Error('provider unavailable') })
+  await processTextbook(store, { ...job, automatic: true }, deps)
+  expect(await store.processing('book')).toMatchObject({ state: 'uncertain' })
+  await processTextbook(store, (await store.processing('book'))!, deps)
+  expect(deps.adjudicate).toHaveBeenCalledTimes(2)
+  const page = await store.page('book', 'page-1')
+  await store.command({ action: 'edit', bookId: 'book', pageId: page.id, revision: page.revision, markdown: '# Revised source', printedPage: '1', position: 1, confirm: false, useCandidate: false }, model)
+  const next = (await store.command({ action: 'process', bookId: 'book', requestId: 'next', retryUncertain: true }, model)).processing!
+  await processTextbook(store, { ...next, automatic: true }, deps)
+  expect(deps.adjudicate).toHaveBeenCalledTimes(3)
+})
+
+it('rejects incomplete, duplicate, unrelated and unsupported independent evidence', () => {
+  const item = { check: 'missing_text', verdict: 'accepted', originalEvidence: 'The original heading is visible at the top.', transcriptionEvidence: '# Heading', reason: 'The heading is retained with the same printed characters.' }
+  for (const checks of [[], [item, item], [{ ...item, check: 'unknown' }], [{ ...item, originalEvidence: '' }]]) expect(() => parseAdjudication({ checks }, ['missing_text'])).toThrow()
+})
+
+it('cannot publish if a source changes while independent review is running', async () => {
+  const { store, job, deps } = await fixture(), review = deps.review, adjudicate = deps.adjudicate
+  deps.review = async input => { const result = await review(input); if ('missing_text' in input.questions) result.scores.missing_text = 0.65; return result }
+  deps.adjudicate = async (input, sessionId) => {
+    await store.savePage({ ...input.page, printedPage: 'changed' }, input.page.revision)
+    return adjudicate(input, sessionId)
+  }
+  await processTextbook(store, { ...job, automatic: true }, deps)
+  expect(await store.processing('book')).toMatchObject({ state: 'stale' })
+  expect(deps.repair).not.toHaveBeenCalled()
+  expect(deps.generate).not.toHaveBeenCalled()
+})
+
+it('bounds interrupted independent reviews without confirming or repairing unverified content', async () => {
+  const { store, job, deps } = await fixture(), review = deps.review
+  deps.review = async input => { const result = await review(input); if ('missing_text' in input.questions) result.scores.missing_text = 0.65; return result }
+  deps.adjudicate = vi.fn(async () => { throw new Error('provider unavailable') })
+  for (let i = 0; i < 4; i++) await processTextbook(store, { ...(await store.processing('book'))!, automatic: true }, deps)
+  expect(await store.processing(job.bookId)).toMatchObject({ state: 'uncertain' })
+  expect(deps.adjudicate).toHaveBeenCalledTimes(3)
+  expect(deps.repair).not.toHaveBeenCalled()
+  expect(deps.generate).not.toHaveBeenCalled()
+})
 async function fixture(markdown?: string) {
   const cwd = await mkdtemp(join(tmpdir(), 'student-processing-')), ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose(); await rm(cwd, { recursive: true, force: true }) })
@@ -32,6 +98,7 @@ async function fixture(markdown?: string) {
   const job = (await store.command({ action: 'process', bookId: 'book', requestId: 'job', retryUncertain: false }, model)).processing!
   const deps: ProcessingDependencies = {
     signal, commit: action => action(), repair: vi.fn(async () => {}),
+    adjudicate: vi.fn(async input => ({ checks: input.rejected.map(check => ({ check, verdict: 'needs-correction' as const, originalEvidence: 'A printed passage is visible in the middle of the original photo.', transcriptionEvidence: 'The printed passage is absent from this draft.', reason: 'The draft must include the visible printed passage before acceptance.' })) })),
     review: vi.fn(async input => ({ id: digest(JSON.stringify(input)), scores: Object.fromEntries(Object.keys(input.questions).map(key => [key, key === 'unsupported' ? 0.05 : 0.95])) })),
     generate: vi.fn(async () => ({ unit: 'Numbers', title: 'Addition', supplemental: false, concepts: [{ name: 'Addition', definition: 'Combining numbers', example: '1 + 1', foundation: 'Counting', relatedNames: [] }] })),
   }

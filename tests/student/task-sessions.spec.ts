@@ -2,6 +2,12 @@ import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { registerTaskSessions } from '../../src/student/task-sessions.ts'
+import { isStudentTaskSession } from '../../src/student/task-session.ts'
+
+it('identifies independent visual reviewers as restricted import records', () => {
+  expect(isStudentTaskSession('textbook-review-11111111-1111-1111-1111-111111111111')).toBe(true)
+  expect(isStudentTaskSession('textbook-review-learning-session')).toBe(false)
+})
 
 it('archives only legacy import records and makes restored workers unable to run', async () => {
   const ctx = new Context(), archived = Promise.withResolvers<void>()

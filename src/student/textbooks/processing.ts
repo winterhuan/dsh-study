@@ -3,7 +3,8 @@ import { z } from 'zod'
 import { randomUUID } from 'node:crypto'
 import { knowledgeIndexSchema, type KnowledgeIndex } from '../knowledge/schema.ts'
 import type { TextbookStore } from './store.ts'
-import { type TextbookProcessing, type TextbookPage, TextbookError } from './schema.ts'
+import { adjudicationReceiptSchema, type TextbookProcessing, type TextbookPage, TextbookError } from './schema.ts'
+import { parseAdjudication, type Adjudication, type AdjudicationInput } from './adjudicator.ts'
 import { candidateSchema, type PageCandidate, type CandidateInput } from './generator.ts'
 import { digest, ProcessingError, question, REVIEW_MODEL, REVIEW_THRESHOLD, reviewImage, transcriptionBlocks, type ReviewRequest } from './reviewer.ts'
 
@@ -17,6 +18,7 @@ export async function textbookSnapshot(store: TextbookStore, bookId: string) {
 
 export interface ProcessingDependencies {
   review(request: ReviewRequest): Promise<{ id: string; scores: Record<string, number> }>
+  adjudicate(input: AdjudicationInput, sessionId: string): Promise<Adjudication>
   repair(page: TextbookPage, feedback: string): Promise<void>
   generate(input: CandidateInput, sessionId: string): Promise<PageCandidate>
   /** Serialize commits with upload/edit commands; model calls stay outside this boundary. */
@@ -24,6 +26,7 @@ export interface ProcessingDependencies {
   signal: AbortSignal
 }
 const checkpointSchema = z.object({ state: z.enum(['pending', 'done', 'rejected']), candidate: candidateSchema.optional(), attempts: z.number().int().nonnegative().optional(), feedback: z.string().max(12000).optional() })
+const adjudicationCheckpoint = z.object({ attempts: z.number().int().positive(), sessionId: z.string(), receipt: adjudicationReceiptSchema.optional() }).strict()
 
 /** Resume checkpoints and bounded corrections; only reviewed source revisions publish. */
 export async function processTextbook(store: TextbookStore, original: TextbookProcessing, deps: ProcessingDependencies): Promise<void> {
@@ -43,19 +46,43 @@ export async function processTextbook(store: TextbookStore, original: TextbookPr
     const canonical = pages.filter(page => !page.duplicateOf)
     if (!book.expectedPages || pages.length !== book.expectedPages || pages.some((page, i) => page.position !== i + 1 || !page.content || page.candidate || !['review', 'confirmed'].includes(page.status)) || new Set(canonical.map(page => page.sha256)).size !== canonical.length || pages.some(page => page.duplicateOf && !canonical.some(other => other.id === page.duplicateOf && other.sha256 === page.sha256))) throw new ProcessingError('needs-correction', '请补齐总页数、解析所有原页、处理重复照片并选定校对稿后再处理。')
     if (texts.some(text => text.length > 24000)) throw new ProcessingError('needs-correction', '单页正文超过自动处理上限（24000 字符），请拆分后再处理。')
-    const requests: string[] = [], scores: number[] = []
+    const requests: string[] = [], scores: number[] = [], uncontestedScores: number[] = [], adjudications: string[] = []
     await current()
     const control = await deps.review({ model: REVIEW_MODEL, state: { source: '小蝌蚪长出两条后腿。' }, questions: { supported: question('The source says tadpoles grow hind legs.'), unsupported: question('The source says tadpoles buy pencils.') } })
     if (!(control.scores.supported! >= REVIEW_THRESHOLD && control.scores.supported! <= 1 && control.scores.unsupported! >= 0 && control.scores.unsupported! <= 1 - REVIEW_THRESHOLD)) throw new ProcessingError('needs-correction', '审核模型未通过证据对照检查，未发布知识目录。')
     requests.push(control.id); scores.push(control.scores.supported!, 1 - control.scores.unsupported!)
-    async function review(request: ReviewRequest) {
+    uncontestedScores.push(...scores)
+    async function review(request: ReviewRequest, page?: TextbookPage, text?: string) {
       await current()
       const result = await deps.review(request)
       const path = `${base}/reviews/${result.id}.json`, old = await store.record(path, value => value)
       await store.saveRecord(path, result, old.observed)
       const rejected = Object.keys(request.questions).filter(key => !Number.isFinite(result.scores[key]) || result.scores[key]! < REVIEW_THRESHOLD || result.scores[key]! > 1)
-      if (rejected.length) throw new ProcessingError('needs-correction', `审核未通过：${rejected.join('、')}；请对照来源修正，审核记录已保存`, JSON.stringify(rejected.map(key => ({ check: key, score: result.scores[key], expected: !key.startsWith('missing_'), ...request.questions[key] }))))
+      if (rejected.length) {
+        const feedback = rejected.map(key => ({ check: key, score: result.scores[key], expected: !key.startsWith('missing_'), ...request.questions[key] }))
+        if (!page || text === undefined || rejected.some(key => !Number.isFinite(result.scores[key]) || result.scores[key]! < 0 || result.scores[key]! > 1)) throw new ProcessingError('needs-correction', `审核未通过：${rejected.join('、')}；请对照来源修正，审核记录已保存`, JSON.stringify(feedback))
+        const id = digest(JSON.stringify({ requestId: result.id, page, text, model: job.model })), path = `${base}/reviews/${id}.independent.json`
+        const saved = await store.record(path, adjudicationCheckpoint.parse)
+        let receipt = saved.value?.receipt
+        if (!receipt) {
+          const attempts = (saved.value?.attempts ?? 0) + 1
+          if (attempts > 3 || saved.value && !job.automatic && !job.retryUncertain) throw new ProcessingError('uncertain', '独立复核曾中断且未取得完整证据，请检查模型后重试；原记录已保留')
+          const sessionId = `textbook-review-${randomUUID()}`
+          await store.saveRecord(path, { attempts, sessionId }, saved.observed)
+          await update({ sessionId, pagePosition: page.position, message: `正在独立复核第 ${page.position} 张的退回项` })
+          let decision: Adjudication
+          try { decision = parseAdjudication(await deps.adjudicate({ page, text, request, rejected }, sessionId), rejected) }
+          catch { throw new ProcessingError('uncertain', '独立复核未取得完整证据，将保留当前稿件和处理记录') }
+          await current()
+          receipt = adjudicationReceiptSchema.parse({ id, requestId: result.id, pageId: page.id, photoSha256: page.sha256, contentSha256: digest(text), revision: page.revision, model: job.model, sessionId, at: new Date().toISOString(), rejectedScores: Object.fromEntries(rejected.map(key => [key, result.scores[key]])), result: decision })
+          const pending = await store.record(path, adjudicationCheckpoint.parse)
+          await store.saveRecord(path, { attempts, sessionId, receipt }, pending.observed)
+        }
+        if (receipt.result.checks.some(item => item.verdict !== 'accepted')) throw new ProcessingError('needs-correction', `独立复核仍需修正：${rejected.join('、')}`, JSON.stringify({ rejected: feedback, findings: receipt.result.checks }))
+        adjudications.push(id)
+      }
       requests.push(result.id); scores.push(...Object.values(result.scores))
+      uncontestedScores.push(...Object.entries(result.scores).filter(([key]) => !rejected.includes(key)).map(([, score]) => score))
     }
     for (const [i, page] of pages.entries()) {
       const assets: NonNullable<ReviewRequest['assets']> = {}
@@ -68,14 +95,14 @@ export async function processTextbook(store: TextbookStore, original: TextbookPr
         await review({ model: REVIEW_MODEL, state: { page: photo, transcription: texts[i], illustrations }, assets, questions: {
           missing_text: { type: 'noul', instructions: 'Is there a readable printed passage or exercise on page that is absent from transcription and the retained illustrations?', criteria: { true: 'A printed passage or exercise is missing.', false: 'The printed passages and exercises are retained in text or illustrations. Check only the main textbook page. Ignore reward stickers, illegible handwriting, decorative borders, and partial neighboring pages visible along photo edges.' } },
           missing_illustration: { type: 'noul', instructions: 'Is there a teaching diagram or illustration on page that is missing from the retained illustrations?', criteria: { true: 'A teaching illustration, graph or diagram is missing or cut off.', false: 'The teaching illustrations are retained. A page without teaching illustrations also satisfies this. Check only the main textbook page. Ignore reward stickers, illegible handwriting, decorative borders, and partial neighboring pages visible along photo edges.' } },
-        } })
+        } }, page, texts[i]!)
         // Unrelated crops can be mistaken for the source page during literal comparison.
         const literalAssets = Object.fromEntries(Object.entries(assets).filter(([id]) => id === photo || blocks.some(block => block.includes(id))))
         await review({ model: REVIEW_MODEL, state: { page: photo, transcription: texts[i], issues: page.content!.issues }, assets: literalAssets, questions: {
           unanswered: question('The transcription adds no answers or worked solutions absent from the printed source. Answers or examples already printed are allowed. If the source page has no exercises, this claim is satisfied. Unreadable text explicitly marked as uncertain is not an invented answer.'),
           uncertainty: question('Readable printed textbook content is not replaced by uncertainty markers or guesses. Reward stickers and illegible handwriting may be omitted or marked; they do not require correction.'),
           ...Object.fromEntries(blocks.map((block, j) => [`text_${j}`, question({ claim: 'This transcription block matches the readable printed textbook characters, numbers, symbols and pinyin tones. Ignore Markdown layout, reward stickers and illegible handwriting.', block })])),
-        } })
+        } }, page, texts[i]!)
       } catch (error) {
         if (!(error instanceof ProcessingError) || error.state !== 'needs-correction') throw error
         if (!job.automatic || page.content!.source !== 'agent' || page.status !== 'review' || (page.job?.correction?.attempt ?? 0) >= 2) throw new ProcessingError('needs-correction', `第 ${page.position} 张仍未通过审核，请核对原图或补拍：${error.message}`)
@@ -158,7 +185,7 @@ export async function processTextbook(store: TextbookStore, original: TextbookPr
       foundation: question('The foundation is correct and helps explain this source concept.'), relations: question('Every listed relation is a useful learning connection; an empty relation list satisfies this claim.'),
     } }) } catch (error) { await correctCandidate(pages.find(page => page.id === concept.sources[0]!.pageId)!, error); return }
     }
-    index.review = { ...index.review, requests, minimumScore: Math.min(...scores), at: new Date().toISOString() }
+    index.review = { ...index.review, requests, minimumScore: Math.min(...scores), ...(adjudications.length ? { uncontestedMinimumScore: Math.min(...uncontestedScores), adjudications } : {}), at: new Date().toISOString() }
     knowledgeIndexSchema.parse(index)
     await deps.commit(async () => {
       await current()

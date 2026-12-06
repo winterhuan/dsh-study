@@ -123,6 +123,48 @@ export type TextbookPage = z.infer<typeof pageSchema>;
 export type TextbookContent = z.infer<typeof contentSchema>;
 /** Model route captured from an authorized desktop Session. */
 export type TextbookModel = z.infer<typeof modelSchema>;
+export declare const adjudicationSchema: z.ZodObject<{
+    checks: z.ZodArray<z.ZodObject<{
+        check: z.ZodString;
+        verdict: z.ZodEnum<{
+            accepted: "accepted";
+            "needs-correction": "needs-correction";
+            uncertain: "uncertain";
+        }>;
+        originalEvidence: z.ZodString;
+        transcriptionEvidence: z.ZodString;
+        reason: z.ZodString;
+    }, z.core.$strict>>;
+}, z.core.$strict>;
+/** Independent findings retain the rejected scores and exact source fingerprints. */
+export declare const adjudicationReceiptSchema: z.ZodObject<{
+    id: z.ZodString;
+    requestId: z.ZodString;
+    pageId: z.ZodString;
+    photoSha256: z.ZodString;
+    contentSha256: z.ZodString;
+    revision: z.ZodNumber;
+    model: z.ZodObject<{
+        provider: z.ZodString;
+        model: z.ZodString;
+    }, z.core.$strict>;
+    sessionId: z.ZodString;
+    at: z.ZodString;
+    rejectedScores: z.ZodRecord<z.ZodString, z.ZodNumber>;
+    result: z.ZodObject<{
+        checks: z.ZodArray<z.ZodObject<{
+            check: z.ZodString;
+            verdict: z.ZodEnum<{
+                accepted: "accepted";
+                "needs-correction": "needs-correction";
+                uncertain: "uncertain";
+            }>;
+            originalEvidence: z.ZodString;
+            transcriptionEvidence: z.ZodString;
+            reason: z.ZodString;
+        }, z.core.$strict>>;
+    }, z.core.$strict>;
+}, z.core.$strict>;
 export declare const processingSchema: z.ZodObject<{
     format: z.ZodLiteral<1>;
     id: z.ZodString;
@@ -134,13 +176,13 @@ export declare const processingSchema: z.ZodObject<{
     state: z.ZodEnum<{
         queued: "queued";
         failed: "failed";
+        "needs-correction": "needs-correction";
+        uncertain: "uncertain";
         reviewing: "reviewing";
         generating: "generating";
         checking: "checking";
         ready: "ready";
-        "needs-correction": "needs-correction";
         budget: "budget";
-        uncertain: "uncertain";
         stale: "stale";
     }>;
     updatedAt: z.ZodNumber;

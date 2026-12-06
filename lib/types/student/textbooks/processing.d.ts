@@ -1,5 +1,6 @@
 import type { TextbookStore } from './store.ts';
 import { type TextbookProcessing, type TextbookPage } from './schema.ts';
+import { type Adjudication, type AdjudicationInput } from './adjudicator.ts';
 import { type PageCandidate, type CandidateInput } from './generator.ts';
 import { type ReviewRequest } from './reviewer.ts';
 /** Exact source identity includes ordering, exclusions, pending candidates and human revisions. */
@@ -78,6 +79,7 @@ export interface ProcessingDependencies {
         id: string;
         scores: Record<string, number>;
     }>;
+    adjudicate(input: AdjudicationInput, sessionId: string): Promise<Adjudication>;
     repair(page: TextbookPage, feedback: string): Promise<void>;
     generate(input: CandidateInput, sessionId: string): Promise<PageCandidate>;
     /** Serialize commits with upload/edit commands; model calls stay outside this boundary. */

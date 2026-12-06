@@ -1,8 +1,9 @@
 /** Read-only library projection over the same contained files as textbook imports. */
 import type { StudyFiles } from '../files/read.ts'
 import { createHash } from 'node:crypto'
+import { z } from 'zod'
 import { TextbookStore } from '../textbooks/store.ts'
-import { TextbookError, textbookId } from '../textbooks/schema.ts'
+import { adjudicationReceiptSchema, TextbookError, textbookId } from '../textbooks/schema.ts'
 import { knowledgeIndexSchema, type KnowledgeGeneration, type KnowledgeBook, type KnowledgeReply, type KnowledgeRequest, type KnowledgeLessonSelection } from './schema.ts'
 
 /** Resolve an explicit lesson against a current reviewed index and confirmed pages.
@@ -54,7 +55,12 @@ export async function readKnowledge(workspace: string, files: StudyFiles, reques
             if (hash(markdown) !== source.contentSha256) { current = false; break }
           }
           entry.index = index
-          entry.indexState = current ? index.review.minimumScore >= index.review.threshold ? 'current' : 'unreviewed' : 'stale'
+          for (const id of index.review.adjudications ?? []) {
+            const saved = await store.record(`.study/textbooks/${book.id}/reviews/${id}.independent.json`, value => z.object({ receipt: adjudicationReceiptSchema }).parse(value).receipt)
+            const receipt = saved.value, source = index.pages.find(page => page.id === receipt?.pageId)
+            if (!receipt || receipt.id !== id || !index.review.requests.includes(receipt.requestId) || source?.sha256 !== receipt.photoSha256 || source.contentSha256 !== receipt.contentSha256 || receipt.result.checks.some(item => item.verdict !== 'accepted')) throw new TextbookError('invalid', '独立复核证据缺失或与当前来源不符，请重新审核')
+          }
+          entry.indexState = current ? (index.review.uncontestedMinimumScore ?? index.review.minimumScore) >= index.review.threshold ? 'current' : 'unreviewed' : 'stale'
         } catch (error) {
           signal.throwIfAborted()
           entry.indexState = 'invalid'

@@ -27,7 +27,7 @@ export function apply(ctx, config) {
       assert.equal(options.headers.Authorization, 'Bearer textbook-fixture-only')
       const body = JSON.parse(options.body)
       const answers = Object.fromEntries(Object.keys(body.questions).map(key => {
-        const score = key === 'unsupported' || key === 'missing_text' && body.state.transcription?.includes('DRAFT-NEEDS-REPAIR') || key === 'definition' && body.state.concept?.definition === 'UNSUPPORTED' ? 0.05 : 0.95
+        const score = key === 'unsupported' || key === 'missing_text' && body.state.transcription?.includes('DRAFT-NEEDS-REPAIR') || key === 'definition' && body.state.concept?.definition === 'UNSUPPORTED' ? 0.05 : key === 'missing_illustration' ? 0.65 : 0.95
         return [key, { type: 'noul', noul: key.startsWith('missing_') ? 1 - score : score }]
       }))
       return Response.json({ model: 'jev-1.14.0', usage: { input_tokens: 100 }, answers })
@@ -52,17 +52,18 @@ export function apply(ctx, config) {
       const names = (options.tools ?? []).map(tool => tool.name)
       const parser = names.includes('textbook_submit')
       const generator = names.includes('textbook_knowledge_submit')
+      const adjudicator = names.includes('textbook_review_submit')
       const recognizer = names.includes('mistake_submit')
-      if (parser || generator || recognizer) {
+      if (parser || generator || recognizer || adjudicator) {
         const active = ctx.agents.get(options.sessionId)
         assert.match(active.session.header.cwd, /student-imports/u, 'Import workers must use a separate background project')
         if (config.ui) assert.ok((await ctx.get('workspaceRegistry').resolveByPath(active.session.header.cwd)).sessionIds.includes(active.id))
-        assert.match(ctx.sessionTitle.get(active.session).title, /^(课本解析|课本知识|错题识别) · .+ · 第 \d+ 张$/u)
+        assert.match(ctx.sessionTitle.get(active.session).title, /^(课本解析|课本知识|课本复核|错题识别) · .+ · 第 \d+ 张$/u)
       }
       if (recognizer) assert.deepEqual(names, ['mistake_submit'])
       if (generator) { assert.deepEqual(names, ['textbook_knowledge_submit']); assert.match(JSON.stringify(options.messages.filter(message => message.role === 'system')), /Ignore reward stickers and illegible handwriting/u) }
-      if (!parser && !generator && !recognizer && !config.ui) assert.ok(names.includes('verify_textbooks'), `Missing verification tool; service ready: ${!!ctx.studentTextbooks}; tools: ${names.join(',')}`)
-      calls.push({ parser, generator, recognizer, sessionId: options.sessionId, tools: names })
+      if (!parser && !generator && !recognizer && !adjudicator && !config.ui) assert.ok(names.includes('verify_textbooks'), `Missing verification tool; service ready: ${!!ctx.studentTextbooks}; tools: ${names.join(',')}`)
+      calls.push({ parser, generator, recognizer, adjudicator, sessionId: options.sessionId, tools: names })
       if (parser) {
         assert.deepEqual(names, ['textbook_submit'], 'Parsing must not receive shell, general file or admin tools')
         assert.match(JSON.stringify(options.messages.filter(message => message.role === 'system')), /Omit reward stickers and illegible handwriting/u)
@@ -79,16 +80,21 @@ export function apply(ctx, config) {
           if (ctx.sessionTitle.get(ctx.agents.get(options.sessionId).session).title.endsWith('第 2 张')) { activeBatch.delete(options.sessionId); throw new Error('One failed photo') }
         }
       }
-      if (config.ui && !parser && !generator && !recognizer && options.sessionId) { const agent = ctx.agents.get(options.sessionId); if (agent && !agent.session.header.parentSession) await seedMistakeWeb(ctx, agent) }
-      if (options.messages.at(-1)?.role === 'tool' || config.ui && !parser && !generator && !recognizer) {
+      if (config.ui && !parser && !generator && !recognizer && !adjudicator && options.sessionId) { const agent = ctx.agents.get(options.sessionId); if (agent && !agent.session.header.parentSession) await seedMistakeWeb(ctx, agent) }
+      if (options.messages.at(-1)?.role === 'tool' || config.ui && !parser && !generator && !recognizer && !adjudicator) {
         yield { type: 'block-start', index: 0, blockType: 'text' }
         yield { type: 'text-delta', index: 0, text: 'Saved.' }
         yield { type: 'block-end', index: 0, block: { type: 'text', text: 'Saved.' } }
         yield { type: 'finish', reason: { kind: 'stop' } }
         return
       }
-      const name = parser ? 'textbook_submit' : generator ? 'textbook_knowledge_submit' : recognizer ? 'mistake_submit' : 'verify_textbooks'
+      const name = parser ? 'textbook_submit' : generator ? 'textbook_knowledge_submit' : recognizer ? 'mistake_submit' : adjudicator ? 'textbook_review_submit' : 'verify_textbooks'
       const args = parser ? { markdown: ['# 完整课文', '$a < b$', '|字|音|\n|---|---|\n|学|xué|', '![插图](asset:1)'].join('\n\n'), issues: config.review ? [] : ['请核对原图中的小字'], crops: [{ left: 10, top: 10, width: 40, height: 30 }] } : generator ? { json: JSON.stringify({ unit: '测试单元', title: '完整课文', supplemental: false, concepts: [{ name: '比较大小', definition: '小于表示数值比较关系', example: 'a < b', foundation: '数的顺序', relatedNames: [] }] }) } : {}
+      if (adjudicator) {
+        assert.deepEqual(names, ['textbook_review_submit'])
+        const input = JSON.parse(options.messages.filter(message => message.role === 'user').flatMap(message => message.content).find(part => part.type === 'text' && part.text.startsWith('{"page":')).text)
+        args.json = JSON.stringify({ checks: input.checks.map(check => ({ check: check.check, verdict: check.check === 'missing_text' && input.transcription.includes('DRAFT-NEEDS-REPAIR') ? 'needs-correction' : 'accepted', originalEvidence: 'The original has a complete teaching illustration in the central rectangle.', transcriptionEvidence: 'The retained crop preserves the teaching illustration.', reason: 'Compare the full original and crop; the draft marker requires correction when present.' })) })
+      }
       if (recognizer) {
         args.json = JSON.stringify({ questions: [{ number: '12', stem: '27 + 8 = ?', answer: '34', judgment: 'wrong', region: { x: 0.1, y: 0.1, width: 0.8, height: 0.6 } }] })
         const title = ctx.sessionTitle.get(ctx.agents.get(options.sessionId).session).title
@@ -239,6 +245,7 @@ export function apply(ctx, config) {
       assert.ok(automatic.book.confirmedAt)
       assert.equal(automatic.pages[0].status, 'confirmed')
       assert.equal(automatic.pages[0].job.correction.attempt, 1)
+      assert.ok(calls.some(call => call.adjudicator), 'Rejected checks must receive independent review')
       assert.ok(autoFailures >= 3, 'Transient failure and rejected draft must both recover')
       assert.equal((await http('/file?bookId=automatic&pageId=auto-page&kind=original')).bytes.compare(photo), 0)
       await service.devices(agent, device.id)

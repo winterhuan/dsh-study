@@ -25,6 +25,22 @@ export type TextbookContent = z.infer<typeof contentSchema>
 /** Model route captured from an authorized desktop Session. */
 export type TextbookModel = z.infer<typeof modelSchema>
 
+const evidence = z.string().trim().min(12).max(3000)
+export const adjudicationSchema = z.object({ checks: z.array(z.object({
+  check: z.string().min(1).max(100), verdict: z.enum(['accepted', 'needs-correction', 'uncertain']),
+  originalEvidence: evidence, transcriptionEvidence: z.string().trim().min(1).max(3000), reason: evidence,
+}).strict()).min(1).max(1000) }).strict()
+/** Independent findings retain the rejected scores and exact source fingerprints. */
+export const adjudicationReceiptSchema = z.object({
+  id: z.string().regex(/^[a-f0-9]{64}$/u), requestId: z.string().regex(/^[a-f0-9]{64}$/u),
+  pageId: textbookId, photoSha256: z.string().regex(/^[a-f0-9]{64}$/u), contentSha256: z.string().regex(/^[a-f0-9]{64}$/u),
+  revision, model: modelSchema, sessionId: textbookId, at: z.string().datetime(),
+  rejectedScores: z.record(z.string(), z.number().min(0).max(1)), result: adjudicationSchema,
+}).strict().superRefine((receipt, ctx) => {
+  const keys = receipt.result.checks.map(item => item.check)
+  if (new Set(keys).size !== keys.length || keys.length !== Object.keys(receipt.rejectedScores).length || keys.some(key => !(key in receipt.rejectedScores))) ctx.addIssue({ code: 'custom', message: 'Every rejected check requires exactly one independent finding' })
+})
+
 export const processingSchema = z.object({
   format: z.literal(1), id: textbookId, bookId: textbookId, model: modelSchema,
   state: z.enum(['queued', 'reviewing', 'generating', 'checking', 'ready', 'needs-correction', 'budget', 'uncertain', 'failed', 'stale']),

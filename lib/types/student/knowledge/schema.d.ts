@@ -59,6 +59,8 @@ export declare const knowledgeIndexSchema: z.ZodObject<{
         requests: z.ZodArray<z.ZodString>;
         minimumScore: z.ZodNumber;
         threshold: z.ZodNumber;
+        uncontestedMinimumScore: z.ZodOptional<z.ZodNumber>;
+        adjudications: z.ZodOptional<z.ZodArray<z.ZodString>>;
     }, z.core.$strict>;
 }, z.core.$strict>;
 /** Reviewed directory and concepts stored beside one imported textbook. */

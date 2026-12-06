@@ -20,6 +20,7 @@ import { TextbookStore } from './store.ts'
 import { parseTextbookPage } from './parser.ts'
 import { createTextbookReviewer } from './reviewer.ts'
 import { generatePageCandidate } from './generator.ts'
+import { adjudicateTextbookPage } from './adjudicator.ts'
 import { processTextbook, textbookSnapshot } from './processing.ts'
 
 const scope = 'student-textbooks'
@@ -291,6 +292,7 @@ export class StudentTextbooks extends Service {
           })
         },
         review: createTextbookReviewer(store, { budget: this.config.reviewBudgetUsd ?? 0, job: `${job.id}-${job.attempts}`, retryUncertain: job.automatic || job.retryUncertain, apiKey: process.env.TYPESAFE_API_KEY ?? '', signal: this.shutdown.signal }),
+        adjudicate: (input, sessionId) => adjudicateTextbookPage(this.ctx, store, job!.model, input, sessionId, this.config.parseTimeoutMs, this.shutdown.signal),
         generate: (input, sessionId) => generatePageCandidate(this.ctx, store.workspace, job!.model, input, sessionId, this.config.parseTimeoutMs, this.shutdown.signal),
       })
       const result = await store.processing(book.id)
