@@ -10,6 +10,11 @@ export declare class MistakeStore {
     row(key: string): MistakeRow | undefined;
     batch(id: string): Capture;
     questions(batchId?: string): Mistake[];
+    /** Only model submissions hash the question itself; human saves hash their complete command. */
+    recognitionCandidates(batchId: string): {
+        key: string;
+        revision: number;
+    }[];
     batches(): Capture[];
     changes(after: number): {
         rows: MistakeRow[];
@@ -23,6 +28,11 @@ export declare class MistakeStore {
         bytes: Buffer<ArrayBufferLike>;
         mediaType: "image/jpeg" | "image/png" | "image/webp";
     };
+    /** Replace untouched recognition candidates and mark every page ready in the same transaction. */
+    completeRecognition(batchId: string, requestId: string, candidates: Mistake[], previous: {
+        key: string;
+        revision: number;
+    }[]): void;
     /** Photo bytes are durable before their metadata becomes visible; repeated uploads reuse their page. */
     upload(batchId: string, pageId: string, bytes: Buffer): Promise<MistakeRow>;
     /** Prune metadata first; an interrupted file removal is retried on the next read. */

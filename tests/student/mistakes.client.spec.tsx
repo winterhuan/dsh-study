@@ -79,3 +79,17 @@ it('shows recognition states and opens the saved session without starting recogn
   expect(api.openSession).toHaveBeenCalledWith('mistake-session')
   expect(api.command).not.toHaveBeenCalled()
 })
+
+it('requests all four photos together from a single paper action', async () => {
+  const pages = ['one', 'two', 'three', 'four'].map(id => ({ id, sha256: 'a'.repeat(64), mediaType: 'image/png', width: 100, height: 100, error: '', requestId: '', state: 'received' }))
+  const batch = captureSchema.parse({ id: 'paper', title: 'Chinese paper', subject: 'chinese', date: '', closed: false, pages })
+  const api = { command: vi.fn(async () => ({})), openSession: vi.fn() }
+  const props = { sessionId: SessionId('paper'), t: (key: keyof typeof en) => en[key], mistakeActions: () => api, useResource: () => ({ status: 'live', value: { rows: [{ key: 'batch/paper', revision: 4, operationId: 'upload', value: batch }], links: [] } }) }
+  render(<MistakePanel {...props as never} />)
+  fireEvent.click(screen.getByRole('button', { name: /Chinese notebook/ }))
+  fireEvent.click(screen.getByRole('button', { name: en.pending }))
+  fireEvent.click(screen.getByRole('button', { name: batch.title }))
+  fireEvent.click(screen.getByRole('button', { name: en.retry }))
+  await waitFor(() => expect(api.command).toHaveBeenCalledTimes(1))
+  expect(api.command.mock.calls[0]?.[0]).toMatchObject({ action: 'recognize-paper', id: 'paper', pageIds: ['one', 'two', 'three', 'four'], revision: 4 })
+})

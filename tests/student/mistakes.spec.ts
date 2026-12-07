@@ -69,9 +69,43 @@ it('rejects changed uploads, malformed rasters, and symlink source directories',
 it('rejects unconfirmed facts as confirmed records and compares links independently of object order', () => {
   const link = { bookId: 'b', pageId: 'p', contentSha256: 'a'.repeat(64), label: '书' }
   expect(mistakeLinkKey(link)).toBe(mistakeLinkKey({ label: '书', contentSha256: link.contentSha256, pageId: 'p', bookId: 'b' }))
-  expect(recognitionSchema.safeParse({ questions: [{ number: '', stem: '', answer: '', judgment: 'wrong', region: { x: .9, y: 0, width: .2, height: 1 } }] }).success).toBe(false)
+  expect(recognitionSchema.safeParse({ questions: [{ number: '', stem: '', answer: '', judgment: 'wrong', regions: [{ pageId: 'page', x: .9, y: 0, width: .2, height: 1 }] }] }).success).toBe(false)
 })
 it('rejects malformed candidate submissions before they reach intake storage', () => {
   expect(recognitionSchema.safeParse({ questions: [{}] }).success).toBe(false)
   expect(recognitionSchema.safeParse({ questions: [] }).success).toBe(true)
+})
+
+it('publishes one paper atomically, replaces only model candidates and preserves edits made during recognition', async () => {
+  const { store, bytes, q } = await fixture()
+  await store.upload('batch', 'second', bytes)
+  const old = q('old', false)
+  store.write('question/old', 0, 'old-request', old, () => old)
+  const previous = store.recognitionCandidates('batch')
+  const row = store.row('batch/batch')!, batch = store.batch('batch')
+  batch.pages = batch.pages.map(page => ({ ...page, state: 'running', requestId: 'paper' }))
+  store.write(row.key, row.revision, 'paper', {}, () => batch)
+  await expect(store.upload('batch', 'late', bytes)).rejects.toThrow('正在识别')
+  const candidate = { ...q('new', false), regions: [...q('new').regions, { pageId: 'second', x: 0, y: 0, width: 1, height: 1 }] }
+  store.completeRecognition('batch', 'paper', [candidate], previous)
+  expect(store.questions()).toEqual([candidate])
+  expect(store.row('question/old')?.value).toBeNull()
+  expect(store.batch('batch').pages.every(page => page.state === 'ready')).toBe(true)
+  const nextPrevious = store.recognitionCandidates('batch')
+  const next = store.row('batch/batch')!, nextBatch = store.batch('batch')
+  store.write(next.key, next.revision, 'retry', {}, () => ({ ...nextBatch, pages: nextBatch.pages.map(page => ({ ...page, state: 'running', requestId: 'retry' })) }))
+  const edit = { ...candidate, answer: 'Human correction' }, current = store.row('question/new')!
+  store.write(current.key, current.revision, 'edit', { action: 'save', question: edit }, () => edit)
+  expect(() => store.completeRecognition('batch', 'retry', [q('replacement', false)], nextPrevious)).toThrow('已被编辑')
+  expect(store.questions()).toEqual([edit])
+  expect(() => store.recognitionCandidates('batch')).toThrow('人工核对')
+})
+it('rolls back an incomplete paper publication without deleting prior candidates', async () => {
+  const { store, q } = await fixture(), old = q('old', false)
+  store.write('question/old', 0, 'old', old, () => old)
+  const previous = store.recognitionCandidates('batch'), row = store.row('batch/batch')!, batch = store.batch('batch')
+  store.write(row.key, row.revision, 'run', {}, () => ({ ...batch, pages: batch.pages.map(page => ({ ...page, state: 'running', requestId: 'run' })) }))
+  expect(() => store.completeRecognition('batch', 'run', [q('same', false), q('same', false)], previous)).toThrow()
+  expect(store.questions()).toEqual([old])
+  expect(store.batch('batch').pages[0]?.state).toBe('running')
 })

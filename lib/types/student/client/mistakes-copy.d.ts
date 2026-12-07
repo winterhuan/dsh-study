@@ -70,7 +70,8 @@ export declare const zh: {
     readonly changed: "电脑或手机已有新内容。核对当前内容后可保留本次编辑并重新保存。";
     readonly useCurrent: "采用已保存内容";
     readonly useDraft: "保留本次编辑";
-    readonly retry: "识别这张照片";
+    readonly paperHint: "同次录入的照片作为一份试卷一起识别，跨页题保留所有出处；请先拍全并同步。重新识别保留人工核对内容。";
+    readonly retry: "识别整份试卷";
     readonly manual: "手动补题";
     readonly failed: "操作失败，请重试";
     readonly loading: "正在读取";

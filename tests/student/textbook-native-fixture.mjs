@@ -59,7 +59,7 @@ export function apply(ctx, config) {
         const active = ctx.agents.get(options.sessionId)
         assert.match(active.session.header.cwd, /student-imports/u, 'Import workers must use a separate background project')
         if (config.ui) assert.ok((await ctx.get('workspaceRegistry').resolveByPath(active.session.header.cwd)).sessionIds.includes(active.id))
-        assert.match(ctx.sessionTitle.get(active.session).title, /^(?:(课本解析|课本知识|课本复核|错题识别) · .+ · 第 \d+ 张|课本整理 · .+)$/u)
+        assert.match(ctx.sessionTitle.get(active.session).title, /^(?:(课本解析|课本知识|课本复核) · .+ · 第 \d+ 张|(?:课本整理|错题识别) · .+)$/u)
       }
       if (recognizer) assert.deepEqual(names, ['mistake_submit'])
       if (generator) { assert.deepEqual(names, ['textbook_knowledge_submit']); assert.match(JSON.stringify(options.messages.filter(message => message.role === 'system')), /Ignore reward stickers and illegible handwriting/u) }
@@ -115,7 +115,12 @@ export function apply(ctx, config) {
         args.json = JSON.stringify({ checks: input.checks.map(check => ({ check: check.check, verdict: check.check === 'missing_text' && input.transcription.includes('DRAFT-NEEDS-REPAIR') ? 'needs-correction' : 'accepted', originalEvidence: 'The original has a complete teaching illustration in the central rectangle.', transcriptionEvidence: 'The retained crop preserves the teaching illustration.', reason: 'Compare the full original and crop; the draft marker requires correction when present.' })) })
       }
       if (recognizer) {
-        args.json = JSON.stringify({ questions: [{ number: '12', stem: '27 + 8 = ?', answer: '34', judgment: 'wrong', region: { x: 0.1, y: 0.1, width: 0.8, height: 0.6 } }] })
+        const parts = options.messages.filter(message => message.role === 'user').flatMap(message => message.content)
+        const input = JSON.parse(parts.find(part => part.type === 'text' && part.text.startsWith('{"title":')).text)
+        assert.equal(parts.filter(part => part.type === 'image').length, input.pages.length)
+        if (input.title.includes('数学练习')) assert.equal(input.pages.length, 4, 'A whole paper reaches one model request')
+        calls.at(-1).paperPageIds = input.pages.map(page => page.pageId)
+        args.json = JSON.stringify({ questions: [{ number: '12', stem: '27 + 8 = ?', answer: '34', judgment: 'wrong', regions: input.pages.map(page => ({ pageId: page.pageId, x: 0.1, y: 0.1, width: 0.8, height: 0.6 })) }] })
         const title = ctx.sessionTitle.get(ctx.agents.get(options.sessionId).session).title
         if (title.includes('Interrupted')) { yield { type: 'finish', reason: { kind: 'max-tokens' } }; return }
         if (title.includes('Malformed')) args.json = '{"questions":[{}]}'

@@ -17,6 +17,14 @@ export class MistakeStore {
   row(key: string): MistakeRow | undefined { const row = this.db.prepare('SELECT * FROM mistake_current WHERE key=?').get(key); return row ? this.decode(row) : undefined }
   batch(id: string): Capture { const row = this.row('batch/' + textbookId.parse(id)); if (!row?.value) missing(); return captureSchema.parse(row.value) }
   questions(batchId?: string): Mistake[] { return this.db.prepare("SELECT * FROM mistake_current WHERE key LIKE 'question/%' AND body IS NOT NULL").all().map(row => mistakeSchema.parse(this.decode(row).value)).filter(q => !batchId || q.batchId === batchId) }
+  /** Only model submissions hash the question itself; human saves hash their complete command. */
+  recognitionCandidates(batchId: string): { key: string; revision: number }[] {
+    return this.questions(batchId).map(question => {
+      const row = this.db.prepare('SELECT * FROM mistake_current WHERE key=?').get('question/' + question.id)!
+      if (question.confirmed || row.operation_hash !== hash(JSON.stringify(question))) throw new TextbookError('conflict', '已有人工核对内容，请继续核对或手动补题；重新识别需新建录入')
+      return { key: String(row.key), revision: Number(row.revision) }
+    })
+  }
   batches(): Capture[] { return this.db.prepare("SELECT * FROM mistake_current WHERE key LIKE 'batch/%' AND body IS NOT NULL").all().map(row => captureSchema.parse(this.decode(row).value)) }
   changes(after: number) { const all = this.db.prepare('SELECT * FROM mistake_current WHERE revision>? ORDER BY revision LIMIT 9').all(after), rows = all.slice(0, 8).map(row => this.decode(row)); return { rows, cursor: rows.at(-1)?.revision ?? after, more: all.length > 8 } }
   /** One transaction covers the latest content and the retry receipt, never old content. */
@@ -38,10 +46,28 @@ export class MistakeStore {
   }
   path(batchId: string, pageId: string) { return `.study/mistake-sources/${textbookId.parse(batchId)}/pages/${textbookId.parse(pageId)}/original` }
   image(batchId: string, pageId: string) { const page = this.batch(batchId).pages.find(p => p.id === pageId); if (!page) missing(); const bytes = materialBytes(this.workspace, this.path(batchId, pageId)); if (hash(bytes) !== page.sha256) throw new TextbookError('conflict', '来源照片已改变，请重新录入'); return { bytes, mediaType: page.mediaType } }
+  /** Replace untouched recognition candidates and mark every page ready in the same transaction. */
+  completeRecognition(batchId: string, requestId: string, candidates: Mistake[], previous: { key: string; revision: number }[]): void {
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      const batch = this.batch(batchId), current = this.questions(batchId)
+      if (batch.closed || batch.pages.some(page => page.requestId !== requestId || page.state !== 'running')) throw new TextbookError('conflict', '试卷已变化，请刷新后重试')
+      if (current.length !== previous.length || current.some(q => q.confirmed || !previous.some(row => row.key === 'question/' + q.id && row.revision === this.row(row.key)?.revision))) throw new TextbookError('conflict', '题目已被编辑，已保留核对内容；请刷新后手动补题')
+      for (const row of previous) this.replace(row.key, null)
+      for (const q of candidates) {
+        this.db.exec('UPDATE mistake_clock SET value=value+1 WHERE id=1')
+        const revision = Number(this.db.prepare('SELECT value FROM mistake_clock WHERE id=1').get()!.value)
+        this.db.prepare('INSERT INTO mistake_current VALUES(?,?,?,?,?)').run('question/' + q.id, revision, requestId, hash(JSON.stringify(q)), JSON.stringify(q))
+      }
+      this.replace('batch/' + batchId, { ...batch, pages: batch.pages.map(page => ({ ...page, state: 'ready', error: '' })) })
+      this.db.exec('COMMIT')
+    } catch (error) { this.db.exec('ROLLBACK'); throw error }
+  }
   /** Photo bytes are durable before their metadata becomes visible; repeated uploads reuse their page. */
   async upload(batchId: string, pageId: string, bytes: Buffer): Promise<MistakeRow> {
     const batch = this.batch(batchId), fingerprint = hash(bytes), prior = batch.pages.find(p => p.id === pageId)
     if (prior) { if (prior.sha256 !== fingerprint) throw new TextbookError('conflict', '这张照片已存在，请使用新的照片编号'); return this.row('batch/' + batchId)! }
+    if (batch.pages.some(page => page.state === 'running')) throw new TextbookError('conflict', '整份试卷正在识别，请完成后再补拍并重新识别')
     if (batch.closed || batch.pages.length >= 40) throw new TextbookError('invalid', '录入已完成或超过 40 张照片，请新建录入')
     if (!bytes.length || bytes.length > 20 * 1024 * 1024) throw new TextbookError('invalid', '请选择 20 MB 以内的照片')
     const image = sharp(bytes, { limitInputPixels: 60_000_000 }), metadata = await image.metadata()

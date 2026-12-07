@@ -11,16 +11,20 @@ export declare const recognitionSchema: z.ZodObject<{
             wrong: "wrong";
             partial: "partial";
         }>;
-        region: z.ZodObject<{
+        regions: z.ZodArray<z.ZodObject<{
+            pageId: z.ZodString;
             x: z.ZodNumber;
             y: z.ZodNumber;
             width: z.ZodNumber;
             height: z.ZodNumber;
-        }, z.core.$strict>;
+        }, z.core.$strict>>;
     }, z.core.$strict>>;
 }, z.core.$strict>;
-/** Keep the image, model request and candidate submission in a separate background Session; aborts never return candidates. */
-export declare function recognizeMistakes(ctx: Context, workspace: string, sessionId: string, title: string, bytes: Buffer, route: {
+/** Read every ordered photo as one paper; candidates retain all source pages and aborts never return results. */
+export declare function recognizeMistakes(ctx: Context, workspace: string, sessionId: string, title: string, photos: {
+    id: string;
+    bytes: Buffer;
+}[], route: {
     provider: string;
     model: string;
 }, signal: AbortSignal): Promise<{
@@ -28,11 +32,12 @@ export declare function recognizeMistakes(ctx: Context, workspace: string, sessi
     stem: string;
     answer: string;
     judgment: "unknown" | "wrong" | "partial";
-    region: {
+    regions: {
+        pageId: string;
         x: number;
         y: number;
         width: number;
         height: number;
-    };
+    }[];
 }[]>;
 //# sourceMappingURL=parser.d.ts.map

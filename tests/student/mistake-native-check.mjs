@@ -11,9 +11,13 @@ export async function verifyMistakes(ctx, agent, http, photo, calls) {
   const call = (path, body) => http('/mistakes/' + path, body, token)
   const command = async input => { const result = await call('command', input); assert.equal(result.status, 200, JSON.stringify(result.json)); return result.json }
   let batch = (await command({ action: 'create', operationId: 'create-mistakes', revision: 0, id: 'mistakes', title: '数学练习', subject: 'math', date: '2026-12-05' })).saved
-  const upload = await call('upload?batchId=mistakes&pageId=source', photo)
-  assert.equal(upload.status, 200); batch = upload.json.saved
-  const recognize = { action: 'recognize', operationId: 'recognize-mistakes', revision: batch.revision, id: 'mistakes', pageId: 'source' }
+  const pageIds = ['source', 'second', 'third', 'fourth']
+  for (const pageId of pageIds) {
+    const upload = await call(`upload?batchId=mistakes&pageId=${pageId}`, photo)
+    assert.equal(upload.status, 200); batch = upload.json.saved
+  }
+  assert.equal((await call('command', { action: 'recognize-paper', operationId: 'incomplete', revision: batch.revision, id: 'mistakes', pageIds: ['source'] })).status, 409)
+  const recognize = { action: 'recognize-paper', operationId: 'recognize-mistakes', revision: batch.revision, id: 'mistakes', pageIds }
   await command(recognize)
   let question
   const deadline = Date.now() + 10000
@@ -27,6 +31,10 @@ export async function verifyMistakes(ctx, agent, http, photo, calls) {
   }
   assert.ok(question, 'The actual runtime must submit recognition')
   assert.equal(question.value.confirmed, false)
+  assert.deepEqual(question.value.regions.map(region => region.pageId), pageIds)
+  assert.equal(new Set(batch.value.pages.map(page => page.sessionId)).size, 1)
+  assert.ok(batch.value.pages.every(page => page.state === 'ready'))
+  assert.deepEqual(calls.find(call => call.recognizer && call.sessionId === batch.value.pages[0].sessionId).paperPageIds, pageIds)
   assert.match(batch.value.pages[0].sessionId, /^mistake-/u)
   assert.ok(batch.value.pages[0].startedAt > 0)
   assert.ok(calls.some(call => call.recognizer && call.sessionId === batch.value.pages[0].sessionId))

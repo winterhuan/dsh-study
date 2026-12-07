@@ -204,6 +204,12 @@ export declare const mistakeCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject<
     operationId: z.ZodString;
     revision: z.ZodNumber;
     action: z.ZodLiteral<"recognize">;
+}, z.core.$strict>, z.ZodObject<{
+    id: z.ZodString;
+    pageIds: z.ZodArray<z.ZodString>;
+    operationId: z.ZodString;
+    revision: z.ZodNumber;
+    action: z.ZodLiteral<"recognize-paper">;
 }, z.core.$strict>], "action">;
 /** Validated read or mutation; writes carry revision and retry identities. */
 export type MistakeCommand = z.infer<typeof mistakeCommandSchema>;
