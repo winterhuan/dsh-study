@@ -52,6 +52,7 @@ export declare const bookSchema: z.ZodObject<{
     }>;
     expectedPages: z.ZodNullable<z.ZodNumber>;
     revision: z.ZodNumber;
+    enabled: z.ZodOptional<z.ZodBoolean>;
     confirmedAt: z.ZodOptional<z.ZodNumber>;
     organization: z.ZodOptional<z.ZodObject<{
         key: z.ZodString;
@@ -249,6 +250,11 @@ export declare const textbookCommand: z.ZodDiscriminatedUnion<[z.ZodObject<{
 }, z.core.$strict>, z.ZodObject<{
     action: z.ZodLiteral<"book">;
     bookId: z.ZodString;
+}, z.core.$strict>, z.ZodObject<{
+    action: z.ZodLiteral<"set-enabled">;
+    bookId: z.ZodString;
+    revision: z.ZodNumber;
+    enabled: z.ZodBoolean;
 }, z.core.$strict>, z.ZodObject<{
     action: z.ZodLiteral<"configure">;
     bookId: z.ZodString;

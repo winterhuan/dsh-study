@@ -275,6 +275,7 @@ export class TextbookStore {
     }
     const book = await this.book(command.bookId)
     if (command.action === 'book') { const processing = await this.processing(book.id); return { book, pages: await this.pages(book.id), ...(processing ? { processing } : {}) } }
+    if (command.action === 'set-enabled') return { book: await this.updateBook({ ...book, enabled: command.enabled }, command.revision) }
     if (command.action === 'process') {
       const path = `${bookPath(book.id)}/processing.json`
       const prior = await this.record(path, processingSchema.parse)

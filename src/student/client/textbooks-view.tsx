@@ -40,6 +40,7 @@ export function TextbookLibrary({ api, t, scope, pairing, hiddenBookIds = noHidd
   const [showExcluded, setShowExcluded] = useState(false)
   const generation = useRef(0)
   const refreshGeneration = useRef(0)
+  const devicesGeneration = useRef(0)
   const page = selected?.page && !hiddenBookIds.includes(selected.page.bookId) ? selected.page : undefined
   const draftKey = (pageId: string) => `student:textbook:${scope}:${pageId}`
 
@@ -47,6 +48,11 @@ export function TextbookLibrary({ api, t, scope, pairing, hiddenBookIds = noHidd
     setBusy(true); setError('')
     try { await action() } catch (reason) { setError(reason instanceof Error ? reason.message : t('networkError')) }
     finally { setBusy(false) }
+  }
+  async function refreshDevices(revoke?: string) {
+    const current = ++devicesGeneration.current
+    const next = await api.devices(revoke)
+    if (current === devicesGeneration.current) setDevices(next)
   }
   async function refresh(bookId = book?.id) {
     const current = ++refreshGeneration.current
@@ -59,13 +65,23 @@ export function TextbookLibrary({ api, t, scope, pairing, hiddenBookIds = noHidd
   }
   useEffect(() => {
     generation.current += 1
-    void run(async () => { await refresh(); setDevices(await api.devices()) })
+    void run(async () => { await refresh() })
   }, [hiddenBookIds])
   useEffect(() => {
     if (busy || !book) return
     const timer = window.setInterval(() => { void refresh(book.id).catch(reason => setError(String(reason))) }, 5000)
     return () => window.clearInterval(timer)
   }, [busy, book?.id, hiddenBookIds])
+  useEffect(() => {
+    let disposed = false
+    let timer: ReturnType<typeof setTimeout>
+    async function pollDevices() {
+      try { await refreshDevices() } catch (reason) { if (!disposed) setError(reason instanceof Error ? reason.message : t('networkError')) }
+      finally { if (!disposed) timer = setTimeout(() => void pollDevices(), 3000) }
+    }
+    void pollDevices()
+    return () => { disposed = true; clearTimeout(timer); devicesGeneration.current += 1 }
+  }, [])
   useEffect(() => () => { generation.current += 1; refreshGeneration.current += 1 }, [])
 
   async function choose(item: TextbookPage) {
@@ -103,7 +119,7 @@ export function TextbookLibrary({ api, t, scope, pairing, hiddenBookIds = noHidd
   const percent = total ? Math.floor(activePages.filter(item => item.status === 'confirmed' && item.content).length / total * 100) : 0
 
   return <section className={css.root} aria-labelledby="student-textbook-import">
-    <header className={css.heading}><div><h2 id="student-textbook-import">{t('menuManageBooks')}</h2><p>{t('tbManageHint')}</p></div><button type="button" disabled={busy} onClick={() => { void run(async () => { await refresh(); setDevices(await api.devices()) }) }}>{t('tbRefresh')}</button></header>
+    <header className={css.heading}><div><h2 id="student-textbook-import">{t('menuManageBooks')}</h2><p>{t('tbManageHint')}</p></div><button type="button" disabled={busy} onClick={() => { void run(async () => { await refresh(); await refreshDevices() }) }}>{t('tbRefresh')}</button></header>
     {error && <p role="alert">{error}</p>}
     <details className={css.import}><summary>{t('tbCreate')}</summary><p>{t('tbHelp')}</p>
     <form onSubmit={event => {
@@ -178,7 +194,7 @@ export function TextbookLibrary({ api, t, scope, pairing, hiddenBookIds = noHidd
     </section>}
     </div><aside className={css.pairing}>{pairing}
     <details className={css.devices}><summary>{t('tbDevices')} ({devices.length})</summary>
-      {devices.length ? devices.map(device => <p key={device.id}>{device.name}<time dateTime={new Date(device.createdAt).toISOString()}>{new Date(device.createdAt).toLocaleString()}</time><button type="button" disabled={busy} onClick={() => { void run(async () => setDevices(await api.devices(device.id))) }}>{t('tbRevoke')}</button></p>) : <p>{t('tbNoDevices')}</p>}
+      {devices.length ? devices.map(device => <p key={device.id}>{device.name}<time dateTime={new Date(device.createdAt).toISOString()}>{new Date(device.createdAt).toLocaleString()}</time><button type="button" disabled={busy} onClick={() => { void run(() => refreshDevices(device.id)) }}>{t('tbRevoke')}</button></p>) : <p>{t('tbNoDevices')}</p>}
     </details></aside></div>
   </section>
 }

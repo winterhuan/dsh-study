@@ -22,7 +22,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { NS, zh, en } from './locales.ts'
 import { TextbookLibrary, type TextbookActions } from './textbooks-view.tsx'
 import { LearningSidebar, KnowledgeHome } from './learning-content.tsx'
-import { KnowledgeShelf, createShelfStore } from './knowledge/library.tsx'
+import { KnowledgeShelf } from './knowledge/library.tsx'
 import { NS as knowledgeNS, zh as knowledgeZh, en as knowledgeEn } from './knowledge/copy.ts'
 import { registerTeachingAids } from './teaching-aids.tsx'
 import { mountStudentResource } from './resource.ts'
@@ -130,7 +130,9 @@ export async function apply(context: Context): Promise<void> {
     }
     const { openLesson, openKnowledge, draftTutoring } = studentCallbacks(scope)
     scope.slots.inject('main', () => scope.slots.register({ name: 'main', key: knowledgePanel, locale: NS, children: { 'student.knowledge.textbooks': { kind: 'single', scope: 'root' }, 'student.knowledge.mistakes': { kind: 'single', scope: 'root' } } }, KnowledgeHome))
-    scope.slots.inject('student.knowledge.textbooks', () => scope.slots.register({ name: 'student.knowledge.textbooks', locale: knowledgeNS, store: createShelfStore(), inject: () => ({ embedded: true, generation, async pairPhone(id: StudentSessionId) {
+    scope.slots.inject('student.knowledge.textbooks', () => scope.slots.register({ name: 'student.knowledge.textbooks', locale: knowledgeNS, inject: () => ({ embedded: true, generation, async setBookEnabled(id: StudentSessionId, book: import('../types.ts').Textbook) {
+      await studentCallbacks(scope).textbookActions(id).command({ action: 'set-enabled', bookId: book.id, revision: book.revision, enabled: book.enabled === false })
+    }, async pairPhone(id: StudentSessionId) {
       const result = await scope.remote.student.mistakePair(id, new AbortController().signal)
       if (!result.ok) throw new Error(result.error.message)
       return result.value

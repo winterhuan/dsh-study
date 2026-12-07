@@ -12,6 +12,7 @@ export declare function textbookSnapshot(store: TextbookStore, bookId: string): 
         subject: "other" | "chinese" | "math" | "english";
         expectedPages: number | null;
         revision: number;
+        enabled?: boolean | undefined;
         confirmedAt?: number | undefined;
         organization?: {
             key: string;

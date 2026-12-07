@@ -45,6 +45,7 @@ export declare class TextbookStore {
         subject: "other" | "chinese" | "math" | "english";
         expectedPages: number | null;
         revision: number;
+        enabled?: boolean | undefined;
         confirmedAt?: number | undefined;
         organization?: {
             key: string;

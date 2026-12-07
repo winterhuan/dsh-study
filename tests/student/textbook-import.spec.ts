@@ -178,3 +178,16 @@ describe('durable textbook import', () => {
     expect((await store.command({ action: 'queue', bookId: 'math', pageId: page.id, revision: 1, requestId: 'job' }, model)).page?.status).toBe('confirmed')
   })
 })
+
+it('persists shelf visibility for device catalogs without changing original pages and rejects stale toggles', async () => {
+  const { cwd, store, image, upload } = await fixture()
+  const page = await store.upload(upload, image)
+  const result = await store.command(textbookCommand.parse({ action: 'set-enabled', bookId: 'math', revision: 1, enabled: false }), model)
+  expect(result.book).toMatchObject({ enabled: false, revision: 2 })
+  const reopened = new TextbookStore(cwd, nodeStudyFiles(cwd))
+  expect((await reopened.command({ action: 'list' }, model)).books?.[0]?.enabled).toBe(false)
+  expect(await reopened.page('math', page.id)).toEqual(page)
+  expect(await reopened.bytes(page.original)).toEqual(image)
+  await expect(store.command({ action: 'set-enabled', bookId: 'math', revision: 1, enabled: true }, model)).rejects.toMatchObject({ code: 'conflict' })
+  expect((await store.command({ action: 'set-enabled', bookId: 'math', revision: 2, enabled: true }, model)).book?.enabled).toBe(true)
+})

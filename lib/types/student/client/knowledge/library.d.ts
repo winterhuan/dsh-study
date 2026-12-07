@@ -1,8 +1,8 @@
 import { type ReactNode } from 'react';
-import type { PropsLocale, PropsRuntime, PropsRenderSlots, PropsStore } from '@deepseek-ai/dsh-client-ui-slots';
+import type { PropsLocale, PropsRuntime, PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots';
 import type { ResourceSnapshot } from '@deepseek-ai/dsh-client-resources/client';
 import type { KnowledgeBook, KnowledgeGeneration, KnowledgeLessonSelection } from '../../knowledge/schema.ts';
-import type { StudentSessionId, TextbookPairing } from '../../types.ts';
+import type { StudentSessionId, TextbookPairing, Textbook } from '../../types.ts';
 import { type KnowledgeResource } from '../resource.ts';
 import { NS, type Translate } from './copy.ts';
 type UseKnowledge = (address: string) => ResourceSnapshot<KnowledgeResource>;
@@ -32,18 +32,9 @@ export declare function KnowledgeContent(props: ReadProps & {
     books: KnowledgeBook[];
 }): import("react/jsx-runtime").JSX.Element;
 type ShelfOptions = {
-    disabled: readonly string[];
-    toggle: (id: string) => void;
+    toggle: (book: Textbook) => Promise<void>;
     pair: () => Promise<TextbookPairing>;
 };
-/** Persist book visibility in this browser, scoped to each workspace. */
-export declare function createShelfStore(): import("@deepseek-ai/dsh-client-store").EngineStoreHandle<{
-    hidden: Record<string, string[]>;
-}, {
-    toggle(state: {
-        hidden: Record<string, string[]>;
-    }, workspace: string, id: string): void;
-}>;
 /** Keep the catalog's source session stable while generation adds another session to the workspace. */
 export declare function useLibraryWorkspace<T extends {
     id: StudentSessionId;
@@ -60,8 +51,9 @@ type Props = PropsRuntime<'main'> & PropsLocale<typeof NS> & PropsRenderSlots<'s
 };
 export declare function KnowledgeLibrary({ t, useSessions, useResource, renderSlot, startLesson, generation, embedded, maintenance, workspaceSessionId, shelf }: Props): import("react/jsx-runtime").JSX.Element;
 /** Render the book shelf inside the knowledge main panel for the selected workspace. */
-export declare function KnowledgeShelf(props: Props & PropsStore<ReturnType<typeof createShelfStore>> & {
+export declare function KnowledgeShelf(props: Props & {
     pairPhone: (id: StudentSessionId) => Promise<TextbookPairing>;
+    setBookEnabled: (id: StudentSessionId, book: Textbook) => Promise<void>;
 }): import("react/jsx-runtime").JSX.Element;
 export {};
 //# sourceMappingURL=library.d.ts.map

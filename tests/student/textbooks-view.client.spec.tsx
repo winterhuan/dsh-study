@@ -142,3 +142,35 @@ it('hides disabled books and their open pages, selects a remaining book, and res
   expect(screen.getByRole('button', { name: 'Chinese' })).toBeTruthy()
   expect(command.mock.calls.every(([input]) => input.action === 'list' || input.action === 'book')).toBe(true)
 })
+
+it('refreshes paired devices without books or a manual refresh and stops after unmount', async () => {
+  vi.useFakeTimers()
+  const devices = vi.fn<TextbookActions['devices']>().mockResolvedValueOnce([]).mockResolvedValue([{ id: 'phone', name: 'New phone', createdAt: 1000 }])
+  const api: TextbookActions = { command: async () => ({ books: [] }), devices, openSession: vi.fn(), upload: vi.fn(), image: vi.fn() }
+  const view = render(<TextbookLibrary api={api} t={key => en[key]} scope="device-poll" />)
+  await act(async () => {})
+  expect(devices).toHaveBeenCalledTimes(1)
+  await act(async () => { await vi.advanceTimersByTimeAsync(3000) })
+  expect(screen.getByText('New phone')).toBeTruthy()
+  view.unmount()
+  await act(async () => { await vi.advanceTimersByTimeAsync(6000) })
+  expect(devices).toHaveBeenCalledTimes(2)
+})
+
+it('keeps a stale device poll from restoring a revoked phone', async () => {
+  vi.useFakeTimers()
+  const device = { id: 'phone', name: 'Old phone', createdAt: 1000 }
+  let finishPoll!: (value: typeof device[]) => void
+  const devices = vi.fn<TextbookActions['devices']>(async revoke => {
+    if (revoke) return []
+    if (devices.mock.calls.length === 1) return [device]
+    return new Promise(resolve => { finishPoll = resolve })
+  })
+  const api: TextbookActions = { command: async () => ({ books: [] }), devices, openSession: vi.fn(), upload: vi.fn(), image: vi.fn() }
+  render(<TextbookLibrary api={api} t={key => en[key]} scope="device-revoke" />)
+  await act(async () => {})
+  await act(async () => { await vi.advanceTimersByTimeAsync(3000) })
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: en.tbRevoke })) })
+  await act(async () => { finishPoll([device]) })
+  expect(screen.queryByText('Old phone')).toBeNull()
+})

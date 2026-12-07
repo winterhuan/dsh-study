@@ -1,13 +1,12 @@
 /** One selection connects the shelf, whole-lesson reader and source-backed concept map. */
 import { isStudentTaskSession, isStudentTaskWorkspace } from '../../task-session.ts'
 import { QRCodeSVG } from 'qrcode.react'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import type { PropsLocale, PropsRuntime, PropsRenderSlots, PropsStore } from '@deepseek-ai/dsh-client-ui-slots'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import type { PropsLocale, PropsRuntime, PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots'
 import type { ResourceSnapshot } from '@deepseek-ai/dsh-client-resources/client'
-import { defineStore } from '@deepseek-ai/dsh-client-store'
 import { Button, MarkdownText, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { KnowledgeBook, KnowledgeGeneration, KnowledgeConcept, KnowledgeLesson, KnowledgePage, KnowledgeLessonSelection } from '../../knowledge/schema.ts'
-import type { StudentSessionId, TextbookPairing } from '../../types.ts'
+import type { StudentSessionId, TextbookPairing, Textbook } from '../../types.ts'
 import { knowledgeAddress, type KnowledgeResource } from '../resource.ts'
 import { NS, type Translate } from './copy.ts'
 import css from './library.module.css'
@@ -334,19 +333,7 @@ export function KnowledgeContent(props: ReadProps & { books: KnowledgeBook[] }) 
   </div>
 }
 
-type ShelfOptions = { disabled: readonly string[]; toggle: (id: string) => void; pair: () => Promise<TextbookPairing> }
-
-/** Persist book visibility in this browser, scoped to each workspace. */
-export function createShelfStore() {
-  return defineStore({
-    init: () => ({ hidden: {} as Record<string, string[]> }),
-    persist: 'student:textbook-shelf',
-    actions: { toggle(state, workspace: string, id: string) {
-      const hidden = state.hidden[workspace] ?? []
-      state.hidden[workspace] = hidden.includes(id) ? hidden.filter(item => item !== id) : [...hidden, id]
-    } },
-  })
-}
+type ShelfOptions = { toggle: (book: Textbook) => Promise<void>; pair: () => Promise<TextbookPairing> }
 
 function ManageShelf({ books, shelf, t, retry }: { books: KnowledgeBook[]; shelf: ShelfOptions; t: Translate; retry: () => void }) {
   const [pairing, setPairing] = useState<TextbookPairing>()
@@ -370,7 +357,7 @@ function ManageShelf({ books, shelf, t, retry }: { books: KnowledgeBook[]; shelf
       {error && <p role="alert">{error}</p>}
     </section>
     <details><summary>{t('enabledBooks')}</summary><p className={css.note}>{t('enabledHint')}</p>
-      {books.map(({ book, pages }) => <label key={book.id}><input type="checkbox" checked={!shelf.disabled.includes(book.id)} onChange={() => shelf.toggle(book.id)} />
+      {books.map(({ book, pages }) => <label key={book.id}><input type="checkbox" checked={book.enabled !== false} disabled={busy} onChange={() => { setBusy(true); setError(''); void shelf.toggle(book).then(retry).catch(reason => setError(reason instanceof Error ? reason.message : t('failed'))).finally(() => setBusy(false)) }} />
         {book.title}<small>{t('bookPages').replace('{n}', String(pages.length))}</small></label>)}
       <Button size="sm" variant="outline" onClick={retry}>{t('refresh')}</Button>
     </details>
@@ -394,7 +381,8 @@ export function KnowledgeLibrary({ t, useSessions, useResource, renderSlot, star
   const [refresh, setRefresh] = useState(0)
   const catalog = useResource<'student-knowledge'>(session ? knowledgeAddress(session.id, { kind: 'catalog' }, refresh) : '')
   const books = catalog.value?.kind === 'catalog' ? catalog.value.books : undefined
-  const activeBooks = shelf ? books?.filter(item => !shelf.disabled.includes(item.book.id)) : books
+  const hiddenBookIds = useMemo(() => books?.filter(item => item.book.enabled === false).map(item => item.book.id) ?? [], [books])
+  const activeBooks = books?.filter(item => item.book.enabled !== false)
   const retry = () => setRefresh(value => value + 1)
   const Container = embedded ? 'section' : 'main'
   return <Container className={embedded ? css.root + ' ' + css.embedded : css.root} aria-label={t('title')}>
@@ -403,15 +391,12 @@ export function KnowledgeLibrary({ t, useSessions, useResource, renderSlot, star
       {catalog.status === 'failed' && <Failure t={t} retry={retry} message={catalog.failure?.message} />}
       {!books || !activeBooks ? catalog.status !== 'failed' && <Loading t={t} /> : <><div hidden={!!shelf && maintenance}>{activeBooks.length ? <KnowledgeContent key={session.cwd} {...(embedded ? { embedded } : {})} books={activeBooks} renderMistakes={(bookId, pageIds) => renderSlot('student.mistakes', { sessionId: session.id, bookId, pageIds })} generation={generation} useResource={useResource<'student-knowledge'>} {...{ sessionId: session.id, t, refresh, retry }} startLesson={session.projectionValues?.agentPreset === 'student' ? startLesson : undefined} /> : <section aria-label={t('books')}><h2>{t('books')}</h2><p className={css.notice}>{t(books.length ? 'noneEnabled' : 'empty')}</p></section>}</div>
 </>}
-      {maintenance && <div key={session.id}>{renderSlot('student.knowledge.tools', { sessionId: session.id, hiddenBookIds: shelf?.disabled, pairing: shelf && books ? <ManageShelf key={session.cwd} books={books} shelf={shelf} t={t} retry={retry} /> : undefined })}</div>}
+      {maintenance && <div key={session.id}>{renderSlot('student.knowledge.tools', { sessionId: session.id, hiddenBookIds, pairing: shelf && books ? <ManageShelf key={session.cwd} books={books} shelf={shelf} t={t} retry={retry} /> : undefined })}</div>}
     </>}
   </Container>
 }
 
 /** Render the book shelf inside the knowledge main panel for the selected workspace. */
-export function KnowledgeShelf(props: Props & PropsStore<ReturnType<typeof createShelfStore>> & { pairPhone: (id: StudentSessionId) => Promise<TextbookPairing> }) {
-  const id = props.workspaceSessionId
-  const workspace = props.useSessions(state => id && state.byId[id]?.cwd)
-  const disabled = props.useStore(state => workspace ? state.hidden[workspace] : undefined)
-  return <KnowledgeLibrary {...props} shelf={{ disabled: disabled ?? [], toggle: book => { if (workspace) props.actions.toggle(workspace, book) }, pair: () => props.pairPhone(id!) }} />
+export function KnowledgeShelf(props: Props & { pairPhone: (id: StudentSessionId) => Promise<TextbookPairing>; setBookEnabled: (id: StudentSessionId, book: Textbook) => Promise<void> }) {
+  return <KnowledgeLibrary {...props} shelf={{ toggle: book => props.setBookEnabled(props.workspaceSessionId!, book), pair: () => props.pairPhone(props.workspaceSessionId!) }} />
 }

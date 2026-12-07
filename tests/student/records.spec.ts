@@ -331,3 +331,13 @@ it('clears old history and old backups once while retaining the same textbook by
     try { reopened.cutover(); expect(reopened.interactive(f.id)).toBeDefined(); reopened.verifyIntegrity() } finally { reopened.close() }
   } finally { db.close() }
 })
+
+it('round-trips shelf visibility through SQL metadata while retaining page records', async () => {
+  const { textbooks, store } = await createFixture()
+  const model = { provider: 'test', model: 'test' }
+  await textbooks.command({ action: 'create', id: 'shelf', title: 'Shelf book', subject: 'math', expectedPages: 1 }, model)
+  await textbooks.command({ action: 'set-enabled', bookId: 'shelf', revision: 1, enabled: false }, model)
+  expect(JSON.parse(store.read('.study/textbooks/shelf/book.json')!.body).enabled).toBe(false)
+  expect((await textbooks.command({ action: 'list' }, model)).books).toEqual([expect.objectContaining({ enabled: false })])
+  store.verifyIntegrity()
+})

@@ -8,7 +8,7 @@ export const modelSchema = z.object({ provider: label, model: label }).strict()
 export const assetSchema = z.object({ path: z.string().max(300), left: z.number().int().min(0), top: z.number().int().min(0), width: z.number().int().positive(), height: z.number().int().positive() }).strict()
 export const contentSchema = z.object({ path: z.string().max(300), assets: z.array(assetSchema).max(40), issues: z.array(z.string().max(1000)).max(100), source: z.enum(['agent', 'manual']) }).strict()
 export const organizationSchema = z.object({ key: z.string(), state: z.enum(['running', 'ready', 'needs-correction', 'failed']), attempts: z.number().int().nonnegative(), sessionId: textbookId, message: z.string().max(2000), retryAt: z.number().optional() }).strict()
-export const bookSchema = z.object({ format: z.literal(1), id: textbookId, title: label, subject: z.enum(['chinese', 'math', 'english', 'other']), expectedPages: z.number().int().min(1).max(2000).nullable(), revision, confirmedAt: z.number().optional(), organization: organizationSchema.optional() }).strict()
+export const bookSchema = z.object({ format: z.literal(1), id: textbookId, title: label, subject: z.enum(['chinese', 'math', 'english', 'other']), expectedPages: z.number().int().min(1).max(2000).nullable(), revision, enabled: z.boolean().optional(), confirmedAt: z.number().optional(), organization: organizationSchema.optional() }).strict()
 export const pageSchema = z.object({
   format: z.literal(1), id: textbookId, bookId: textbookId, position: z.number().int().min(1).max(2000), printedPage: z.string().max(40),
   sha256: z.string().regex(/^[a-f0-9]{64}$/u), mediaType: z.enum(['image/jpeg', 'image/png', 'image/webp']), width: z.number().int().positive(), height: z.number().int().positive(), original: z.string().max(300),
@@ -58,6 +58,7 @@ export const textbookCommand = z.discriminatedUnion('action', [
   z.object({ action: z.literal('list') }).strict(),
   z.object({ action: z.literal('create'), id: textbookId, title: label, subject: bookSchema.shape.subject, expectedPages: bookSchema.shape.expectedPages }).strict(),
   z.object({ action: z.literal('book'), bookId: textbookId }).strict(),
+  z.object({ action: z.literal('set-enabled'), bookId: textbookId, revision, enabled: z.boolean() }).strict(),
   z.object({ action: z.literal('configure'), bookId: textbookId, revision, title: label, expectedPages: bookSchema.shape.expectedPages }).strict(),
   z.object({ action: z.literal('page'), bookId: textbookId, pageId: textbookId }).strict(),
   z.object({ action: z.literal('queue'), bookId: textbookId, pageId: textbookId, revision, requestId: textbookId.optional() }).strict(),
