@@ -54,12 +54,11 @@ export declare function useLibraryWorkspace<T extends {
     selectWorkspace: (cwd: string) => void;
 };
 type Props = PropsRuntime<'main'> & PropsLocale<typeof NS> & PropsRenderSlots<'student.knowledge.tools' | 'student.mistakes'> & Pick<ReadProps, 'startLesson' | 'embedded' | 'generation'> & {
-    subject?: ('math' | 'chinese' | 'english') | 'all';
     shelf?: ShelfOptions;
     maintenance?: boolean;
     workspaceSessionId?: StudentSessionId;
 };
-export declare function KnowledgeLibrary({ t, useSessions, useResource, renderSlot, startLesson, generation, embedded, subject, maintenance, workspaceSessionId, shelf }: Props): import("react/jsx-runtime").JSX.Element;
+export declare function KnowledgeLibrary({ t, useSessions, useResource, renderSlot, startLesson, generation, embedded, maintenance, workspaceSessionId, shelf }: Props): import("react/jsx-runtime").JSX.Element;
 /** Render the book shelf inside the knowledge main panel for the selected workspace. */
 export declare function KnowledgeShelf(props: Props & PropsStore<ReturnType<typeof createShelfStore>> & {
     pairPhone: (id: StudentSessionId) => Promise<TextbookPairing>;

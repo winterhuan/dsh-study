@@ -6,7 +6,7 @@ The bookshelf opens each textbook's units, whole-lesson reading and concept map.
 
 ## Primary library navigation
 
-The DSH primary **Knowledge library** menu keeps **Textbook shelf**, **Mistake shelf** and **Manage textbooks** as peer tabs. The selected B layout makes the textbook shelf the browsing-first surface: it offers one search field for textbooks, units, lessons and concepts, an all/Chinese/Math/English subject filter, and a two-column card shelf at desktop widths. Opening a textbook continues into the existing catalog, whole-lesson reader and knowledge map. The mistake shelf keeps subject notebooks and their review flow; Manage textbooks keeps import, proofreading, phone pairing and workspace settings.
+The DSH primary **Knowledge library** menu keeps **Textbook shelf**, **Mistake shelf** and **Manage textbooks** as peer tabs. The B layout puts search, subject filters and refresh in one toolbar, with two columns of textbook cards on desktop and one in narrow windows. Search follows the subject filter and covers textbooks, units, lessons and concepts. Cards show index status and proofreading progress: confirmed pages with text divided by the larger of expected pages and imported active pages. This does not measure index review progress or learner mastery. Opening a textbook continues into the existing catalog, whole-lesson reader and knowledge map. The mistake shelf keeps subject notebooks and their review flow; Manage textbooks keeps import, proofreading, phone pairing and workspace settings.
 
 ## Index contract
 
@@ -19,7 +19,7 @@ Each imported textbook stores a `format: 1` index at `.study/textbooks/<bookId>/
 
 The Host validates structure, the candidate digest and current source content. Missing, unreviewed, stale and invalid indices have distinct states; these states disable lesson groupings and concept relationships while preserving access to original pages. Original-image reads also verify the actual byte digest. Digests detect content drift; they are not cryptographic signatures for writable local files. Workspace files remain the trust boundary.
 
-Images and text are fetched separately at exact revisions; the book catalog contains no image data. Illustrations load progressively. Failures preserve displayed text and illustrations and offer retry. Cancellation discards late responses; switching workspaces creates a new selection state. The existing textbook store and native filesystem constrain paths, and child Sessions cannot use the main Session's read entry.
+Directory enumeration reads record paths without expanding processing and review documents; opening a specific record still validates its content. Images and text are fetched separately at exact revisions; the book catalog contains no image data. Illustrations load progressively. Failures preserve displayed text and illustrations and offer retry. Cancellation discards late responses; switching workspaces creates a new selection state. The existing textbook store and native filesystem constrain paths, and child Sessions cannot use the main Session's read entry.
 
 ## Jev integration
 

@@ -111,6 +111,24 @@ it('searches across books and keeps input arrow keys and empty results ordinary'
   expect((search as HTMLInputElement).value).toBe('')
 })
 
+it('shows real proofreading progress and index status, and filters both books and search results', () => {
+  const { props, rerender, useResource } = fixture()
+  const draft: KnowledgeBook = { ...books[1]!, indexState: 'missing', index: null, book: { ...books[1]!.book, expectedPages: 4 }, pages: books[1]!.pages.map((page, i) => ({ ...page, status: i ? 'review' : 'confirmed' })) }
+  rerender(<KnowledgeContent {...props} books={[books[0]!, draft]} embedded />)
+  expect(screen.getByText(en.indexPublished)).toBeTruthy()
+  expect(screen.getByText(en.pendingPages.replace('{n}', '2'))).toBeTruthy()
+  expect(screen.getByRole('progressbar', { name: en.proofreading + ' · Math' }).getAttribute('aria-valuenow')).toBe('25')
+  expect(screen.getByRole('progressbar', { name: en.proofreading + ' · Chinese' }).getAttribute('aria-valuenow')).toBe('100')
+  fireEvent.click(screen.getByRole('button', { name: en.subjectFilter + ': ' + en.math }))
+  expect(screen.queryByRole('button', { name: 'Chinese', exact: true })).toBeNull()
+  expect(screen.getByRole('button', { name: 'Math', exact: true })).toBeTruthy()
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Chinese' } })
+  expect(screen.getByText(en.searchEmpty)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: en.subjectFilter + ': ' + en.all }))
+  expect(within(screen.getByRole('region', { name: en.searchResults })).getByRole('button', { name: /Chinese first lesson/ })).toBeTruthy()
+  expect(useResource).not.toHaveBeenCalled()
+})
+
 it('renders textbook tools directly in management and keeps them out of the shelf', () => {
   const sessionId = SessionId('library-test')
   const props = {

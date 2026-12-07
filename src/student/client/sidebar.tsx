@@ -70,7 +70,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
     'student.mistakes': { kind: 'single'; scope: 'root'; owner: { sessionId: StudentSessionId; bookId?: string; pageIds?: string[] } }
     'student.desk': { kind: 'single'; scope: 'root'; owner: { sessionId: StudentSessionId; visible: boolean; running: boolean; pending: boolean } }
     'student.knowledge.tools': { kind: 'single'; scope: 'root'; owner: { sessionId: StudentSessionId } }
-    'student.knowledge.textbooks': { kind: 'single'; scope: 'root'; props: { subject: ('math' | 'chinese' | 'english') | 'all'; maintenance: boolean; workspaceSessionId?: StudentSessionId } }
+    'student.knowledge.textbooks': { kind: 'single'; scope: 'root'; props: { maintenance: boolean; workspaceSessionId?: StudentSessionId } }
   }
 }
 

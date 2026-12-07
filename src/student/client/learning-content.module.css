@@ -12,8 +12,8 @@
 .catalog { margin-top: 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .catalog article { display: grid; align-content: start; gap: 10px; }
 .profile { color: var(--dsw-alias-label-secondary); }
-.libraryMenu { margin: 12px 0 20px; max-width: 100%; }
-.subjectFilters { display: flex; flex-wrap: wrap; gap: 8px; margin: -8px 0 20px; }
+.libraryNavigation { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin: 17px 0 18px; }
+.libraryMenu { max-width: 100%; }
 
 .page > header { margin-bottom: 12px; }
 

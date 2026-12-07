@@ -48,6 +48,18 @@ export declare const zh: {
     selected: string;
     basis: string;
     shelfHelp: string;
+    all: string;
+    subjectFilter: string;
+    shelfCaption: string;
+    shelfFootnote: string;
+    indexPublished: string;
+    indexMissing: string;
+    indexStale: string;
+    indexUnreviewed: string;
+    indexInvalid: string;
+    pendingPages: string;
+    proofreading: string;
+    confirmedPages: string;
     guidedReading: string;
     libraryView: string;
     currentLocation: string;

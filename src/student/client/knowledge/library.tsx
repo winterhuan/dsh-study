@@ -217,18 +217,30 @@ function ConceptMap(props: BookProps) {
 }
 
 function Shelf(props: BookProps) {
-  return <section aria-label={props.t('books')}><h2>{props.t('books')}</h2>
+  const { t } = props
+  const states = { current: 'indexPublished', missing: 'indexMissing', stale: 'indexStale', unreviewed: 'indexUnreviewed', invalid: 'indexInvalid' } as const
+  return <section aria-label={t('books')}><div className={css.shelfHeading}><h2>{t('books')}</h2><span className={css.note}>{t('shelfCaption')}</span></div>
     <div className={css.shelf}>{props.books.map(item => {
       const { book } = item
       const chapters = reviewed(item)?.lessons.filter(chapter => !chapter.supplemental)
-      return <button key={book.id} className={css.bookCard} aria-label={book.title}
-        onClick={() => props.select(initialSelection(item, 'reading'))}>
-        <span className={css.miniBook} data-subject={book.subject} aria-hidden="true"><strong>{props.t(book.subject)}</strong><small>{book.title}</small></span>
-        <div>{book.subject !== 'other' && <p className={css.eyebrow}>{props.t(book.subject)}</p>}
-          <h3>{book.title}</h3><p className={css.note}>{chapters ? new Set(chapters.map(item => item.unit)).size + ' ' + props.t('unitCount') + ' · ' + chapters.length + ' ' + props.t('lessons') : props.t('sourceArchive')}</p><span>{props.t('openBook')} →</span>
+      const confirmed = item.pages.filter(page => page.status === 'confirmed' && page.hasContent).length
+      const total = Math.max(book.expectedPages ?? 0, item.pages.length)
+      const percent = total ? Math.floor(confirmed / total * 100) : 0
+      const pending = item.pages.filter(page => page.status === 'review').length
+      return <article key={book.id} className={css.bookCard} aria-label={book.title}>
+        <span className={css.miniBook} data-subject={book.subject} aria-hidden="true"><strong>{t(book.subject)}</strong></span>
+        <div>
+          <div className={css.bookHeading}><h3>{book.title}</h3><span className={css.bookStatus} data-ready={item.indexState === 'current' && !pending}>{pending ? t('pendingPages').replace('{n}', String(pending)) : t(states[item.indexState])}</span></div>
+          <p className={css.note}>{chapters ? new Set(chapters.map(item => item.unit)).size + ' ' + t('unitCount') + ' · ' + chapters.length + ' ' + t('lessons') : t('sourceArchive') + ' · ' + t(states[item.indexState])}</p>
+          <div><div className={css.progress} role="progressbar" aria-label={t('proofreading') + ' · ' + book.title} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><span style={{ width: percent + '%' }} /></div>
+            <div className={css.progressLabel}><span>{t('proofreading')}</span><span>{percent}%</span></div>
+            <p className={css.note}>{t('confirmedPages').replace('{confirmed}', String(confirmed)).replace('{total}', String(total))}</p>
+          </div><button className={css.openBook} aria-label={book.title} onClick={() => props.select(initialSelection(item, 'reading'))}>{t('openBook')} →</button>
         </div>
-      </button>
+      </article>
     })}</div>
+    {!props.books.length && <p className={css.notice}>{t('searchEmpty')}</p>}
+    <p className={css.shelfFootnote}>{t('shelfFootnote')}</p>
   </section>
 }
 
@@ -272,6 +284,8 @@ export function KnowledgeContent(props: ReadProps & { books: KnowledgeBook[] }) 
     }
   }
   const [query, setQuery] = useState('')
+  const [subject, setSubject] = useState<'all' | 'chinese' | 'math' | 'english'>('all')
+  const filtered = books.filter(item => subject === 'all' || item.book.subject === subject)
   const book = books.find(item => item.book.id === stored.bookId) ?? books[0]!
   const selection = book.book.id === stored.bookId ? stored : initialSelection(book)
   const lesson = reviewed(book)?.lessons.find(item => item.id === selection.lessonId) ?? reviewed(book)?.lessons.find(item => !item.supplemental)
@@ -279,7 +293,7 @@ export function KnowledgeContent(props: ReadProps & { books: KnowledgeBook[] }) 
   const context: BookProps = { ...props, book, lesson, concept, selection, select }
   const text = query.trim().toLocaleLowerCase()
   const matches = (value: string) => value.toLocaleLowerCase().includes(text)
-  const results = text ? books.flatMap(item => {
+  const results = text ? filtered.flatMap(item => {
     const base = { ...context, book: item }
     return [
       ...(matches(item.book.title) ? [{ id: `book:${item.book.id}`, label: item.book.title, open: () => select(initialSelection(item, 'reading')) }] : []),
@@ -291,6 +305,9 @@ export function KnowledgeContent(props: ReadProps & { books: KnowledgeBook[] }) 
   return <div ref={top} tabIndex={-1}>
     {!props.embedded && <header className={css.heading}><h1>{t('title')}</h1></header>}
     <div className={css.toolbar}><label className={css.search}><input type="search" aria-label={t('search')} placeholder={t('search')} value={query} onChange={event => setQuery(event.target.value)} /></label>
+      <div className={css.subjectFilters} role="group" aria-label={t('subjectFilter')}>
+        {(['all', 'chinese', 'math', 'english'] as const).map(value => <Button key={value} size="sm" variant={subject === value ? 'primary' : 'outline'} aria-label={t('subjectFilter') + ': ' + t(value)} aria-pressed={subject === value} onClick={() => setSubject(value)}>{t(value)}</Button>)}
+      </div>
       {props.embedded && <Button variant="outline" size="sm" onClick={props.retry}>{t('refresh')}</Button>}
     </div>
     {text ? <section className={css.searchResults} aria-label={t('searchResults')}><Button variant="outline" size="sm" onClick={() => setQuery('')}>{t('clear')}</Button>{results.length ? results.map(result => <button key={result.id} className={css.relation} onClick={() => { result.open(); setQuery('') }}>{result.label} →</button>) : <p>{t('searchEmpty')}</p>}</section> : <>
@@ -301,7 +318,7 @@ export function KnowledgeContent(props: ReadProps & { books: KnowledgeBook[] }) 
           : <span aria-current="page">{inLesson ? book.book.title : t('catalog')}</span>}
       </nav>}
       {selection.view !== 'library' && book.indexState !== 'current' && <p className={css.notice} role="status">{t(book.indexState)}</p>}
-      {selection.view === 'library' && <Shelf {...context} />}
+      {selection.view === 'library' && <Shelf {...context} books={filtered} />}
       {selection.view === 'catalog' && <BookCatalog key={book.book.id} {...context} />}
       {inLesson && <>
         {lesson && <div className={css.lessonViews}><SegmentedControl id="knowledge-lesson" label={t('libraryView')} value={selection.view}
@@ -369,13 +386,13 @@ export function useLibraryWorkspace<T extends { id: StudentSessionId; cwd?: stri
   return { session, workspaces, selectWorkspace: (cwd: string) => setId(sessions.find(item => item.cwd === cwd)?.id) }
 }
 
-type Props = PropsRuntime<'main'> & PropsLocale<typeof NS> & PropsRenderSlots<'student.knowledge.tools' | 'student.mistakes'> & Pick<ReadProps, 'startLesson' | 'embedded' | 'generation'> & { subject?: ('math' | 'chinese' | 'english') | 'all'; shelf?: ShelfOptions; maintenance?: boolean; workspaceSessionId?: StudentSessionId }
-export function KnowledgeLibrary({ t, useSessions, useResource, renderSlot, startLesson, generation, embedded, subject, maintenance, workspaceSessionId, shelf }: Props) {
+type Props = PropsRuntime<'main'> & PropsLocale<typeof NS> & PropsRenderSlots<'student.knowledge.tools' | 'student.mistakes'> & Pick<ReadProps, 'startLesson' | 'embedded' | 'generation'> & { shelf?: ShelfOptions; maintenance?: boolean; workspaceSessionId?: StudentSessionId }
+export function KnowledgeLibrary({ t, useSessions, useResource, renderSlot, startLesson, generation, embedded, maintenance, workspaceSessionId, shelf }: Props) {
   const sessions = useSessions(state => state.ids.map(id => state.byId[id]!).filter(item => item.cwd && !item.parentId && item.origin !== 'subagent' && (!item.projectionValues?.agentPreset || item.projectionValues.agentPreset === 'student')), (a, b) => a.length === b.length && a.every((item, index) => item === b[index]))
   const { session, workspaces, selectWorkspace } = useLibraryWorkspace(sessions, workspaceSessionId)
   const [refresh, setRefresh] = useState(0)
   const catalog = useResource<'student-knowledge'>(session ? knowledgeAddress(session.id, { kind: 'catalog' }, refresh) : '')
-  const books = catalog.value?.kind === 'catalog' ? catalog.value.books.filter(item => !subject || subject === 'all' || item.book.subject === subject) : undefined
+  const books = catalog.value?.kind === 'catalog' ? catalog.value.books : undefined
   const activeBooks = shelf ? books?.filter(item => !shelf.disabled.includes(item.book.id)) : books
   const retry = () => setRefresh(value => value + 1)
   const Container = embedded ? 'section' : 'main'

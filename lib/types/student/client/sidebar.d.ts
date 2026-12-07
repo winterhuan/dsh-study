@@ -41,7 +41,6 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
             kind: 'single';
             scope: 'root';
             props: {
-                subject: ('math' | 'chinese' | 'english') | 'all';
                 maintenance: boolean;
                 workspaceSessionId?: StudentSessionId;
             };
