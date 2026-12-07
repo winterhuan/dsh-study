@@ -31,7 +31,7 @@ export const zh = {
   unreviewed: '知识索引尚未通过模型审核，暂不展示课文分组与知识关联',
   invalid: '知识索引无法读取，请重新生成并审核', sourceArchive: '课本原页',
   makeQr: '生成配对二维码', renewQr: '重新生成二维码', qrExpiry: '二维码在 10 分钟内有效。', manualPair: '手动配对',
-  enabledBooks: '在书架启用的课本', enabledHint: '勾选要在书架上显示的课本，停用后仍保留已录入的课页。', noneEnabled: '当前没有启用的课本，请到「课本管理」选择。', bookPages: '{n} 页', phonePair: '配对 Phone', phoneHint: '配对后可同步当前工作区的课本与错题。手机和电脑连上同一局域网后，在 Phone 的「连接」中点「连接 Student 电脑」，扫码并确认。旧版 Phone 可使用手动配对。', pairInfo: '配对信息（10 分钟内有效）',
+  enabledBooks: '在书架启用的课本', enabledHint: '勾选要在课本书架和“我的课本”中显示的课本。选择保存在当前浏览器，停用后仍保留已录入的课页。', noneEnabled: '当前没有启用的课本，请到「课本管理」选择。', bookPages: '{n} 页', phonePair: '配对 Phone', phoneHint: '配对后可同步当前工作区的课本与错题。手机和电脑连上同一局域网后，在 Phone 的「连接」中点「连接 Student 电脑」，扫码并确认。旧版 Phone 可使用手动配对。', pairInfo: '配对信息（10 分钟内有效）',
   copy: '复制', copied: '已复制',
 }
 export const en: Record<keyof typeof zh, string> = {
@@ -65,7 +65,7 @@ export const en: Record<keyof typeof zh, string> = {
   unreviewed: 'The index has not passed model review. Lesson groups and concept links are unavailable.',
   invalid: 'The index could not be read. Regenerate and review it.', sourceArchive: 'Original textbook pages',
   makeQr: 'Generate pairing QR code', renewQr: 'Generate a new QR code', qrExpiry: 'The code is valid for 10 minutes.', manualPair: 'Pair manually',
-  enabledBooks: 'Textbooks on the shelf', enabledHint: 'Select books to show on the shelf. Their imported pages are kept when turned off.', noneEnabled: 'Select books in Manage textbooks to show them here.', bookPages: '{n} pages', phonePair: 'Pair Phone', phoneHint: 'Pair to sync textbooks and mistakes in this workspace. On the same local network, open Connections and choose Connect to Student computer on Phone, scan the code and confirm. Older versions can pair manually.', pairInfo: 'Pairing details (valid for 10 minutes)',
+  enabledBooks: 'Textbooks on the shelf', enabledHint: 'Select books to show on the shelf and in My textbooks. Choices are saved in this browser; imported pages are kept when turned off.', noneEnabled: 'Select books in Manage textbooks to show them here.', bookPages: '{n} pages', phonePair: 'Pair Phone', phoneHint: 'Pair to sync textbooks and mistakes in this workspace. On the same local network, open Connections and choose Connect to Student computer on Phone, scan the code and confirm. Older versions can pair manually.', pairInfo: 'Pairing details (valid for 10 minutes)',
   copy: 'Copy', copied: 'Copied',
 }
 export type Translate = (key: keyof typeof zh) => string

@@ -336,10 +336,11 @@ export function KnowledgeContent(props: ReadProps & { books: KnowledgeBook[] }) 
 
 type ShelfOptions = { disabled: readonly string[]; toggle: (id: string) => void; pair: () => Promise<TextbookPairing> }
 
-/** Browser-lifetime book choices scoped to each workspace. */
+/** Persist book visibility in this browser, scoped to each workspace. */
 export function createShelfStore() {
   return defineStore({
     init: () => ({ hidden: {} as Record<string, string[]> }),
+    persist: 'student:textbook-shelf',
     actions: { toggle(state, workspace: string, id: string) {
       const hidden = state.hidden[workspace] ?? []
       state.hidden[workspace] = hidden.includes(id) ? hidden.filter(item => item !== id) : [...hidden, id]
@@ -402,7 +403,7 @@ export function KnowledgeLibrary({ t, useSessions, useResource, renderSlot, star
       {catalog.status === 'failed' && <Failure t={t} retry={retry} message={catalog.failure?.message} />}
       {!books || !activeBooks ? catalog.status !== 'failed' && <Loading t={t} /> : <><div hidden={!!shelf && maintenance}>{activeBooks.length ? <KnowledgeContent key={session.cwd} {...(embedded ? { embedded } : {})} books={activeBooks} renderMistakes={(bookId, pageIds) => renderSlot('student.mistakes', { sessionId: session.id, bookId, pageIds })} generation={generation} useResource={useResource<'student-knowledge'>} {...{ sessionId: session.id, t, refresh, retry }} startLesson={session.projectionValues?.agentPreset === 'student' ? startLesson : undefined} /> : <section aria-label={t('books')}><h2>{t('books')}</h2><p className={css.notice}>{t(books.length ? 'noneEnabled' : 'empty')}</p></section>}</div>
 </>}
-      {maintenance && <div key={session.id}>{renderSlot('student.knowledge.tools', { sessionId: session.id, pairing: shelf && books ? <ManageShelf key={session.cwd} books={books} shelf={shelf} t={t} retry={retry} /> : undefined })}</div>}
+      {maintenance && <div key={session.id}>{renderSlot('student.knowledge.tools', { sessionId: session.id, hiddenBookIds: shelf?.disabled, pairing: shelf && books ? <ManageShelf key={session.cwd} books={books} shelf={shelf} t={t} retry={retry} /> : undefined })}</div>}
     </>}
   </Container>
 }

@@ -14,13 +14,16 @@ export interface TextbookActions {
   image(bookId: string, pageId: string, kind: 'original' | 'asset', index: number, candidate: boolean, revision: number): Promise<{ data: string; mediaType: string }>
 }
 
+const noHiddenBooks: readonly string[] = []
+
 const statusKeys = { received: 'tbReceived', queued: 'tbQueued', parsing: 'tbParsing', review: 'tbReview', confirmed: 'tbConfirmed', failed: 'tbFailed' } as const
 const processingKeys = { queued: 'tbQueued', reviewing: 'tbReviewing', generating: 'tbGenerating', checking: 'tbChecking', ready: 'tbReady', 'needs-correction': 'tbNeedsCorrection', budget: 'tbBudget', uncertain: 'tbUncertain', failed: 'tbProcessFailed', stale: 'tbStale' } as const
 
 /** Import pages, proofread text and manage paired devices. */
-export function TextbookLibrary({ api, t, scope, pairing }: { api: TextbookActions; t: Translate; scope: string; pairing?: ReactNode }) {
+export function TextbookLibrary({ api, t, scope, pairing, hiddenBookIds = noHiddenBooks }: { api: TextbookActions; t: Translate; scope: string; pairing?: ReactNode; hiddenBookIds?: readonly string[] | undefined }) {
   const [books, setBooks] = useState<Textbook[]>([])
-  const [book, setBook] = useState<Textbook>()
+  const [loadedBook, setBook] = useState<Textbook>()
+  const book = loadedBook && !hiddenBookIds.includes(loadedBook.id) ? loadedBook : undefined
   const [pages, setPages] = useState<TextbookPage[]>([])
   const [processing, setProcessing] = useState<TextbookProcessing>()
   const [selected, setSelected] = useState<TextbookReply>()
@@ -37,7 +40,7 @@ export function TextbookLibrary({ api, t, scope, pairing }: { api: TextbookActio
   const [showExcluded, setShowExcluded] = useState(false)
   const generation = useRef(0)
   const refreshGeneration = useRef(0)
-  const page = selected?.page
+  const page = selected?.page && !hiddenBookIds.includes(selected.page.bookId) ? selected.page : undefined
   const draftKey = (pageId: string) => `student:textbook:${scope}:${pageId}`
 
   async function run(action: () => Promise<void>) {
@@ -50,17 +53,19 @@ export function TextbookLibrary({ api, t, scope, pairing }: { api: TextbookActio
     const catalog = await api.command({ action: 'list' })
     if (current !== refreshGeneration.current) return
     setBooks(catalog.books ?? [])
-    bookId ??= catalog.books?.[0]?.id
+    if (!bookId || hiddenBookIds.includes(bookId)) bookId = catalog.books?.find(item => !hiddenBookIds.includes(item.id))?.id
     if (bookId) { const reply = await api.command({ action: 'book', bookId }); if (current !== refreshGeneration.current) return; setBook(reply.book); setPages(reply.pages ?? []); setProcessing(reply.processing) }
+    else { setBook(undefined); setPages([]); setProcessing(undefined) }
   }
   useEffect(() => {
+    generation.current += 1
     void run(async () => { await refresh(); setDevices(await api.devices()) })
-  }, [])
+  }, [hiddenBookIds])
   useEffect(() => {
     if (busy || !book) return
     const timer = window.setInterval(() => { void refresh(book.id).catch(reason => setError(String(reason))) }, 5000)
     return () => window.clearInterval(timer)
-  }, [busy, book?.id])
+  }, [busy, book?.id, hiddenBookIds])
   useEffect(() => () => { generation.current += 1; refreshGeneration.current += 1 }, [])
 
   async function choose(item: TextbookPage) {
@@ -111,7 +116,7 @@ export function TextbookLibrary({ api, t, scope, pairing }: { api: TextbookActio
     </form>
     </details>
     <div className={css.layout}>
-    <nav className={css.books} aria-label={t('tbMyBooks')}><h3>{t('tbMyBooks')}</h3>{books.map(item => <button key={item.id} type="button" disabled={busy} aria-label={item.title} aria-pressed={book?.id === item.id} onClick={() => { generation.current++; setSelected(undefined); setShowExcluded(false); void run(() => refresh(item.id)) }}><span className={css.cover} data-subject={item.subject}>{t(item.subject)}</span><span>{item.title}<small>{item.expectedPages ?? '—'} {t('tbPage')}</small></span></button>)}</nav>
+    <nav className={css.books} aria-label={t('tbMyBooks')}><h3>{t('tbMyBooks')}</h3>{books.filter(item => !hiddenBookIds.includes(item.id)).map(item => <button key={item.id} type="button" disabled={busy} aria-label={item.title} aria-pressed={book?.id === item.id} onClick={() => { generation.current++; setSelected(undefined); setShowExcluded(false); void run(() => refresh(item.id)) }}><span className={css.cover} data-subject={item.subject}>{t(item.subject)}</span><span>{item.title}<small>{item.expectedPages ?? '—'} {t('tbPage')}</small></span></button>)}</nav>
     <div className={css.detail}>
     {book && <section>
       <h3>{book.title}</h3>

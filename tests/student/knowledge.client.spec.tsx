@@ -5,7 +5,7 @@ import { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { KnowledgeBook } from '../../src/student/knowledge/schema.ts'
 import type { KnowledgeResource } from '../../src/student/client/resource.ts'
 import type { ResourceSnapshot } from '@deepseek-ai/dsh-client-resources/client'
-import { KnowledgeContent, KnowledgeLibrary, readingText } from '../../src/student/client/knowledge/library.tsx'
+import { KnowledgeContent, KnowledgeLibrary, createShelfStore, readingText } from '../../src/student/client/knowledge/library.tsx'
 import { en } from '../../src/student/client/knowledge/copy.ts'
 import { KnowledgeHome } from '../../src/student/client/learning-content.tsx'
 import { en as deskEn } from '../../src/student/client/locales.ts'
@@ -138,12 +138,12 @@ it('renders textbook tools directly in management and keeps them out of the shel
     renderSlot: vi.fn((name: string) => name === 'student.knowledge.tools' ? <button>Create textbook</button> : <div>Mistakes</div>),
     embedded: true,
     workspaceSessionId: sessionId,
-    shelf: { disabled: [], toggle: vi.fn(), pair: vi.fn() },
+    shelf: { disabled: ['book1'], toggle: vi.fn(), pair: vi.fn() },
   }
   const { rerender } = render(<KnowledgeLibrary {...props} />)
   expect(props.renderSlot.mock.calls.some(call => call[0] === 'student.knowledge.tools')).toBe(false)
   rerender(<KnowledgeLibrary {...props} maintenance />)
-  expect(props.renderSlot).toHaveBeenCalledWith('student.knowledge.tools', expect.objectContaining({ sessionId, pairing: expect.anything() }))
+  expect(props.renderSlot).toHaveBeenCalledWith('student.knowledge.tools', expect.objectContaining({ sessionId, hiddenBookIds: ['book1'], pairing: expect.anything() }))
   expect(screen.getByRole('button', { name: 'Create textbook' }).closest('details')).toBeNull()
 })
 
@@ -267,4 +267,14 @@ it('places mistake notebooks in a peer tab and preserves drafts across tabs, sco
   expect(screen.getByRole('tab', { name:deskEn.menuShelf }).getAttribute('aria-selected')).toBe('true')
   fireEvent.click(screen.getByRole('tab', { name:deskEn.menuMistakeShelf }))
   expect(screen.getByRole<HTMLInputElement>('textbox', { name:'Question draft' }).value).toBe('')
+})
+
+it('retains disabled textbook choices when the browser store is recreated', () => {
+  localStorage.clear()
+  const first = createShelfStore().create()
+  first.actions.toggle('/books', 'book1')
+  const restored = createShelfStore().create()
+  expect(restored.getSnapshot().hidden['/books']).toEqual(['book1'])
+  expect(restored.getSnapshot().hidden['/other']).toBeUndefined()
+  localStorage.clear()
 })

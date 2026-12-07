@@ -123,3 +123,22 @@ it('selects the first book, reports real progress and refreshes paired devices',
   expect(await screen.findByText('Test phone')).toBeTruthy()
   expect(devices).toHaveBeenCalledTimes(2)
 })
+
+it('hides disabled books and their open pages, selects a remaining book, and restores them on enable', async () => {
+  const books: Textbook[] = ['Math', 'Chinese'].map((title, i) => ({ format: 1, id: `book-${i}`, title, subject: i ? 'chinese' : 'math', expectedPages: 1, revision: 1 }))
+  const command = vi.fn<TextbookActions['command']>(async input => input.action === 'list' ? { books } : input.action === 'book' ? { book: books.find(book => book.id === input.bookId), pages: [] } : {})
+  const api: TextbookActions = { openSession: vi.fn(), command, devices: async () => [], upload: vi.fn(), image: vi.fn() }
+  const props = { api, t: (key: keyof typeof en) => en[key], scope: 'visibility' }
+  const view = render(<TextbookLibrary {...props} />)
+  await screen.findByRole('heading', { name: 'Math' })
+  view.rerender(<TextbookLibrary {...props} hiddenBookIds={['book-0']} />)
+  expect(screen.queryByRole('button', { name: 'Math' })).toBeNull()
+  expect(screen.queryByRole('heading', { name: 'Math' })).toBeNull()
+  await screen.findByRole('heading', { name: 'Chinese' })
+  view.rerender(<TextbookLibrary {...props} hiddenBookIds={['book-0', 'book-1']} />)
+  await waitFor(() => expect(screen.queryByRole('progressbar')).toBeNull())
+  view.rerender(<TextbookLibrary {...props} hiddenBookIds={[]} />)
+  await screen.findByRole('heading', { name: 'Math' })
+  expect(screen.getByRole('button', { name: 'Chinese' })).toBeTruthy()
+  expect(command.mock.calls.every(([input]) => input.action === 'list' || input.action === 'book')).toBe(true)
+})

@@ -36,7 +36,7 @@ type ShelfOptions = {
     toggle: (id: string) => void;
     pair: () => Promise<TextbookPairing>;
 };
-/** Browser-lifetime book choices scoped to each workspace. */
+/** Persist book visibility in this browser, scoped to each workspace. */
 export declare function createShelfStore(): import("@deepseek-ai/dsh-client-store").EngineStoreHandle<{
     hidden: Record<string, string[]>;
 }, {

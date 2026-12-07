@@ -21,10 +21,11 @@ export interface TextbookActions {
     }>;
 }
 /** Import pages, proofread text and manage paired devices. */
-export declare function TextbookLibrary({ api, t, scope, pairing }: {
+export declare function TextbookLibrary({ api, t, scope, pairing, hiddenBookIds }: {
     api: TextbookActions;
     t: Translate;
     scope: string;
     pairing?: ReactNode;
+    hiddenBookIds?: readonly string[] | undefined;
 }): import("react/jsx-runtime").JSX.Element;
 //# sourceMappingURL=textbooks-view.d.ts.map

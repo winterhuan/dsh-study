@@ -37,6 +37,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
             owner: {
                 sessionId: StudentSessionId;
                 pairing?: ReactNode;
+                hiddenBookIds?: readonly string[] | undefined;
             };
         };
         'student.knowledge.textbooks': {
