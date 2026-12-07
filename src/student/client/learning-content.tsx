@@ -90,13 +90,15 @@ type ClassroomAnswers = z.infer<typeof answersSchema>['answers']
 
 /** Browse textbooks, subject notebooks and textbook management in the knowledge library. */
 export function KnowledgeHome({ t, useSessions, useResource, renderSlot }: { t: Translate } & PropsRuntime<'main'> & PropsRenderSlots<'student.knowledge.textbooks' | 'student.knowledge.mistakes'>) {
-  const sessions = useSessions(state => state.ids.map(id => state.byId[id]!).filter(item => item.cwd && !item.parentId && item.origin !== 'subagent' && item.projectionValues?.agentPreset === 'student'), (a, b) => a.length === b.length && a.every((item, i) => item === b[i]))
+  const sessions = useSessions(state => state.ids.map(id => state.byId[id]!).filter(item => item.cwd && !item.parentId && item.origin !== 'subagent' && (!item.projectionValues?.agentPreset || item.projectionValues.agentPreset === 'student')), (a, b) => a.length === b.length && a.every((item, i) => item === b[i]))
+  const phase = useSessions(state => state.phase)
   const { session, workspaces, selectWorkspace } = useLibraryWorkspace(sessions)
   return <main className={css.root} data-learner-library aria-label={t('menuLibrary')}><div className={css.page}>
     <header><h1>{t('menuLibrary')}</h1>{workspaces.length > 1 && <select aria-label={t('menuWorkspace')} value={session?.cwd} onChange={event => selectWorkspace(event.target.value)}>{workspaces.map(item => <option key={item.cwd} value={item.cwd}>{item.cwd}</option>)}</select>}</header>
     {session
       ? <LibrarySections key={session.id} sessionId={session.id} t={t} useResource={useResource<'student'>} renderSlot={renderSlot} />
-      : <p>{t('menuNoSession')}</p>}
+      : phase === 'pending' ? <div className={css.loading} aria-busy="true" aria-label={t('menuLoading')}><span /></div>
+        : <p>{t('menuNoSession')}</p>}
   </div></main>
 }
 
