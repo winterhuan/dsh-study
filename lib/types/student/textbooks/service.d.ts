@@ -45,6 +45,7 @@ export interface TextbookPairing {
     pin: string;
     code: string;
     expiresAt: number;
+    workspaceId?: string;
 }
 /** Public device information; token hashes and Session identities stay on the Host. */
 export interface TextbookDevice {

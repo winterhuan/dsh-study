@@ -74,20 +74,33 @@ export function MistakePanel({ sessionId, bookId, pageIds, useResource, t, mista
   const save = (confirmed: boolean) => edit && run(async () => { await api.command({ action: 'save', question: { ...edit.q, confirmed }, revision: edit.revision, operationId: crypto.randomUUID() }); setEdit(undefined); setSaved(confirmed) })
   const filtered = questions.filter(r => r.value.confirmed && (filter === 'all' || (filter === 'unlinked' ? !r.value.links.length : r.value.judgment === 'partial')) && (!bookId || r.value.links.some(l => l.bookId === bookId && (!pageIds?.length || pageIds.includes(l.pageId)))) && (!subject || batches.find(b => b.value.id === r.value.batchId)?.value.subject === subject) && (JSON.stringify(r.value) + batches.find(b => b.value.id === r.value.batchId)?.value.title).toLocaleLowerCase().includes(query.toLocaleLowerCase()))
   const pending = batches.filter(b => !b.value.closed && (!subject || b.value.subject === subject) && b.value.title.toLocaleLowerCase().includes(query.toLocaleLowerCase()))
-  const onShelf = !bookId && !subject
+  const browsing = !id && !edit && !saved
+  const confirmed = questions.filter(q => q.value.confirmed)
+  const awaiting = questions.filter(q => !q.value.confirmed)
+  const openBatches = batches.filter(b => !b.value.closed)
+  function selectSubject(value?: Capture['subject']) { setSubject(value); setQuery(''); setFilter('all'); setMode('notebook'); setSaved(false) }
   return <section className={css.root} aria-label={t(bookId ? 'related' : 'shelf')}>
-    <div className={css.toolbar}><h2>{t(bookId ? 'related' : subject ? `${subject}Notebook` : 'shelf')}</h2><Button variant="outline" size="sm" disabled={busy} onClick={retry}>{t('refresh')}</Button>
+    {!bookId && browsing && <div className={css.metrics}>
+      {([['confirmedCount', confirmed.length], ['awaitingCount', awaiting.length], ['linkedCount', confirmed.filter(q => q.value.links.length).length], ['pendingIntake', openBatches.length]] as const).map(([label, count]) => <div key={label} className={css.metric}><span>{t(label)}</span><strong>{count}</strong></div>)}
+    </div>}
+    <div className={!bookId && browsing ? css.workspace : undefined}>
+    {!bookId && browsing && <nav className={css.subjects} aria-label={t('subjectNotebook')}><h3>{t('subjectNotebook')}</h3>
+      <button aria-current={!subject} onClick={() => selectSubject()}><span>{t('allQuestions')}<small>{t('all')}</small></span><span>{confirmed.length}</span></button>
+      {notebooks.filter(s => s !== 'other' || batches.some(b => b.value.subject === s)).map(s => {
+        const items = questions.filter(q => batches.some(b => b.value.id === q.value.batchId && b.value.subject === s))
+        const count = items.filter(q => q.value.confirmed).length
+        return <button key={s} aria-current={subject === s} aria-label={t(`${s}Notebook`) + ' ' + count + ' ' + t('collected')} onClick={() => selectSubject(s)}><span>{t(s)}<small>{items.filter(q => !q.value.confirmed).length} {t('awaiting')}</small></span><span>{count}</span></button>
+      })}
+    </nav>}
+    <div className={!bookId && browsing ? css.panel : undefined}>
+    <div className={css.toolbar}><h2>{t(bookId ? 'related' : subject ? `${subject}Notebook` : 'allQuestions')}</h2><Button variant="outline" size="sm" disabled={busy} onClick={retry}>{t('refresh')}</Button>
       {subject && !id && !edit && <Button variant="outline" size="sm" onClick={() => { setSubject(undefined); setQuery(''); setFilter('all'); setMode('notebook'); setSaved(false) }}>{t('backShelf')}</Button>}
       {(id || edit) && <Button variant="outline" onClick={() => { if (edit) setLeaving(true); else { setId(undefined); setSaved(false) } }}>{t('back')}</Button>}
     </div>
     {(error || resource.failure) && <p role="alert">{error || resource.failure?.message}</p>}
     {confirm && <div className={css.row} role="alert"><p>{t(confirm.action === 'finish' ? 'finishPrompt' : 'deletePrompt')}</p><div className={css.toolbar}><Button disabled={busy} onClick={() => void command(confirm)}>{t(confirm.action === 'finish' ? 'finish' : 'remove')}</Button><Button variant="outline" onClick={() => setConfirm(undefined)}>{t('cancel')}</Button></div></div>}
     {leaving && <div role="alert"><p>{t('discardPrompt')}</p><Button variant="outline" onClick={() => { setEdit(undefined); setLeaving(false) }}>{t('discard')}</Button><Button onClick={() => setLeaving(false)}>{t('continueEdit')}</Button></div>}
-    {onShelf ? <><p className={css.notice}>{t('shelfHint')}</p><div className={css.shelf}>{notebooks.filter(s => s !== 'other' || batches.some(b => b.value.subject === s)).map(s => {
-      const subjectQuestions = questions.filter(q => batches.some(b => b.value.id === q.value.batchId && b.value.subject === s))
-      const count = subjectQuestions.filter(q => q.value.confirmed).length, awaiting = subjectQuestions.filter(q => !q.value.confirmed).length
-      return <button className={css.notebook} data-subject={s} aria-label={`${t(`${s}Notebook`)} ${count} ${t('collected')}`} key={s} onClick={() => { setSubject(s); setQuery(''); setFilter('all'); setMode('notebook'); setId(undefined) }}><small>{t('subjectNotebook')}</small><strong>{t(s)}</strong><span>{t('title')}</span><div className={css.coverCount}><span>{count ? `${count} ${t('collected')}` : t('emptyCover')}</span>{awaiting > 0 && <span>{awaiting} {t('awaiting')}</span>}</div></button>
-    })}</div></> : saved ? <div className={css.success} role="status"><h3>{t('collectedInto')} {t(`${batch?.value.subject ?? subject ?? 'other'}Notebook`)}</h3><p>{t('savedHint')}</p><p>{t('shelf')} / {t(`${batch?.value.subject ?? subject ?? 'other'}Notebook`)}</p><Button onClick={() => { setSaved(false); setId(undefined); setMode('notebook') }}>{t('returnNotebook')}</Button><Button variant="outline" onClick={() => setSaved(false)}>{t('viewQuestion')}</Button></div> : edit ? <>
+    {saved ? <div className={css.success} role="status"><h3>{t('collectedInto')} {t(`${batch?.value.subject ?? subject ?? 'other'}Notebook`)}</h3><p>{t('savedHint')}</p><p>{t('shelf')} / {t(`${batch?.value.subject ?? subject ?? 'other'}Notebook`)}</p><Button onClick={() => { setSaved(false); setId(undefined); setMode('notebook') }}>{t('returnNotebook')}</Button><Button variant="outline" onClick={() => setSaved(false)}>{t('viewQuestion')}</Button></div> : edit ? <>
       <p>{t('correct')}</p>{changed && <div role="alert"><p>{t('changed')}</p>{selected && <details open><summary>{t('useCurrent')}</summary>{(['stem', 'answer', 'reference', 'note'] as const).map(field => <section key={field}><h3>{t(field)}</h3><Text text={selected.value[field]} t={t} /></section>)}{selected.value.links.map((link, index) => <p key={index}>{link.label}</p>)}</details>}<Button variant="outline" onClick={() => setEdit(undefined)}>{t('useCurrent')}</Button>{selected && <Button variant="outline" onClick={() => setEdit({ ...edit, revision: selected.revision })}>{t('useDraft')}</Button>}</div>}
       <div className={css.compare}><div className={css.fields}>{edit.q.regions.map(region => <Original key={region.pageId} session={sessionId} batchId={edit.q.batchId} pageId={region.pageId} region={region} onRegion={next => update({ regions: edit.q.regions.map(r => r.pageId === next.pageId ? next : r) })} useResource={useResource<'student-mistakes'>} t={t} />)}</div>
         <div className={css.fields}>{(['number', 'stem', 'answer', 'reference', 'note'] as const).map(field => <label key={field}>{t(field)}<textarea rows={field === 'stem' ? 5 : 2} maxLength={field === 'number' ? 40 : 8000} value={edit.q[field]} onChange={e => update({ [field]: e.target.value })} /></label>)}
@@ -113,7 +126,19 @@ export function MistakePanel({ sessionId, bookId, pageIds, useResource, t, mista
     </> : <>
       <div className={css.toolbar}><Button variant={mode === 'notebook' ? 'primary' : 'outline'} onClick={() => setMode('notebook')}>{t('title')}</Button>{!bookId && <Button variant={mode === 'pending' ? 'primary' : 'outline'} onClick={() => setMode('pending')}>{t('pending')}</Button>}<input aria-label={t('search')} placeholder={t('search')} value={query} onChange={e => setQuery(e.target.value)} /></div>
       {mode === 'notebook' && <div className={css.toolbar}>{(['all', 'unlinked', 'partial'] as const).map(value => <Button key={value} size="sm" variant={filter === value ? 'primary' : 'outline'} onClick={() => setFilter(value)}>{t(value === 'all' ? 'allQuestions' : value)}</Button>)}</div>}
-      <div className={css.list}>{mode === 'notebook' ? filtered.length ? <div className={css.tableScroll}><table className={css.questionTable}><thead><tr><th>{t('questionSource')}</th><th>{t('link')}</th><th>{t('judgment')}</th><th /></tr></thead><tbody>{filtered.map(row => <tr key={row.key}><td><Text text={row.value.stem.slice(0, 500)} t={t} /><small>{batches.find(b => b.value.id === row.value.batchId)?.value.title} · {row.value.number}</small></td><td>{row.value.links.length ? row.value.links.map((l, i) => <p key={i}>{l.label}{!links.some(current => sameLink(current, l)) && <span> · {t('stale')}</span>}</p>) : t('unlinked')}</td><td>{t(row.value.judgment)}</td><td><Button variant="outline" onClick={() => start(row.value, row.revision)}>{t('edit')} · {row.value.number}</Button><Button variant="outline" onClick={() => setId(row.value.id)}>{t('viewQuestion')}</Button></td></tr>)}</tbody></table></div> : <p>{t('empty')}</p> : pending.length ? pending.map(row => <Button key={row.key} variant="outline" onClick={() => setId(row.value.id)}>{row.value.title}</Button>) : <p>{t('noPending')}</p>}</div>
+      <div className={css.list}>{mode === 'notebook' ? filtered.length ? filtered.map(row => <article className={css.questionRow} key={row.key}>
+        <div><Text text={row.value.stem.slice(0, 500)} t={t} /><small>{batches.find(b => b.value.id === row.value.batchId)?.value.title} · {row.value.number}</small>
+          <div className={css.metadata}><span>{t(row.value.judgment)}</span>{row.value.links.length ? row.value.links.map((l, i) => <span key={i}>{l.label}{!links.some(current => sameLink(current, l)) && ' · ' + t('stale')}</span>) : <span>{t('unlinked')}</span>}</div>
+        </div><div className={css.rowActions}><Button size="sm" variant="outline" onClick={() => setId(row.value.id)}>{t('viewQuestion')}</Button><Button size="sm" variant="outline" onClick={() => start(row.value, row.revision)}>{t('edit')} · {row.value.number}</Button></div>
+      </article>) : <p>{t('empty')}</p> : pending.length ? pending.map(row => <Button key={row.key} variant="outline" onClick={() => setId(row.value.id)}>{row.value.title}</Button>) : <p>{t('noPending')}</p>}</div>
     </>}
+    </div>
+    {!bookId && browsing && <aside className={css.intake} aria-label={t('pendingIntake')}><h3>{t('pendingIntake')}</h3>
+      {pending.length ? pending.map(row => <article key={row.key}><strong>{row.value.title}</strong><p>{row.value.pages.length} {t('photo')} · {questions.filter(q => q.value.batchId === row.value.id && !q.value.confirmed).length} {t('awaiting')}</p>
+        {row.value.pages.some(p => p.state === 'failed') && <p>{t('recognitionFailed')} · {row.value.pages.filter(p => p.state === 'failed').length}</p>}
+        <Button variant="outline" size="sm" aria-label={t('reviewIntake') + ' · ' + row.value.title} onClick={() => setId(row.value.id)}>{t('reviewIntake')}</Button>
+      </article>) : <p>{t('noPending')}</p>}
+    </aside>}
+    </div>
   </section>
 }

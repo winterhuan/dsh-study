@@ -143,7 +143,7 @@ it('renders textbook tools directly in management and keeps them out of the shel
   const { rerender } = render(<KnowledgeLibrary {...props} />)
   expect(props.renderSlot.mock.calls.some(call => call[0] === 'student.knowledge.tools')).toBe(false)
   rerender(<KnowledgeLibrary {...props} maintenance />)
-  expect(props.renderSlot).toHaveBeenCalledWith('student.knowledge.tools', { sessionId })
+  expect(props.renderSlot).toHaveBeenCalledWith('student.knowledge.tools', expect.objectContaining({ sessionId, pairing: expect.anything() }))
   expect(screen.getByRole('button', { name: 'Create textbook' }).closest('details')).toBeNull()
 })
 

@@ -74,6 +74,15 @@ export declare const zh: {
     tbStarted: string;
     tbLegacySession: string;
     tbSessionHelp: string;
+    tbManageHint: string;
+    other: string;
+    tbMyBooks: string;
+    tbProofreading: string;
+    tbProcessingDetails: string;
+    tbConfigure: string;
+    tbPages: string;
+    tbDevices: string;
+    tbNoDevices: string;
     tbTitle: string;
     tbHelp: string;
     tbRefresh: string;

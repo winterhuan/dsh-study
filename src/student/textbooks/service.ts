@@ -36,7 +36,7 @@ type Device = z.infer<typeof deviceSchema>
 export interface TextbookConfig { host: string; port: number; certFile: string; keyFile: string; parseTimeoutMs: number; pollIntervalMs: number; reviewBudgetUsd?: number; autoProcess?: boolean; jevBaseUrl?: Volatile<string>; jevApiKey?: Volatile<string> }
 export const textbookConfig = s.object({ host: s.string().default(''), port: s.number().step(1).min(1).max(65535).default(3082), certFile: s.string().default(''), keyFile: s.string().default(''), parseTimeoutMs: s.number().step(1).min(1000).max(3600000).default(600000), pollIntervalMs: s.number().step(1).min(1000).max(60000).default(15000), reviewBudgetUsd: s.number().min(0).max(100).default(1), autoProcess: s.boolean().default(true), jevBaseUrl: s.string().pattern(/^https?:\/\/[^/?#@\s]+(?:\/[^?#\s]*)?$/u).default('https://api.typesafe.ai').description('Jev Base URL（服务根地址，自动追加 /v1/systemone）').volatile(), jevApiKey: s.string().role('secret').default('').description('Jev API Key（留空使用服务端 TYPESAFE_API_KEY）').volatile() })
 /** One-time pairing information copied from the authenticated Mac UI. */
-export interface TextbookPairing { version: 1; url: string; pin: string; code: string; expiresAt: number }
+export interface TextbookPairing { version: 1; url: string; pin: string; code: string; expiresAt: number; workspaceId?: string }
 /** Public device information; token hashes and Session identities stay on the Host. */
 export interface TextbookDevice { id: string; name: string; createdAt: number }
 declare module '@deepseek-ai/cordis' { interface Context { /** Workspace-scoped textbook transport and parsing. */ studentTextbooks: StudentTextbooks } }
@@ -165,7 +165,7 @@ export class StudentTextbooks extends Service {
     const expiresAt = now + 10 * 60000
     this.pairings.set(digest(code), { ...this.owner(agent), expiresAt, mistakes })
     const host = isIP(this.config.host) === 6 ? `[${this.config.host}]` : this.config.host
-    return { version: 1, url: `https://${host}:${this.config.port}${base}`, pin: createHash('sha256').update(this.certificate.raw).digest('hex'), code, expiresAt }
+    return { version: 1, url: `https://${host}:${this.config.port}${base}`, pin: createHash('sha256').update(this.certificate.raw).digest('hex'), code, expiresAt, workspaceId: digest(this.owner(agent).workspace) }
   }
 
   /** List or revoke devices belonging to the authorized workspace. */
@@ -374,7 +374,7 @@ export class StudentTextbooks extends Service {
         if (pairing.device && (pairing.device.id !== device.id || pairing.device.tokenHash !== device.tokenHash)) throw new TextbookError('unauthorized', '配对信息已被使用。')
         pairing.device = device
         await this.ctx.credentials.modifyRecord(credentialKey(scope, `device-${device.id}`), async existing => {
-          if (existing) { const current = existing.kind === 'grant' ? deviceSchema.parse(existing.payload) : undefined; if (current?.tokenHash !== device.tokenHash || current.workspace !== device.workspace) throw new TextbookError('conflict', '设备标识已存在。') }
+          if (existing) { const current = existing.kind === 'grant' ? deviceSchema.parse(existing.payload) : undefined; if (current?.tokenHash !== device.tokenHash || current.workspace !== device.workspace) throw new TextbookError('conflict', '设备标识已存在。'); device.createdAt = current.createdAt }
           return { kind: 'grant', payload: device }
         })
         json(200, { paired: true, workspaceId: digest(device.workspace), mistakes: device.mistakes }); return

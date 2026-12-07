@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { Context } from '@deepseek-ai/cordis';
 import type { StudentSessionId } from '../types.ts';
 export declare const name = "student";
@@ -35,6 +36,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
             scope: 'root';
             owner: {
                 sessionId: StudentSessionId;
+                pairing?: ReactNode;
             };
         };
         'student.knowledge.textbooks': {

@@ -362,17 +362,17 @@ function ManageShelf({ books, shelf, t, retry }: { books: KnowledgeBook[]; shelf
     finally { setBusy(false) }
   }
   return <div className={css.management}>
-    <section><h2>{t('enabledBooks')}</h2><p className={css.note}>{t('enabledHint')}</p>
-      {books.map(({ book, pages }) => <label key={book.id}><input type="checkbox" checked={!shelf.disabled.includes(book.id)} onChange={() => shelf.toggle(book.id)} />
-        {book.title}<small>{t('bookPages').replace('{n}', String(pages.length))}</small></label>)}
-      <Button size="sm" variant="outline" onClick={retry}>{t('refresh')}</Button>
-    </section>
     <section><h2>{t('phonePair')}</h2><p className={css.note}>{t('phoneHint')}</p>
       <Button size="sm" variant="outline" disabled={busy} onClick={() => void pair()}>{t(pairing ? 'renewQr' : 'makeQr')}</Button>
       {pairing && <><QRCodeSVG value={JSON.stringify(pairing)} title={t('phonePair')} size={240} marginSize={4} />
         <p className={css.note}>{t('qrExpiry')}</p><details><summary>{t('manualPair')}</summary><label>{t('pairInfo')}<textarea rows={4} readOnly value={JSON.stringify(pairing)} onFocus={event => event.target.select()} /></label></details></>}
       {error && <p role="alert">{error}</p>}
     </section>
+    <details><summary>{t('enabledBooks')}</summary><p className={css.note}>{t('enabledHint')}</p>
+      {books.map(({ book, pages }) => <label key={book.id}><input type="checkbox" checked={!shelf.disabled.includes(book.id)} onChange={() => shelf.toggle(book.id)} />
+        {book.title}<small>{t('bookPages').replace('{n}', String(pages.length))}</small></label>)}
+      <Button size="sm" variant="outline" onClick={retry}>{t('refresh')}</Button>
+    </details>
   </div>
 }
 
@@ -401,8 +401,8 @@ export function KnowledgeLibrary({ t, useSessions, useResource, renderSlot, star
     {!session ? <p>{t('noWorkspace')}</p> : <>
       {catalog.status === 'failed' && <Failure t={t} retry={retry} message={catalog.failure?.message} />}
       {!books || !activeBooks ? catalog.status !== 'failed' && <Loading t={t} /> : <><div hidden={!!shelf && maintenance}>{activeBooks.length ? <KnowledgeContent key={session.cwd} {...(embedded ? { embedded } : {})} books={activeBooks} renderMistakes={(bookId, pageIds) => renderSlot('student.mistakes', { sessionId: session.id, bookId, pageIds })} generation={generation} useResource={useResource<'student-knowledge'>} {...{ sessionId: session.id, t, refresh, retry }} startLesson={session.projectionValues?.agentPreset === 'student' ? startLesson : undefined} /> : <section aria-label={t('books')}><h2>{t('books')}</h2><p className={css.notice}>{t(books.length ? 'noneEnabled' : 'empty')}</p></section>}</div>
-        {shelf && maintenance && <ManageShelf key={session.cwd} books={books} shelf={shelf} t={t} retry={retry} />}</>}
-      {maintenance && <div className={css.tools} key={session.id}>{renderSlot('student.knowledge.tools', { sessionId: session.id })}</div>}
+</>}
+      {maintenance && <div key={session.id}>{renderSlot('student.knowledge.tools', { sessionId: session.id, pairing: shelf && books ? <ManageShelf key={session.cwd} books={books} shelf={shelf} t={t} retry={retry} /> : undefined })}</div>}
     </>}
   </Container>
 }

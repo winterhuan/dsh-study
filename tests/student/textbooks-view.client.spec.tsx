@@ -103,3 +103,23 @@ it('shows queue counts and opens the exact parsing and knowledge sessions withou
   expect(screen.getByRole('alert').textContent).toBe('Model unavailable')
   expect(command.mock.calls.every(([input]) => ['list', 'book'].includes(input.action))).toBe(true)
 })
+
+
+it('selects the first book, reports real progress and refreshes paired devices', async () => {
+  const book: Textbook = { format: 1, id: 'book', title: 'Math', subject: 'math', expectedPages: 4, revision: 1 }
+  const pages: TextbookPage[] = ['confirmed', 'review', 'received'].map((status, i) => ({
+    format: 1, id: String(i), bookId: book.id, position: i + 1, printedPage: '', original: '', sha256: 'a'.repeat(64), width: 100, height: 100, mediaType: 'image/png', revision: 1, status: status as TextbookPage['status'], updatedAt: 0,
+    ...(status === 'confirmed' ? { content: { path: 'current.md', assets: [], issues: [], source: 'manual' as const } } : {}),
+  }))
+  const devices = vi.fn<TextbookActions['devices']>().mockResolvedValueOnce([]).mockResolvedValue([{ id: 'phone', name: 'Test phone', createdAt: 1000 }])
+  const command = vi.fn<TextbookActions['command']>(async input => input.action === 'list' ? { books: [book] } : { book, pages })
+  render(<TextbookLibrary api={{ command, devices, openSession: vi.fn(), upload: vi.fn(), image: vi.fn() }} t={key => en[key]} scope="progress" pairing={<button>Pair phone</button>} />)
+  const progress = await screen.findByRole('progressbar', { name: en.tbProofreading })
+  expect(progress.getAttribute('aria-valuenow')).toBe('25')
+  expect(screen.getByRole('button', { name: book.title }).getAttribute('aria-pressed')).toBe('true')
+  expect(screen.getByRole('button', { name: 'Pair phone' })).toBeTruthy()
+  await waitFor(() => expect((screen.getByRole('button', { name: en.tbRefresh }) as HTMLButtonElement).disabled).toBe(false))
+  fireEvent.click(screen.getByRole('button', { name: en.tbRefresh }))
+  expect(await screen.findByText('Test phone')).toBeTruthy()
+  expect(devices).toHaveBeenCalledTimes(2)
+})

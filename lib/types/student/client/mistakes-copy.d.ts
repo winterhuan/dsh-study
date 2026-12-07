@@ -1,5 +1,10 @@
 export declare const NS: "studentMistakes";
 export declare const zh: {
+    readonly confirmedCount: "已收录错题";
+    readonly awaitingCount: "待核对";
+    readonly linkedCount: "已关联课本";
+    readonly pendingIntake: "待处理录入";
+    readonly reviewIntake: "去核对";
     readonly openSession: "查看解析记录";
     readonly legacySession: "旧任务未关联会话";
     readonly received: "已收图，尚未识别";

@@ -295,3 +295,5 @@
 
 .student-task-readonly { padding: 12px 18px; color: var(--dsw-alias-label-secondary); font-size: 13px; line-height: 20px; }
 .student-task-readonly p { margin: 0; }
+
+.student-desk.student-knowledge-tools { padding: 0; background: transparent; height: auto; overflow: visible; }
