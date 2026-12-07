@@ -93,3 +93,21 @@ it('requests all four photos together from a single paper action', async () => {
   await waitFor(() => expect(api.command).toHaveBeenCalledTimes(1))
   expect(api.command.mock.calls[0]?.[0]).toMatchObject({ action: 'recognize-paper', id: 'paper', pageIds: ['one', 'two', 'three', 'four'], revision: 4 })
 })
+
+it('edits one source region without changing another region on the same page', async () => {
+  const regions = [{ pageId: 'p', x: 0, y: 0, width: .5, height: .2 }, { pageId: 'p', x: 0, y: .7, width: .5, height: .2 }]
+  const q = mistakeSchema.parse({ id: 'q', batchId: 'b', number: '4', stem: 'Cross-page reading', answer: '', reference: '', note: '', judgment: 'partial', grading: 'teacher', confirmed: false, links: [], regions })
+  const batch = captureSchema.parse({ id: 'b', title: 'Paper', subject: 'chinese', date: '', closed: false, pages: [] })
+  const rows: MistakeRow[] = [{ key: 'batch/b', revision: 1, operationId: 'create', value: batch }, { key: 'question/q', revision: 2, operationId: 'parse', value: q }]
+  const command = vi.fn(async () => ({}))
+  const props = { sessionId: SessionId('regions'), t: (key: keyof typeof en) => en[key], mistakeActions: () => ({ command }), useResource: () => ({ status: 'live', value: { rows, links: [], image: { mediaType: 'image/png', data: '' } } }) }
+  render(<MistakePanel {...props as never} />)
+  fireEvent.click(screen.getByRole('button', { name: en.pending }))
+  fireEvent.click(screen.getByRole('button', { name: batch.title }))
+  fireEvent.click(screen.getByRole('button', { name: /4 · Cross-page reading/ }))
+  fireEvent.click(screen.getByRole('button', { name: en.edit }))
+  fireEvent.click(screen.getAllByRole('button', { name: en.wholePhoto })[0]!)
+  fireEvent.click(screen.getByRole('button', { name: en.draft }))
+  await waitFor(() => expect(command).toHaveBeenCalledTimes(1))
+  expect(command.mock.calls[0]?.[0]).toMatchObject({ action: 'save', question: { regions: [{ pageId: 'p', x: 0, y: 0, width: 1, height: 1 }, regions[1]] } })
+})
