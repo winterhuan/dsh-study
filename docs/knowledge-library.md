@@ -4,6 +4,10 @@ English | [中文](knowledge-library.zh.md)
 
 The bookshelf opens each textbook's units, whole-lesson reading and concept map. The `student-knowledge` primary entry reuses the native main slot, Session authorization and resource lifecycle. The **Manage textbooks** tab contains textbook import, proofreading, phone pairing and learner settings. Interactive course progress appears in the learning sidebar.
 
+## Primary library navigation
+
+The DSH primary **Knowledge library** menu keeps **Textbook shelf**, **Mistake shelf** and **Manage textbooks** as peer tabs. The selected B layout makes the textbook shelf the browsing-first surface: it offers one search field for textbooks, units, lessons and concepts, an all/Chinese/Math/English subject filter, and a two-column card shelf at desktop widths. Opening a textbook continues into the existing catalog, whole-lesson reader and knowledge map. The mistake shelf keeps subject notebooks and their review flow; Manage textbooks keeps import, proofreading, phone pairing and workspace settings.
+
 ## Index contract
 
 Each imported textbook stores a `format: 1` index at `.study/textbooks/<bookId>/knowledge.json`. `src/knowledge/schema.ts` owns the complete types and constraints:

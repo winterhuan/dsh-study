@@ -123,6 +123,18 @@ it('shows course guidance when only retained problem activities exist', () => {
   expect(screen.queryByRole('article')).toBeNull()
 })
 
+it('filters the primary textbook slot by subject while keeping management unfiltered', () => {
+  const session = SessionId('subject-filter')
+  const renderSlot = vi.fn((slot: string) => slot === 'student.knowledge.textbooks' ? <div>Textbook shelf</div> : null)
+  const textbookOwner = () => renderSlot.mock.calls.filter(([slot]) => slot === 'student.knowledge.textbooks').at(-1)?.[1]
+  render(<KnowledgeHome t={t} useSessions={() => [{ id: session, cwd: '/books' }]} useResource={() => ({ status: 'live' })} renderSlot={renderSlot as never} />)
+  expect(textbookOwner()).toMatchObject({ subject: 'all', maintenance: false, workspaceSessionId: session })
+  fireEvent.click(screen.getByRole('button', { name: `${en.menuSubjectFilter}: ${en.math}` }))
+  expect(textbookOwner()).toMatchObject({ subject: 'math', maintenance: false, workspaceSessionId: session })
+  fireEvent.click(screen.getByRole('tab', { name: en.menuManageBooks }))
+  expect(textbookOwner()).toMatchObject({ subject: 'all', maintenance: true, workspaceSessionId: session })
+})
+
 
 it('drafts course and question context for the current session without opening or generating a classroom', async () => {
   const f = show()

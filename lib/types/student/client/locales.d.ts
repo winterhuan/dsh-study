@@ -42,6 +42,7 @@ export declare const zh: {
     menuShelf: string;
     menuMistakeShelf: string;
     menuManageBooks: string;
+    menuSubjectFilter: string;
     menuWorkspace: string;
     menuNoSession: string;
     menuUnavailable: string;

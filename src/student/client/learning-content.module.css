@@ -13,6 +13,7 @@
 .catalog article { display: grid; align-content: start; gap: 10px; }
 .profile { color: var(--dsw-alias-label-secondary); }
 .libraryMenu { margin: 12px 0 20px; max-width: 100%; }
+.subjectFilters { display: flex; flex-wrap: wrap; gap: 8px; margin: -8px 0 20px; }
 
 .page > header { margin-bottom: 12px; }
 
