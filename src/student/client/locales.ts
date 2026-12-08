@@ -1,7 +1,9 @@
 /** Copy owned by the student workbench. */
+import { learningZh, learningEn } from './learning-copy.ts'
 import type {} from '@deepseek-ai/dsh-client-ui-slots'
 export const NS = 'studentDesk'
 export const zh = {
+  ...learningZh,
   openmaicBrand: 'OpenMAIC', openmaicRenderFailed: '教学卡片显示失败', openmaicSlideFailed: '幻灯片显示失败', openmaicWidgetFailed: '互动组件显示失败', openmaicRendering: 'OpenMAIC · 正在生成教学卡片…', openmaicRenderingSlide: 'OpenMAIC · 正在生成幻灯片…', openmaicGeneratingWidget: 'OpenMAIC · 正在生成互动组件…', openmaicSlideLabel: 'OpenMAIC · 幻灯片', openmaicExpand: '⛶ 展开', openmaicClose: '关闭',
   contentTitle: '学习内容', contentPending: '未评分', teachingRequest: '教学要求（可选）', contentCached: '暂时无法刷新，显示上次保存的结果。', contentNoResults: '暂无学习结果', contentAnswers: '查看学习结果', contentAnswer: '原回答', contentScore: '官方评分',
   contentChoose: '去知识库',
@@ -97,6 +99,7 @@ export const zh = {
   "openmaicFailed": "生成失败",
 }
 export const en: Record<keyof typeof zh, string> = {
+  ...learningEn,
   openmaicBrand: 'OpenMAIC', openmaicRenderFailed: 'Teaching card failed', openmaicSlideFailed: 'Slide failed', openmaicWidgetFailed: 'Widget failed', openmaicRendering: 'OpenMAIC · rendering…', openmaicRenderingSlide: 'OpenMAIC · rendering slide…', openmaicGeneratingWidget: 'OpenMAIC · generating widget…', openmaicSlideLabel: 'OpenMAIC · slide', openmaicExpand: '⛶ Expand', openmaicClose: 'Close',
   contentTitle: 'Learning content', contentPending: 'Ungraded', teachingRequest: 'Teaching instructions (optional)', contentCached: 'Refresh unavailable. Showing the last saved results.', contentNoResults: 'No learning results yet', contentAnswers: 'View learning results', contentAnswer: 'Original answer', contentScore: 'Official score',
   contentChoose: 'Open knowledge library',

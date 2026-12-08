@@ -85,7 +85,7 @@ it('reads whole lessons, switches precise sources, and follows map links back to
   expect(screen.getByText('Text from book0 page3')).toBeTruthy()
 })
 
-it('opens the primary library directly on the school books and keeps study actions out of the reader', () => {
+it('opens the primary library on school books and requires a learning session to start a lesson', () => {
   const { props, unmount } = fixture()
   unmount()
   const t = (key: keyof typeof deskEn) => deskEn[key]
@@ -116,7 +116,7 @@ it('opens the primary library directly on the school books and keeps study actio
   expect(screen.getByRole('tab', { name: deskEn.menuShelf }).getAttribute('aria-selected')).toBe('true')
   expect(screen.getByRole('heading', { name: deskEn.menuLibrary })).toBeTruthy()
   expect(screen.queryByText('Today’s learning plan')).toBeNull()
-  expect(screen.queryByText(en.startLesson)).toBeNull()
+  expect(screen.getByRole('button', { name: en.startLesson }).hasAttribute('disabled')).toBe(true)
   expect(screen.getByRole('tab', { name: en.original }).getAttribute('aria-selected')).toBe('true')
   expect(screen.getByRole<HTMLSelectElement>('combobox', { name: en.sourcePages }).value).toBe('page2')
   expect(screen.getByRole('img', { name: 'Source pages · 2' })).toBeTruthy()

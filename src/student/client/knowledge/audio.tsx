@@ -1,3 +1,5 @@
+import { TranscriptEditor } from '../learning-transcript.tsx'
+import type { LearningActions } from '../learning-actions.ts'
 /** Lesson recordings load only on request and share the library's authorized resource lifecycle. */
 import { useRef, useState } from 'react'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
@@ -11,6 +13,8 @@ import css from './library.module.css'
 
 /** Authenticated mutations and application-owned feedback supplied by the client registration. */
 export interface AudioActions {
+  start?: LearningActions['start'];
+  transcript?: LearningActions['transcript'];
   upload(sessionId: StudentSessionId, input: AudioUpload): Promise<void>
   remove(sessionId: StudentSessionId, bookId: string, audioId: string): Promise<void>
   notify(message: string, success: boolean): void
@@ -25,6 +29,8 @@ function Recording({ recording, ...props }: Props & { recording: LessonAudio }) 
   const { t, sessionId, actions, lesson } = props
   const [opened, setOpened] = useState(false), [attempt, setAttempt] = useState(0), [removing, setRemoving] = useState(false)
   const player = useRef<HTMLAudioElement>(null)
+  const startRequest = useRef<string | undefined>(undefined), starting = useRef(false)
+  const [startError, setStartError] = useState('')
   const resource = props.useResource(opened ? knowledgeAddress(sessionId, { kind: 'audio', bookId: recording.bookId, audioId: recording.id, sha256: recording.sha256 }, props.refresh + attempt) : '')
   const src = resource.value?.kind === 'audio' ? `data:${resource.value.mediaType};base64,${resource.value.data}` : undefined
   const current = audioBelongsToLesson(recording, lesson)
@@ -37,11 +43,18 @@ function Recording({ recording, ...props }: Props & { recording: LessonAudio }) 
     </div>
     {recording.description && <p className={css.audioDescription}>{recording.description}</p>}
     {!current && <p className={css.notice}>{t('audioStale')}</p>}
+    {actions?.start && current && <Button size="sm" variant="outline" onClick={() => {
+      if (starting.current) return
+      starting.current = true; startRequest.current ??= crypto.randomUUID(); setStartError('')
+      void actions.start!(sessionId, { kind: 'audio', bookId: recording.bookId, lessonId: lesson.id, indexSha256: props.book.index!.review.candidateSha256, audioId: recording.id, sha256: recording.sha256 }, startRequest.current).then(() => { startRequest.current = undefined }).catch(error => setStartError(error instanceof Error ? error.message : t('audioFailed'))).finally(() => { starting.current = false })
+    }}>{t('audioStart')}</Button>}
+    {startError && <p role="alert">{startError}</p>}
     {!opened ? <Button size="sm" variant="outline" onClick={() => setOpened(true)}>{t('audioListen')}</Button> : <>
       {src && <><audio ref={player} controls preload="metadata" src={src} aria-label={recording.title} onError={() => actions?.notify(t('audioPlaybackFailed'), false)} />
         <div className={css.audioControls}><label>{t('audioSpeed')}<select defaultValue="1" onChange={event => { if (player.current) player.current.playbackRate = Number(event.target.value) }}>{[0.75, 1, 1.25].map(rate => <option key={rate} value={rate}>{rate}×</option>)}</select></label><label><input type="checkbox" onChange={event => { if (player.current) player.current.loop = event.target.checked }} />{t('audioLoop')}</label></div></>}
       {resource.status === 'failed' ? <p role="alert">{resource.failure?.message ?? t('audioFailed')} <Button size="sm" variant="outline" onClick={() => setAttempt(value => value + 1)}>{t('retry')}</Button></p> : !src && <div className={css.loading} aria-label={t('audioLoading')} aria-busy="true"><span className={css.spinner} /></div>}
     </>}
+    {opened && actions?.transcript && <TranscriptEditor recording={recording} sessionId={sessionId} transcript={actions.transcript} t={t} />}
   </div>
 }
 

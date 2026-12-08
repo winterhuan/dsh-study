@@ -11,8 +11,8 @@ declare const recordSchema: z.ZodObject<{
         payloadVersion: z.ZodLiteral<1>;
         phase: z.ZodEnum<{
             draft: "draft";
-            submitted: "submitted";
             reviewed: "reviewed";
+            submitted: "submitted";
         }>;
         answers: z.ZodRecord<z.ZodString, z.ZodUnion<readonly [z.ZodString, z.ZodArray<z.ZodString>]>>;
         results: z.ZodOptional<z.ZodArray<z.ZodObject<{

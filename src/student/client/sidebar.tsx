@@ -1,3 +1,5 @@
+import { createLearningActions, type LearningActions } from './learning-actions.ts'
+import { registerLearningConversation } from './learning-conversation.tsx'
 import type { ReactNode } from 'react'
 import { MistakePanel, type MistakeActions } from './mistakes-view.tsx'
 import { NS as mistakeNS, zh as mistakeZh, en as mistakeEn } from './mistakes-copy.ts'
@@ -33,9 +35,9 @@ import { knowledgeGenerationPrompt } from './prompts.ts'
 import { isStudentTaskSession } from '../task-session.ts'
 
 export const name = 'student'
-export const inject = ['slots', 'sessions', 'workspaces', 'uiSession', 'uiWorkspace', 'locale', 'sidebarRightTabs', 'sidebarRight', 'remote', 'resources', 'conversation', 'layout']
+export const inject = ['slots', 'sessions', 'workspaces', 'uiSession', 'uiWorkspace', 'locale', 'sidebarRightTabs', 'sidebarRight', 'remote', 'resources', 'conversation', 'uiConversation', 'layout']
 const knowledgePanel = 'student-knowledge' as MainPanelId
-function studentCallbacks(scope: Context, notifyMistake: MistakeActions['notify'] = () => {}) {
+function studentCallbacks(scope: Context, notifyMistake: MistakeActions['notify'] = () => {}, learning?: LearningActions) {
   const openSession = async (id: string) => {
     const target = brandString<StudentSessionId>(id)
     if (scope.workspaces.list.getSnapshot().archivedSessionIds.includes(target)) await scope.uiWorkspace.unarchiveSession(target)
@@ -54,6 +56,7 @@ function studentCallbacks(scope: Context, notifyMistake: MistakeActions['notify'
     },
     mistakeActions: (sessionId: StudentSessionId): MistakeActions => ({
       openSession, notify: notifyMistake,
+      ...(learning ? { practice: async (id: string, revision: number, requestId: string) => { await learning.start(sessionId, { kind: 'mistake', mistakeId: id, revision }, requestId) } } : {}),
       async command(request) { const result = await scope.remote.student.mistakes(sessionId, request, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value },
     }),
     textbookActions: (sessionId: StudentSessionId): TextbookActions => ({
@@ -112,6 +115,8 @@ export async function apply(context: Context): Promise<void> {
     guide: [{ id: 'student', order: 24, title: () => t('title'), description: () => t('description'), icon: IconPlayOutlineRegular }],
   }), 'student: sidebar')
   context.inject(['remote.student', 'remote.studentOpenmaicPlayback'], scope => {
+    const learning = createLearningActions(scope, t)
+    registerLearningConversation(scope, learning)
     const mistakeNotice = createSnapshotStore<{ id: number; message: string; success: boolean } | undefined>(undefined)
     let noticeId = 0
     const notifyMistake: MistakeActions['notify'] = (message, success) => mistakeNotice.set({ id: ++noticeId, message, success })
@@ -135,7 +140,8 @@ export async function apply(context: Context): Promise<void> {
     }
     const { openLesson, openKnowledge, draftTutoring } = studentCallbacks(scope)
     scope.slots.inject('main', () => scope.slots.register({ name: 'main', key: knowledgePanel, locale: NS, children: { 'student.knowledge.textbooks': { kind: 'single', scope: 'root' }, 'student.knowledge.mistakes': { kind: 'single', scope: 'root' } } }, KnowledgeHome))
-    scope.slots.inject('student.knowledge.textbooks', () => scope.slots.register({ name: 'student.knowledge.textbooks', locale: knowledgeNS, inject: () => ({ embedded: true, generation, audioActions: {
+    scope.slots.inject('student.knowledge.textbooks', () => scope.slots.register({ name: 'student.knowledge.textbooks', locale: knowledgeNS, inject: () => ({ embedded: true, generation, startLesson: async (sessionId: StudentSessionId, selection: import('../knowledge/schema.ts').KnowledgeLessonSelection, requestId: string) => { await learning.start(sessionId, { kind: 'passage', ...selection }, requestId) }, audioActions: {
+      start: learning.start, transcript: learning.transcript,
       async upload(sessionId: StudentSessionId, input: import('../knowledge/audio-schema.ts').AudioUpload) { const result = await scope.remote.student.textbookAudioUpload(sessionId, input, new AbortController().signal); if (!result.ok) throw new Error(result.error.message) },
       async remove(sessionId: StudentSessionId, bookId: string, audioId: string) { const result = await scope.remote.student.textbookAudioRemove(sessionId, bookId, audioId, new AbortController().signal); if (!result.ok) throw new Error(result.error.message) },
       notify: notifyMistake,
@@ -146,9 +152,9 @@ export async function apply(context: Context): Promise<void> {
       if (!result.ok) throw new Error(result.error.message)
       return result.value
     } }), children: { 'student.knowledge.tools': { kind: 'single', scope: 'root' }, 'student.mistakes': { kind: 'single', scope: 'root' } } }, KnowledgeShelf))
-    scope.slots.inject('student.knowledge.mistakes', () => scope.slots.register({ name: 'student.knowledge.mistakes', locale: mistakeNS, inject: () => ({ mistakeActions: studentCallbacks(scope, notifyMistake).mistakeActions }) }, MistakePanel))
-    scope.slots.inject('student.mistakes', () => scope.slots.register({ name: 'student.mistakes', locale: mistakeNS, inject: () => ({ mistakeActions: studentCallbacks(scope, notifyMistake).mistakeActions }) }, MistakePanel))
-    scope.slots.inject('student.desk', () => scope.slots.register({ name: 'student.desk', locale: NS, inject: () => ({ openLesson, openKnowledge, draftTutoring, readResult: async (sessionId: StudentSessionId, id: string) => { const result = await scope.remote.student.course(sessionId, { action: 'results', id }, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value }, prepareLesson: async (sessionId: StudentSessionId, id: string, retry?: boolean) => { const result = await scope.remote.student.course(sessionId, { action: retry ? 'retry' : 'continue', id }, new AbortController().signal); if (!result.ok) throw new Error(result.error.message) } }) }, LearningSidebar))
+    scope.slots.inject('student.knowledge.mistakes', () => scope.slots.register({ name: 'student.knowledge.mistakes', locale: mistakeNS, inject: () => ({ mistakeActions: studentCallbacks(scope, notifyMistake, learning).mistakeActions }) }, MistakePanel))
+    scope.slots.inject('student.mistakes', () => scope.slots.register({ name: 'student.mistakes', locale: mistakeNS, inject: () => ({ mistakeActions: studentCallbacks(scope, notifyMistake, learning).mistakeActions }) }, MistakePanel))
+    scope.slots.inject('student.desk', () => scope.slots.register({ name: 'student.desk', locale: NS, inject: () => ({ learning, openLesson, openKnowledge, draftTutoring, readResult: async (sessionId: StudentSessionId, id: string) => { const result = await scope.remote.student.course(sessionId, { action: 'results', id }, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value }, prepareLesson: async (sessionId: StudentSessionId, id: string, retry?: boolean) => { const result = await scope.remote.student.course(sessionId, { action: retry ? 'retry' : 'continue', id }, new AbortController().signal); if (!result.ok) throw new Error(result.error.message) } }) }, LearningSidebar))
     scope.slots.inject('sidebar.panellist', () => scope.slots.register({ name: 'sidebar.panellist', id: knowledgePanel, order: 24, label: () => t('menuLibrary'), locale: knowledgeNS }, KnowledgeIcon))
     scope.slots.inject('student.knowledge.tools', () => scope.slots.register({ name: 'student.knowledge.tools', locale: NS, inject: () => studentCallbacks(scope) }, KnowledgeTools))
     scope.slots.inject('sidebar.right.pane.tab', () => scope.slots.register({ name: 'sidebar.right.pane.tab', key: '@winterhuan/dsh-study', children: { 'student.desk': { kind: 'single', scope: 'root' } } }, Sidebar))

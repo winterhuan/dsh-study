@@ -124,7 +124,7 @@ function Inspector(props: BookProps) {
   const { book, lesson, concept, t, selection, select } = props
   const concepts = reviewed(book)?.concepts ?? []
   return <aside className={css.inspector}>
-    {!props.embedded && lesson && !lesson.supplemental && <StartLesson key={`${props.sessionId}:${book.book.id}:${lesson.id}:${book.index?.review.candidateSha256}`} {...props} lesson={lesson} />}
+    {lesson && !lesson.supplemental && <StartLesson key={`${props.sessionId}:${book.book.id}:${lesson.id}:${book.index?.review.candidateSha256}`} {...props} lesson={lesson} />}
     <section aria-label={t('associated')}>
       {lesson && !lesson.supplemental && <GenerateLearning key={JSON.stringify([props.sessionId, book.book.id, book.index?.review.candidateSha256, lesson.id])} {...props} target={{ lessonId: lesson.id }} label={lesson.title} />}
       {lesson && <ChapterCourses {...props} chapterId={lesson.id} />}

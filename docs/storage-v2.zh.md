@@ -33,10 +33,16 @@ Student 保留已导入教材的工作区文件和数据库位置。新互动课
 
 结果保存每个提供方回答 ID、题干与选项、原回答、官方评分和反馈。重复读取按回答 ID 合并，拒绝原回答变化。后补官方反馈可补齐未评分回答，读取未返回该评价时不会抹去已有评分。Student 不独立判分、计算掌握度、标记完成或另建重学记录。
 
+### 短学习活动
+
+短活动在同一个受保护数据库中使用独立的 `learning_*` 表。开始时保留准确正文、页图和音频字节；续学位置与不可变作答尝试使用修订校验和重试凭据。回答与待投递会话消息原子提交，恢复时先在原生会话日志中核对投递身份再发送。辅导反馈和明确家长确认不覆盖官方课程结果或原错题。
+
+转写将文本与片段时间绑定到音频摘要，编辑创建新草稿修订，活动保留开始时的版本。建议由保留尝试和明确听辨事件派生，不维护第二份掌握度记录。新增能力不会重跑旧切换清理或删除现有记录。
+
 <a id="cutover"></a>
 ## 流程切换
 
-缺少 `interactive-course-cutover` 标记时，Host 清除旧课程、题目、学习次数、提交、回答、评分和复核凭证。学习者设置、教材元数据和文件保留。旧表仅用于识别已安装 v2 结构，新学习写入使用 `interactive_courses`。
+缺少 `interactive-course-cutover` 标记时，Host 清除旧课程、题目、学习次数、提交、回答、评分和复核凭证。学习者设置、教材元数据和文件保留。旧表仅用于识别已安装 v2 结构，新课堂写入使用 `interactive_courses`。
 
 同次切换删除数据库旁的 `backups/`，以及工作区 `.study/` 内的 `backups`、`blocks`、`plans`、`worksheets`、`archives`、`requests`、`course-sources`、`activity-context`、`cleanup`、`state.json`、`v1-original.json`、`collections.json`、`openmaic-lessons.json`、旧 OpenMAIC cookie/header 与生成响应文件，以及带数字后缀的 `state.json.bak-*` 文件。不跟随符号链接 `.study` 目录，也不删除无关运维备份。
 

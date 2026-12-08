@@ -62,9 +62,9 @@ declare const commandSchema: z.ZodObject<{
         review: "review";
         list: "list";
         continue: "continue";
+        retry: "retry";
         read: "read";
         results: "results";
-        retry: "retry";
         media: "media";
         capabilities: "capabilities";
     }>;

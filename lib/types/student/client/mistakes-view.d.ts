@@ -3,6 +3,7 @@ import type { MistakeCommand, MistakeReply, StudentSessionId } from '../types.ts
 import { NS } from './mistakes-copy.ts';
 /** Mutations retain Host revision checks; notices live outside the notebook panel. */
 export interface MistakeActions {
+    practice?(id: string, revision: number, requestId: string): Promise<void>;
     openSession(id: string): Promise<void>;
     command(request: MistakeCommand): Promise<MistakeReply>;
     notify(message: string, success: boolean): void;

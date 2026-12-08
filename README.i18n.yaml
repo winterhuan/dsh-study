@@ -17,11 +17,14 @@
 /winterhuan-dsh-study/use-this-package:
   en: 58735b156969bf02
   zh: d2661ea2322c30ff
+/winterhuan-dsh-study/use-this-package/learn-in-the-current-conversation:
+  en: fad8578b2ff7ae89
+  zh: c7cb17e914db32a6
 /winterhuan-dsh-study/use-this-package/generate-and-study-a-course:
   en: 0b4ea52ff97fbfc5
   zh: 0dd35fb54db9f195
 /winterhuan-dsh-study/use-this-package/use-demonstration-audio:
-  en: 99e614960d78271a
+  en: c20c06bea2d36abc
   zh: be0277cc494bbb2e
 /winterhuan-dsh-study/use-this-package/get-help-in-the-conversation:
   en: 209c87aa2cb952cd
@@ -51,8 +54,8 @@
   en: d444065bfd514c1c
   zh: dce5de8bbaebbe8e
 /winterhuan-dsh-study/model-experience/course-generation/what-the-model-sees:
-  en: 1702038da5e9ac0a
-  zh: e620370adb408aea
+  en: fc9a1be2e30c9d9e
+  zh: 447da8d4a8f5f62c
 /winterhuan-dsh-study/model-experience/course-generation/token-effect:
   en: 7e04580facf518c8
   zh: 567633729d8515c1

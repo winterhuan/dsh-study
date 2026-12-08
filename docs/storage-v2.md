@@ -33,10 +33,16 @@ The saved job binds the original Student owner, official account and service ori
 
 Results retain each provider response ID, question text and options, raw answer, official grade and feedback. Repeated reads merge by response ID and reject changed original answers. Later official feedback can fill an ungraded answer; a read without that review does not erase a saved grade. There is no independent Student grading, mastery calculation, completion marker or separate retake record.
 
+### Short learning activities
+
+Short activities use separate `learning_*` tables in the same protected database. Admission retains exact text, image and audio bytes; checkpoints and immutable answer attempts have revision checks and retry receipts. An answer and its pending conversation delivery commit atomically. Recovery reconciles the delivery identity against the native session log before sending again. Tutoring feedback and explicit parent confirmation do not overwrite official course results or source mistakes.
+
+Transcripts bind text and segment times to an audio hash. Editing creates a new draft revision; activities keep the admitted version. Suggestions derive from retained attempts and explicit listening events rather than a second mastery record. This addition does not rerun the legacy cutover or delete existing records.
+
 <a id="cutover"></a>
 ## Cutover
 
-When `interactive-course-cutover` is absent, the Host clears old course, question, study-attempt, submission, response, assessment and review-receipt rows. It retains learner settings and all textbook metadata and files. Legacy tables remain only to recognize the installed v2 schema; new learning writes use `interactive_courses`.
+When `interactive-course-cutover` is absent, the Host clears old course, question, study-attempt, submission, response, assessment and review-receipt rows. It retains learner settings and all textbook metadata and files. Legacy tables remain only to recognize the installed v2 schema; new classroom writes use `interactive_courses`.
 
 The same cutover removes the database sibling `backups/` and the workspace’s `.study/backups`, `blocks`, `plans`, `worksheets`, `archives`, `requests`, `course-sources`, `activity-context`, `cleanup`, `state.json`, `v1-original.json`, `collections.json`, `openmaic-lessons.json`, legacy OpenMAIC cookie/header and generation-response files, and numbered `state.json.bak-*` files. It does not follow a symbolic `.study` directory or remove unrelated operational backups.
 

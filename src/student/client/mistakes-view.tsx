@@ -12,7 +12,7 @@ import { NS, type Translate } from './mistakes-copy.ts'
 import css from './mistakes.module.css'
 
 /** Mutations retain Host revision checks; notices live outside the notebook panel. */
-export interface MistakeActions { openSession(id: string): Promise<void>; command(request: MistakeCommand): Promise<MistakeReply>; notify(message: string, success: boolean): void }
+export interface MistakeActions { practice?(id: string, revision: number, requestId: string): Promise<void>; openSession(id: string): Promise<void>; command(request: MistakeCommand): Promise<MistakeReply>; notify(message: string, success: boolean): void }
 type Props = PropsRuntime<'student.mistakes'> & PropsLocale<typeof NS> & { active?: boolean; mistakeActions: (session: StudentSessionId) => MistakeActions }
 const question = (row: MistakeRow): row is MistakeRow & { value: Mistake } => row.value !== null && row.key.startsWith('question/')
 const capture = (row: MistakeRow): row is MistakeRow & { value: Capture } => row.value !== null && row.key.startsWith('batch/')
@@ -43,6 +43,7 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, useResourc
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [filter, setFilter] = useState<'all' | 'unlinked' | 'partial' | 'staleFilter'>('all')
   const [last, setLast] = useState<MistakeResource>()
+  const practiceRequest = useRef<{ id: string; request: string }>()
   const inFlight = useRef(false), form = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!focusField) return
@@ -189,7 +190,11 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, useResourc
             </>}</div>
           </div>
         </> : selected ? <>
-          <h3>{batch?.value.title} · {selected.value.number || t('noNumber')}</h3><div className={css.toolbar}><Button onClick={() => start(selected.value, selected.revision)}>{t('edit')}</Button><Button variant="outline" onClick={() => confirmAction({ action: 'delete', id: selected.value.id, revision: selected.revision, operationId: crypto.randomUUID() })}>{t('remove')}</Button></div>
+          <h3>{batch?.value.title} · {selected.value.number || t('noNumber')}</h3><div className={css.toolbar}>{selected.value.confirmed && api.practice && <Button disabled={busy} onClick={() => void run(async () => {
+            if (practiceRequest.current?.id !== selected.value.id) practiceRequest.current = { id: selected.value.id, request: crypto.randomUUID() }
+            await api.practice!(selected.value.id, selected.revision, practiceRequest.current.request)
+            practiceRequest.current = undefined; close()
+          })}>{t('practice')}</Button>}<Button onClick={() => start(selected.value, selected.revision)}>{t('edit')}</Button><Button variant="outline" onClick={() => confirmAction({ action: 'delete', id: selected.value.id, revision: selected.revision, operationId: crypto.randomUUID() })}>{t('remove')}</Button></div>
           <div className={css.compare}>{batch && <MistakeSources key={selected.value.id} session={sessionId} batch={batch.value} regions={selected.value.regions} useResource={useResource<'student-mistakes'>} {...{ active, t }} />}<div className={css.fields}>{(['stem', 'answer', 'reference', 'note'] as const).filter(field => selected.value[field] || field === 'stem' || field === 'answer').map(field => <section key={field}><h3>{t(field)}</h3><Text text={selected.value[field]} t={t} /></section>)}
             {!selected.value.links.length && <p>{t('unlinked')}</p>}{selected.value.links.map((link, index) => <div key={index}>{catalogReady && !links.some(l => sameLink(l, link)) && <p>{t('stale')}</p>}<LinkedPage session={sessionId} link={link} useResource={useResource<'student-knowledge'>} {...{ active, t }} /></div>)}</div></div>
         </> : batch ? <>

@@ -1,4 +1,5 @@
 import type { Context } from '@deepseek-ai/cordis'
+import { registerLearningRecovery } from './learning/activity-service.ts'
 import { registerTaskSessions } from './task-sessions.ts'
 import { StudentMistakes } from './mistakes/service.ts'
 import { StudentRecords } from './records/service.ts'
@@ -27,7 +28,8 @@ export async function apply(context: Context, config: StudentHostConfig): Promis
   context.plugin(StudentOpenmaic, config.openmaic)
   context.plugin(StudentOpenmaicSettings, config.openmaic)
   context.plugin(StudentOpenmaicPlayback)
-  context.plugin(StudentRecords)
+  await context.plugin(StudentRecords)
+  registerLearningRecovery(context)
   await context.plugin(StudentMistakes)
   await context.plugin(StudentTextbooks, config.textbooks)
   context.plugin(StudentRemote, config)

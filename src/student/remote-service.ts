@@ -1,3 +1,5 @@
+import { learningCommand, learningView, learningOverview, learningTranscript } from './learning/activity-service.ts'
+import type { LearningCommand, LearningActivityView, LearningOverview, TranscriptCommand, AudioTranscript } from './learning/activity-schema.ts'
 import { lessonSchema, interactiveLessonsView } from './openmaic.ts'
 import { admitCourse, courseOperation, type CourseCommand } from './records/courses.ts'
 import { canonical } from './learning/shared.ts'
@@ -287,15 +289,18 @@ export class StudentRemote extends TypertRemoteService {
    */
   @Remote({ resources: { session: sessionId => sessionId } })
   async query(sessionId: StudentSessionId, request: StudentQueryRequest, signal: AbortSignal): Promise<StudentQueryResult> {
-    const agent = await this.mainAgent(sessionId, signal)
+    const agent = await (request.kind === 'learning-overview' || request.kind === 'learning-activity' ? this.textbookAgent(sessionId, signal) : this.mainAgent(sessionId, signal))
     this.wire(request)
-    const kind = jsonSchema.enum(['settings', 'learning-content']).parse(request.kind)
+    const parsed = jsonSchema.union([jsonSchema.object({ kind: jsonSchema.enum(['settings', 'learning-content', 'learning-overview']) }).strict(), jsonSchema.object({ kind: jsonSchema.literal('learning-activity'), id: jsonSchema.string().min(1).max(160) }).strict()]).parse(request)
+    const kind = parsed.kind
     const now = Date.now()
     let status: StudentQueryResult['status'] = 'valid'
     let data: StudentQueryResult['data'] = null
     const versions: StudentQueryResult['versions'] = []
     const issues: NonNullable<StudentQueryResult['issues']> = []
-    if (kind === 'learning-content') {
+    if (parsed.kind === 'learning-activity') data = jsonSchema.json().parse(await learningView({ agent, signal }, parsed.id))
+    else if (kind === 'learning-overview') data = jsonSchema.json().parse(await learningOverview({ agent, signal }))
+    else if (kind === 'learning-content') {
       const store = agent.ctx.get('studentRecords')?.current(agent.session.header.cwd!)
       const lessons = (store?.interactiveCards() ?? []).map(row => lessonSchema.parse(JSON.parse(String(row.lesson))))
       const content: LearningContent = { learnerId: store?.courseOwner().learnerId ?? null, termId: store?.courseOwner().termId ?? 'default', catalog: interactiveLessonsView(undefined, lessons) }
@@ -359,6 +364,65 @@ export class StudentRemote extends TypertRemoteService {
   @Remote({ resources: { session: sessionId => sessionId } })
   async course(sessionId: StudentSessionId, command: CourseCommand, signal: AbortSignal): Promise<import('./types.ts').StudentJsonValue> {
     return this.wire(await courseOperation({ agent: await this.mainAgent(sessionId, signal), signal }, command))
+  }
+
+  /** Save a short activity operation in the authorized conversation before delivery.
+   * @param sessionId - Owning main learning session.
+   * @param command - Validated learner operation and retry identity.
+   * @param signal - Request cancellation signal.
+   * @returns Saved activity or refreshed overview; pending delivery remains retryable.
+   */
+  @Remote({ resources: { session: sessionId => sessionId } })
+  async learning(sessionId: StudentSessionId, command: LearningCommand, signal: AbortSignal): Promise<LearningActivityView | LearningOverview> {
+    return this.wire(await learningCommand({ agent: await this.textbookAgent(sessionId, signal), signal }, command))
+  }
+
+  /** Locate the durable turn containing retained activity evidence.
+   * @param sessionId - Owning main learning session.
+   * @param id - Activity to locate.
+   * @param attemptId - Exact saved answer, or null for the original material.
+   * @param signal - Request cancellation signal.
+   * @returns Turn start sequence, or null while the message remains queued.
+   */
+  @Remote({ resources: { session: sessionId => sessionId } })
+  async learningAnchor(sessionId: StudentSessionId, id: string, attemptId: string | null, signal: AbortSignal): Promise<number | null> {
+    const agent = await this.textbookAgent(sessionId, signal)
+    const store = this.ctx.get('studentRecords')!.current(agent.session.header.cwd!)
+    const activity = store.learning.get(store.courseOwner(), id, sessionId)
+    if (attemptId && !activity.attempts.some(a => a.id === attemptId)) throw new Error('回答不属于这次学习')
+    let start: number | null = null
+    for (const event of agent.session.snapshotEvents()) {
+      if (event.type === 'turn/start') start = event.seq
+      if (event.type !== 'user/message') continue
+      const source = event.data.source
+      if ('studentActivity' in source && source.studentActivity.id === id && (attemptId ? source.studentActivity.attemptId === attemptId : source.studentActivity.action === 'start')) return start ?? event.seq
+    }
+    return null
+  }
+
+  /** Load one retained material asset; the activity authorizes its exact content hash.
+   * @param sessionId - Owning main learning session.
+   * @param id - Activity retaining the asset.
+   * @param hash - SHA-256 of the retained bytes.
+   * @param signal - Request cancellation signal.
+   * @returns Base64 asset bytes and media type.
+   */
+  @Remote({ resources: { session: sessionId => sessionId } })
+  async learningAsset(sessionId: StudentSessionId, id: string, hash: string, signal: AbortSignal): Promise<{ data: string; mediaType: string }> {
+    const agent = await this.textbookAgent(sessionId, signal), store = this.ctx.get('studentRecords')!.current(agent.session.header.cwd!)
+    store.learning.get(store.courseOwner(), id, sessionId)
+    return store.learning.asset(store.courseOwner(), id, jsonSchema.string().regex(/^[a-f0-9]{64}$/u).parse(hash))
+  }
+
+  /** Save and explicitly review timestamp transcripts against the current audio bytes.
+   * @param sessionId - Authorized main learning session.
+   * @param command - Transcript read, edit or human review operation.
+   * @param signal - Request cancellation signal.
+   * @returns Current transcript, or null when none exists.
+   */
+  @Remote({ resources: { session: sessionId => sessionId } })
+  async learningTranscript(sessionId: StudentSessionId, command: TranscriptCommand, signal: AbortSignal): Promise<AudioTranscript | null> {
+    return this.wire(await learningTranscript({ agent: await this.textbookAgent(sessionId, signal), signal }, command))
   }
 
   private wire<T>(value: T): T {

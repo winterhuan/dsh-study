@@ -12,7 +12,7 @@ export type StudentSessionId = SessionId
 /** Host refresh and complete serialized-response caps. */
 export interface StudentTransportConfig { refreshIntervalMs: number; maxWireBytes: number }
 /** Query selector uses shared business query kinds and bounded pagination. */
-export type StudentQueryRequest = { kind: 'settings' | 'learning-content' }
+export type StudentQueryRequest = { kind: 'settings' | 'learning-content' | 'learning-overview' } | { kind: 'learning-activity'; id: string }
 /** Current bounded settings or course projection, with actual source versions. */
 export interface StudentQueryResult {
   status: 'valid' | 'missing' | 'invalid'
@@ -31,3 +31,4 @@ export type { AudioUpload, LessonAudio } from './knowledge/audio-schema.ts'
 export type { OpenmaicCredentialField, OpenmaicCredentialSettings } from './openmaic/settings.ts'
 
 export type { MistakeCommand, MistakeReply, MistakeRow, Mistake, MistakeLink, Capture, SourcePage } from './mistakes/schema.ts'
+export type { LearningCommand, LearningActivityView, LearningOverview, TranscriptCommand, AudioTranscript } from './learning/activity-schema.ts'

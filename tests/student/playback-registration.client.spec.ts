@@ -54,6 +54,7 @@ it('keeps playback Session-bound while registering the primary knowledge library
   const openResource = vi.fn()
   ctx.provide('sidebarRight', { mounted: createSnapshotStore(undefined), openTab: vi.fn(), openResource, active: vi.fn() })
   ctx.provide('conversation', {})
+  ctx.provide('uiConversation', { userText: { register: vi.fn(() => () => {}) } })
   ctx.provide('layout', { selectPanel: vi.fn() })
   await ctx.plugin({ inject, apply })
 

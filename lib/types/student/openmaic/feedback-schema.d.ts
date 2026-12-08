@@ -49,8 +49,8 @@ export declare const officialRuntimePayloadSchema: z.ZodObject<{
     payloadVersion: z.ZodLiteral<1>;
     phase: z.ZodEnum<{
         draft: "draft";
-        submitted: "submitted";
         reviewed: "reviewed";
+        submitted: "submitted";
     }>;
     answers: z.ZodRecord<z.ZodString, z.ZodUnion<readonly [z.ZodString, z.ZodArray<z.ZodString>]>>;
     results: z.ZodOptional<z.ZodArray<z.ZodObject<{
@@ -75,8 +75,8 @@ export declare const officialRuntimeRecordSchema: z.ZodObject<{
         payloadVersion: z.ZodLiteral<1>;
         phase: z.ZodEnum<{
             draft: "draft";
-            submitted: "submitted";
             reviewed: "reviewed";
+            submitted: "submitted";
         }>;
         answers: z.ZodRecord<z.ZodString, z.ZodUnion<readonly [z.ZodString, z.ZodArray<z.ZodString>]>>;
         results: z.ZodOptional<z.ZodArray<z.ZodObject<{
@@ -126,9 +126,9 @@ export declare const feedbackBindingSchema: z.ZodObject<{
         id: z.ZodString;
         description: z.ZodString;
         modality: z.ZodEnum<{
+            listening: "listening";
             written: "written";
             oral: "oral";
-            listening: "listening";
             audiovisual: "audiovisual";
             performed: "performed";
         }>;
@@ -149,9 +149,9 @@ export declare const pendingOpenmaicSchema: z.ZodObject<{
             id: z.ZodString;
             description: z.ZodString;
             modality: z.ZodEnum<{
+                listening: "listening";
                 written: "written";
                 oral: "oral";
-                listening: "listening";
                 audiovisual: "audiovisual";
                 performed: "performed";
             }>;
@@ -169,8 +169,8 @@ export declare const pendingOpenmaicSchema: z.ZodObject<{
             payloadVersion: z.ZodLiteral<1>;
             phase: z.ZodEnum<{
                 draft: "draft";
-                submitted: "submitted";
                 reviewed: "reviewed";
+                submitted: "submitted";
             }>;
             answers: z.ZodRecord<z.ZodString, z.ZodUnion<readonly [z.ZodString, z.ZodArray<z.ZodString>]>>;
             results: z.ZodOptional<z.ZodArray<z.ZodObject<{

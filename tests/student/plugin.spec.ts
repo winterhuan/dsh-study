@@ -66,7 +66,7 @@ describe('independently loaded student plugin', () => {
   it('keeps the real resident parameter JSON below the accepted ceiling', async () => {
     const { ctx } = await fixture()
     const schemas = ctx.tools.schemas().filter(tool => tool.name.startsWith('study_'))
-    expect(schemas.map(tool => tool.name)).toEqual(['study_course'])
+    expect(schemas.map(tool => tool.name)).toEqual(['study_course', 'study_activity'])
     expect(schemas.reduce((sum, tool) => sum + JSON.stringify(tool.parameters).length, 0)).toBeLessThanOrEqual(30000)
   })
 })

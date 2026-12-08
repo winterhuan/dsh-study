@@ -89,6 +89,109 @@ exports[`measures the added tool context against the same native first-turn requ
     },
   },
   {
+    "description": "Read selected short-learning material, publish one answer card, or retain tutoring feedback for a saved attempt. Answers and human confirmation come from the learner’s card. Classroom grades remain separate.",
+    "name": "study_activity",
+    "parameters": {
+      "properties": {
+        "action": {
+          "enum": [
+            "list",
+            "read",
+            "question",
+            "feedback",
+          ],
+          "type": "string",
+        },
+        "attemptId": {
+          "description": "feedback: saved attempt ID from the answer message.",
+          "type": "string",
+        },
+        "feedback": {
+          "description": "feedback: concise explanation; identify uncertainty and give a useful next step.",
+          "type": "string",
+        },
+        "id": {
+          "description": "Activity ID from the conversation or list.",
+          "type": "string",
+        },
+        "judgment": {
+          "description": "Tutoring opinion only; never an official result or human confirmation.",
+          "enum": [
+            "unknown",
+            "resolved",
+            "needs-help",
+          ],
+          "type": "string",
+        },
+        "offset": {
+          "description": "read: source character offset; returns at most 8000 characters and nextOffset.",
+          "type": "integer",
+        },
+        "question": {
+          "additionalProperties": false,
+          "description": "question: one source-grounded question. A variation sets relatedQuestionId.",
+          "properties": {
+            "hints": {
+              "items": {
+                "type": "string",
+              },
+              "type": "array",
+            },
+            "options": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string",
+                  },
+                  "text": {
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "id",
+                  "text",
+                ],
+                "type": "object",
+              },
+              "type": "array",
+            },
+            "presentation": {
+              "enum": [
+                "native",
+                "card",
+              ],
+              "type": "string",
+            },
+            "prompt": {
+              "type": "string",
+            },
+            "relatedQuestionId": {
+              "type": "string",
+            },
+            "type": {
+              "enum": [
+                "text",
+                "single",
+                "multiple",
+              ],
+              "type": "string",
+            },
+          },
+          "required": [
+            "prompt",
+            "type",
+          ],
+          "type": "object",
+        },
+      },
+      "required": [
+        "action",
+      ],
+      "type": "object",
+    },
+  },
+  {
     "description": "Inspect textbook courses, OpenMAIC capabilities and run media, or retry an existing run.",
     "name": "study_course",
     "parameters": {
@@ -132,7 +235,7 @@ exports[`measures the added tool context against the same native first-turn requ
   {
     "text": "You are an AI agent powered by DeepSeek Harness.
 
-For tutoring, practice or revision in this chat, load openmaic-teach. Generate a selected textbook classroom only when requested: load study and pass its course ID and complete teaching requirement to openmaic_generate. The course list opens classrooms and reads official results.
+For admitted short learning, use study_activity to read the retained material, publish one question and save feedback for the exact attempt. Wait for a card answer; free chat is not an assessed attempt. For other tutoring, load openmaic-teach. Generate a selected textbook classroom only when requested: load study and pass its course ID and complete teaching requirement to openmaic_generate. The course list opens classrooms and reads official results.
 
 ## Generate OpenMAIC classroom (openmaic_generate)
 For a selected textbook course, load the study skill. Share the classroom URL and any OpenMAIC warning.
