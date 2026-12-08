@@ -200,6 +200,11 @@ export declare const mistakeCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject<
     action: z.ZodLiteral<"finish">;
 }, z.core.$strict>, z.ZodObject<{
     id: z.ZodString;
+    operationId: z.ZodString;
+    revision: z.ZodNumber;
+    action: z.ZodLiteral<"clean-empty">;
+}, z.core.$strict>, z.ZodObject<{
+    id: z.ZodString;
     pageId: z.ZodString;
     operationId: z.ZodString;
     revision: z.ZodNumber;

@@ -109,3 +109,39 @@ it('rolls back an incomplete paper publication without deleting prior candidates
   expect(store.questions()).toEqual([old])
   expect(store.batch('batch').pages[0]?.state).toBe('running')
 })
+
+it('rejects empty cleanup when a source or a concurrent question exists and retries a deletion safely', async () => {
+  const { store, q } = await fixture()
+  const row = store.row('batch/batch')!
+  expect(() => store.endIntake({ action:'clean-empty', id:'batch', revision:row.revision, operationId:'clean' })).toThrow('已有照片')
+  const batch = captureSchema.parse({ id:'empty', title:'Empty', subject:'chinese', date:'', closed:false, pages:[] })
+  const empty = store.write('batch/empty', 0, 'create-empty', batch, () => batch)
+  const concurrent = { ...q('late', false), batchId:'empty' }
+  store.write('question/late', 0, 'late', concurrent, () => concurrent)
+  expect(() => store.endIntake({ action:'clean-empty', id:'empty', revision:empty.revision, operationId:'clean-empty' })).toThrow('已有照片或题目')
+  const question = store.row('question/late')!
+  store.write(question.key, question.revision, 'delete-late', {}, () => null)
+  const command = { action:'clean-empty' as const, id:'empty', revision:empty.revision, operationId:'clean-empty' }
+  expect(store.endIntake(command).value).toBeNull()
+  expect(store.endIntake(command).value).toBeNull()
+  expect(store.image('batch','page').bytes.length).toBeGreaterThan(0)
+})
+it('blocks finishing unreviewed candidates without deleting their originals', async () => {
+  const { store, q, bytes } = await fixture(), value = q('pending', false)
+  store.write('question/pending', 0, 'parse', value, () => value)
+  const row = store.row('batch/batch')!
+  expect(() => store.endIntake({ action:'finish', id:'batch', revision:row.revision, operationId:'finish' })).toThrow('全部候选')
+  expect(store.questions()).toEqual([value]); expect(store.image('batch','page').bytes).toEqual(bytes)
+})
+it('bounds and shares oriented previews while rejecting stale or removed originals on cache hits', async () => {
+  const { store, bytes } = await fixture(), page = store.batch('batch').pages[0]!
+  const preview = await store.preview('batch','page',page.sha256)
+  expect(preview.length).toBeLessThan(512 * 1024)
+  expect((await sharp(preview).metadata()).format).toBe('webp')
+  expect(await store.preview('batch','page',page.sha256)).toBe(preview)
+  await expect(store.preview('batch','page','b'.repeat(64))).rejects.toThrow('已更新')
+  const row = store.row('batch/batch')!
+  store.endIntake({ action:'finish', id:'batch', revision:row.revision, operationId:'finish' })
+  await expect(store.preview('batch','page',page.sha256)).rejects.toThrow('移除')
+  expect(bytes.length).toBeGreaterThan(0)
+})

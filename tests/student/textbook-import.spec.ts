@@ -27,6 +27,19 @@ async function fixture() {
 }
 
 describe('durable textbook import', () => {
+  it('preserves completed content when correcting the subject and rechecks changed page counts', async () => {
+    const { store, image, upload } = await fixture()
+    const page = await store.upload(upload, image)
+    await store.savePage({ ...page, status: 'confirmed' }, page.revision)
+    const completed = (await store.command({ action: 'complete', bookId: 'math', revision: 1 }, model)).book!
+    const corrected = (await store.command(textbookCommand.parse({ action: 'configure', bookId: 'math', revision: completed.revision, title: '数学', subject: 'other', expectedPages: 1 }), model)).book!
+    expect(corrected).toMatchObject({ subject: 'other', confirmedAt: completed.confirmedAt })
+    expect(await store.bytes(page.original)).toEqual(image)
+    const resized = (await store.command({ action: 'configure', bookId: 'math', revision: corrected.revision, title: '数学', expectedPages: 2 }, model)).book!
+    expect(resized.subject).toBe('other')
+    expect(resized.confirmedAt).toBeUndefined()
+  })
+
   it('persists an upload and its parsing request together and never reruns an acknowledged request', async () => {
     const { cwd, store, image, upload } = await fixture()
     const request = uploadSchema.parse({ ...upload, requestId: 'upload-parse' })

@@ -295,7 +295,7 @@ export class TextbookStore {
       await this.saveRecord(path, processing, prior.observed)
       return { book, processing }
     }
-    if (command.action === 'configure') return { book: await this.updateBook({ ...book, title: command.title, expectedPages: command.expectedPages, confirmedAt: undefined }, command.revision) }
+    if (command.action === 'configure') return { book: await this.updateBook({ ...book, title: command.title, subject: command.subject ?? book.subject, expectedPages: command.expectedPages, confirmedAt: command.expectedPages === book.expectedPages ? book.confirmedAt : undefined }, command.revision) }
     if (command.action === 'complete') {
       const pages = (await this.pages(book.id)).filter(page => !page.excluded)
       const originals = pages.filter(page => !page.duplicateOf)

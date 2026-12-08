@@ -14,6 +14,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     knowledge: (sessionId: StudentSessionId, request: KnowledgeRequest, signal?: AbortSignal) => Promise<RemoteResult<KnowledgeReply>>
     mistakeImage: (sessionId: StudentSessionId, batchId: string, pageId: string, signal?: AbortSignal) => Promise<RemoteResult<{ data: string; mediaType: string; }>>
     mistakePair: (sessionId: StudentSessionId, signal?: AbortSignal) => Promise<RemoteResult<TextbookPairing>>
+    mistakePreview: (sessionId: StudentSessionId, batchId: string, pageId: string, sha256: string, signal?: AbortSignal) => Promise<RemoteResult<{ data: string; mediaType: string; }>>
     mistakes: (sessionId: StudentSessionId, request: MistakeCommand, signal?: AbortSignal) => Promise<RemoteResult<MistakeReply>>
     query: (sessionId: StudentSessionId, request: StudentQueryRequest, signal?: AbortSignal) => Promise<RemoteResult<StudentQueryResult>>
     submitIntent: (sessionId: StudentSessionId, request: StudentPanelRequest, signal?: AbortSignal) => Promise<RemoteResult<StudentPanelReply>>
@@ -36,6 +37,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'student/knowledge': (sessionId: StudentSessionId, request: KnowledgeRequest, signal?: AbortSignal) => Promise<RemoteResult<KnowledgeReply>>
     'student/mistakeImage': (sessionId: StudentSessionId, batchId: string, pageId: string, signal?: AbortSignal) => Promise<RemoteResult<{ data: string; mediaType: string; }>>
     'student/mistakePair': (sessionId: StudentSessionId, signal?: AbortSignal) => Promise<RemoteResult<TextbookPairing>>
+    'student/mistakePreview': (sessionId: StudentSessionId, batchId: string, pageId: string, sha256: string, signal?: AbortSignal) => Promise<RemoteResult<{ data: string; mediaType: string; }>>
     'student/mistakes': (sessionId: StudentSessionId, request: MistakeCommand, signal?: AbortSignal) => Promise<RemoteResult<MistakeReply>>
     'student/query': (sessionId: StudentSessionId, request: StudentQueryRequest, signal?: AbortSignal) => Promise<RemoteResult<StudentQueryResult>>
     'student/submitIntent': (sessionId: StudentSessionId, request: StudentPanelRequest, signal?: AbortSignal) => Promise<RemoteResult<StudentPanelReply>>
@@ -61,6 +63,7 @@ export declare const TYPERT_REMOTE: TypertRemoteInfo<{
   readonly 'student/knowledge': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': KnowledgeRequest }, KnowledgeReply>
   readonly 'student/mistakeImage': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'batchId': string; readonly 'pageId': string }, { data: string; mediaType: string; }>
   readonly 'student/mistakePair': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId }, TextbookPairing>
+  readonly 'student/mistakePreview': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'batchId': string; readonly 'pageId': string; readonly 'sha256': string }, { data: string; mediaType: string; }>
   readonly 'student/mistakes': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': MistakeCommand }, MistakeReply>
   readonly 'student/query': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': StudentQueryRequest }, StudentQueryResult>
   readonly 'student/submitIntent': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': StudentPanelRequest }, StudentPanelReply>

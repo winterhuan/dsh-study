@@ -1,12 +1,17 @@
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots';
 import type { MistakeCommand, MistakeReply, StudentSessionId } from '../types.ts';
 import { NS } from './mistakes-copy.ts';
+/** Mutations retain Host revision checks; notices live outside the notebook panel. */
 export interface MistakeActions {
     openSession(id: string): Promise<void>;
     command(request: MistakeCommand): Promise<MistakeReply>;
+    notify(message: string, success: boolean): void;
 }
-export declare function MistakePanel({ active, sessionId, bookId, pageIds, useResource, t, mistakeActions }: PropsRuntime<'student.mistakes'> & PropsLocale<typeof NS> & {
+type Props = PropsRuntime<'student.mistakes'> & PropsLocale<typeof NS> & {
     active?: boolean;
     mistakeActions: (session: StudentSessionId) => MistakeActions;
-}): import("react/jsx-runtime").JSX.Element;
+};
+/** Subject browsing remains mounted behind intake and question dialogs. */
+export declare function MistakePanel(props: Props): import("react/jsx-runtime").JSX.Element;
+export {};
 //# sourceMappingURL=mistakes-view.d.ts.map

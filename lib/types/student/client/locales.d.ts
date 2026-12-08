@@ -88,6 +88,7 @@ export declare const zh: {
     tbRefresh: string;
     tbRevoke: string;
     tbBookName: string;
+    tbSubject: string;
     tbPageCount: string;
     tbCreate: string;
     tbComplete: string;

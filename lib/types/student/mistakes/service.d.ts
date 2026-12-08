@@ -31,5 +31,13 @@ export declare class StudentMistakes extends Service {
         bytes: Buffer<ArrayBufferLike>;
         mediaType: "image/jpeg" | "image/png" | "image/webp";
     };
+    /** Read a bounded preview through the same workspace and source checks as originals.
+     * @param agent - Session authorizing workspace access.
+     * @param batchId - Owning intake identity.
+     * @param pageId - Retained source identity.
+     * @param sha256 - Source digest observed by the reader.
+     * @returns An orientation-correct WebP preview.
+     */
+    preview(agent: Agent, batchId: string, pageId: string, sha256: string): Promise<Buffer<ArrayBufferLike>>;
 }
 //# sourceMappingURL=service.d.ts.map

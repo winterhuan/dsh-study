@@ -15,9 +15,10 @@ import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
-import type { PropsLocale, PropsRuntime, PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots'
-import { IconPlayOutlineRegular, IconLayersOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { PropsLocale, PropsRuntime, PropsRenderSlots, InjectFace } from '@deepseek-ai/dsh-client-ui-slots'
+import { IconPlayOutlineRegular, IconLayersOutlineRegular, Toast } from '@deepseek-ai/dsh-client-ui-primitives'
 import { useEffect } from 'react'
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { NS, zh, en } from './locales.ts'
 import { TextbookLibrary, type TextbookActions } from './textbooks-view.tsx'
@@ -34,7 +35,7 @@ import { isStudentTaskSession } from '../task-session.ts'
 export const name = 'student'
 export const inject = ['slots', 'sessions', 'workspaces', 'uiSession', 'uiWorkspace', 'locale', 'sidebarRightTabs', 'sidebarRight', 'remote', 'resources', 'conversation', 'layout']
 const knowledgePanel = 'student-knowledge' as MainPanelId
-function studentCallbacks(scope: Context) {
+function studentCallbacks(scope: Context, notifyMistake: MistakeActions['notify'] = () => {}) {
   const openSession = async (id: string) => {
     const target = brandString<StudentSessionId>(id)
     if (scope.workspaces.list.getSnapshot().archivedSessionIds.includes(target)) await scope.uiWorkspace.unarchiveSession(target)
@@ -52,7 +53,7 @@ function studentCallbacks(scope: Context) {
       input.focus()
     },
     mistakeActions: (sessionId: StudentSessionId): MistakeActions => ({
-      openSession,
+      openSession, notify: notifyMistake,
       async command(request) { const result = await scope.remote.student.mistakes(sessionId, request, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value },
     }),
     textbookActions: (sessionId: StudentSessionId): TextbookActions => ({
@@ -111,6 +112,10 @@ export async function apply(context: Context): Promise<void> {
     guide: [{ id: 'student', order: 24, title: () => t('title'), description: () => t('description'), icon: IconPlayOutlineRegular }],
   }), 'student: sidebar')
   context.inject(['remote.student', 'remote.studentOpenmaicPlayback'], scope => {
+    const mistakeNotice = createSnapshotStore<{ id: number; message: string; success: boolean } | undefined>(undefined)
+    let noticeId = 0
+    const notifyMistake: MistakeActions['notify'] = (message, success) => mistakeNotice.set({ id: ++noticeId, message, success })
+    scope.slots.inject('shell.overlay', () => scope.slots.register({ name: 'shell.overlay', id: 'student-mistakes-toast', inject: () => ({ hooks: { notice: mistakeNotice }, dismiss: () => mistakeNotice.set(undefined) }) }, MistakeToast))
     const generation = {
       async openCourse(sessionId: StudentSessionId, id: string) {
         const result = await scope.remote.studentOpenmaicPlayback.open(sessionId, id, new AbortController().signal)
@@ -137,11 +142,17 @@ export async function apply(context: Context): Promise<void> {
       if (!result.ok) throw new Error(result.error.message)
       return result.value
     } }), children: { 'student.knowledge.tools': { kind: 'single', scope: 'root' }, 'student.mistakes': { kind: 'single', scope: 'root' } } }, KnowledgeShelf))
-    scope.slots.inject('student.knowledge.mistakes', () => scope.slots.register({ name: 'student.knowledge.mistakes', locale: mistakeNS, inject: () => ({ mistakeActions: studentCallbacks(scope).mistakeActions }) }, MistakePanel))
-    scope.slots.inject('student.mistakes', () => scope.slots.register({ name: 'student.mistakes', locale: mistakeNS, inject: () => ({ mistakeActions: studentCallbacks(scope).mistakeActions }) }, MistakePanel))
+    scope.slots.inject('student.knowledge.mistakes', () => scope.slots.register({ name: 'student.knowledge.mistakes', locale: mistakeNS, inject: () => ({ mistakeActions: studentCallbacks(scope, notifyMistake).mistakeActions }) }, MistakePanel))
+    scope.slots.inject('student.mistakes', () => scope.slots.register({ name: 'student.mistakes', locale: mistakeNS, inject: () => ({ mistakeActions: studentCallbacks(scope, notifyMistake).mistakeActions }) }, MistakePanel))
     scope.slots.inject('student.desk', () => scope.slots.register({ name: 'student.desk', locale: NS, inject: () => ({ openLesson, openKnowledge, draftTutoring, readResult: async (sessionId: StudentSessionId, id: string) => { const result = await scope.remote.student.course(sessionId, { action: 'results', id }, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value }, prepareLesson: async (sessionId: StudentSessionId, id: string, retry?: boolean) => { const result = await scope.remote.student.course(sessionId, { action: retry ? 'retry' : 'continue', id }, new AbortController().signal); if (!result.ok) throw new Error(result.error.message) } }) }, LearningSidebar))
     scope.slots.inject('sidebar.panellist', () => scope.slots.register({ name: 'sidebar.panellist', id: knowledgePanel, order: 24, label: () => t('menuLibrary'), locale: knowledgeNS }, KnowledgeIcon))
     scope.slots.inject('student.knowledge.tools', () => scope.slots.register({ name: 'student.knowledge.tools', locale: NS, inject: () => studentCallbacks(scope) }, KnowledgeTools))
     scope.slots.inject('sidebar.right.pane.tab', () => scope.slots.register({ name: 'sidebar.right.pane.tab', key: '@winterhuan/dsh-study', children: { 'student.desk': { kind: 'single', scope: 'root' } } }, Sidebar))
   })
+}
+
+type MistakeNoticeFace = { hooks: { notice: ReturnType<typeof createSnapshotStore<{ id: number; message: string; success: boolean } | undefined>> }; dismiss: () => void }
+function MistakeToast({ useNotice, dismiss }: PropsRuntime<'shell.overlay'> & InjectFace<MistakeNoticeFace>) {
+  const notice = useNotice(value => value)
+  return notice && <Toast key={notice.id} text={notice.message} {...notice.success ? { tone: 'success' as const } : {}} onDone={dismiss} />
 }

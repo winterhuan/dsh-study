@@ -6,6 +6,7 @@ it('publishes notebook rows without requesting textbook association pages', asyn
   const remote = {
     mistakes: vi.fn(async () => ({ ok: true as const, value: { workspaceId: 'workspace', rows: [], cursor: 0, more: false } })),
     mistakeImage: vi.fn(),
+    mistakePreview: vi.fn(),
   }
   const controller = new AbortController()
   const iterator = mistakeProvider(remote).open(mistakeAddress(SessionId('library')), { signal: controller.signal })[Symbol.asyncIterator]()

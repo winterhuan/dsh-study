@@ -1,10 +1,11 @@
 /** SQLite owns one current value per entity; deletion retains only a synchronization marker. */
 import type { DatabaseSync } from 'node:sqlite';
-import { type Capture, type Mistake, type MistakeRow } from './schema.ts';
+import { type Capture, type Mistake, type MistakeRow, type MistakeCommand } from './schema.ts';
 /** Used only by the owning StudentRecordStore connection. */
 export declare class MistakeStore {
     private readonly db;
     readonly workspace: string;
+    private readonly previews;
     constructor(db: DatabaseSync, workspace: string);
     private decode;
     row(key: string): MistakeRow | undefined;
@@ -23,11 +24,25 @@ export declare class MistakeStore {
     };
     /** One transaction covers the latest content and the retry receipt, never old content. */
     write(key: string, revision: number, operationId: string, input: unknown, change: () => Capture | Mistake | null): MistakeRow;
+    /** Close a reviewed intake or remove an empty one, checking current content in the write transaction.
+     * @param command - Revision-checked close or empty cleanup request.
+     * @returns The resulting current row, including the deletion marker for empty intakes.
+     */
+    endIntake(command: Extract<MistakeCommand, {
+        action: 'finish' | 'clean-empty';
+    }>): MistakeRow;
     path(batchId: string, pageId: string): string;
     image(batchId: string, pageId: string): {
         bytes: Buffer<ArrayBufferLike>;
         mediaType: "image/jpeg" | "image/png" | "image/webp";
     };
+    /** Share bounded, orientation-correct previews without persisting another source image.
+     * @param batchId - Owning intake identity.
+     * @param pageId - Retained source identity.
+     * @param sha256 - Source digest observed by the reader.
+     * @returns A WebP preview; missing or changed originals reject even on cache hits.
+     */
+    preview(batchId: string, pageId: string, sha256: string): Promise<Buffer>;
     /** Replace untouched recognition candidates and mark every page ready in the same transaction. */
     completeRecognition(batchId: string, requestId: string, candidates: Mistake[], previous: {
         key: string;

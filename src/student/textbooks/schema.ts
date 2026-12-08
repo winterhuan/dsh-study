@@ -59,7 +59,7 @@ export const textbookCommand = z.discriminatedUnion('action', [
   z.object({ action: z.literal('create'), id: textbookId, title: label, subject: bookSchema.shape.subject, expectedPages: bookSchema.shape.expectedPages }).strict(),
   z.object({ action: z.literal('book'), bookId: textbookId }).strict(),
   z.object({ action: z.literal('set-enabled'), bookId: textbookId, revision, enabled: z.boolean() }).strict(),
-  z.object({ action: z.literal('configure'), bookId: textbookId, revision, title: label, expectedPages: bookSchema.shape.expectedPages }).strict(),
+  z.object({ action: z.literal('configure'), bookId: textbookId, revision, title: label, expectedPages: bookSchema.shape.expectedPages, subject: bookSchema.shape.subject.optional() }).strict(),
   z.object({ action: z.literal('page'), bookId: textbookId, pageId: textbookId }).strict(),
   z.object({ action: z.literal('queue'), bookId: textbookId, pageId: textbookId, revision, requestId: textbookId.optional() }).strict(),
   z.object({ action: z.literal('exclude'), bookId: textbookId, pageId: textbookId, revision, excluded: z.boolean() }).strict(),

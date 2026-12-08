@@ -18,6 +18,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
 export declare function mistakeAddress(session: StudentSessionId, refresh?: number, image?: {
     batchId: string;
     pageId: string;
+    preview?: string;
 }): string;
-export declare function mistakeProvider(remote: Pick<Context['remote']['student'], 'mistakes' | 'mistakeImage'>): ResourceProvider<'student-mistakes'>;
+export declare function mistakeProvider(remote: Pick<Context['remote']['student'], 'mistakes' | 'mistakeImage' | 'mistakePreview'>): ResourceProvider<'student-mistakes'>;
 //# sourceMappingURL=mistakes-resource.d.ts.map

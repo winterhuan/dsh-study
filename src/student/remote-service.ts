@@ -181,6 +181,21 @@ export class StudentRemote extends TypertRemoteService {
     return { data: result.bytes.toString('base64'), mediaType: result.mediaType }
   }
 
+  /** Read a bounded preview without transferring the full original.
+   * @param sessionId - Authorized main Session.
+   * @param batchId - Owning intake identity.
+   * @param pageId - Retained source identity.
+   * @param sha256 - Observed source digest; changes require a fresh record read.
+   * @param signal - Cancellation while resolving the Session.
+   * @returns Base64 WebP preview with normalized image orientation.
+   */
+  @Remote({ resources: { session: sessionId => sessionId } })
+  async mistakePreview(sessionId: StudentSessionId, batchId: string, pageId: string, sha256: string, signal: AbortSignal): Promise<{ data: string; mediaType: string }> {
+    const bytes = await this.ctx.studentMistakes.preview(await this.textbookAgent(sessionId, signal), batchId, pageId, sha256)
+    signal.throwIfAborted()
+    return { data: bytes.toString('base64'), mediaType: 'image/webp' }
+  }
+
   /**
    * Admit a compact panel intent as an ordinary native user message.
    * @param sessionId - Authorized main Session.

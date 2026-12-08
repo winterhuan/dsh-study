@@ -123,6 +123,18 @@ export declare class StudentRemote extends TypertRemoteService {
         data: string;
         mediaType: string;
     }>;
+    /** Read a bounded preview without transferring the full original.
+     * @param sessionId - Authorized main Session.
+     * @param batchId - Owning intake identity.
+     * @param pageId - Retained source identity.
+     * @param sha256 - Observed source digest; changes require a fresh record read.
+     * @param signal - Cancellation while resolving the Session.
+     * @returns Base64 WebP preview with normalized image orientation.
+     */
+    mistakePreview(sessionId: StudentSessionId, batchId: string, pageId: string, sha256: string, signal: AbortSignal): Promise<{
+        data: string;
+        mediaType: string;
+    }>;
     /**
      * Admit a compact panel intent as an ordinary native user message.
      * @param sessionId - Authorized main Session.

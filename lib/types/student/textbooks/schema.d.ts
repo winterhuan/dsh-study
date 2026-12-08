@@ -261,6 +261,12 @@ export declare const textbookCommand: z.ZodDiscriminatedUnion<[z.ZodObject<{
     revision: z.ZodNumber;
     title: z.ZodString;
     expectedPages: z.ZodNullable<z.ZodNumber>;
+    subject: z.ZodOptional<z.ZodEnum<{
+        other: "other";
+        chinese: "chinese";
+        math: "math";
+        english: "english";
+    }>>;
 }, z.core.$strict>, z.ZodObject<{
     action: z.ZodLiteral<"page">;
     bookId: z.ZodString;

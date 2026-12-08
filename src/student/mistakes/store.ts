@@ -6,10 +6,11 @@ import { join } from 'node:path'
 import sharp from 'sharp'
 import { materialBytes } from '../records/textbooks.ts'
 import { TextbookError, textbookId } from '../textbooks/schema.ts'
-import { captureSchema, mistakeSchema, missing, type Capture, type Mistake, type MistakeRow } from './schema.ts'
+import { captureSchema, mistakeSchema, missing, type Capture, type Mistake, type MistakeRow, type MistakeCommand } from './schema.ts'
 const hash = (bytes: string | Uint8Array) => createHash('sha256').update(bytes).digest('hex')
 /** Used only by the owning StudentRecordStore connection. */
 export class MistakeStore {
+  private readonly previews = new Map<string, Promise<Buffer>>()
   constructor(private readonly db: DatabaseSync, readonly workspace: string) {
     db.exec("CREATE TABLE IF NOT EXISTS mistake_current (key TEXT PRIMARY KEY, revision INTEGER NOT NULL, operation_id TEXT NOT NULL, operation_hash TEXT NOT NULL, body TEXT) STRICT; CREATE TABLE IF NOT EXISTS mistake_clock (id INTEGER PRIMARY KEY CHECK(id=1), value INTEGER NOT NULL) STRICT; INSERT OR IGNORE INTO mistake_clock VALUES(1,0)")
   }
@@ -44,8 +45,47 @@ export class MistakeStore {
       this.db.exec('COMMIT'); return this.row(key)!
     } catch (error) { this.db.exec('ROLLBACK'); throw error }
   }
+  /** Close a reviewed intake or remove an empty one, checking current content in the write transaction.
+   * @param command - Revision-checked close or empty cleanup request.
+   * @returns The resulting current row, including the deletion marker for empty intakes.
+   */
+  endIntake(command: Extract<MistakeCommand, { action: 'finish' | 'clean-empty' }>): MistakeRow {
+    const result = this.write('batch/' + command.id, command.revision, command.operationId, command, () => {
+      const batch = this.batch(command.id), questions = this.questions(batch.id)
+      if (command.action === 'clean-empty') {
+        if (batch.pages.length || questions.length) throw new TextbookError('conflict', '录入已有照片或题目，请刷新后继续核对')
+        return null
+      }
+      if (batch.pages.some(page => page.state === 'running') || questions.some(q => !q.confirmed)) throw new TextbookError('conflict', '请先完成识别并核对本次录入的全部候选')
+      return { ...batch, closed: true }
+    })
+    if (command.action === 'finish') this.cleanup(command.id)
+    return this.row(result.key)!
+  }
   path(batchId: string, pageId: string) { return `.study/mistake-sources/${textbookId.parse(batchId)}/pages/${textbookId.parse(pageId)}/original` }
   image(batchId: string, pageId: string) { const page = this.batch(batchId).pages.find(p => p.id === pageId); if (!page) missing(); const bytes = materialBytes(this.workspace, this.path(batchId, pageId)); if (hash(bytes) !== page.sha256) throw new TextbookError('conflict', '来源照片已改变，请重新录入'); return { bytes, mediaType: page.mediaType } }
+  /** Share bounded, orientation-correct previews without persisting another source image.
+   * @param batchId - Owning intake identity.
+   * @param pageId - Retained source identity.
+   * @param sha256 - Source digest observed by the reader.
+   * @returns A WebP preview; missing or changed originals reject even on cache hits.
+   */
+  async preview(batchId: string, pageId: string, sha256: string): Promise<Buffer> {
+    const page = this.batch(batchId).pages.find(p => p.id === pageId)
+    if (!page) missing()
+    if (page.sha256 !== sha256) throw new TextbookError('conflict', '来源照片已更新，请刷新后重试')
+    const { bytes } = this.image(batchId, pageId)
+    const key = `${batchId}/${pageId}/${sha256}`
+    let result = this.previews.get(key)
+    if (result) { this.previews.delete(key); this.previews.set(key, result); return result }
+    result = sharp(bytes, { limitInputPixels: 60_000_000 }).rotate().resize({ width: 720, height: 960, fit: 'inside', withoutEnlargement: true }).webp({ quality: 65 }).toBuffer().then(buffer => {
+      if (buffer.length > 512 * 1024) throw new TextbookError('invalid', '预览图片过大，请打开原题查看')
+      return buffer
+    }).catch(error => { this.previews.delete(key); throw error })
+    this.previews.set(key, result)
+    while (this.previews.size > 24) this.previews.delete(this.previews.keys().next().value!)
+    return result
+  }
   /** Replace untouched recognition candidates and mark every page ready in the same transaction. */
   completeRecognition(batchId: string, requestId: string, candidates: Mistake[], previous: { key: string; revision: number }[]): void {
     this.db.exec('BEGIN IMMEDIATE')
@@ -100,6 +140,7 @@ export class MistakeStore {
     } catch (error) { this.db.exec('ROLLBACK'); throw error }
     const current = this.row(row.key)?.value
     const used = new Set(current ? captureSchema.parse(current).pages.map(page => page.id) : [])
+    for (const key of this.previews.keys()) if (key.startsWith(batchId + '/') && !used.has(key.split('/')[1]!)) this.previews.delete(key)
     const parts = ['.study', 'mistake-sources', batchId, 'pages']
     let root = this.workspace
     for (const part of parts) {

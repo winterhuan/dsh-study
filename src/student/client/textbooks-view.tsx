@@ -124,9 +124,10 @@ export function TextbookLibrary({ api, t, scope, pairing, hiddenBookIds = noHidd
     <details className={css.import}><summary>{t('tbCreate')}</summary><p>{t('tbHelp')}</p>
     <form onSubmit={event => {
       event.preventDefault(); const form = event.currentTarget; const data = new FormData(form)
-      void run(async () => { const result = await api.command({ action: 'create', id: crypto.randomUUID(), title: String(data.get('title')), subject: 'other', expectedPages: data.get('count') ? Number(data.get('count')) : null }); form.reset(); await refresh(result.book!.id) })
+      void run(async () => { const result = await api.command({ action: 'create', id: crypto.randomUUID(), title: String(data.get('title')), subject: String(data.get('subject')) as Textbook['subject'], expectedPages: data.get('count') ? Number(data.get('count')) : null }); form.reset(); await refresh(result.book!.id) })
     }}>
       <label>{t('tbBookName')}<input name="title" required maxLength={200} /></label>
+      <label>{t('tbSubject')}<select name="subject" defaultValue="other">{(['math', 'chinese', 'english', 'other'] as const).map(subject => <option key={subject} value={subject}>{t(subject)}</option>)}</select></label>
       <label>{t('tbPageCount')}<input name="count" type="number" min={1} max={2000} /></label>
       <button disabled={busy}>{t('tbCreate')}</button>
     </form>
@@ -147,7 +148,8 @@ export function TextbookLibrary({ api, t, scope, pairing, hiddenBookIds = noHidd
       {processing?.sessionId && <button type="button" onClick={() => { void run(() => api.openSession(processing.sessionId!)) }}>{t('tbKnowledgeSession')} · {t('tbPage')} {processing.pagePosition}</button>}
       </details><div className={css.actions}><button type="button" disabled={busy || !!processing && ['queued', 'reviewing', 'generating', 'checking'].includes(processing.state)} onClick={() => { void run(async () => { await api.command({ action: 'process', bookId: book.id, requestId: crypto.randomUUID(), retryUncertain: processing?.state === 'uncertain' }); await refresh() }) }}>{t(processing?.state === 'uncertain' ? 'tbRetryUncertain' : 'tbProcess')}</button>
       </div><details><summary>{t('tbConfigure')}</summary><p>{pages.filter(item => !item.excluded).length} / {book.expectedPages ?? '—'} · {book.confirmedAt ? t('tbComplete') : t('tbIncomplete')}</p>
-      <form key={`${book.id}:${book.revision}`} onSubmit={event => { event.preventDefault(); const count = new FormData(event.currentTarget).get('count'); void run(async () => { await api.command({ action: 'configure', bookId: book.id, revision: book.revision, title: book.title, expectedPages: count ? Number(count) : null }); await refresh() }) }}>
+      <form key={`${book.id}:${book.revision}`} onSubmit={event => { event.preventDefault(); const data = new FormData(event.currentTarget), count = data.get('count'); void run(async () => { await api.command({ action: 'configure', bookId: book.id, revision: book.revision, title: book.title, subject: String(data.get('subject')) as Textbook['subject'], expectedPages: count ? Number(count) : null }); await refresh() }) }}>
+        <label>{t('tbSubject')}<select name="subject" defaultValue={book.subject}>{(['math', 'chinese', 'english', 'other'] as const).map(subject => <option key={subject} value={subject}>{t(subject)}</option>)}</select></label>
         <label>{t('tbPageCount')}<input name="count" type="number" min={1} max={2000} defaultValue={book.expectedPages ?? ''} /></label><button disabled={busy}>{t('tbSave')}</button>
       </form>
       </details><div className={css.actions}><label>{t('tbUpload')}<input type="file" accept="image/jpeg,image/png,image/webp" multiple disabled={busy} onChange={event => {
