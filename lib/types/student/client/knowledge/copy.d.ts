@@ -1,6 +1,27 @@
 /** Library chrome; textbook excerpts keep their source language. */
 export declare const NS: "studentKnowledge";
 export declare const zh: {
+    audioTitle: string;
+    audioAdd: string;
+    audioCancel: string;
+    audioHelp: string;
+    audioListen: string;
+    audioSpeed: string;
+    audioLoop: string;
+    audioLoading: string;
+    audioFile: string;
+    audioName: string;
+    audioDescription: string;
+    audioSave: string;
+    audioSaving: string;
+    audioSaved: string;
+    audioFailed: string;
+    audioSize: string;
+    audioRemove: string;
+    audioRemoved: string;
+    audioPlaybackFailed: string;
+    audioStale: string;
+    audioSelection: string;
     mistakes: string;
     existingCourses: string;
     title: string;

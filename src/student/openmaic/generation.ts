@@ -7,7 +7,7 @@ export { COURSE_REQUIREMENT_LIMIT } from '../openmaic.ts'
 import { boundedOpenmaicOperation, OpenmaicConnection, OpenmaicError } from './connection.ts'
 const id = z.string().min(1).max(200)
 /** Generation and continuation input with stable Student activity ownership. */
-export const generationRequestSchema = z.object({ learnerId: id, termId: id, blockId: id, material: z.object({ filename: z.string().min(1).max(200), text: z.string().min(1), images: z.array(z.object({ filename: z.string().min(1).max(200), data: z.string().min(1) })).max(20).optional() }).optional(), jobId: id.optional(), requirement: z.string().trim().min(1).max(COURSE_REQUIREMENT_LIMIT).optional(), retry: z.object({ elementId: id.optional() }).strict().optional() }).strict()
+export const generationRequestSchema = z.object({ learnerId: id, termId: id, blockId: id, material: z.object({ filename: z.string().min(1).max(200), text: z.string().min(1), images: z.array(z.object({ filename: z.string().min(1).max(200), data: z.string().min(1) })).max(20).optional(), audio: z.array(z.object({ filename: z.string().min(1).max(200), mediaType: z.enum(['audio/mp4', 'audio/mpeg', 'audio/wav']), data: z.string().min(1) })).max(3).optional() }).optional(), jobId: id.optional(), requirement: z.string().trim().min(1).max(COURSE_REQUIREMENT_LIMIT).optional(), retry: z.object({ elementId: id.optional() }).strict().optional() }).strict()
 /** Generation input; a continuation does not need to resend the requirement. */
 export type OpenmaicGenerationRequest = z.infer<typeof generationRequestSchema>
 const jobSchema = z.object({ learnerId: id, termId: id, blockId: id, learnerKey: id, baseUrl: z.string(), requirementHash: z.string(), status: z.enum(['starting', 'generating', 'ready', 'failed']), jobId: id.optional(), pollUrl: z.string().optional(), classroomId: id.optional(), url: z.string().optional(), warning: z.string().optional(), error: z.string().optional(), retryable: z.boolean().optional(), pendingRetry: z.object({ commandId: id, elementId: id.optional() }).optional() }).strict()
@@ -88,9 +88,14 @@ export class OpenmaicGeneration {
       const material = request.material
       const attachment = material && z.object({ materialId: id }).parse(await this.connection.request('/api/materials', { method: 'POST', headers: { 'content-type': 'text/markdown', 'x-material-filename': encodeURIComponent(material.filename), 'x-request-id': request.blockId }, body: material.text }, signal))
       const materialIds = attachment ? [attachment.materialId] : []
+      const audio = material?.audio ?? []
+      for (const recording of audio) {
+        const uploaded = z.object({ materialId: id }).parse(await this.connection.request('/api/materials', { method: 'POST', headers: { 'content-type': recording.mediaType, 'x-material-filename': encodeURIComponent(recording.filename), 'x-request-id': request.blockId }, body: Buffer.from(recording.data, 'base64') }, signal))
+        materialIds.push(uploaded.materialId)
+      }
       const images = material?.images ?? []
-      // One Markdown attachment leaves four material IDs for ordered page images.
-      const groupSize = Math.max(1, Math.ceil(images.length / 4))
+      // The provider accepts five materials, including the text and original recordings.
+      const groupSize = Math.max(1, Math.ceil(images.length / (5 - materialIds.length)))
       for (let first = 0; first < images.length; first += groupSize) {
         const pages = images.slice(first, first + groupSize)
         const buffers = pages.map(page => Buffer.from(page.data, 'base64'))

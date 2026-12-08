@@ -32,6 +32,7 @@ export function selectedGenerationScope(books: KnowledgeBook[], selection: Pick<
 
 /** Read navigation or one exact page revision without activating a tutor or changing records. */
 export async function readKnowledge(workspace: string, files: StudyFiles, request: KnowledgeRequest, signal: AbortSignal): Promise<KnowledgeReply> {
+  if (request.kind === 'audio') throw new TextbookError('unavailable', '请通过知识库读取已收录音频')
   const store = new TextbookStore(workspace, files)
   signal.throwIfAborted()
   if (request.kind === 'catalog') {

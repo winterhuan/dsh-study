@@ -52,6 +52,7 @@ export interface StudentPanelReply {
     accepted: true;
 }
 export type { KnowledgeRequest, KnowledgeReply, KnowledgeBook, KnowledgePage, KnowledgeIndex, KnowledgeLesson, KnowledgeConcept } from './knowledge/schema.ts';
+export type { AudioUpload, LessonAudio } from './knowledge/audio-schema.ts';
 export type { OpenmaicCredentialField, OpenmaicCredentialSettings } from './openmaic/settings.ts';
 export type { MistakeCommand, MistakeReply, MistakeRow, Mistake, MistakeLink, Capture, SourcePage } from './mistakes/schema.ts';
 //# sourceMappingURL=types.d.ts.map

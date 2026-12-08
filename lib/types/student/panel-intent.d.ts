@@ -15,6 +15,7 @@ export declare const panelIntentSchema: z.ZodObject<{
         mode: z.ZodLiteral<"course">;
         requirement: z.ZodOptional<z.ZodString>;
         pageIds: z.ZodOptional<z.ZodArray<z.ZodString>>;
+        audioIds: z.ZodOptional<z.ZodArray<z.ZodString>>;
     }, z.core.$strict>;
     request: z.ZodString;
 }, z.core.$strict>;

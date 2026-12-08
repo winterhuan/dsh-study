@@ -23,6 +23,7 @@ import { TextbookStore } from '../../src/student/textbooks/store.ts'
 import { readKnowledge } from '../../src/student/knowledge/read.ts'
 import { knowledgeIndexSchema } from '../../src/student/knowledge/schema.ts'
 import { NOW, setup } from './fixtures.ts'
+import { audioFixture } from './audio-fixture.ts'
 
 async function createFixture() {
   const root = await mkdtemp(join(homedir(), '.cache', 'student-v2-')), cwd = join(root, 'workspace')
@@ -44,7 +45,7 @@ async function createFixture() {
   return { root, cwd, ctx, agent, exec, policy, service, store, source, settings, files, textbooks }
 }
 
-async function courseFixture(requirement?: string) {
+async function courseFixture(requirement?: string, withAudio = false) {
   const fixture = await createFixture()
   const model = { provider: 'fixture', model: 'vision' }, bookId = 'math-book'
   await fixture.textbooks.command({ action: 'create', id: bookId, title: 'Counting', subject: 'math', expectedPages: 1 }, model)
@@ -63,6 +64,7 @@ async function courseFixture(requirement?: string) {
   if (catalog.kind !== 'catalog') throw new Error('Expected a catalog.')
   expect(catalog.books[0]?.indexState).toBe('current')
   const selection = { bookId, indexSha256: index.review.candidateSha256, mode: 'course' as const, target: { lessonId: 'count' }, ...(requirement ? { requirement } : {}) }
+  if (withAudio) await fixture.store.audio.upload({ bookId, lessonId: 'count', indexSha256: index.review.candidateSha256, title: 'Counting demonstration', filename: 'count.wav', description: 'Listen and count', data: audioFixture().toString('base64') }, index.lessons[0]!, fixture.exec.signal)
   const request = await admitCourse(fixture.exec, 'request-1', recordHash('request-1'), selection, catalog.books)
   return { ...fixture, request, selection, catalog, page, model, id: request.id }
 }
@@ -137,6 +139,22 @@ it('generates through the official tool contract, preserves user instructions an
   expect(run.mock.calls[1]![0]).toEqual({ learnerId: 'child', termId: 'term-1', blockId: f.id, jobId: 'job' })
   expect(await generate({ requirement: 'Count three dots.' })).toMatchObject({ isError: false, content: result.content })
   expect(run).toHaveBeenCalledTimes(2)
+})
+
+it('admits only lesson audio, exposes it to teaching and preserves it after removal from the library', async () => {
+  const f = await courseFixture(undefined, true)
+  const recording = f.request.audio![0]!
+  expect(await courseOperation(f.exec, { action: 'read', id: f.id })).toMatchObject({ request: { audio: [recording] }, source: expect.stringContaining('Counting demonstration') })
+  f.store.audio.remove(f.selection.bookId, recording.id)
+  const run = vi.fn().mockResolvedValue({ status: 'ready', jobId: 'job', classroomId: 'room', learnerKey: 'child', url: 'https://class.test/classroom/room' })
+  const generate = await generationTool(f, run)
+  expect(await generate({ requirement: 'Listen to the demonstration and count.' })).toMatchObject({ isError: false })
+  expect(run.mock.calls[0]![0].material.audio).toEqual([{ filename: 'count.wav', mediaType: 'audio/wav', data: audioFixture().toString('base64') }])
+  const ask = vi.mocked(f.ctx.userQuestions.ask)
+  expect(ask.mock.calls[0]![0].questions[0]!.detail).toContain('Counting demonstration')
+  await expect(admitCourse(f.exec, 'another', recordHash('another'), { ...f.selection, audioIds: [recording.id] }, f.catalog.books)).rejects.toThrow('所选音频')
+  const without = await admitCourse(f.exec, 'without', recordHash('without'), { ...f.selection, audioIds: [] }, f.catalog.books)
+  expect(without.audio).toBeUndefined()
 })
 
 it('reads complete classroom content across review pages without changing the course', async () => {

@@ -11,12 +11,13 @@ import { officialQuestionSchema } from '../openmaic/feedback-schema.ts'
 import { OpenmaicError } from '../openmaic/connection.ts'
 import { knowledgeGenerationSchema, type KnowledgeGeneration, type KnowledgeBook } from '../knowledge/schema.ts'
 import { selectedGenerationScope } from '../knowledge/read.ts'
+import { audioBelongsToLesson, lessonAudioSchema } from '../knowledge/audio-schema.ts'
 import { recordHash, type StudentRecordStore } from './store.ts'
 import type { StudentJsonValue } from '../types.ts'
 import type {} from './service.ts'
 
 type Execution = Pick<ToolExecution, 'agent' | 'signal'>
-const requestSchema = z.object({ id: z.string(), requestId: z.string(), hash: z.string(), sessionId: z.string(), learnerId: z.string(), termId: z.string(), selection: knowledgeGenerationSchema, title: z.string(), subject: z.enum(['math', 'chinese', 'english']), sourcePath: z.string(), sourceHash: z.string(), lessonId: z.string().optional(), createdAt: z.number() }).strict()
+const requestSchema = z.object({ id: z.string(), requestId: z.string(), hash: z.string(), sessionId: z.string(), learnerId: z.string(), termId: z.string(), selection: knowledgeGenerationSchema, title: z.string(), subject: z.enum(['math', 'chinese', 'english']), sourcePath: z.string(), sourceHash: z.string(), audio: z.array(lessonAudioSchema).max(3).optional(), lessonId: z.string().optional(), createdAt: z.number() }).strict()
 /** Persisted admission is visible before any model output or external submission. */
 export type CourseRequest = z.infer<typeof requestSchema>
 const commandSchema = z.object({ action: z.enum(['list', 'read', 'review', 'continue', 'results', 'capabilities', 'media', 'retry']), id: z.string().min(1).max(160).optional(), requirement: z.string().trim().min(1).max(COURSE_REQUIREMENT_LIMIT).optional(), elementId: z.string().min(1).max(200).optional(), offset: z.number().int().nonnegative().optional() }).strict()
@@ -40,6 +41,14 @@ export async function admitCourse(exec: Execution, requestId: string, hash: stri
       return prior
     }
     const { book, lessons } = selectedGenerationScope(books, selection)
+    const availableAudio = store.audio.list(book.book.id).filter(item => book.index!.lessons.some(lesson => lessons.some(selected => selected.id === lesson.id) && audioBelongsToLesson(item, lesson)))
+    const audio = selection.audioIds === undefined ? availableAudio : selection.audioIds.map(id => {
+      const item = availableAudio.find(item => item.id === id)
+      if (!item) throw new Error('所选音频与当前单元不一致，请刷新后重新选择。')
+      return item
+    })
+    if (audio.length > 3 || new Set(audio.map(item => item.id)).size !== audio.length) throw new Error('每节课最多选择三份不同的示范音频。')
+    for (const item of audio) store.audio.bytes(item)
     if (!['math', 'chinese', 'english'].includes(book.book.subject)) throw new Error('Choose a Chinese, mathematics or English textbook.')
     const parts: string[] = [`# ${book.book.title}`]
     const textbooks = new TextbookStore(workspace, store.files(source))
@@ -64,11 +73,12 @@ export async function admitCourse(exec: Execution, requestId: string, hash: stri
         parts.push(`### Page ${original.printedPage || original.position} (${filename})`, Buffer.from(bytes).toString('utf8'))
       }
     }
+    if (audio.length) parts.push('## 配套示范音频', ...audio.map(item => `### ${item.title}\n\n文件：${item.filename}\n时长：${item.duration.toFixed(1)} 秒\n用途：教材或老师示范朗读\n${item.description}`))
     const text = parts.join('\n\n')
     if (Buffer.byteLength(text) > 8_388_608) throw new Error('Selected material exceeds the 8 MiB attachment limit.')
     const { learnerId, termId } = store.courseOwner()
     const title = 'unit' in selection.target ? selection.target.unit : lessons[0]!.title
-    const request = requestSchema.parse({ id, requestId, hash, sessionId: agent.session.id, learnerId, termId, selection, title, subject: book.book.subject, sourcePath: selection.bookId, sourceHash: recordHash(text), lessonId: id, createdAt: Date.now() })
+    const request = requestSchema.parse({ id, requestId, hash, sessionId: agent.session.id, learnerId, termId, selection, title, subject: book.book.subject, sourcePath: selection.bookId, sourceHash: recordHash(text), ...(audio.length ? { audio } : {}), lessonId: id, createdAt: Date.now() })
     const now = new Date().toISOString()
     const lesson = lessonSchema.parse({ id, blockId: id, title, learnerId, termId, createdAt: now, updatedAt: now, base: agent.ctx.get('studentOpenmaic')!.connection.baseUrl, requirement: selection.requirement ?? '请根据附件中的教材制作互动课程。', status: 'planned' })
     exec.signal.throwIfAborted()
@@ -80,7 +90,7 @@ export async function courseOperation(exec: Execution, raw: CourseCommand): Prom
   const command = commandSchema.parse(raw)
   const result = await runCourseCommand(exec, command)
   if (command.action !== 'continue') return result
-  const review = z.object({ reviewRequirement: z.string(), title: z.string() }).safeParse(result)
+  const review = z.object({ reviewRequirement: z.string(), title: z.string(), audioTitles: z.array(z.string()) }).safeParse(result)
   if (!review.success) return result
   const { reviewRequirement, title } = review.data
   const questions = exec.agent?.ctx.get('userQuestions')
@@ -89,7 +99,7 @@ export async function courseOperation(exec: Execution, raw: CourseCommand): Prom
     agent: exec.agent, signal: exec.signal,
     questions: [{
       id: 'course-requirement', header: '制课要求', question: `按以下要求生成《${title}》吗？`,
-      detail: reviewRequirement,
+      detail: reviewRequirement + (review.data.audioTitles.length ? `\n\n随课上传的示范音频：\n${review.data.audioTitles.map(title => `- ${title}`).join('\n')}` : ''),
       options: [{ label: '确认生成' }, { label: '暂不生成' }],
     }],
   })
@@ -171,13 +181,13 @@ async function runCourseCommand(exec: Execution, command: CourseCommand, approve
     if (!lesson.jobId && lesson.approvedRequirementHash !== recordHash(requirement)) {
       if (approved === undefined) {
         store.saveInteractive(request.id, 'lesson', { ...lesson, requirement, approvedRequirementHash: undefined })
-        return { reviewRequirement: requirement, title: lesson.title }
+        return { reviewRequirement: requirement, title: lesson.title, audioTitles: (request.audio ?? []).map(item => item.title) }
       }
       lesson.approvedRequirementHash = recordHash(requirement)
       store.saveInteractive(request.id, 'lesson', lesson)
     }
     try {
-      const result = await provider.generation(workspace).run({ ...owner, ...(lesson.jobId ? { jobId: lesson.jobId, ...(command.action === 'retry' ? { retry: { elementId: command.elementId } } : {}) } : { requirement, material: { filename: request.title.slice(0, 100) + '.md', text: String(row.source), images: z.array(z.object({ filename: z.string(), data: z.string() })).parse(JSON.parse(String(row.images ?? '[]'))) } }) }, exec.signal)
+      const result = await provider.generation(workspace).run({ ...owner, ...(lesson.jobId ? { jobId: lesson.jobId, ...(command.action === 'retry' ? { retry: { elementId: command.elementId } } : {}) } : { requirement, material: { filename: request.title.slice(0, 100) + '.md', text: String(row.source), images: z.array(z.object({ filename: z.string(), data: z.string() })).parse(JSON.parse(String(row.images ?? '[]'))), ...(request.audio?.length ? { audio: request.audio.map(item => ({ filename: item.filename, mediaType: item.mediaType, data: store.audio.bytes(item).toString('base64') })) } : {}) } }) }, exec.signal)
       const updated = lessonSchema.parse({ ...lesson, ...owner, requirement, status: result.status, jobId: result.jobId, classroomId: result.classroomId, url: result.url, learnerKey: result.learnerKey, error: result.error?.slice(0, 500), warning: result.warning?.slice(0, 1000), retryable: result.retryable, pollUrl: result.pollUrl, runId: result.jobId, updatedAt: new Date().toISOString() })
       store.saveInteractive(request.id, 'lesson', updated)
       return z.json().parse(JSON.parse(JSON.stringify(updated)))

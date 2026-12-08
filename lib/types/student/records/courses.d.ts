@@ -23,6 +23,7 @@ declare const requestSchema: z.ZodObject<{
         mode: z.ZodLiteral<"course">;
         requirement: z.ZodOptional<z.ZodString>;
         pageIds: z.ZodOptional<z.ZodArray<z.ZodString>>;
+        audioIds: z.ZodOptional<z.ZodArray<z.ZodString>>;
     }, z.core.$strict>;
     title: z.ZodString;
     subject: z.ZodEnum<{
@@ -32,6 +33,25 @@ declare const requestSchema: z.ZodObject<{
     }>;
     sourcePath: z.ZodString;
     sourceHash: z.ZodString;
+    audio: z.ZodOptional<z.ZodArray<z.ZodObject<{
+        id: z.ZodString;
+        bookId: z.ZodString;
+        lessonId: z.ZodString;
+        pageIds: z.ZodArray<z.ZodString>;
+        title: z.ZodString;
+        description: z.ZodString;
+        filename: z.ZodString;
+        path: z.ZodString;
+        sha256: z.ZodString;
+        mediaType: z.ZodEnum<{
+            "audio/mp4": "audio/mp4";
+            "audio/mpeg": "audio/mpeg";
+            "audio/wav": "audio/wav";
+        }>;
+        byteLength: z.ZodNumber;
+        duration: z.ZodNumber;
+        createdAt: z.ZodNumber;
+    }, z.core.$strict>>>;
     lessonId: z.ZodOptional<z.ZodString>;
     createdAt: z.ZodNumber;
 }, z.core.$strict>;

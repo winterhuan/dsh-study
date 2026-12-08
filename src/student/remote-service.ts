@@ -8,6 +8,8 @@ import type { TextbookCommand, TextbookReply } from './textbooks/schema.ts'
 import type { TextbookDevice, TextbookPairing } from './textbooks/service.ts'
 import { readKnowledge, selectedGenerationScope } from './knowledge/read.ts'
 import type { KnowledgeRequest, KnowledgeReply } from './knowledge/schema.ts'
+import { audioUploadSchema, type AudioUpload, type LessonAudio } from './knowledge/audio-schema.ts'
+import { selectedKnowledgeLesson } from './knowledge/read.ts'
 import type { StudyFiles } from './files/read.ts'
 import type {} from '@deepseek-ai/dsh-session-persistence'
 /** Student Remote methods retain native Session authorization and shared official-file ownership. */
@@ -83,8 +85,13 @@ export class StudentRemote extends TypertRemoteService {
       async read(path, signal, limit) { return fs.readBytes(await target(path, signal), signal, limit) },
     }
     const records = this.ctx.get('studentRecords')?.current(cwd)
+    if (request.kind === 'audio') {
+      const recording = records?.audio.list(request.bookId).find(item => item.id === request.audioId && item.sha256 === request.sha256)
+      if (!records || !recording) throw new RemoteError('gateway/bad-request', '音频已移除，请刷新知识库', {})
+      return { kind: 'audio', data: records.audio.bytes(recording).toString('base64'), mediaType: recording.mediaType }
+    }
     const value = await readKnowledge(cwd, records?.files(files) ?? files, request, signal)
-    if (value.kind === 'catalog') for (const book of value.books) book.courses = records?.chapterCourses(book.book.id) ?? []
+    if (value.kind === 'catalog') for (const book of value.books) { book.courses = records?.chapterCourses(book.book.id) ?? []; book.audio = records?.audio.list(book.book.id) ?? [] }
     return value.kind === 'image' ? value : this.wire(value)
   }
 
@@ -130,6 +137,37 @@ export class StudentRemote extends TypertRemoteService {
   async textbookUpload(sessionId: StudentSessionId, request: { bookId: string; pageId: string; position: number; printedPage: string; requestId?: string; data: string }, signal: AbortSignal): Promise<TextbookReply> {
     const { data, ...metadata } = jsonSchema.object({ bookId: jsonSchema.string(), pageId: jsonSchema.string(), position: jsonSchema.number(), printedPage: jsonSchema.string(), requestId: jsonSchema.string().optional(), data: jsonSchema.string().min(1).max(27962028).regex(/^[A-Za-z0-9+/]*={0,2}$/u) }).strict().parse(request)
     return { page: await this.ctx.studentTextbooks.upload(await this.textbookAgent(sessionId, signal), metadata, Buffer.from(data, 'base64')) }
+  }
+
+  /** Save a teacher recording against the reviewed lesson shown in the library.
+   * @param sessionId - Authorized main Session owning the textbook.
+   * @param request - Original audio and the observed lesson identity.
+   * @param signal - Cancels before committing the recording.
+   * @returns Retained source metadata; duplicate originals reuse their identity.
+   */
+  @Remote({ resources: { session: sessionId => sessionId } })
+  async textbookAudioUpload(sessionId: StudentSessionId, request: AudioUpload, signal: AbortSignal): Promise<LessonAudio> {
+    const input = audioUploadSchema.parse(request), agent = await this.textbookAgent(sessionId, signal)
+    const records = this.ctx.get('studentRecords')!, workspace = agent.session.header.cwd!
+    return records.run(workspace, async () => {
+      const store = records.ensure({ agent, signal }), catalog = await this.knowledge(sessionId, { kind: 'catalog' }, signal)
+      if (catalog.kind !== 'catalog') throw new Error('Read the textbook catalog before importing audio.')
+      const { lesson } = selectedKnowledgeLesson(catalog.books, input)
+      signal.throwIfAborted()
+      return store.audio.upload(input, lesson, signal)
+    })
+  }
+
+  /** Remove a demonstration from the library while retaining sources of existing courses.
+   * @param sessionId - Authorized main Session owning the textbook.
+   * @param bookId - Owning textbook.
+   * @param audioId - Recording association to remove.
+   * @param signal - Cancels before the mutation.
+   */
+  @Remote({ resources: { session: sessionId => sessionId } })
+  async textbookAudioRemove(sessionId: StudentSessionId, bookId: string, audioId: string, signal: AbortSignal): Promise<void> {
+    const agent = await this.textbookAgent(sessionId, signal), records = this.ctx.get('studentRecords')!
+    await records.run(agent.session.header.cwd!, async () => { signal.throwIfAborted(); records.ensure({ agent, signal }).audio.remove(bookId, audioId) })
   }
 
   /** Read a page-owned image for desktop proofreading without exposing arbitrary workspace paths.

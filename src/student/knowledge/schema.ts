@@ -1,6 +1,7 @@
 /** Source-bound navigation metadata; it never grants learner mastery. */
 import { z } from 'zod'
 import { textbookId, type Textbook, type TextbookPage } from '../textbooks/schema.ts'
+import type { LessonAudio } from './audio-schema.ts'
 
 const text = z.string().trim().min(1).max(2000)
 const digest = z.string().regex(/^[a-f0-9]{64}$/u)
@@ -14,6 +15,7 @@ export const knowledgeGenerationSchema = knowledgeLessonSelectionSchema.omit({ l
   mode: z.literal('course'),
   requirement: text.optional(),
   pageIds: z.array(textbookId).min(1).max(2000).optional(),
+  audioIds: z.array(textbookId).max(3).optional(),
 }).strict()
 export type KnowledgeGeneration = z.infer<typeof knowledgeGenerationSchema>
 const fingerprint = z.object({ id: textbookId, sha256: digest, contentSha256: digest, contentPath: z.string().max(300), position: z.number().int().positive() }).strict()
@@ -53,8 +55,8 @@ export type KnowledgeConcept = KnowledgeIndex['concepts'][number]
 /** Lightweight page metadata for navigation before fetching its revision's content. */
 export type KnowledgePage = Pick<TextbookPage, 'id' | 'position' | 'printedPage' | 'revision' | 'status'> & { hasContent: boolean; contentSha256?: string }
 /** Source pages remain available when the index cannot be used; indexState explains why. */
-export interface KnowledgeBook { book: Textbook; pages: KnowledgePage[]; index: KnowledgeIndex | null; indexState: 'current' | 'unreviewed' | 'stale' | 'missing' | 'invalid'; error?: string; courses?: { id: string; chapterId: string; title: string; state: string }[] }
+export interface KnowledgeBook { book: Textbook; pages: KnowledgePage[]; index: KnowledgeIndex | null; indexState: 'current' | 'unreviewed' | 'stale' | 'missing' | 'invalid'; error?: string; audio?: LessonAudio[]; courses?: { id: string; chapterId: string; title: string; state: string }[] }
 /** Catalog and individual page/image requests keep large books off the wire until opened. */
-export type KnowledgeRequest = { kind: 'catalog' } | { kind: 'page'; bookId: string; pageId: string; revision: number } | { kind: 'image'; bookId: string; pageId: string; revision: number; image: 'original' | 'asset'; index: number }
+export type KnowledgeRequest = { kind: 'catalog' } | { kind: 'audio'; bookId: string; audioId: string; sha256: string } | { kind: 'page'; bookId: string; pageId: string; revision: number } | { kind: 'image'; bookId: string; pageId: string; revision: number; image: 'original' | 'asset'; index: number }
 /** Authorized catalog, revision-bound Markdown, or base64 image content for one request. */
-export type KnowledgeReply = { kind: 'catalog'; books: KnowledgeBook[] } | { kind: 'page'; page: TextbookPage; markdown: string } | { kind: 'image'; data: string; mediaType: string }
+export type KnowledgeReply = { kind: 'catalog'; books: KnowledgeBook[] } | { kind: 'audio'; data: string; mediaType: string } | { kind: 'page'; page: TextbookPage; markdown: string } | { kind: 'image'; data: string; mediaType: string }

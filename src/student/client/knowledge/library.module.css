@@ -21,6 +21,15 @@
 .treeItem { display: flex; align-items: baseline; gap: 8px; width: 100%; border: 0; background: transparent; color: var(--dsw-alias-label-secondary); text-align: left; border-radius: var(--dsw-radius-sm); padding: 8px; font-size: 13px; line-height: 1.7; }
 .treeItem[aria-current='true'] { color: var(--dsw-alias-state-business-primary); background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 9%, transparent); }
 .reader { min-width: 0; display: flex; flex-direction: column; }
+.audioPanel { display: grid; gap: 12px; padding: 20px 24px; border-bottom: 1px solid var(--dsw-alias-border-l2); }
+.audioItem, .audioForm { display: grid; gap: 10px; min-width: 0; padding: 12px; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); }
+.audioItem audio { width: 100%; min-width: 0; }
+.audioControls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.audioControls label { display: flex; gap: 6px; align-items: center; font-size: 13px; }
+.audioForm label { display: grid; gap: 6px; font-size: 13px; min-width: 0; }
+.audioForm input, .audioForm textarea { width: 100%; box-sizing: border-box; }
+.audioForm textarea { resize: vertical; min-height: 80px; padding: 8px 12px; font: inherit; color: inherit; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); background: var(--dsw-alias-bg-layer-2); }
+.audioDescription { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.7; }
 .readerHead { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 14px; padding: 20px 24px 14px; }
 .readerHead > div:first-child { display: grid; gap: 6px; }
 .readerHead h2 { font-size: 24px; }

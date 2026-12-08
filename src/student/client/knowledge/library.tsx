@@ -9,6 +9,8 @@ import type { KnowledgeBook, KnowledgeGeneration, KnowledgeConcept, KnowledgeLes
 import type { StudentSessionId, TextbookPairing, Textbook } from '../../types.ts'
 import { knowledgeAddress, type KnowledgeResource } from '../resource.ts'
 import { NS, type Translate } from './copy.ts'
+import { LessonAudioPanel, type AudioActions } from './audio.tsx'
+import { audioBelongsToLesson } from '../../knowledge/audio-schema.ts'
 import css from './library.module.css'
 
 type View = 'library' | 'catalog' | 'reading' | 'map'
@@ -19,7 +21,7 @@ interface GenerationActions {
   submit(session: StudentSessionId, selection: KnowledgeGeneration, requestId: string): Promise<void>
   openCourse?(session: StudentSessionId, courseId: string): Promise<void>
 }
-interface ReadProps { renderMistakes?: ((bookId: string, pageIds: string[]) => ReactNode) | undefined; generation?: GenerationActions | undefined; embedded?: boolean; sessionId: StudentSessionId; useResource: UseKnowledge; t: Translate; refresh: number; retry: () => void; startLesson?: ((sessionId: StudentSessionId, selection: KnowledgeLessonSelection, requestId: string) => Promise<void>) | undefined }
+interface ReadProps { audioActions?: AudioActions | undefined; renderMistakes?: ((bookId: string, pageIds: string[]) => ReactNode) | undefined; generation?: GenerationActions | undefined; embedded?: boolean; sessionId: StudentSessionId; useResource: UseKnowledge; t: Translate; refresh: number; retry: () => void; startLesson?: ((sessionId: StudentSessionId, selection: KnowledgeLessonSelection, requestId: string) => Promise<void>) | undefined }
 interface Selection { bookId: string; lessonId: string; conceptId?: string | undefined; pageId: string; mode: Mode; view: View }
 const reviewed = (book: KnowledgeBook) => book.indexState === 'current' ? book.index : null
 const conceptsFor = (book: KnowledgeBook, lessonId: string) => reviewed(book)?.concepts.filter(concept => concept.sources.some(source => source.lessonId === lessonId)) ?? []
@@ -100,6 +102,7 @@ function Reader(props: BookProps) {
       {canRead && <SegmentedControl id="knowledge-reader" label={t('mode')} value={mode} options={[{ value: 'read', label: t(lesson ? 'read' : 'pageText') }, { value: 'original', label: t('original') }]} onChange={mode => select({ ...selection, mode })} />}
     </header>
     {lesson && <div className={css.lessonNav}><Button variant="outline" size="sm" disabled={index <= 0} onClick={() => chooseLesson(props, lessons[index - 1]!)}>{t('previousLesson')}</Button><span className={css.note}>{index + 1} / {lessons.length} {t('lessons')}</span><Button variant="outline" size="sm" disabled={index >= lessons.length - 1} onClick={() => chooseLesson(props, lessons[index + 1]!)}>{t('nextLesson')}</Button></div>}
+    {lesson && !lesson.supplemental && <LessonAudioPanel key={`${book.book.id}:${lesson.id}`} {...props} lesson={lesson} actions={props.audioActions} />}
     <div className={css.pageBody} {...(canRead ? { role: 'tabpanel', id: `knowledge-reader-${mode}-panel`, 'aria-labelledby': `knowledge-reader-${mode}` } : {})}>
       {source && (!lesson || mode === 'original') && <label className={css.sourceSelect}>{t('sourcePages')}
         <select value={source.id} onChange={event => select({ ...selection, pageId: event.target.value })}>
@@ -149,6 +152,7 @@ function ChapterCourses({ book, chapterId, generation, sessionId, t }: ReadProps
 function GenerateLearning({ book, target, label, sessionId, generation, t }: ReadProps & { book: KnowledgeBook; target: KnowledgeGeneration['target']; label: string }) {
   const [requirement, setRequirement] = useState('')
   const [excluded, setExcluded] = useState<string[]>([])
+  const [excludedAudio, setExcludedAudio] = useState<string[]>([])
   const attempts = useRef<Partial<Record<KnowledgeGeneration['mode'], { id: string; session?: StudentSessionId }>>>({})
   const busy = useRef(false)
   const [pending, setPending] = useState<KnowledgeGeneration['mode']>()
@@ -157,6 +161,8 @@ function GenerateLearning({ book, target, label, sessionId, generation, t }: Rea
   if (!generation || !index) return null
   const pages = book.pages.filter(page => index.lessons.some(lesson => !lesson.supplemental && ('unit' in target ? lesson.unit === target.unit : lesson.id === target.lessonId) && lesson.pageIds.includes(page.id)))
   const pageIds = pages.map(page => page.id).filter(id => !excluded.includes(id))
+  const audio = (book.audio ?? []).filter(item => index.lessons.some(lesson => ('unit' in target ? lesson.unit === target.unit : lesson.id === target.lessonId) && audioBelongsToLesson(item, lesson)))
+  const audioIds = audio.filter(item => !excludedAudio.includes(item.id)).map(item => item.id)
   async function start(mode: KnowledgeGeneration['mode']) {
     if (busy.current || !generation || !index) return
     busy.current = true
@@ -165,7 +171,7 @@ function GenerateLearning({ book, target, label, sessionId, generation, t }: Rea
     const attempt = attempts.current[mode] ??= { id: crypto.randomUUID() }
     try {
       attempt.session ??= await generation.create(sessionId)
-      await generation.submit(attempt.session, { bookId: book.book.id, indexSha256: index.review.candidateSha256, target, mode, ...(excluded.length ? { pageIds } : {}), ...(requirement.trim() ? { requirement: requirement.trim() } : {}) }, attempt.id)
+      await generation.submit(attempt.session, { bookId: book.book.id, indexSha256: index.review.candidateSha256, target, mode, audioIds, ...(excluded.length ? { pageIds } : {}), ...(requirement.trim() ? { requirement: requirement.trim() } : {}) }, attempt.id)
       delete attempts.current[mode]
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : t('startFailed'))
@@ -177,8 +183,9 @@ function GenerateLearning({ book, target, label, sessionId, generation, t }: Rea
   return <div className={css.generate} role="group" aria-label={label}>
     <span>{'unit' in target ? t('thisUnit') : t('thisChapter')}</span>
     <details><summary>{t('selectPages')}</summary>{pages.map(page => <label key={page.id}><input type="checkbox" checked={!excluded.includes(page.id)} onChange={event => setExcluded(previous => event.target.checked ? previous.filter(id => id !== page.id) : [...previous, page.id])} />{page.printedPage ?? page.position}</label>)}</details>
+    {!!audio.length && <fieldset disabled={!!pending}><legend>{t('audioSelection')}</legend>{audio.map(item => <label key={item.id}><input type="checkbox" checked={audioIds.includes(item.id)} onChange={event => setExcludedAudio(previous => event.target.checked ? previous.filter(id => id !== item.id) : [...previous, item.id])} />{item.title}</label>)}</fieldset>}
     <input maxLength={2000} aria-label={t('teachingRequest')} placeholder={t('teachingRequest')} value={requirement} onChange={event => setRequirement(event.target.value)} />
-    <Button size="sm" variant="outline" disabled={!!pending || !pageIds.length} onClick={() => void start('course')}>{t(pending ? 'starting' : 'course')}</Button>
+    <Button size="sm" variant="outline" disabled={!!pending || !pageIds.length || audioIds.length > 3} onClick={() => void start('course')}>{t(pending ? 'starting' : 'course')}</Button>
     {error && <small role="alert">{error}</small>}
   </div>
 }
@@ -271,12 +278,14 @@ function initialSelection(book: KnowledgeBook, view: View = 'library'): Selectio
 }
 
 /** Tested independently of DSH's shell; all reads still use the native resource seat. */
-export function KnowledgeContent(props: ReadProps & { books: KnowledgeBook[] }) {
+export function KnowledgeContent(props: ReadProps & { books: KnowledgeBook[]; navigation?: { value: Selection | undefined; select(value: Selection): void } }) {
   const { books, t } = props
-  const [stored, setSelection] = useState<Selection>(() => initialSelection(books[0]!))
+  const [localSelection, setLocalSelection] = useState<Selection>(() => initialSelection(books[0]!))
+  const stored = props.navigation ? props.navigation.value ?? initialSelection(books[0]!) : localSelection
   const top = useRef<HTMLDivElement>(null)
   const select = (next: Selection) => {
-    setSelection(next)
+    if (props.navigation) props.navigation.select(next)
+    else setLocalSelection(next)
     if (next.view !== stored.view || next.bookId !== stored.bookId || next.lessonId !== stored.lessonId) {
       top.current?.focus({ preventScroll: true })
       top.current?.scrollIntoView?.({ block: 'start' })
@@ -297,6 +306,7 @@ export function KnowledgeContent(props: ReadProps & { books: KnowledgeBook[] }) 
     return [
       ...(matches(item.book.title) ? [{ id: `book:${item.book.id}`, label: item.book.title, open: () => select(initialSelection(item, 'reading')) }] : []),
       ...(reviewed(item)?.lessons.filter(lesson => matches(`${lesson.title} ${lesson.unit}`)).map(lesson => ({ id: `${item.book.id}:${lesson.id}`, label: `${item.book.title} · ${lesson.unit} · ${lesson.title}`, open: () => chooseLesson(base, lesson, 'reading') })) ?? []),
+      ...(item.audio?.filter(recording => matches(`${recording.title} ${recording.description}`)).flatMap(recording => { const lesson = reviewed(item)?.lessons.find(lesson => lesson.id === recording.lessonId); return lesson ? [{ id: `${item.book.id}:audio:${recording.id}`, label: `${item.book.title} · ${recording.title}`, open: () => chooseLesson(base, lesson, 'reading') }] : [] }) ?? []),
       ...(reviewed(item)?.concepts.filter(concept => matches(`${concept.name} ${concept.definition}`)).map(concept => ({ id: `${item.book.id}:concept:${concept.id}`, label: `${item.book.title} · ${concept.name}`, open: () => chooseConcept(base, concept, 'map') })) ?? []),
     ]
   }) : []
@@ -374,11 +384,12 @@ export function useLibraryWorkspace<T extends { id: StudentSessionId; cwd?: stri
   return { session, workspaces, selectWorkspace: (cwd: string) => setId(sessions.find(item => item.cwd === cwd)?.id) }
 }
 
-type Props = PropsRuntime<'main'> & PropsLocale<typeof NS> & PropsRenderSlots<'student.knowledge.tools' | 'student.mistakes'> & Pick<ReadProps, 'startLesson' | 'embedded' | 'generation'> & { shelf?: ShelfOptions; maintenance?: boolean; workspaceSessionId?: StudentSessionId }
-export function KnowledgeLibrary({ t, useSessions, useResource, renderSlot, startLesson, generation, embedded, maintenance, workspaceSessionId, shelf }: Props) {
+type Props = PropsRuntime<'main'> & PropsLocale<typeof NS> & PropsRenderSlots<'student.knowledge.tools' | 'student.mistakes'> & Pick<ReadProps, 'startLesson' | 'embedded' | 'generation' | 'audioActions'> & { shelf?: ShelfOptions; maintenance?: boolean; workspaceSessionId?: StudentSessionId }
+export function KnowledgeLibrary({ t, useSessions, useResource, renderSlot, startLesson, generation, audioActions, embedded, maintenance, workspaceSessionId, shelf }: Props) {
   const sessions = useSessions(state => state.ids.map(id => state.byId[id]!).filter(item => item.cwd && !item.parentId && item.origin !== 'subagent' && (!item.projectionValues?.agentPreset || item.projectionValues.agentPreset === 'student')), (a, b) => a.length === b.length && a.every((item, index) => item === b[index]))
   const { session, workspaces, selectWorkspace } = useLibraryWorkspace(sessions, workspaceSessionId)
   const [refresh, setRefresh] = useState(0)
+  const [navigation, setNavigation] = useState<{ workspace: string; value: Selection }>()
   const catalog = useResource<'student-knowledge'>(session ? knowledgeAddress(session.id, { kind: 'catalog' }, refresh) : '')
   const books = catalog.value?.kind === 'catalog' ? catalog.value.books : undefined
   const hiddenBookIds = useMemo(() => books?.filter(item => item.book.enabled === false).map(item => item.book.id) ?? [], [books])
@@ -389,7 +400,7 @@ export function KnowledgeLibrary({ t, useSessions, useResource, renderSlot, star
     {(!embedded || !books?.length) && <div className={css.workspace}>{!workspaceSessionId && <label>{t('workspace')}<select value={session?.cwd ?? ''} onChange={event => selectWorkspace(event.target.value)}>{workspaces.map(item => <option key={item.id} value={item.cwd}>{item.cwd}</option>)}</select></label>}<Button variant="outline" size="sm" onClick={retry}>{t('refresh')}</Button></div>}
     {!session ? <p>{t('noWorkspace')}</p> : <>
       {catalog.status === 'failed' && <Failure t={t} retry={retry} message={catalog.failure?.message} />}
-      {!books || !activeBooks ? catalog.status !== 'failed' && <Loading t={t} /> : <><div hidden={!!shelf && maintenance}>{activeBooks.length ? <KnowledgeContent key={session.cwd} {...(embedded ? { embedded } : {})} books={activeBooks} renderMistakes={(bookId, pageIds) => renderSlot('student.mistakes', { sessionId: session.id, bookId, pageIds })} generation={generation} useResource={useResource<'student-knowledge'>} {...{ sessionId: session.id, t, refresh, retry }} startLesson={session.projectionValues?.agentPreset === 'student' ? startLesson : undefined} /> : <section aria-label={t('books')}><h2>{t('books')}</h2><p className={css.notice}>{t(books.length ? 'noneEnabled' : 'empty')}</p></section>}</div>
+      {!books || !activeBooks ? catalog.status !== 'failed' && <Loading t={t} /> : <><div hidden={!!shelf && maintenance}>{activeBooks.length ? <KnowledgeContent key={session.cwd} navigation={{ value: navigation && navigation.workspace === session.cwd ? navigation.value : undefined, select: value => setNavigation({ workspace: session.cwd!, value }) }} {...(embedded ? { embedded } : {})} books={activeBooks} renderMistakes={(bookId, pageIds) => renderSlot('student.mistakes', { sessionId: session.id, bookId, pageIds })} generation={generation} audioActions={audioActions} useResource={useResource<'student-knowledge'>} {...{ sessionId: session.id, t, refresh, retry }} startLesson={session.projectionValues?.agentPreset === 'student' ? startLesson : undefined} /> : <section aria-label={t('books')}><h2>{t('books')}</h2><p className={css.notice}>{t(books.length ? 'noneEnabled' : 'empty')}</p></section>}</div>
 </>}
       {maintenance && <div key={session.id}>{renderSlot('student.knowledge.tools', { sessionId: session.id, hiddenBookIds, pairing: shelf && books ? <ManageShelf key={session.cwd} books={books} shelf={shelf} t={t} retry={retry} /> : undefined })}</div>}
     </>}

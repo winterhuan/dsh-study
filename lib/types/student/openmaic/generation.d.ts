@@ -13,6 +13,15 @@ export declare const generationRequestSchema: z.ZodObject<{
             filename: z.ZodString;
             data: z.ZodString;
         }, z.core.$strip>>>;
+        audio: z.ZodOptional<z.ZodArray<z.ZodObject<{
+            filename: z.ZodString;
+            mediaType: z.ZodEnum<{
+                "audio/mp4": "audio/mp4";
+                "audio/mpeg": "audio/mpeg";
+                "audio/wav": "audio/wav";
+            }>;
+            data: z.ZodString;
+        }, z.core.$strip>>>;
     }, z.core.$strip>>;
     jobId: z.ZodOptional<z.ZodString>;
     requirement: z.ZodOptional<z.ZodString>;

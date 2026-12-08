@@ -6,7 +6,7 @@ import type {
   TypertRemoteMethod,
 } from '@deepseek-ai/dsh-typert-protocol'
 import type { OpenmaicPlaybackResult } from '@winterhuan/dsh-study/openmaic'
-import type { CourseCommand, KnowledgeReply, KnowledgeRequest, MistakeCommand, MistakeReply, OpenmaicCredentialField, OpenmaicCredentialSettings, StudentJsonValue, StudentPanelReply, StudentPanelRequest, StudentQueryRequest, StudentQueryResult, StudentSessionId, StudentWatchFrame, TextbookCommand, TextbookDevice, TextbookPairing, TextbookReply } from '@winterhuan/dsh-study/types'
+import type { AudioUpload, CourseCommand, KnowledgeReply, KnowledgeRequest, LessonAudio, MistakeCommand, MistakeReply, OpenmaicCredentialField, OpenmaicCredentialSettings, StudentJsonValue, StudentPanelReply, StudentPanelRequest, StudentQueryRequest, StudentQueryResult, StudentSessionId, StudentWatchFrame, TextbookCommand, TextbookDevice, TextbookPairing, TextbookReply } from '@winterhuan/dsh-study/types'
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface TypertRemoteNamespace$73747564656e74 {
@@ -18,6 +18,8 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     mistakes: (sessionId: StudentSessionId, request: MistakeCommand, signal?: AbortSignal) => Promise<RemoteResult<MistakeReply>>
     query: (sessionId: StudentSessionId, request: StudentQueryRequest, signal?: AbortSignal) => Promise<RemoteResult<StudentQueryResult>>
     submitIntent: (sessionId: StudentSessionId, request: StudentPanelRequest, signal?: AbortSignal) => Promise<RemoteResult<StudentPanelReply>>
+    textbookAudioRemove: (sessionId: StudentSessionId, bookId: string, audioId: string, signal?: AbortSignal) => Promise<RemoteResult<void>>
+    textbookAudioUpload: (sessionId: StudentSessionId, request: AudioUpload, signal?: AbortSignal) => Promise<RemoteResult<LessonAudio>>
     textbookDevices: (sessionId: StudentSessionId, revoke: string | undefined, signal?: AbortSignal) => Promise<RemoteResult<TextbookDevice[]>>
     textbookImage: (sessionId: StudentSessionId, bookId: string, pageId: string, kind: 'original' | 'asset', index: number, candidate: boolean, revision: number, signal?: AbortSignal) => Promise<RemoteResult<{ data: string; mediaType: string; }>>
     textbookPair: (sessionId: StudentSessionId, signal?: AbortSignal) => Promise<RemoteResult<TextbookPairing>>
@@ -41,6 +43,8 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'student/mistakes': (sessionId: StudentSessionId, request: MistakeCommand, signal?: AbortSignal) => Promise<RemoteResult<MistakeReply>>
     'student/query': (sessionId: StudentSessionId, request: StudentQueryRequest, signal?: AbortSignal) => Promise<RemoteResult<StudentQueryResult>>
     'student/submitIntent': (sessionId: StudentSessionId, request: StudentPanelRequest, signal?: AbortSignal) => Promise<RemoteResult<StudentPanelReply>>
+    'student/textbookAudioRemove': (sessionId: StudentSessionId, bookId: string, audioId: string, signal?: AbortSignal) => Promise<RemoteResult<void>>
+    'student/textbookAudioUpload': (sessionId: StudentSessionId, request: AudioUpload, signal?: AbortSignal) => Promise<RemoteResult<LessonAudio>>
     'student/textbookDevices': (sessionId: StudentSessionId, revoke: string | undefined, signal?: AbortSignal) => Promise<RemoteResult<TextbookDevice[]>>
     'student/textbookImage': (sessionId: StudentSessionId, bookId: string, pageId: string, kind: 'original' | 'asset', index: number, candidate: boolean, revision: number, signal?: AbortSignal) => Promise<RemoteResult<{ data: string; mediaType: string; }>>
     'student/textbookPair': (sessionId: StudentSessionId, signal?: AbortSignal) => Promise<RemoteResult<TextbookPairing>>
@@ -67,6 +71,8 @@ export declare const TYPERT_REMOTE: TypertRemoteInfo<{
   readonly 'student/mistakes': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': MistakeCommand }, MistakeReply>
   readonly 'student/query': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': StudentQueryRequest }, StudentQueryResult>
   readonly 'student/submitIntent': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': StudentPanelRequest }, StudentPanelReply>
+  readonly 'student/textbookAudioRemove': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'bookId': string; readonly 'audioId': string }, void>
+  readonly 'student/textbookAudioUpload': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': AudioUpload }, LessonAudio>
   readonly 'student/textbookDevices': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'revoke'?: string | undefined }, TextbookDevice[]>
   readonly 'student/textbookImage': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'bookId': string; readonly 'pageId': string; readonly 'kind': 'original' | 'asset'; readonly 'index': number; readonly 'candidate': boolean; readonly 'revision': number }, { data: string; mediaType: string; }>
   readonly 'student/textbookPair': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId }, TextbookPairing>

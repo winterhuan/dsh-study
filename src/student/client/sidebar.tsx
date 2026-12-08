@@ -135,7 +135,11 @@ export async function apply(context: Context): Promise<void> {
     }
     const { openLesson, openKnowledge, draftTutoring } = studentCallbacks(scope)
     scope.slots.inject('main', () => scope.slots.register({ name: 'main', key: knowledgePanel, locale: NS, children: { 'student.knowledge.textbooks': { kind: 'single', scope: 'root' }, 'student.knowledge.mistakes': { kind: 'single', scope: 'root' } } }, KnowledgeHome))
-    scope.slots.inject('student.knowledge.textbooks', () => scope.slots.register({ name: 'student.knowledge.textbooks', locale: knowledgeNS, inject: () => ({ embedded: true, generation, async setBookEnabled(id: StudentSessionId, book: import('../types.ts').Textbook) {
+    scope.slots.inject('student.knowledge.textbooks', () => scope.slots.register({ name: 'student.knowledge.textbooks', locale: knowledgeNS, inject: () => ({ embedded: true, generation, audioActions: {
+      async upload(sessionId: StudentSessionId, input: import('../knowledge/audio-schema.ts').AudioUpload) { const result = await scope.remote.student.textbookAudioUpload(sessionId, input, new AbortController().signal); if (!result.ok) throw new Error(result.error.message) },
+      async remove(sessionId: StudentSessionId, bookId: string, audioId: string) { const result = await scope.remote.student.textbookAudioRemove(sessionId, bookId, audioId, new AbortController().signal); if (!result.ok) throw new Error(result.error.message) },
+      notify: notifyMistake,
+    }, async setBookEnabled(id: StudentSessionId, book: import('../types.ts').Textbook) {
       await studentCallbacks(scope).textbookActions(id).command({ action: 'set-enabled', bookId: book.id, revision: book.revision, enabled: book.enabled === false })
     }, async pairPhone(id: StudentSessionId) {
       const result = await scope.remote.student.mistakePair(id, new AbortController().signal)

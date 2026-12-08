@@ -4,6 +4,7 @@ import type { MistakeCommand, MistakeReply } from './mistakes/schema.ts';
 import type { TextbookCommand, TextbookReply } from './textbooks/schema.ts';
 import type { TextbookDevice, TextbookPairing } from './textbooks/service.ts';
 import type { KnowledgeRequest, KnowledgeReply } from './knowledge/schema.ts';
+import { type AudioUpload, type LessonAudio } from './knowledge/audio-schema.ts';
 import type { Context } from '@deepseek-ai/cordis';
 import z from '@deepseek-ai/schemastery';
 import { TypertRemoteService, type Principal } from '@deepseek-ai/dsh-typert-protocol';
@@ -84,6 +85,20 @@ export declare class StudentRemote extends TypertRemoteService {
         requestId?: string;
         data: string;
     }, signal: AbortSignal): Promise<TextbookReply>;
+    /** Save a teacher recording against the reviewed lesson shown in the library.
+     * @param sessionId - Authorized main Session owning the textbook.
+     * @param request - Original audio and the observed lesson identity.
+     * @param signal - Cancels before committing the recording.
+     * @returns Retained source metadata; duplicate originals reuse their identity.
+     */
+    textbookAudioUpload(sessionId: StudentSessionId, request: AudioUpload, signal: AbortSignal): Promise<LessonAudio>;
+    /** Remove a demonstration from the library while retaining sources of existing courses.
+     * @param sessionId - Authorized main Session owning the textbook.
+     * @param bookId - Owning textbook.
+     * @param audioId - Recording association to remove.
+     * @param signal - Cancels before the mutation.
+     */
+    textbookAudioRemove(sessionId: StudentSessionId, bookId: string, audioId: string, signal: AbortSignal): Promise<void>;
     /** Read a page-owned image for desktop proofreading without exposing arbitrary workspace paths.
      * @param sessionId - Authorized main Session.
      * @param bookId - Owning book identity.

@@ -1,6 +1,6 @@
 {
   "name": "@winterhuan/dsh-study",
-  "version": "0.5.28",
+  "version": "0.5.29",
   "description": "Textbook learning and interactive OpenMAIC classrooms",
   "type": "module",
   "license": "MIT",
@@ -113,7 +113,8 @@
     "@openmaic/generation": "^0.3.0",
     "@openmaic/renderer": "^0.1.0",
     "echarts": "^6.1.0",
-    "shiki": "^4.4.3"
+    "shiki": "^4.4.3",
+    "music-metadata": "13.1.0"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "~4.1.0",

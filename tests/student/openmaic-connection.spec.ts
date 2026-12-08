@@ -370,7 +370,7 @@ it.each(['upload', 'refused', 'unknown'] as const)('recovers a %s failure withou
   }
 })
 
-it('submits all twenty pages in order using five official material IDs', async () => {
+it.each([0, 1, 3])('submits twenty pages and %i recordings within five official material IDs', async count => {
   const connection = new OpenmaicConnection(config, store())
   vi.spyOn(connection, 'identity').mockResolvedValue({ baseUrl: config.baseUrl, learnerKey: 'child', accountId: 'one', expiresAt: 1 })
   vi.spyOn(connection, 'prepareGeneration').mockResolvedValue()
@@ -385,14 +385,21 @@ it('submits all twenty pages in order using five official material IDs', async (
   })))
   const owner = { learnerId: 'learner', termId: 'term', blockId: 'block' }
   const transport = new OpenmaicGeneration(connection, { load: async () => undefined, save: async () => {} })
-  await transport.run({ ...owner, requirement: 'Count', material: { filename: 'book.md', text: 'Twenty pages', images } }, new AbortController().signal)
+  const audio = Array.from({ length: count }, (_, i) => ({ filename: `reading-${i}.m4a`, mediaType: 'audio/mp4' as const, data: Buffer.from('original recording ' + i).toString('base64') }))
+  await transport.run({ ...owner, requirement: 'Count', material: { filename: 'book.md', text: 'Twenty pages', images, audio } }, new AbortController().signal)
   expect(uploads).toHaveLength(5)
   expect(JSON.parse(String(wire.mock.lastCall?.[1].body))).toEqual({ requirement: 'Count', materialIds: [1, 2, 3, 4, 5].map(i => 'material-' + i) })
-  for (const [index, init] of uploads.slice(1).entries()) {
+  for (const [index, item] of audio.entries()) {
+    expect(uploads[index + 1]!.body).toEqual(Buffer.from(item.data, 'base64'))
+    expect(new Headers(uploads[index + 1]!.headers).get('content-type')).toBe('audio/mp4')
+  }
+  const groupSize = Math.ceil(20 / (4 - count))
+  for (const [index, init] of uploads.slice(1 + count).entries()) {
     if (!Buffer.isBuffer(init.body)) throw new Error('Missing image bytes')
     const { data, info } = await sharp(init.body).raw().toBuffer({ resolveWithObject: true })
-    expect(info.height).toBe(30)
-    for (let page = 0; page < 5; page++) expect(Math.abs(data[(page * 6 + 3) * info.width * info.channels]! - (index * 5 + page) * 10)).toBeLessThan(4)
+    const pages = Math.min(groupSize, 20 - index * groupSize)
+    expect(info.height).toBe(pages * 6)
+    for (let page = 0; page < pages; page++) expect(Math.abs(data[(page * 6 + 3) * info.width * info.channels]! - (index * groupSize + page) * 10)).toBeLessThan(4)
   }
 })
 

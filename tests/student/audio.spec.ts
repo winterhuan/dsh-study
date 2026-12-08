@@ -1,0 +1,62 @@
+import { mkdtemp, mkdir, rm, writeFile, symlink } from 'node:fs/promises'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { expect, it, onTestFinished } from 'vitest'
+import { StudentRecordStore } from '../../src/student/records/store.ts'
+import { audioBelongsToLesson, audioUploadSchema } from '../../src/student/knowledge/audio-schema.ts'
+import { audioFixture } from './audio-fixture.ts'
+
+async function fixture() {
+  const root = await mkdtemp(join(tmpdir(), 'student-audio-')), workspace = join(root, 'workspace')
+  await mkdir(workspace)
+  const path = join(root, 'private', 'records.sqlite')
+  let store = new StudentRecordStore(path, workspace)
+  onTestFinished(async () => { store.close(); await rm(root, { recursive: true, force: true }) })
+  store.commit([{ path: '.study/textbooks/book/book.json', expected: null, body: JSON.stringify({ format: 1, id: 'book', title: 'English', subject: 'english', expectedPages: 1, revision: 1 }) }])
+  const lesson = { id: 'unit-8', title: 'Fruit', unit: 'Unit 8', pageIds: ['page-1'], supplemental: false }
+  const input = audioUploadSchema.parse({ bookId: 'book', lessonId: lesson.id, indexSha256: 'a'.repeat(64), title: 'Fruit reading', description: 'Teacher demonstration', filename: 'reading.wav', data: audioFixture().toString('base64') })
+  const signal = new AbortController().signal
+  return { workspace, input, lesson, signal, get store() { return store }, reopen() { store.close(); store = new StudentRecordStore(path, workspace) } }
+}
+
+it('retains a playable source across reloads and deduplicates the same original per lesson', async () => {
+  const f = await fixture()
+  const audio = await f.store.audio.upload(f.input, f.lesson, f.signal)
+  expect(audio).toMatchObject({ duration: 1, byteLength: 16044, mediaType: 'audio/wav', lessonId: 'unit-8' })
+  expect(await f.store.audio.upload(f.input, f.lesson, f.signal)).toEqual(audio)
+  f.reopen()
+  expect(f.store.audio.list('book')).toEqual([audio])
+  expect(f.store.audio.bytes(audio)).toEqual(audioFixture())
+  expect(audioBelongsToLesson(audio, f.lesson)).toBe(true)
+  expect(audioBelongsToLesson(audio, { ...f.lesson, id: 'unit-7' })).toBe(false)
+  expect(audioBelongsToLesson(audio, { ...f.lesson, pageIds: ['different-page'] })).toBe(false)
+  f.store.verifyIntegrity()
+})
+
+it('removes only the association and rejects a replaced original used by a saved course', async () => {
+  const f = await fixture(), audio = await f.store.audio.upload(f.input, f.lesson, f.signal)
+  f.store.audio.remove('book', audio.id)
+  expect(f.store.audio.list('book')).toEqual([])
+  f.reopen()
+  expect(f.store.audio.bytes(audio)).toEqual(audioFixture())
+  await writeFile(join(f.workspace, audio.path), Buffer.alloc(audio.byteLength))
+  expect(() => f.store.audio.bytes(audio)).toThrow('音频原文件已改变')
+})
+
+it('rejects invalid containers and cancellation without registering an audio source', async () => {
+  const f = await fixture()
+  await expect(f.store.audio.upload({ ...f.input, data: Buffer.from('not audio').toString('base64') }, f.lesson, f.signal)).rejects.toThrow()
+  await expect(f.store.audio.upload({ ...f.input, filename: 'image.png' }, f.lesson, f.signal)).rejects.toThrow('M4A')
+  await expect(f.store.audio.upload(f.input, f.lesson, AbortSignal.abort())).rejects.toThrow()
+  expect(f.store.audio.list('book')).toEqual([])
+  expect(audioUploadSchema.safeParse({ ...f.input, filename: '../outside.wav' }).success).toBe(false)
+})
+
+it.skipIf(process.platform === 'win32')('rejects a symbolic audio directory before writing outside the workspace', async () => {
+  const f = await fixture(), outside = join(f.workspace, 'outside')
+  await mkdir(outside)
+  await mkdir(join(f.workspace, '.study/textbooks/book'), { recursive: true })
+  await symlink(outside, join(f.workspace, '.study/textbooks/book/audio'))
+  await expect(f.store.audio.upload(f.input, f.lesson, f.signal)).rejects.toThrow('音频目录')
+  expect(f.store.audio.list('book')).toEqual([])
+})

@@ -1,6 +1,7 @@
 /** Source-bound navigation metadata; it never grants learner mastery. */
 import { z } from 'zod';
 import { type Textbook, type TextbookPage } from '../textbooks/schema.ts';
+import type { LessonAudio } from './audio-schema.ts';
 /** Explicit lesson choice; the Host checks this index revision before admitting teaching. */
 export declare const knowledgeLessonSelectionSchema: z.ZodObject<{
     bookId: z.ZodString;
@@ -21,6 +22,7 @@ export declare const knowledgeGenerationSchema: z.ZodObject<{
     mode: z.ZodLiteral<"course">;
     requirement: z.ZodOptional<z.ZodString>;
     pageIds: z.ZodOptional<z.ZodArray<z.ZodString>>;
+    audioIds: z.ZodOptional<z.ZodArray<z.ZodString>>;
 }, z.core.$strict>;
 export type KnowledgeGeneration = z.infer<typeof knowledgeGenerationSchema>;
 export declare const knowledgeIndexSchema: z.ZodObject<{
@@ -81,6 +83,7 @@ export interface KnowledgeBook {
     index: KnowledgeIndex | null;
     indexState: 'current' | 'unreviewed' | 'stale' | 'missing' | 'invalid';
     error?: string;
+    audio?: LessonAudio[];
     courses?: {
         id: string;
         chapterId: string;
@@ -91,6 +94,11 @@ export interface KnowledgeBook {
 /** Catalog and individual page/image requests keep large books off the wire until opened. */
 export type KnowledgeRequest = {
     kind: 'catalog';
+} | {
+    kind: 'audio';
+    bookId: string;
+    audioId: string;
+    sha256: string;
 } | {
     kind: 'page';
     bookId: string;
@@ -108,6 +116,10 @@ export type KnowledgeRequest = {
 export type KnowledgeReply = {
     kind: 'catalog';
     books: KnowledgeBook[];
+} | {
+    kind: 'audio';
+    data: string;
+    mediaType: string;
 } | {
     kind: 'page';
     page: TextbookPage;

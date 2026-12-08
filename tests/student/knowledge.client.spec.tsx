@@ -9,8 +9,38 @@ import { KnowledgeContent, KnowledgeLibrary, readingText } from '../../src/stude
 import { en } from '../../src/student/client/knowledge/copy.ts'
 import { KnowledgeHome } from '../../src/student/client/learning-content.tsx'
 import { en as deskEn } from '../../src/student/client/locales.ts'
+import type { LessonAudio } from '../../src/student/knowledge/audio-schema.ts'
 
 afterEach(() => { cleanup(); window.history.replaceState(null, '', '/') })
+
+it('finds lesson audio, loads originals on demand and honors the course audio selection', async () => {
+  const { props, rerender } = fixture()
+  const recording: LessonAudio = { id: 'audio-one', bookId: 'book0', lessonId: 'first', pageIds: ['page1', 'page2'], title: 'Teacher reading', description: 'Listen to the fruit words', filename: 'fruit.m4a', path: '.study/textbooks/book0/audio/fruit.m4a', sha256: 'b'.repeat(64), mediaType: 'audio/mp4', duration: 90, byteLength: 1000, createdAt: 1 }
+  const catalog = structuredClone(books)
+  catalog[0]!.audio = [recording]
+  const useResource = vi.fn((address: string): ResourceSnapshot<KnowledgeResource> => {
+    if (address && JSON.parse(new URL(address).searchParams.get('query')!).kind === 'audio') return { status: 'live', value: { kind: 'audio', data: 'AA==', mediaType: 'audio/mp4' }, failure: undefined }
+    return address ? props.useResource(address) : { status: 'idle', value: undefined, failure: undefined }
+  })
+  const generation = { create: vi.fn(async () => SessionId('audio-session')), submit: vi.fn().mockResolvedValue(undefined) }
+  rerender(<KnowledgeContent {...props} books={catalog} useResource={useResource} generation={generation} />)
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'fruit words' } })
+  fireEvent.click(screen.getByRole('button', { name: /Chinese · Teacher reading/ }))
+  const region = within(screen.getByRole('region', { name: en.audioTitle }))
+  expect(useResource.mock.calls.some(([address]) => address.includes(encodeURIComponent('audioId')))).toBe(false)
+  fireEvent.click(region.getByRole('button', { name: en.audioListen }))
+  const player = document.querySelector('audio')!
+  expect(player.src).toBe('data:audio/mp4;base64,AA==')
+  fireEvent.change(region.getByRole('combobox'), { target: { value: '0.75' } })
+  fireEvent.click(region.getByRole('checkbox', { name: en.audioLoop }))
+  expect(player.playbackRate).toBe(0.75)
+  expect(player.loop).toBe(true)
+  fireEvent.click(screen.getByRole('checkbox', { name: recording.title }))
+  fireEvent.click(screen.getByRole('button', { name: en.course }))
+  await waitFor(() => expect(generation.submit).toHaveBeenCalledWith(SessionId('audio-session'), expect.objectContaining({ audioIds: [], target: { lessonId: 'first' } }), expect.any(String)))
+  fireEvent.click(screen.getByRole('button', { name: en.nextLesson }))
+  expect(screen.queryByText(recording.title)).toBeNull()
+})
 const books: KnowledgeBook[] = ['Chinese', 'Math'].map((title, n) => ({
   book: { format: 1, id: `book${n}`, title, subject: n ? 'math' : 'chinese', expectedPages: 3, revision: 1 },
   pages: [1, 2, 3].map(position => ({ id: `page${position}`, printedPage: String(position), position, revision: 1, status: 'confirmed', hasContent: true })),
@@ -158,6 +188,31 @@ it('keeps background import projects out of the textbook workspace picker', () =
   expect(screen.getAllByRole('option')).toHaveLength(1)
 })
 
+it('retains the selected lesson while a refreshed catalog is loading', () => {
+  const sessionId = SessionId('catalog-refresh')
+  let loading = false
+  const props = {
+    t: (key: keyof typeof en) => en[key],
+    useSessions: () => [{ id: sessionId, cwd: '/books' }],
+    useResource: (address: string) => {
+      const request = JSON.parse(new URL(address).searchParams.get('query')!)
+      if (request.kind === 'catalog') return loading ? { status: 'loading' } : { status: 'live', value: { kind: 'catalog', books } }
+      return { status: 'live', value: { kind: 'text', markdown: 'Lesson source' } }
+    },
+    renderSlot: () => null,
+  }
+  const { rerender } = render(<KnowledgeLibrary {...props} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Chinese' }))
+  fireEvent.click(screen.getByRole('button', { name: en.nextLesson }))
+  expect(screen.getByRole('navigation', { name: en.currentLocation }).textContent).toContain('Chinese second lesson')
+  loading = true
+  fireEvent.click(screen.getByRole('button', { name: en.refresh }))
+  expect(screen.queryByRole('navigation', { name: en.currentLocation })).toBeNull()
+  loading = false
+  rerender(<KnowledgeLibrary {...props} />)
+  expect(screen.getByRole('navigation', { name: en.currentLocation }).textContent).toContain('Chinese second lesson')
+})
+
 it('suspends stale relationships while keeping original pages accessible', () => {
   const { rerender, props } = fixture()
   rerender(<KnowledgeContent {...props} books={[{ ...books[0]!, indexState: 'stale' }]} />)
@@ -226,13 +281,13 @@ it.each([{ mode: 'course', embedded: true }, { mode: 'course', embedded: false }
   fireEvent.click(chapter.getByRole('button', { name: en[mode] }))
   await waitFor(() => expect(generation.submit).toHaveBeenCalledTimes(2))
   expect(generation.create).toHaveBeenCalledTimes(1)
-  expect(generation.submit.mock.calls[0]).toEqual([destination, { mode, target: { lessonId: 'first' }, bookId: 'book0', indexSha256: 'a'.repeat(64) }, expect.any(String)])
+  expect(generation.submit.mock.calls[0]).toEqual([destination, { mode, audioIds: [], target: { lessonId: 'first' }, bookId: 'book0', indexSha256: 'a'.repeat(64) }, expect.any(String)])
   expect(generation.submit.mock.calls[1]).toEqual(generation.submit.mock.calls[0])
   fireEvent.click(within(screen.getByRole('navigation', { name: en.currentLocation })).getByRole('button', { name: 'Chinese' }))
   if (embedded) expect(screen.queryByRole('button', { name: en.widget })).toBeNull()
   fireEvent.click(within(screen.getByRole('group', { name: 'Unit One' })).getByRole('button', { name: en[mode] }))
   await waitFor(() => expect(generation.create).toHaveBeenCalledTimes(2))
-  expect(generation.submit).toHaveBeenLastCalledWith(destination, { mode, target: { unit: 'Unit One' }, bookId: 'book0', indexSha256: 'a'.repeat(64) }, expect.any(String))
+  expect(generation.submit).toHaveBeenLastCalledWith(destination, { mode, audioIds: [], target: { unit: 'Unit One' }, bookId: 'book0', indexSha256: 'a'.repeat(64) }, expect.any(String))
 })
 
 it('keeps the textbook shelf free of subject notebooks, including its empty state', () => {
