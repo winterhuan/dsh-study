@@ -6,6 +6,9 @@ export declare function materialBytes(workspace: string, path: string): Buffer;
 export declare class TextbookRecords {
     private readonly db;
     private readonly workspace;
+    private readonly artifacts;
+    /** Discard decoded artifacts after the owning database connection observes a change. */
+    clearReadCache(): void;
     constructor(db: DatabaseSync, workspace: string);
     read(path: string): unknown;
     register(path: string, mediaType: string): string;

@@ -51,7 +51,7 @@ export type KnowledgeLesson = KnowledgeIndex['lessons'][number]
 /** Source-backed explanation and relationships; reading it records no learner assessment. */
 export type KnowledgeConcept = KnowledgeIndex['concepts'][number]
 /** Lightweight page metadata for navigation before fetching its revision's content. */
-export type KnowledgePage = Pick<TextbookPage, 'id' | 'position' | 'printedPage' | 'revision' | 'status'> & { hasContent: boolean }
+export type KnowledgePage = Pick<TextbookPage, 'id' | 'position' | 'printedPage' | 'revision' | 'status'> & { hasContent: boolean; contentSha256?: string }
 /** Source pages remain available when the index cannot be used; indexState explains why. */
 export interface KnowledgeBook { book: Textbook; pages: KnowledgePage[]; index: KnowledgeIndex | null; indexState: 'current' | 'unreviewed' | 'stale' | 'missing' | 'invalid'; error?: string; courses?: { id: string; chapterId: string; title: string; state: string }[] }
 /** Catalog and individual page/image requests keep large books off the wire until opened. */

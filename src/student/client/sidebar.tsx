@@ -67,7 +67,7 @@ function studentCallbacks(scope: Context) {
 }
 declare module '@deepseek-ai/dsh-client-ui-slots' {
   interface SlotMap {
-    'student.knowledge.mistakes': { kind: 'single'; scope: 'root'; owner: { sessionId: StudentSessionId } }
+    'student.knowledge.mistakes': { kind: 'single'; scope: 'root'; owner: { sessionId: StudentSessionId; active: boolean } }
     'student.mistakes': { kind: 'single'; scope: 'root'; owner: { sessionId: StudentSessionId; bookId?: string; pageIds?: string[] } }
     'student.desk': { kind: 'single'; scope: 'root'; owner: { sessionId: StudentSessionId; visible: boolean; running: boolean; pending: boolean } }
     'student.knowledge.tools': { kind: 'single'; scope: 'root'; owner: { sessionId: StudentSessionId; pairing?: ReactNode; hiddenBookIds?: readonly string[] | undefined } }

@@ -4,7 +4,7 @@ import { Service, type Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { applicationStudyFiles } from '../files/application.ts'
 import { readKnowledge } from '../knowledge/read.ts'
-import { TextbookStore } from '../textbooks/store.ts'
+import { knowledgeLinks } from '../knowledge/links.ts'
 import { TextbookError, textbookId } from '../textbooks/schema.ts'
 import { mistakeCommandSchema, mistakeLinkKey, mistakeSchema, captureSchema, missing, type MistakeCommand, type MistakeLink, type MistakeReply } from './schema.ts'
 import { recognizeMistakes } from './parser.ts'
@@ -26,22 +26,9 @@ export class StudentMistakes extends Service {
     const workspace = agent.session.header.cwd!, files = applicationStudyFiles({ agent, signal: this.shutdown.signal })
     const catalog = await readKnowledge(workspace, files, { kind: 'catalog' }, this.shutdown.signal)
     if (catalog.kind !== 'catalog') return []
-    const result: MistakeLink[] = [], textbooks = new TextbookStore(workspace, files)
-    for (const book of catalog.books) for (const page of book.pages.filter(p => p.status === 'confirmed' && p.hasContent)) {
-      const source = await textbooks.page(book.book.id, page.id)
-      const contentSha256 = hash(await textbooks.bytes(source.content!.path))
-      const base = { bookId: book.book.id, pageId: page.id, contentSha256 }
-      const label = `${book.book.title} · ${page.printedPage || page.position}`
-      result.push({ ...base, label })
-      if (book.indexState !== 'current' || !book.index) continue
-      const index = book.index, lesson = index.lessons.find(l => l.pageIds.includes(page.id))
-      if (!lesson) continue
-      const entry = { ...base, indexSha256: index.review.candidateSha256, lessonId: lesson.id }
-      result.push({ ...entry, label: `${label} · ${lesson.title}`.slice(0, 300) })
-      for (const concept of index.concepts.filter(c => c.sources.some(s => s.pageId === page.id && s.lessonId === lesson.id))) result.push({ ...entry, conceptId: concept.id, label: `${label} · ${lesson.title} · ${concept.name}`.slice(0, 300) })
-    }
-    return result
+    return knowledgeLinks(catalog.books)
   }
+
   async command(agent: Agent, input: MistakeCommand): Promise<MistakeReply> {
     const command = mistakeCommandSchema.parse(input), store = this.store(agent)
     if (command.action === 'links') { const links = await this.links(agent); return { workspaceId: hash(store.workspace), rows: [], cursor: 0, more: false, links: links.slice(command.after, command.after + 100), linksCursor: Math.min(links.length, command.after + 100), linksMore: links.length > command.after + 100 } }

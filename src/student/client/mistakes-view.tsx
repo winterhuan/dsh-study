@@ -5,6 +5,7 @@ import type { ResourceSnapshot } from '@deepseek-ai/dsh-client-resources/client'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { Mistake, MistakeCommand, MistakeReply, MistakeRow, MistakeLink, Capture, StudentSessionId } from '../types.ts'
 import { mistakeAddress, type MistakeResource } from './mistakes-resource.ts'
+import { knowledgeLinks } from '../knowledge/links.ts'
 import { knowledgeAddress, type KnowledgeResource } from './resource.ts'
 import { NS, type Translate } from './mistakes-copy.ts'
 import css from './mistakes.module.css'
@@ -44,16 +45,16 @@ function LinkedPage({ session, link, useResource, t }: { session: StudentSession
   const value = resource.value?.kind === 'page' ? resource.value : undefined
   return <details><summary>{t('openBook')} · {link.label}</summary>{value ? <MarkdownText text={value.markdown} omitHtml labels={{ code: { copyLabel: t('copy'), copiedLabel: t('copied') }, footnotes: t('original') }} pathImages={{ resolve: path => value.images?.[path] }} /> : <p>{resource.failure?.message ?? t('noText')}</p>}</details>
 }
-export function MistakePanel({ sessionId, bookId, pageIds, useResource, t, mistakeActions }: PropsRuntime<'student.mistakes'> & PropsLocale<typeof NS> & { mistakeActions: (session: StudentSessionId) => MistakeActions }) {
+export function MistakePanel({ active = true, sessionId, bookId, pageIds, useResource, t, mistakeActions }: PropsRuntime<'student.mistakes'> & PropsLocale<typeof NS> & { active?: boolean; mistakeActions: (session: StudentSessionId) => MistakeActions }) {
   const [refresh, setRefresh] = useState(0), [mode, setMode] = useState<'notebook' | 'pending'>('notebook')
   const [query, setQuery] = useState(''), [subject, setSubject] = useState<Capture['subject']>(), [id, setId] = useState<string>()
   const [edit, setEdit] = useState<{ q: Mistake; revision: number }>(), [search, setSearch] = useState('')
   const [error, setError] = useState(''), [busy, setBusy] = useState(false), [confirm, setConfirm] = useState<MistakeCommand>()
   const [leaving, setLeaving] = useState(false), [saved, setSaved] = useState(false)
   const [filter, setFilter] = useState<'all' | 'unlinked' | 'partial'>('all')
-  const resource = useResource<'student-mistakes'>(mistakeAddress(sessionId, refresh)), value = resource.value
-  const catalog = useResource<'student-knowledge'>(knowledgeAddress(sessionId, { kind: 'catalog' }))
-  const rows = value?.rows ?? [], links = value?.links ?? [], batches = rows.filter(capture), questions = rows.filter(question)
+  const resource = useResource<'student-mistakes'>(active ? mistakeAddress(sessionId, refresh) : ''), value = resource.value
+  const catalog = useResource<'student-knowledge'>(active ? knowledgeAddress(sessionId, { kind: 'catalog' }, refresh) : '')
+  const rows = value?.rows ?? [], links = catalog.value?.kind === 'catalog' ? knowledgeLinks(catalog.value.books) : [], batches = rows.filter(capture), questions = rows.filter(question)
   const selected = questions.find(r => r.value.id === id), batch = batches.find(r => r.value.id === (edit?.q.batchId ?? selected?.value.batchId ?? id))
   const linkSubject = batch?.value.subject ?? subject
   const subjectLinks = links.filter(link => catalog.value?.kind === 'catalog' && catalog.value.books.some(book => book.book.id === link.bookId && book.book.subject === linkSubject))
@@ -109,7 +110,7 @@ export function MistakePanel({ sessionId, bookId, pageIds, useResource, t, mista
           <p>{t('regions')}</p>{batch?.value.pages.map((page, index) => <label key={page.id}><span><input type="checkbox" checked={edit.q.regions.some(r => r.pageId === page.id)} onChange={e => update({ regions: e.target.checked ? [...edit.q.regions, { pageId: page.id, x: 0, y: 0, width: 1, height: 1 }] : edit.q.regions.filter(r => r.pageId !== page.id) })} /> {t('photo')} {index + 1}</span></label>)}
           <details><summary>{t('preciseCrop')}</summary>{edit.q.regions.map((region, i) => <fieldset key={region.pageId + ":" + i}><legend>{t('photo')} {i + 1}</legend>{(['x', 'y', 'width', 'height'] as const).map(axis => <label key={axis}>{t(axis)}<input type="number" min={axis === 'width' || axis === 'height' ? 0.001 : 0} max={1} step={0.01} value={region[axis]} onChange={e => update({ regions: edit.q.regions.map((r, n) => n === i ? { ...r, [axis]: Number(e.target.value) } : r) })} /></label>)}</fieldset>)}</details>
           <label>{t('linkSearch')}<input value={search} onChange={e => setSearch(e.target.value)} /></label>
-          {edit.q.links.map((link, i) => <div key={i}>{link.label} {!links.some(l => sameLink(l, link)) && t('stale')} <Button size="sm" variant="outline" onClick={() => update({ links: edit.q.links.filter((_, n) => n !== i) })}>{t('remove')}</Button></div>)}
+          {edit.q.links.map((link, i) => <div key={i}>{link.label} {catalog.value?.kind === 'catalog' && !links.some(l => sameLink(l, link)) && t('stale')} <Button size="sm" variant="outline" onClick={() => update({ links: edit.q.links.filter((_, n) => n !== i) })}>{t('remove')}</Button></div>)}
           {(search ? subjectLinks.filter(l => l.label.toLocaleLowerCase().includes(search.toLocaleLowerCase())) : subjectLinks).slice(0, 30).map((link, i) => <Button key={i} variant="outline" size="sm" disabled={edit.q.links.some(l => sameLink(l, link)) || edit.q.links.length >= 20} onClick={() => update({ links: [...edit.q.links, link] })}>{link.label}</Button>)}
           <div className={css.toolbar}><Button disabled={busy || !!changed || !edit.q.stem.trim() || edit.q.judgment === 'unknown' || !edit.q.regions.length} onClick={() => void save(true)}>{t(edit.q.confirmed ? 'save' : 'confirm')}</Button>{!edit.q.confirmed && <Button variant="outline" disabled={busy || !!changed || !edit.q.regions.length} onClick={() => void save(false)}>{t('draft')}</Button>}<Button variant="outline" onClick={() => setLeaving(true)}>{t('cancel')}</Button></div>
         </div>
@@ -118,7 +119,7 @@ export function MistakePanel({ sessionId, bookId, pageIds, useResource, t, mista
       <h3>{batch?.value.title} · {selected.value.number}</h3>
       <div className={css.toolbar}><Button onClick={() => start(selected.value, selected.revision)}>{t('edit')}</Button><Button variant="outline" onClick={() => setConfirm({ action: 'delete', id: selected.value.id, revision: selected.revision, operationId: crypto.randomUUID() })}>{t('remove')}</Button></div>
       <div className={css.compare}><div>{selected.value.regions.map((region, index) => <Original key={region.pageId + ":" + index} session={sessionId} batchId={selected.value.batchId} pageId={region.pageId} region={region} useResource={useResource<'student-mistakes'>} t={t} />)}</div><div>{(['stem', 'answer', 'reference', 'note'] as const).map(field => <section key={field}><h3>{t(field)}</h3><Text text={selected.value[field]} t={t} /></section>)}
-        {!selected.value.links.length && <p>{t('unlinked')}</p>}{selected.value.links.map((link, i) => <div key={i}>{!links.some(l => sameLink(l, link)) && <p>{t('stale')}</p>}<LinkedPage session={sessionId} link={link} useResource={useResource<'student-knowledge'>} t={t} /></div>)}</div></div>
+        {!selected.value.links.length && <p>{t('unlinked')}</p>}{selected.value.links.map((link, i) => <div key={i}>{catalog.value?.kind === 'catalog' && !links.some(l => sameLink(l, link)) && <p>{t('stale')}</p>}<LinkedPage session={sessionId} link={link} useResource={useResource<'student-knowledge'>} t={t} /></div>)}</div></div>
     </> : batch ? <>
       <h3>{batch.value.title}</h3>{!batch.value.closed && <Button variant="outline" onClick={() => setConfirm({ action: 'finish', id: batch.value.id, revision: batch.revision, operationId: crypto.randomUUID() })}>{t('finish')}</Button>}
       {!batch.value.closed && <div className={css.toolbar}><Button disabled={busy || !batch.value.pages.length || batch.value.pages.some(page => page.state === 'running')} onClick={() => void command({ action: 'recognize-paper', id: batch.value.id, pageIds: batch.value.pages.map(page => page.id), revision: batch.revision, operationId: crypto.randomUUID() })}>{t('retry')}</Button><p>{t('paperHint')}</p></div>}
@@ -129,7 +130,7 @@ export function MistakePanel({ sessionId, bookId, pageIds, useResource, t, mista
       {mode === 'notebook' && <div className={css.toolbar}>{(['all', 'unlinked', 'partial'] as const).map(value => <Button key={value} size="sm" variant={filter === value ? 'primary' : 'outline'} onClick={() => setFilter(value)}>{t(value === 'all' ? 'allQuestions' : value)}</Button>)}</div>}
       <div className={css.list}>{mode === 'notebook' ? filtered.length ? filtered.map(row => <article className={css.questionRow} key={row.key}>
         <div><Text text={row.value.stem.slice(0, 500)} t={t} /><small>{batches.find(b => b.value.id === row.value.batchId)?.value.title} · {row.value.number}</small>
-          <div className={css.metadata}><span>{t(row.value.judgment)}</span>{row.value.links.length ? row.value.links.map((l, i) => <span key={i}>{l.label}{!links.some(current => sameLink(current, l)) && ' · ' + t('stale')}</span>) : <span>{t('unlinked')}</span>}</div>
+          <div className={css.metadata}><span>{t(row.value.judgment)}</span>{row.value.links.length ? row.value.links.map((l, i) => <span key={i}>{l.label}{catalog.value?.kind === 'catalog' && !links.some(current => sameLink(current, l)) && ' · ' + t('stale')}</span>) : <span>{t('unlinked')}</span>}</div>
         </div><div className={css.rowActions}><Button size="sm" variant="outline" onClick={() => setId(row.value.id)}>{t('viewQuestion')}</Button><Button size="sm" variant="outline" onClick={() => start(row.value, row.revision)}>{t('edit')} · {row.value.number}</Button></div>
       </article>) : <p>{t('empty')}</p> : pending.length ? pending.map(row => <Button key={row.key} variant="outline" onClick={() => setId(row.value.id)}>{row.value.title}</Button>) : <p>{t('noPending')}</p>}</div>
     </>}

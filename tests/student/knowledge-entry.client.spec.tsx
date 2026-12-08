@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { SessionListState, SessionSummary } from '@deepseek-ai/dsh-api-session-controller/client'
@@ -18,7 +18,7 @@ function show(initial: SessionSummary[], phase: SessionListState['phase'] = 'rea
   update(initial, phase)
   const useSessions: PropsRuntime<'main'>['useSessions'] = selector => selector(state)
   const useResource = vi.fn(() => ({ status: 'live' as const }))
-  const renderSlot = vi.fn(() => <div>Library content</div>)
+  const renderSlot = vi.fn((_slot: string, _owner: object) => <div>Library content</div>)
   const view = () => <KnowledgeHome {...{ t, useSessions, useResource, renderSlot }} />
   const { rerender } = render(view())
   return { renderSlot, useResource, update(items: SessionSummary[], phase: SessionListState['phase'] = 'ready') { update(items, phase); rerender(view()) } }
@@ -60,4 +60,14 @@ it('shows the empty state only after an empty session list has arrived', () => {
   show([])
   expect(screen.getByText(en.menuNoSession)).toBeTruthy()
   expect(screen.queryByLabelText(en.menuLoading)).toBeNull()
+})
+
+
+it('mounts mistakes on demand and pauses their reads when returning to the bookshelf', () => {
+  const f = show([summary('library')])
+  expect(f.renderSlot.mock.calls.some(call => call[0] === 'student.knowledge.mistakes')).toBe(false)
+  fireEvent.click(screen.getByRole('tab', { name: en.menuMistakeShelf }))
+  expect(f.renderSlot).toHaveBeenLastCalledWith('student.knowledge.mistakes', { sessionId: SessionId('library'), active: true })
+  fireEvent.click(screen.getByRole('tab', { name: en.menuShelf }))
+  expect(f.renderSlot).toHaveBeenLastCalledWith('student.knowledge.mistakes', { sessionId: SessionId('library'), active: false })
 })

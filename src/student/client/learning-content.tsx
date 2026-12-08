@@ -104,13 +104,14 @@ export function KnowledgeHome({ t, useSessions, useResource, renderSlot }: { t: 
 
 function LibrarySections({ sessionId, t, useResource, renderSlot }: { sessionId: StudentSessionId; t: Translate; useResource: UseStudentResource } & PropsRenderSlots<'student.knowledge.textbooks' | 'student.knowledge.mistakes'>) {
   const [section, setSection] = useState<'shelf' | 'mistakes' | 'manage'>('shelf')
+  const [mistakesOpened, setMistakesOpened] = useState(false)
   const view = useResource(studentResourceAddress(sessionId, { kind: 'settings' }))
   const data = view.value?.data
   const profile = settingsValue(data) ? data.profile : undefined
   const grade = profile && (profile.grade === 2 ? t('gradeTwo') : profile.grade === 1 ? t('gradeOne') : t('menuGrade').replace('{n}', String(profile.grade)))
   return <>
     {profile && grade && <p className={css.profile}>{[profile.region, t(profile.schoolSystem), t('menuVolume').replace('{grade}', grade).replace('{term}', t(profile.term))].join(' · ')}</p>}
-    <div className={css.libraryNavigation}><SegmentedControl id="knowledge-sections" className={css.libraryMenu} label={t('menuLibrary')} value={section} onChange={setSection}
+    <div className={css.libraryNavigation}><SegmentedControl id="knowledge-sections" className={css.libraryMenu} label={t('menuLibrary')} value={section} onChange={next => { setSection(next); if (next === 'mistakes') setMistakesOpened(true) }}
       options={[{ value: 'shelf', label: t('menuShelf') }, { value: 'mistakes', label: t('menuMistakeShelf') }, { value: 'manage', label: t('menuManageBooks') }]} />
       {section !== 'manage' && <Button size="sm" onClick={() => setSection('manage')}>{t('menuManageBooks')}</Button>}
     </div>
@@ -118,7 +119,7 @@ function LibrarySections({ sessionId, t, useResource, renderSlot }: { sessionId:
       {renderSlot('student.knowledge.textbooks', { maintenance: section === 'manage', workspaceSessionId: sessionId })}
     </div>
     <div hidden={section !== 'mistakes'} role="tabpanel" id="knowledge-sections-mistakes-panel" aria-labelledby="knowledge-sections-mistakes">
-      {renderSlot('student.knowledge.mistakes', { sessionId })}
+      {mistakesOpened && renderSlot('student.knowledge.mistakes', { sessionId, active: section === 'mistakes' })}
     </div>
   </>
 }

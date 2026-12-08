@@ -76,3 +76,32 @@ it('lists textbook directories without reading their processing and review docum
   expect(read).not.toHaveBeenCalled()
   expect(JSON.parse(Buffer.from(await files.read('.study/textbooks/book/book.json', signal, 10000)).toString()).title).toBe('Math')
 })
+
+
+it('invalidates cached projections after writes on either database connection', async () => {
+  const fixture = await createFixture(), store = fixture.open(), other = fixture.open()
+  store.commit([fixture.change(1, null)])
+  expect(store.read('.study/settings.json')?.revision).toBe(1)
+  store.commit([fixture.change(2, '1')])
+  expect(JSON.parse(store.read('.study/settings.json')!.body).revision).toBe(2)
+  other.commit([fixture.change(3, '2')])
+  expect(JSON.parse(store.read('.study/settings.json')!.body).revision).toBe(3)
+  expect(store.read('.study/settings.json')?.revision).toBe(3)
+})
+
+it('reads the newest matching review and refreshes cached artifacts after another connection writes', async () => {
+  const fixture = await createFixture(), store = fixture.open()
+  const book = { format: 1, id: 'book', title: 'Math', subject: 'math', expectedPages: 1, revision: 1 }
+  store.commit([{ path: '.study/textbooks/book/book.json', body: JSON.stringify(book), expected: null }])
+  const path = '.study/textbooks/book/reviews/receipt.json', older = '.study/textbooks/book/reviews/older.json'
+  const database = new DatabaseSync(store.path)
+  try {
+    const insert = database.prepare("INSERT INTO textbook_jobs(job_id,book_id,kind,request_key,input_hash,base_revision,model_json,state,created_at,updated_at,artifacts_json) VALUES(?,'book','index',?,printf('%064d',0),1,'{}','succeeded',?,?,?)")
+    insert.run('old', 'old', 1, 1, JSON.stringify({ [path]: { value: 1 }, [older]: { retained: true } }))
+    insert.run('new', 'new', 2, 2, JSON.stringify({ [path]: { value: 2 } }))
+    expect(JSON.parse(store.read(path)!.body)).toEqual({ value: 2 })
+    expect(JSON.parse(store.read(older)!.body)).toEqual({ retained: true })
+    database.prepare('UPDATE textbook_jobs SET artifacts_json=? WHERE job_id=?').run(JSON.stringify({ [path]: { value: 3 } }), 'new')
+    expect(JSON.parse(store.read(path)!.body)).toEqual({ value: 3 })
+  } finally { database.close() }
+})

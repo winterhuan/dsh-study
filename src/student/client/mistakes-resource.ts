@@ -30,14 +30,7 @@ export function mistakeProvider(remote: Pick<Context['remote']['student'], 'mist
           for (const row of result.value.rows) { if (row.value) rows.set(row.key, row); else rows.delete(row.key) }
           cursor = result.value.cursor; more = result.value.more
         }
-        const links: MistakeLink[] = []
-        let linksMore = true, after = 0
-        while (linksMore) {
-          const result = await remote.mistakes(session, { action: 'links', after }, signal)
-          if (!result.ok) { yield result; return }
-          links.push(...result.value.links ?? []); after = result.value.linksCursor ?? 0; linksMore = result.value.linksMore ?? false
-        }
-        yield { ok: true, value: { rows: [...rows.values()], links } }
+        yield { ok: true, value: { rows: [...rows.values()], links: [] } }
         await new Promise<void>(resolve => {
           const end = () => { clearTimeout(timer); signal.removeEventListener('abort', end); resolve() }
           const timer = setTimeout(end, 5000)

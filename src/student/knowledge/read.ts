@@ -35,40 +35,41 @@ export async function readKnowledge(workspace: string, files: StudyFiles, reques
   const store = new TextbookStore(workspace, files)
   signal.throwIfAborted()
   if (request.kind === 'catalog') {
-    const books: KnowledgeBook[] = []
-    for (const book of await store.books()) {
+    const books = await Promise.all((await store.books()).map(async book => {
       signal.throwIfAborted()
       const pages = (await store.pages(book.id)).filter(page => !page.excluded)
       const entry: KnowledgeBook = { book, pages: pages.map(page => ({ id: page.id, position: page.position, printedPage: page.printedPage, revision: page.revision, status: page.status, hasContent: !!page.content })), index: null, indexState: 'missing' }
       const path = `.study/textbooks/${book.id}/knowledge.json`
-      if (await files.stat(path, signal)) {
-        try {
+      try {
+        await Promise.all(pages.map(async page => {
+          if (page.content) entry.pages.find(item => item.id === page.id)!.contentSha256 = createHash('sha256').update(await store.bytes(page.content.path)).digest('hex')
+        }))
+        if (await files.stat(path, signal)) {
           const index = knowledgeIndexSchema.parse(JSON.parse(Buffer.from(await files.read(path, signal, 2 * 1024 * 1024)).toString('utf8')))
           if (index.bookId !== book.id) throw new TextbookError('invalid', '知识目录不属于当前课本')
           const hash = (text: string) => createHash('sha256').update(text).digest('hex')
           if (index.review.candidateSha256 !== hash(JSON.stringify({ bookId: index.bookId, pages: index.pages, lessons: index.lessons, concepts: index.concepts }))) throw new TextbookError('invalid', '知识目录与审核记录不一致，请重新审核')
-          let current = index.pages.length === pages.length
-          for (const source of index.pages) {
-            const page = pages.find(page => page.id === source.id)
-            if (!page || page.sha256 !== source.sha256 || (page.content?.path ?? '') !== source.contentPath || page.position !== source.position) { current = false; break }
-            const markdown = page.content ? (await store.bytes(page.content.path)).toString('utf8') : ''
-            if (hash(markdown) !== source.contentSha256) { current = false; break }
-          }
+          const pagesById = new Map(pages.map(page => [page.id, page]))
+          const catalogPages = new Map(entry.pages.map(page => [page.id, page]))
+          const current = index.pages.length === pages.length && index.pages.every(source => {
+            const page = pagesById.get(source.id)
+            return !!page && page.sha256 === source.sha256 && (page.content?.path ?? '') === source.contentPath && page.position === source.position && (catalogPages.get(source.id)?.contentSha256 ?? hash('')) === source.contentSha256
+          })
           entry.index = index
-          for (const id of index.review.adjudications ?? []) {
+          for (const id of current ? index.review.adjudications ?? [] : []) {
             const saved = await store.record(`.study/textbooks/${book.id}/reviews/${id}.independent.json`, value => z.object({ receipt: adjudicationReceiptSchema }).parse(value).receipt)
             const receipt = saved.value, source = index.pages.find(page => page.id === receipt?.pageId)
             if (!receipt || receipt.id !== id || !index.review.requests.includes(receipt.requestId) || source?.sha256 !== receipt.photoSha256 || source.contentSha256 !== receipt.contentSha256 || receipt.result.checks.some(item => item.verdict !== 'accepted')) throw new TextbookError('invalid', '独立复核证据缺失或与当前来源不符，请重新审核')
           }
           entry.indexState = current ? (index.review.uncontestedMinimumScore ?? index.review.minimumScore) >= index.review.threshold ? 'current' : 'unreviewed' : 'stale'
-        } catch (error) {
-          signal.throwIfAborted()
-          entry.indexState = 'invalid'
-          entry.error = error instanceof TextbookError ? error.message : '知识目录无法读取，请重新生成目录'
         }
+      } catch (error) {
+        signal.throwIfAborted()
+        entry.indexState = 'invalid'
+        entry.error = error instanceof TextbookError ? error.message : '知识目录无法读取，请重新生成目录'
       }
-      books.push(entry)
-    }
+      return entry
+    }))
     return { kind: 'catalog', books }
   }
   const page = await store.page(textbookId.parse(request.bookId), textbookId.parse(request.pageId))

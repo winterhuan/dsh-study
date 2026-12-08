@@ -24,12 +24,23 @@ export function materialBytes(workspace: string, path: string): Buffer {
 }
 /** Project existing textbook transport shapes from their entity tables. */
 export class TextbookRecords {
+  private readonly artifacts = new Map<string, Map<string, unknown>>()
+  /** Discard decoded artifacts after the owning database connection observes a change. */
+  clearReadCache(): void { this.artifacts.clear() }
   constructor(private readonly db: DatabaseSync, private readonly workspace: string) {}
   read(path: string): unknown {
     const artifact = /^\.study\/textbooks\/([^/]+)\/(?:processing|reviews)\/.+\.json$/u.exec(path)
     if (artifact) {
-      const row = this.db.prepare('SELECT json_extract(artifacts_json,?) AS value FROM textbook_jobs WHERE book_id=? AND json_type(artifacts_json,?) IS NOT NULL ORDER BY created_at DESC LIMIT 1').get(`$."${path}"`, artifact[1]!, `$."${path}"`)
-      return row?.value ? JSON.parse(String(row.value)) : undefined
+      const bookId = artifact[1]!
+      let entries = this.artifacts.get(bookId)
+      if (!entries) {
+        entries = new Map()
+        for (const row of this.db.prepare("SELECT artifacts_json FROM textbook_jobs WHERE book_id=? AND artifacts_json<>'{}' ORDER BY created_at DESC").all(bookId)) {
+          for (const [key, value] of Object.entries(JSON.parse(String(row.artifacts_json)))) if (!entries.has(key)) entries.set(key, value)
+        }
+        this.artifacts.set(bookId, entries)
+      }
+      return entries.get(path)
     }
     const match = /^\.study\/textbooks\/([^/]+)\/(book|knowledge|processing)\.json$/u.exec(path)
     if (match) {

@@ -10,6 +10,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
             scope: 'root';
             owner: {
                 sessionId: StudentSessionId;
+                active: boolean;
             };
         };
         'student.mistakes': {

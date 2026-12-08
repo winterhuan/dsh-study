@@ -72,6 +72,7 @@ export type KnowledgeConcept = KnowledgeIndex['concepts'][number];
 /** Lightweight page metadata for navigation before fetching its revision's content. */
 export type KnowledgePage = Pick<TextbookPage, 'id' | 'position' | 'printedPage' | 'revision' | 'status'> & {
     hasContent: boolean;
+    contentSha256?: string;
 };
 /** Source pages remain available when the index cannot be used; indexState explains why. */
 export interface KnowledgeBook {

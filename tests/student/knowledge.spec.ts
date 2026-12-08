@@ -3,6 +3,7 @@ import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, onTestFinished } from 'vitest'
+import { knowledgeLinks } from '../../src/student/knowledge/links.ts'
 import { knowledgeIndexSchema } from '../../src/student/knowledge/schema.ts'
 import { readKnowledge, selectedGenerationScope, selectedKnowledgeLesson } from '../../src/student/knowledge/read.ts'
 import { nodeStudyFiles } from '../../src/student/files/node.ts'
@@ -106,4 +107,32 @@ it('resolves every chapter of the reviewed unit, excluding other units and suppl
   expect(selectedGenerationScope(catalog.books, selection).lessons.map(item => item.id)).toEqual([first.id, 'second'])
   expect(() => selectedGenerationScope(catalog.books, { ...selection, indexSha256: 'f'.repeat(64) })).toThrow('目录')
   expect(() => selectedGenerationScope(catalog.books, { ...selection, target: { lessonId: 'appendix' } })).toThrow('目录')
+})
+
+
+it('builds association choices from current content and removes lesson choices when sources change', async () => {
+  const { cwd, page, save, read } = await fixture()
+  await save()
+  const catalog = await read({ kind: 'catalog' })
+  if (catalog.kind !== 'catalog') throw new Error('Expected catalog')
+  expect(knowledgeLinks(catalog.books)).toMatchObject([
+    { pageId: 'one', contentSha256: hash('# Lesson\n\nContent') },
+    { lessonId: 'lesson' },
+    { conceptId: 'concept' },
+  ])
+  await writeFile(join(cwd, page.content!.path), 'Edited source')
+  const changed = await read({ kind: 'catalog' })
+  if (changed.kind !== 'catalog') throw new Error('Expected catalog')
+  expect(changed.books[0]?.indexState).toBe('stale')
+  expect(knowledgeLinks(changed.books)).toEqual([{ bookId: 'book', pageId: 'one', contentSha256: hash('Edited source'), label: 'Book · 1' }])
+})
+
+it('requires independent receipts for current sources and keeps changed sources stale', async () => {
+  const { cwd, index, page, save, read } = await fixture()
+  index.review.adjudications = ['b'.repeat(64)]
+  index.review.uncontestedMinimumScore = index.review.minimumScore
+  await save()
+  expect(await read({ kind: 'catalog' })).toMatchObject({ books: [{ indexState: 'invalid' }] })
+  await writeFile(join(cwd, page.content!.path), 'Changed source')
+  expect(await read({ kind: 'catalog' })).toMatchObject({ books: [{ indexState: 'stale' }] })
 })

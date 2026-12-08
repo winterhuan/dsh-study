@@ -17,6 +17,8 @@ export declare class StudentRecordStore {
     readonly workspace: string;
     private readonly db;
     private readonly documents;
+    private readonly readCache;
+    private readVersion;
     readonly mistakes: MistakeStore;
     constructor(path: string, workspace?: string);
     /** Remove only the superseded learning data on first use by the new Host. */

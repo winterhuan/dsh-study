@@ -23,6 +23,8 @@ export declare class TextbookStore {
     private updateBook;
     /** Read a book without modifying its metadata. */
     book(id: string): Promise<Textbook>;
+    /** Validate page-owned material and recover an interrupted Markdown publish when requested. */
+    private validatePage;
     /** Read a page, verifying its stored ownership matches the requested path. */
     page(bookId: string, pageId: string): Promise<TextbookPage>;
     /** List committed books; temporary/orphaned files are not records. */

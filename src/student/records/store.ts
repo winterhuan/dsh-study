@@ -19,6 +19,8 @@ const legacyRecordPath = /^\.study\/(?:state\.json$|collections\.json$|(?:worksh
 export class StudentRecordStore {
   private readonly db: DatabaseSync
   private readonly documents: StudentDocuments
+  private readonly readCache = new Map<string, Row>()
+  private readVersion = ''
   readonly mistakes: MistakeStore
   constructor(readonly path: string, readonly workspace = dirname(path)) {
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
@@ -107,9 +109,20 @@ export class StudentRecordStore {
     return undefined
   }
   read(path: string): Row | undefined {
+    // Both this connection's writes and commits from other connections invalidate projections.
+    const version = `${this.db.prepare('PRAGMA data_version').get()?.data_version}:${this.db.prepare('SELECT total_changes() AS changes').get()?.changes}`
+    if (version !== this.readVersion) {
+      this.readVersion = version
+      this.readCache.clear()
+      this.documents.textbooks.clearReadCache()
+    }
+    const cached = this.readCache.get(path)
+    if (cached) return { ...cached }
     const value = this.documents.read(path)
     if (value === undefined) return undefined
-    return { path, body: json(value), revision: Number(this.db.prepare('SELECT revision FROM record_revisions WHERE path=?').get(path)?.revision ?? 1) }
+    const row = { path, body: json(value), revision: Number(this.db.prepare('SELECT revision FROM record_revisions WHERE path=?').get(path)?.revision ?? 1) }
+    this.readCache.set(path, row)
+    return { ...row }
   }
   rows(prefix = '.study/'): Row[] {
     return this.db.prepare('SELECT path FROM record_revisions WHERE substr(path,1,?)=? ORDER BY path').all(prefix.length, prefix).flatMap(row => { const value = this.read(String(row.path)); return value ? [value] : [] })

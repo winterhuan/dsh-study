@@ -81,15 +81,20 @@ export class TextbookStore {
     return record.value
   }
 
+  /** Validate page-owned material and recover an interrupted Markdown publish when requested. */
+  private async validatePage(page: TextbookPage, path: string): Promise<TextbookPage> {
+    const owned = `${pagePath(page.bookId, page.id)}/`
+    for (const material of [page.original, ...[page.content, page.candidate].flatMap(content => content ? [content.path, ...content.assets.map(asset => asset.path)] : [])]) if (!material.startsWith(owned) || material.split('/').includes('..')) throw new TextbookError('invalid', '页面引用了不属于它的文件。')
+    if (!this.replacing && page.content) await this.recover(page.content.path, path)
+    return page
+  }
+
   /** Read a page, verifying its stored ownership matches the requested path. */
   async page(bookId: string, pageId: string): Promise<TextbookPage> {
     const path = `${pagePath(bookId, pageId)}/page.json`
     const record = await this.load(path, pageSchema.parse)
     if (!record || record.value.id !== pageId || record.value.bookId !== bookId) throw new TextbookError('missing', '课本页面不存在。')
-    const owned = `${pagePath(bookId, pageId)}/`
-    for (const path of [record.value.original, ...[record.value.content, record.value.candidate].flatMap(content => content ? [content.path, ...content.assets.map(asset => asset.path)] : [])]) if (!path.startsWith(owned) || path.split('/').includes('..')) throw new TextbookError('invalid', '页面引用了不属于它的文件。')
-    if (!this.replacing && record.value.content) await this.recover(record.value.content.path, path)
-    return record.value
+    return this.validatePage(record.value, path)
   }
 
   /** List committed books; temporary/orphaned files are not records. */
@@ -98,7 +103,10 @@ export class TextbookStore {
     const books: Textbook[] = []
     for (const entry of entries) if (entry.type === 'directory' && textbookId.safeParse(entry.name).success) {
       const record = await this.load(`${bookPath(entry.name)}/book.json`, bookSchema.parse)
-      if (record) books.push(await this.book(entry.name))
+      if (record) {
+        if (record.value.id !== entry.name) throw new TextbookError('missing', '课本不存在。')
+        books.push(record.value)
+      }
     }
     return books.sort((a, b) => a.title.localeCompare(b.title))
   }
@@ -107,12 +115,14 @@ export class TextbookStore {
   async pages(bookId: string): Promise<TextbookPage[]> {
     await this.book(bookId)
     const entries = await this.files.list(`${bookPath(bookId)}/pages`, signal())
-    const pages: TextbookPage[] = []
-    for (const entry of entries) if (entry.type === 'directory' && textbookId.safeParse(entry.name).success) {
-      const record = await this.load(`${pagePath(bookId, entry.name)}/page.json`, pageSchema.parse)
-      if (record) pages.push(await this.page(bookId, entry.name))
-    }
-    return pages.sort((a, b) => a.position - b.position || a.id.localeCompare(b.id))
+    const pages = await Promise.all(entries.filter(entry => entry.type === 'directory' && textbookId.safeParse(entry.name).success).map(async entry => {
+      const path = `${pagePath(bookId, entry.name)}/page.json`
+      const record = await this.load(path, pageSchema.parse)
+      if (!record) return undefined
+      if (record.value.id !== entry.name || record.value.bookId !== bookId) throw new TextbookError('missing', '课本页面不存在。')
+      return this.validatePage(record.value, path)
+    }))
+    return pages.filter((page): page is TextbookPage => !!page).sort((a, b) => a.position - b.position || a.id.localeCompare(b.id))
   }
 
   /** Resolve only generated textbook paths; reject symlinks before opening binary files. */
@@ -353,6 +363,7 @@ export class TextbookStore {
     try { target = await this.binaryPath(relativePath, false) } catch (error) { if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return; throw error }
     if (replacements.has(target)) throw new TextbookError('conflict', '页面正在保存，请稍后重试。')
     const journal = `${target}.recovery.json`
+    try { await lstat(journal) } catch (error) { if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return; throw error }
     let bytes: string
     try { bytes = (await this.bytes(`${relativePath}.recovery.json`)).toString('utf8') } catch (error) { if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return; throw error }
     const receipt = z.object({ revision: z.number(), sha256: z.string(), previousSha256: z.string().optional(), content: pageSchema.shape.content.unwrap(), status: z.string(), position: z.number(), printedPage: z.string() }).parse(JSON.parse(bytes))
