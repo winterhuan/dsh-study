@@ -10,6 +10,7 @@ import type { StudentSessionId, TextbookPairing, Textbook } from '../../types.ts
 import { knowledgeAddress, type KnowledgeResource } from '../resource.ts'
 import { NS, type Translate } from './copy.ts'
 import { LessonAudioPanel, type AudioActions } from './audio.tsx'
+import { splitPageAnnotations } from './annotations.ts'
 import { audioBelongsToLesson } from '../../knowledge/audio-schema.ts'
 import css from './library.module.css'
 
@@ -42,8 +43,7 @@ export function readingText(markdown: string, first: boolean) {
   const heading = /^# ([^\n]*)\n+/u.exec(text)
   if (heading && (first || heading[1]!.includes('（续）'))) text = text.slice(heading[0].length)
   else if (heading) text = text.replace(/^# /u, '## ')
-  const at = text.indexOf('\n## 原页注音\n')
-  return { text: at === -1 ? text : text.slice(0, at), annotation: at === -1 ? '' : text.slice(at) }
+  return splitPageAnnotations(text)
 }
 
 function ReadingPage({ bookId, page, first, ...props }: ReadProps & { bookId: string; page: KnowledgePage; first: boolean }) {

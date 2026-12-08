@@ -147,6 +147,7 @@ export declare const zh: {
     readonly continueEdit: "继续编辑";
     readonly related: "本课相关错题";
     readonly openBook: "查看关联课页";
+    readonly pronunciation: "原页注音";
     readonly copy: "复制";
     readonly copied: "已复制";
     readonly noText: "课页尚未同步";

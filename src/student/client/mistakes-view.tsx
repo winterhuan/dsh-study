@@ -8,6 +8,7 @@ import { mistakeAddress, type MistakeResource } from './mistakes-resource.ts'
 import { MistakePreview, MistakeSources } from './mistakes-source.tsx'
 import { knowledgeLinks } from '../knowledge/links.ts'
 import { knowledgeAddress, type KnowledgeResource } from './resource.ts'
+import { splitPageAnnotations } from './knowledge/annotations.ts'
 import { NS, type Translate } from './mistakes-copy.ts'
 import css from './mistakes.module.css'
 
@@ -26,7 +27,13 @@ function LinkedPage({ session, link, active, useResource, t }: { session: Studen
   const page = catalog.value?.kind === 'catalog' ? catalog.value.books.find(b => b.book.id === link.bookId)?.pages.find(p => p.id === link.pageId) : undefined
   const resource = useResource(active && open && page ? knowledgeAddress(session, { kind: 'page', bookId: link.bookId, pageId: page.id, revision: page.revision }) : '')
   const value = resource.value?.kind === 'page' ? resource.value : undefined
-  return <details onToggle={event => setOpen(event.currentTarget.open)}><summary>{t('openBook')} · {link.label}</summary>{open && (value ? <MarkdownText text={value.markdown} omitHtml labels={{ code: { copyLabel: t('copy'), copiedLabel: t('copied') }, footnotes: t('original') }} pathImages={{ resolve: path => value.images?.[path] }} /> : <p>{resource.failure?.message ?? t('noText')}</p>)}</details>
+  const body = splitPageAnnotations(value?.markdown ?? '')
+  const labels = { code: { copyLabel: t('copy'), copiedLabel: t('copied') }, footnotes: t('original') }
+  const images = { resolve: (path: string) => value?.images?.[path] }
+  return <details onToggle={event => setOpen(event.currentTarget.open)}><summary>{t('openBook')} · {link.label}</summary>{open && (value ? <>
+    <MarkdownText text={body.text} omitHtml labels={labels} pathImages={images} />
+    {body.annotation && <details><summary>{t('pronunciation')}</summary><MarkdownText text={body.annotation} omitHtml labels={labels} pathImages={images} /></details>}
+  </> : <p>{resource.failure?.message ?? t('noText')}</p>)}</details>
 }
 
 /** Subject browsing remains mounted behind intake and question dialogs. */
