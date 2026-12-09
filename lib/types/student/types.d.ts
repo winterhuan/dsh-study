@@ -13,7 +13,7 @@ export type StudentJsonValue = null | boolean | number | string | StudentJsonVal
 export type StudentSessionId = SessionId;
 /** Host refresh and complete serialized-response caps. */
 export interface StudentTransportConfig {
-    speech?: import('./knowledge/transcribe.ts').SpeechConfig;
+    speech?: import('./knowledge/speech-config.ts').SpeechConfig;
     assistanceTimeoutMs?: number;
     refreshIntervalMs: number;
     maxWireBytes: number;

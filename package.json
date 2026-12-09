@@ -1,6 +1,6 @@
 {
   "name": "@winterhuan/dsh-study",
-  "version": "0.5.34",
+  "version": "0.5.35",
   "description": "Textbook learning and interactive OpenMAIC classrooms",
   "type": "module",
   "license": "MIT",
@@ -223,7 +223,10 @@
     "@deepseek-ai/dsh-client-ui-attachment": "0.2.2-rc.5",
     "@deepseek-ai/dsh-util-values": "0.2.2-rc.5",
     "@deepseek-ai/dsh-session-title": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-workspace": "0.2.2-rc.5"
+    "@deepseek-ai/dsh-workspace": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-experimental-speech-to-text": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-subprocess": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-subprocess-local": "0.2.2-rc.5"
   },
   "scripts": {
     "build:host": "tsc -b tsconfig.host.json && tsdown --config-loader native --env.DSH_BUILD_FACE host && node scripts/copy-assets.mjs",

@@ -61,7 +61,9 @@ Open a reviewed lesson and choose Add demonstration audio to import M4A, MP3 or 
 
 Generating a lesson or unit selects its recordings by default. Deselect any you do not need; each course accepts up to three. The confirmation lists the recordings, and the Host uploads their originals together with text and page images to OpenMAIC. Courses retain their original selection after recordings are removed from the library. Audio belongs to the whole lesson; selecting fewer pages does not trim it. If the lesson’s pages change, check and add the recording again. Sentence times require manual review. The player uses the linked recording in the library. Original-audio playback in the remote classroom depends on generation; the library keeps its own original player.
 
-In the sentence editor, **Generate sentence draft** produces an unreviewed transcript. Preview and correct text and boundaries, save, then confirm it before sentence practice. Configure `speech.baseUrl`, `speech.apiKeyRef` (default `STUDY_SPEECH_API_KEY`), and `speech.model` (default `whisper-1`) in Study, with the matching DSH credential. Generation is disabled by default. The service must support OpenAI-compatible `/audio/transcriptions`, `verbose_json`, and segment timestamps, over HTTPS or loopback HTTP. Original audio and textbook reference text are sent to that service and may incur charges; `assistanceTimeoutMs` defaults to 120000 milliseconds. Retry failures or edit manually; successful request retries do not call the service again.
+In the sentence editor, **Generate sentence draft** uses DSH local speech by default. Prepare the local model in DSH voice-input settings first. Study reuses that provider, decodes WAV/MP3/M4A with host FFmpeg, and drafts boundaries from audible pauses. Continuous audio is split at 30 seconds; this is not word-level alignment. Local generation supports recordings up to 10 minutes. Preview and correct text and boundaries, save, then confirm before sentence practice. Missing services, FFmpeg, or model preparation produce an error and keep manual editing available; audio is never silently sent to an external service.
+
+Local defaults are `speech.mode: local`, `speech.providerId: sensevoice-local`, `speech.language: auto`, and `speech.ffmpegPath: ffmpeg`. To upload to an external service, explicitly set `speech.mode: external`, `speech.baseUrl`, `speech.apiKeyRef` (default `STUDY_SPEECH_API_KEY`), and `speech.model` (default `whisper-1`), with the matching DSH credential. The endpoint must support `/audio/transcriptions`, `verbose_json`, and segment timestamps over HTTPS or loopback HTTP. External mode sends original audio and textbook reference text and may incur charges. `assistanceTimeoutMs` defaults to 120000 milliseconds. Failed generation preserves existing transcripts; successful request retries do not call the service again.
 
 ### Get help in the conversation
 
@@ -174,11 +176,11 @@ Skills load on demand and tools use ordinary DSH history. Student does not rewri
 
 #### What the model sees
 
-Mistake link suggestions run in a separate background session using the selected chat model. The model receives the question and at most twelve candidate source excerpts, each capped at 8,000 characters, and can only return up to three suggestions through `study_assist_submit`. The Host checks verbatim evidence and current revisions before returning choices for human review. Transcript drafting sends the original audio and confirmed textbook vocabulary to the configured speech service, independently of the chat model. Recent learning reads native history without invoking a model.
+Mistake link suggestions run in a separate background session using the selected chat model. The model receives the question and at most twelve candidate source excerpts, each capped at 8,000 characters, and can only return up to three suggestions through `study_assist_submit`. The Host checks verbatim evidence and current revisions before returning choices for human review. Transcript drafting reuses the prepared local speech provider by default, independently of the chat model; only explicit external mode sends original audio and textbook vocabulary to an endpoint. Recent learning reads native history without invoking a model.
 
 #### Token effect
 
-Link suggestions add only their on-demand task context; they do not enlarge the first tutoring turn. Transcript costs depend on the configured speech service and recording length, rather than a chat-token estimate.
+Link suggestions add only their on-demand task context; they do not enlarge the first tutoring turn. Local transcription uses host CPU and memory without an external speech API charge; external-mode costs depend on the service and recording length.
 
 #### KV Cache effect
 

@@ -27,9 +27,9 @@ description: "最近学习、逐句草稿和错题关联练习的交互与验收
 <a id="transcript"></a>
 ## 分句草稿
 
-音频编辑器提供“生成逐句草稿”。Host 将原录音和已核对课文词汇发送到用户配置的 OpenAI 兼容语音转写接口，要求返回实际分句时间戳；不按文字长度估算时间。所有句子标记为待核对。未配置服务或服务不返回有效时间戳时显示错误，人工编辑继续可用。生成可能产生服务费用，仅在用户点击后运行。
+音频编辑器提供“生成逐句草稿”，默认复用已准备的 DSH 主机本地语音服务。主机 FFmpeg 将 WAV/MP3/M4A 解码为 16 kHz 单声道 PCM；按 400 毫秒停顿分段并保留 160 毫秒边距，使用 20 毫秒帧和 0.008 RMS 阈值，连续语音最多 30 秒一段，再逐段调用同一本地模型。本地生成支持最长 10 分钟的原音。低音量和背景音乐可能影响边界，所有片段必须核对，不按文字长度估算时间。服务缺失、模型未准备、解码器缺失、未识别到文字或失败时保留已有分句，不回退云端；取消须等待解码进程与模型调用结束并清理临时文件。
 
-配置为 `speech.baseUrl`（默认空，即未启用）、`speech.apiKeyRef`（默认 `STUDY_SPEECH_API_KEY`）和 `speech.model`（默认 `whisper-1`）。接口须支持 `/audio/transcriptions` 的 `verbose_json` 与 `timestamp_granularities[]=segment`，使用 HTTPS 或本机回环 HTTP。`assistanceTimeoutMs` 默认 120000 毫秒。凭据由 DSH 解析，不写入处理记录。
+默认配置为 `speech.mode: local`、`speech.providerId: sensevoice-local`、`speech.language: auto` 和 `speech.ffmpegPath: ffmpeg`。Study 不准备或下载模型，准备操作由 DSH 语音输入设置负责。上传到外部接口须显式设置 `speech.mode: external`，以及 `speech.baseUrl`、`speech.apiKeyRef`（默认 `STUDY_SPEECH_API_KEY`）和 `speech.model`（默认 `whisper-1`）。接口须支持 `/audio/transcriptions` 的 `verbose_json` 与 `timestamp_granularities[]=segment`，使用 HTTPS 或本机回环 HTTP。外部模式发送原音和已核对课文词汇，可能产生服务费用。`assistanceTimeoutMs` 默认 120000 毫秒。凭据由 DSH 解析，不写入处理记录。
 
 生成结果只保存为草稿。每句可试听，使用播放器当前位置调整开始与结束时间，并编辑原文；核对后才能发布。时间必须有序、不重叠且处于原音长度内。生成不能覆盖期间发生的人工修改，失败保留现有草稿。重试已成功的相同请求返回原结果，不再次调用模型。
 

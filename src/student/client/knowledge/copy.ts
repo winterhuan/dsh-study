@@ -2,7 +2,7 @@
 export const NS = 'studentKnowledge' as const
 export const zh = {
   audioAbort: '取消操作',
-  audioGenerate: '生成逐句草稿', audioGenerateHelp: '使用配置的语音服务生成待核对草稿，可能产生模型费用；已有编辑请先保存', audioPreview: '试听分句', audioMarkStart: '这里开始', audioMarkEnd: '这里结束',
+  audioGenerate: '生成逐句草稿', audioGenerateHelp: '默认使用 DSH 本地语音模型，按停顿生成待核对草稿；已有编辑请先保存。仅配置外部模式时会上传音频并可能计费', audioPreview: '试听分句', audioMarkStart: '这里开始', audioMarkEnd: '这里结束',
   audioStart: '在会话中听读', audioTranscript: '核对逐句文本', audioTranscriptFormat: '每行填写开始秒数 | 结束秒数 | 原文',
   audioTranscriptSave: '保存草稿', audioTranscriptReview: '已对照原音核对文本与时间', audioTranscriptReviewed: '逐句文本已核对', audioTranscriptInvalid: '请核对每句的时间和文本',
   audioSentence: '逐句听读', audioWhole: '整段音频', audioHideText: '隐藏文字',
@@ -47,7 +47,7 @@ export const zh = {
 }
 export const en: Record<keyof typeof zh, string> = {
   audioAbort: 'Cancel operation',
-  audioGenerate: 'Generate sentence draft', audioGenerateHelp: 'Uses the configured speech service and may incur charges. Save edits before generating; review the draft before use.', audioPreview: 'Preview sentence', audioMarkStart: 'Start here', audioMarkEnd: 'End here',
+  audioGenerate: 'Generate sentence draft', audioGenerateHelp: 'Uses DSH local speech by default, with draft boundaries based on pauses. Save edits first and review the result. External mode uploads audio and may incur charges.', audioPreview: 'Preview sentence', audioMarkStart: 'Start here', audioMarkEnd: 'End here',
 
   audioStart: 'Listen in conversation', audioTranscript: 'Review sentence text', audioTranscriptFormat: 'Enter start seconds | end seconds | text on each line.',
   audioTranscriptSave: 'Save draft', audioTranscriptReview: 'I checked the text and times against the audio', audioTranscriptReviewed: 'Sentence text reviewed', audioTranscriptInvalid: 'Check the timing and text for each sentence',

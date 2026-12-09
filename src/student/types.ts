@@ -12,7 +12,7 @@ export type StudentSessionId = SessionId
 
 /** Host refresh and complete serialized-response caps. */
 export interface StudentTransportConfig {
-  speech?: import('./knowledge/transcribe.ts').SpeechConfig;
+  speech?: import('./knowledge/speech-config.ts').SpeechConfig;
   assistanceTimeoutMs?: number; refreshIntervalMs: number; maxWireBytes: number }
 /** Query selector uses shared business query kinds and bounded pagination. */
 export type StudentQueryRequest = { kind: 'settings' | 'learning-content' }

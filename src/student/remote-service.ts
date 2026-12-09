@@ -1,3 +1,4 @@
+import { speechConfig } from './knowledge/speech-config.ts'
 import { transcribe } from './knowledge/transcribe.ts'
 import { assist } from './tutoring/assist.ts'
 import { linkCandidates, parseSuggestions, type LinkSuggestion } from './mistakes/suggestions.ts'
@@ -67,7 +68,7 @@ export class StudentRemote extends TypertRemoteService {
   private readonly shutdown = new AbortController()
   private readonly jobs = new Set<Promise<unknown>>()
   static inject = ['typert', 'sessionQuery', 'agents', 'remoteAccess', 'studentTextbooks', 'studentMistakes', 'sessions', 'fs', 'studentRecent', 'studentRecords', 'sessionTitle', 'credentials', 'attachments']
-  static Config: z<StudentTransportConfig> = z.object({ refreshIntervalMs: z.number().step(1).min(1).max(2_147_483_647).default(3000), maxWireBytes: z.number().step(1).min(1024).default(1_048_576), speech: z.object({ baseUrl: z.string().default(''), apiKeyRef: z.string().default('STUDY_SPEECH_API_KEY'), model: z.string().default('whisper-1') }).default({}), assistanceTimeoutMs: z.number().step(1).min(1000).max(600000).default(120000) })
+  static Config: z<StudentTransportConfig> = z.object({ refreshIntervalMs: z.number().step(1).min(1).max(2_147_483_647).default(3000), maxWireBytes: z.number().step(1).min(1024).default(1_048_576), speech: speechConfig.default({}), assistanceTimeoutMs: z.number().step(1).min(1000).max(600000).default(120000) })
   /**
    * @param ctx - Host services containing authorized native Agent lookups.
    * @param config - validated refresh interval and complete wire-response limit.
@@ -487,7 +488,7 @@ export class StudentRemote extends TypertRemoteService {
       if (result.kind === 'page') reference.push(result.markdown.slice(0, 4000))
     }
     const segments = await transcribe(this.ctx, agent, audio, bytes, reference.join('\n').slice(0, 16000),
-      this.config.speech ?? { baseUrl: '', apiKeyRef: 'STUDY_SPEECH_API_KEY', model: 'whisper-1' },
+      this.config.speech ?? speechConfig({}),
       AbortSignal.any([signal, AbortSignal.timeout(this.config.assistanceTimeoutMs ?? 120000)]))
     return records.run(workspace, async () => {
       signal.throwIfAborted()

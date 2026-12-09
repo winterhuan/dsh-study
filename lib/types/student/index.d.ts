@@ -17,10 +17,18 @@ export interface StudentHostConfig extends StudentTransportConfig {
 export declare const Config: z<Schemastery.ObjectS<NoInfer<{
     refreshIntervalMs: z<number, number, "defined">;
     speech: z<Schemastery.ObjectS<NoInfer<{
+        mode: z<"external" | "local", "external" | "local", "defined">;
+        providerId: z<string, string, "defined">;
+        language: z<string, string, "defined">;
+        ffmpegPath: z<string, string, "defined">;
         baseUrl: z<string, string, "defined">;
         apiKeyRef: z<string, string, "defined">;
         model: z<string, string, "defined">;
     }>>, Schemastery.ObjectT<NoInfer<{
+        mode: z<"external" | "local", "external" | "local", "defined">;
+        providerId: z<string, string, "defined">;
+        language: z<string, string, "defined">;
+        ffmpegPath: z<string, string, "defined">;
         baseUrl: z<string, string, "defined">;
         apiKeyRef: z<string, string, "defined">;
         model: z<string, string, "defined">;
@@ -54,10 +62,18 @@ export declare const Config: z<Schemastery.ObjectS<NoInfer<{
 }>>, Schemastery.ObjectT<NoInfer<{
     refreshIntervalMs: z<number, number, "defined">;
     speech: z<Schemastery.ObjectS<NoInfer<{
+        mode: z<"external" | "local", "external" | "local", "defined">;
+        providerId: z<string, string, "defined">;
+        language: z<string, string, "defined">;
+        ffmpegPath: z<string, string, "defined">;
         baseUrl: z<string, string, "defined">;
         apiKeyRef: z<string, string, "defined">;
         model: z<string, string, "defined">;
     }>>, Schemastery.ObjectT<NoInfer<{
+        mode: z<"external" | "local", "external" | "local", "defined">;
+        providerId: z<string, string, "defined">;
+        language: z<string, string, "defined">;
+        ffmpegPath: z<string, string, "defined">;
         baseUrl: z<string, string, "defined">;
         apiKeyRef: z<string, string, "defined">;
         model: z<string, string, "defined">;

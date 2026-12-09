@@ -11,8 +11,8 @@ import { createImportAgent } from '../task-sessions.ts'
 import { transcriptSchema, type AudioTranscript } from './transcript.ts'
 import type { LessonAudio } from './audio-schema.ts'
 
-/** A user-configured OpenAI-compatible timestamp transcription service. */
-export interface SpeechConfig { baseUrl: string; apiKeyRef: string; model: string }
+import type { SpeechConfig } from './speech-config.ts'
+import { localSpeech } from './local-speech.ts'
 /** Decode segment timing without inventing alignment from text length.
  * @param value - Untrusted verbose transcription response.
  * @param audio - Immutable source identity and measured duration.
@@ -25,7 +25,7 @@ export function transcriptionSegments(value: unknown, audio: LessonAudio): Audio
     segments: parsed.segments.map((segment, index) => ({ ...segment, text: segment.text.trim(), id: 'sentence-' + (index + 1), note: '自动转写，请对照原音核对文字和边界' })),
   }).segments
 }
-/** Call the configured speech endpoint and retain input/output in a read-only native task.
+/** Use local speech or an explicitly configured external endpoint and retain input/output in a read-only native task.
  * @param ctx - Credentials, native session and attachment owners.
  * @param agent - Authorized learning session.
  * @param audio - Original recording metadata.
@@ -36,11 +36,7 @@ export function transcriptionSegments(value: unknown, audio: LessonAudio): Audio
  * @returns Validated sentence timing; no model-derived grades.
  */
 export async function transcribe(ctx: Context, agent: Agent, audio: LessonAudio, bytes: Buffer, reference: string, config: SpeechConfig, signal: AbortSignal): Promise<AudioTranscript['segments']> {
-  if (!config.baseUrl) throw new Error('请在 Study 插件配置中设置 speech.baseUrl、speech.apiKeyRef 和 speech.model，或手动核对分句')
-  const url = new URL(config.baseUrl.replace(/\/$/u, '') + '/audio/transcriptions')
-  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname))) throw new Error('语音服务须使用 HTTPS，或本机回环地址')
-  const credential = await ctx.credentials.resolve(credentialRef(config.apiKeyRef))
-  if (!credential) throw new Error('请配置语音转写服务凭据')
+  const local = config.mode === 'local' ? localSpeech(ctx, config) : undefined
   signal.throwIfAborted()
   const handle = await createImportAgent(ctx, agent.session.header.cwd!, {
     sessionId: SessionId('textbook-assist-' + randomUUID()), signal,
@@ -52,27 +48,39 @@ export async function transcribe(ctx: Context, agent: Agent, audio: LessonAudio,
     ctx.sessionTitle.rename(handle.agent.session, '音频分句 · ' + audio.title)
     const content = await ctx.attachments.admitPromptContent([{ type: 'text', text: JSON.stringify({ title: audio.title, duration: audio.duration, reference }) }, { type: 'file', attachment: await ctx.attachments.saveFile({ data: bytes, name: audio.filename }) }])
     handle.agent.session.append('user/message', createUserMessage({ source: { kind: 'user' }, content }), { surfaceOp: 'append' })
-    handle.agent.session.append('tool/call', { turn: 1, step: 0, callId, name: 'study_transcribe', arguments: JSON.stringify({ model: config.model, response_format: 'verbose_json', timestamp_granularities: ['segment'] }) })
+    handle.agent.session.append('tool/call', { turn: 1, step: 0, callId, name: 'study_transcribe', arguments: JSON.stringify(local?.arguments ?? { mode: 'external', model: config.model, response_format: 'verbose_json', timestamp_granularities: ['segment'] }) })
     called = true
-    const form = new FormData()
-    form.append('file', new Blob([new Uint8Array(bytes)], { type: audio.mediaType }), audio.filename)
-    form.append('model', config.model); form.append('response_format', 'verbose_json'); form.append('timestamp_granularities[]', 'segment')
-    if (reference) form.append('prompt', reference.slice(0, 4000))
-    const response = await fetch(url, { method: 'POST', headers: { Authorization: 'Bearer ' + credential }, body: form, signal, redirect: 'error' })
-    if (!response.ok) throw new Error('语音服务请求失败（HTTP ' + response.status + '），请检查配置后重试')
-    const reader = response.body?.getReader()
-    if (!reader) throw new Error('语音服务未返回分句时间')
-    const chunks: Uint8Array[] = []
-    let size = 0
-    try { for (;;) { const part = await reader.read(); if (part.done) break; size += part.value.length; if (size > 1_048_576) throw new Error('语音服务返回内容过大'); chunks.push(part.value) } }
-    finally { await reader.cancel(); reader.releaseLock() }
-    const value: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+    const value = local ? await local.run(bytes, audio, signal) : await externalSpeech(ctx, audio, bytes, reference, config, signal)
+    const segments = transcriptionSegments(value, audio)
+    if (local) for (const segment of segments) segment.note = '本地转写，按音频停顿分段；连续语音最多 30 秒一段，请核对文字和边界'
     handle.agent.session.append('tool/result', { turn: 1, step: 0, message: createToolResultMessage({ callId, content: [{ type: 'text', text: JSON.stringify(value) }], isError: false }) }, { surfaceOp: 'append' })
     called = false
     signal.throwIfAborted()
-    return transcriptionSegments(value, audio)
+    return segments
   } catch (error) {
     if (called) handle.agent.session.append('tool/result', { turn: 1, step: 0, message: createToolResultMessage({ callId, content: [{ type: 'text', text: 'Transcription did not complete; no draft was published.' }], isError: true }) }, { surfaceOp: 'append' })
     throw error
   } finally { await handle.dispose() }
+}
+
+async function externalSpeech(ctx: Context, audio: LessonAudio, bytes: Buffer, reference: string, config: SpeechConfig, signal: AbortSignal): Promise<unknown> {
+  if (!config.baseUrl) throw new Error('请配置外部语音服务的 speech.baseUrl、speech.apiKeyRef 和 speech.model，或使用本地模式')
+  const url = new URL(config.baseUrl.replace(/\/$/u, '') + '/audio/transcriptions')
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname))) throw new Error('语音服务须使用 HTTPS，或本机回环地址')
+  const credential = await ctx.credentials.resolve(credentialRef(config.apiKeyRef))
+  if (!credential) throw new Error('请配置语音转写服务凭据')
+  const form = new FormData()
+  form.append('file', new Blob([new Uint8Array(bytes)], { type: audio.mediaType }), audio.filename)
+  form.append('model', config.model); form.append('response_format', 'verbose_json'); form.append('timestamp_granularities[]', 'segment')
+  if (reference) form.append('prompt', reference.slice(0, 4000))
+  const response = await fetch(url, { method: 'POST', headers: { Authorization: 'Bearer ' + credential }, body: form, signal, redirect: 'error' })
+  if (!response.ok) throw new Error('语音服务请求失败（HTTP ' + response.status + '），请检查配置后重试')
+  const reader = response.body?.getReader()
+  if (!reader) throw new Error('语音服务未返回分句时间')
+  const chunks: Uint8Array[] = []
+  let size = 0
+  try { for (;;) { const part = await reader.read(); if (part.done) break; size += part.value.length; if (size > 1_048_576) throw new Error('语音服务返回内容过大'); chunks.push(part.value) } }
+  finally { await reader.cancel(); reader.releaseLock() }
+  const value: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+  return value
 }
