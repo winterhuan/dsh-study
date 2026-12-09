@@ -1,4 +1,3 @@
-import { learningAssetProvider } from './learning-asset.ts'
 /** Student resource streams own current reads, stale failures, reconnect and awaited closure. */
 import { mistakeProvider } from './mistakes-resource.ts'
 import type { Context } from '@deepseek-ai/cordis'
@@ -157,7 +156,6 @@ export async function mountStudentResource(ctx: Context, contribution: TypertRem
   const remoteDispose = await ctx.remote.$mount(contribution)
   ctx.effect(() => remoteDispose, 'student: remote namespace')
   ctx.inject(['remote.student'], scope => {
-    scope.effect(() => scope.resources.register(learningAssetProvider(scope.remote.student)), 'student: retained material')
     scope.effect(() => scope.resources.register(mistakeProvider(scope.remote.student)), 'student: mistakes resource')
     scope.effect(() => scope.resources.register(knowledgeProvider(scope.remote.student)), 'student: knowledge resource')
     const owner = createStudentResourceOwner({ student: scope.remote.student, $stream: options => scope.remote.$stream(options) })

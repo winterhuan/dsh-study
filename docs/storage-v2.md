@@ -33,11 +33,11 @@ The saved job binds the original Student owner, official account and service ori
 
 Results retain each provider response ID, question text and options, raw answer, official grade and feedback. Repeated reads merge by response ID and reject changed original answers. Later official feedback can fill an ungraded answer; a read without that review does not erase a saved grade. There is no independent Student grading, mastery calculation, completion marker or separate retake record.
 
-### Short learning activities
+### Conversational tutoring and audio
 
-Short activities use separate `learning_*` tables in the same protected database. Admission retains exact text, image and audio bytes; checkpoints and immutable answer attempts have revision checks and retry receipts. An answer and its pending conversation delivery commit atomically. Recovery reconciles the delivery identity against the native session log before sending again. Tutoring feedback and explicit parent confirmation do not overwrite official course results or source mistakes.
+The native DSH session stores tutoring messages, attached materials and teaching aids. Classroom results and the retained source mistakes keep their existing owners.
 
-Transcripts bind text and segment times to an audio hash. Editing creates a new draft revision; activities keep the admitted version. Suggestions derive from retained attempts and explicit listening events rather than a second mastery record. This addition does not rerun the legacy cutover or delete existing records.
+Reviewed transcripts retain their text and timing revisions against the corresponding audio digest. Existing databases retain their previous short-activity rows.
 
 <a id="cutover"></a>
 ## Cutover

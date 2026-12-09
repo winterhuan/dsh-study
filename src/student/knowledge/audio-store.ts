@@ -8,12 +8,16 @@ import { materialBytes } from '../records/textbooks.ts'
 import { textbookId, TextbookError } from '../textbooks/schema.ts'
 import { MAX_AUDIO_BYTES, lessonAudioSchema, type LessonAudio, type AudioUpload } from './audio-schema.ts'
 import type { KnowledgeLesson } from './schema.ts'
+import { canonical } from '../learning/shared.ts'
+import { transcriptSchema, type AudioTranscript, type TranscriptCommand } from './transcript.ts'
 
 const hash = (value: string | Uint8Array) => createHash('sha256').update(value).digest('hex')
 /** One connection owns associations; source files remain available to admitted courses after removal. */
 export class LessonAudioStore {
   constructor(private readonly db: DatabaseSync, readonly workspace: string) {
     db.exec('CREATE TABLE IF NOT EXISTS textbook_audio (id TEXT PRIMARY KEY, book_id TEXT NOT NULL REFERENCES books(book_id), body TEXT NOT NULL CHECK(json_valid(body))) STRICT')
+    db.exec(`CREATE TABLE IF NOT EXISTS learning_transcripts (audio TEXT NOT NULL, revision INTEGER NOT NULL, body TEXT NOT NULL, PRIMARY KEY(audio,revision)) STRICT;
+      CREATE TABLE IF NOT EXISTS learning_receipts (id TEXT PRIMARY KEY, hash TEXT NOT NULL, result TEXT NOT NULL) STRICT;`)
   }
   /** List metadata without reading or transferring recordings. */
   list(bookId: string): LessonAudio[] {
@@ -62,5 +66,47 @@ export class LessonAudioStore {
     const bytes = materialBytes(this.workspace, recording.path)
     if (bytes.length !== recording.byteLength || hash(bytes) !== recording.sha256) throw new TextbookError('conflict', '音频原文件已改变，请重新导入')
     return bytes
+  }
+
+  /** Read the latest transcript for this recording, marking a replaced source stale. */
+  transcript(audioId: string, sha256: string): AudioTranscript | undefined {
+    const row = this.db.prepare('SELECT body FROM learning_transcripts WHERE audio=? ORDER BY revision DESC LIMIT 1').get(audioId)
+    if (!row) return
+    const value = transcriptSchema.parse(JSON.parse(String(row.body)))
+    return value.sha256 === sha256 ? value : { ...value, state: 'stale' }
+  }
+
+  /** Write a new transcript revision and its retry receipt together. */
+  saveTranscript(command: Exclude<TranscriptCommand, { action: 'read' }>, duration: number): AudioTranscript {
+    const id = hash(canonical(['transcript', command.audioId, command.requestId]))
+    const digest = hash(canonical(command))
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      const prior = this.db.prepare('SELECT hash, result FROM learning_receipts WHERE id=?').get(id)
+      if (prior && prior.hash !== digest) throw new Error('同一次操作的内容已改变，请刷新后重试')
+      const value = prior
+        ? transcriptSchema.parse(JSON.parse(String(prior.result)))
+        : this.writeTranscript(command, duration)
+      if (!prior) this.db.prepare('INSERT INTO learning_receipts VALUES(?,?,?)').run(id, digest, JSON.stringify(value))
+      this.db.exec('COMMIT')
+      return value
+    } catch (error) {
+      this.db.exec('ROLLBACK')
+      throw error
+    }
+  }
+
+  private writeTranscript(command: Exclude<TranscriptCommand, { action: 'read' }>, duration: number): AudioTranscript {
+    const current = this.transcript(command.audioId, command.sha256)
+    if ((current?.revision ?? 0) !== command.revision) throw new Error('转写已更新，请重新打开后核对')
+    if (command.action === 'review' && current?.state !== 'draft') throw new Error('请先保存转写草稿，再对照音频核对')
+    const transcript = transcriptSchema.parse({
+      audioId: command.audioId, sha256: command.sha256, duration, revision: command.revision + 1,
+      state: command.action === 'review' ? 'reviewed' : 'draft',
+      segments: command.action === 'save' ? command.segments : current!.segments,
+      reviewedAt: command.action === 'review' ? Date.now() : null,
+    })
+    this.db.prepare('INSERT INTO learning_transcripts VALUES(?,?,?)').run(transcript.audioId, transcript.revision, JSON.stringify(transcript))
+    return transcript
   }
 }

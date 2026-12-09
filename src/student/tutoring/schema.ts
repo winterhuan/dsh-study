@@ -1,0 +1,14 @@
+import { z } from 'zod'
+import { knowledgeLessonSelectionSchema } from '../knowledge/schema.ts'
+import { textbookId } from '../textbooks/schema.ts'
+
+/** The observed source identity for a request to start conversational tutoring. */
+export const tutoringSelectionSchema = z.discriminatedUnion('kind', [
+  knowledgeLessonSelectionSchema.extend({ kind: z.literal('passage') }),
+  knowledgeLessonSelectionSchema.extend({ kind: z.literal('audio'), audioId: textbookId, sha256: z.string().regex(/^[a-f0-9]{64}$/u) }),
+  z.object({ kind: z.literal('mistake'), mistakeId: textbookId, revision: z.number().int().positive() }).strict(),
+])
+/** The Host reads the material only if it still matches this selection. */
+export type TutoringSelection = z.infer<typeof tutoringSelectionSchema>
+/** Recording selected for playback inside a native tutoring turn. */
+export type TutoringAudioSelection = Extract<TutoringSelection, { kind: 'audio' }>

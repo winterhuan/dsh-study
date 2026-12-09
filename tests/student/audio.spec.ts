@@ -43,6 +43,19 @@ it('removes only the association and rejects a replaced original used by a saved
   expect(() => f.store.audio.bytes(audio)).toThrow('音频原文件已改变')
 })
 
+it('retains reviewed sentence timestamps across reloads and binds retries to the same recording', async () => {
+  const f = await fixture(), audio = await f.store.audio.upload(f.input, f.lesson, f.signal)
+  const binding = { bookId: audio.bookId, audioId: audio.id, sha256: audio.sha256 }
+  const edit = { ...binding, action: 'save' as const, revision: 0, requestId: 'draft', segments: [{ id: 'sentence-1', start: 0, end: 1, text: 'Hello.' }] }
+  expect(() => f.store.audio.saveTranscript({ ...edit, segments: [{ ...edit.segments[0]!, end: 2 }] }, 1)).toThrow()
+  const draft = f.store.audio.saveTranscript(edit, 1)
+  expect(f.store.audio.saveTranscript(edit, 1)).toEqual(draft)
+  const reviewed = f.store.audio.saveTranscript({ ...binding, action: 'review', revision: draft.revision, requestId: 'review' }, 1)
+  f.reopen()
+  expect(f.store.audio.transcript(audio.id, audio.sha256)).toEqual(reviewed)
+  expect(f.store.audio.transcript(audio.id, 'b'.repeat(64))?.state).toBe('stale')
+})
+
 it('rejects invalid containers and cancellation without registering an audio source', async () => {
   const f = await fixture()
   await expect(f.store.audio.upload({ ...f.input, data: Buffer.from('not audio').toString('base64') }, f.lesson, f.signal)).rejects.toThrow()

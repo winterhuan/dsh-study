@@ -9,7 +9,6 @@ import type { FsVersion, FsTargetKey } from '@deepseek-ai/dsh-fs'
 import type { StudyFiles } from '../files/read.ts'
 import { StudentDocuments } from './documents.ts'
 import { MistakeStore } from '../mistakes/store.ts'
-import { LearningStore } from '../learning/activity-store.ts'
 import { LessonAudioStore } from '../knowledge/audio-store.ts'
 
 /** Observed versions prevent stale operations from replacing newer entities. */
@@ -25,7 +24,6 @@ export class StudentRecordStore {
   private readVersion = ''
   readonly mistakes: MistakeStore
   readonly audio: LessonAudioStore
-  readonly learning: LearningStore
   constructor(readonly path: string, readonly workspace = dirname(path)) {
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
     if (existsSync(path) && lstatSync(path).isSymbolicLink()) throw new Error('Student database must not be a symbolic link.')
@@ -45,7 +43,6 @@ export class StudentRecordStore {
     this.documents = new StudentDocuments(this.db, workspace)
     this.mistakes = new MistakeStore(this.db, workspace)
     this.audio = new LessonAudioStore(this.db, workspace)
-    this.learning = new LearningStore(this.db)
   }
   /** Remove only the superseded learning data on first use by the new Host. */
   cutover(): void {

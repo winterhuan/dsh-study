@@ -1,5 +1,7 @@
-import type { LearningCommand, LearningActivityView, LearningOverview, TranscriptCommand, AudioTranscript } from './learning/activity-schema.ts';
+import { type TutoringAudioSelection, type TutoringSelection } from './tutoring/schema.ts';
+import { type TranscriptCommand, type AudioTranscript } from './knowledge/transcript.ts';
 import { type CourseCommand } from './records/courses.ts';
+import { type PanelIntent } from './panel-intent.ts';
 import type { StudentPanelRequest, StudentPanelReply } from './types.ts';
 import type { MistakeCommand, MistakeReply } from './mistakes/schema.ts';
 import type { TextbookCommand, TextbookReply } from './textbooks/schema.ts';
@@ -17,8 +19,9 @@ declare module '@deepseek-ai/dsh-llm' {
             kind: 'user';
             rpcId: string;
             principal?: Principal;
-            studentRequestHash?: string;
-            studentIntent: import('./panel-intent.ts').PanelIntent;
+            studentRequestHash: string;
+            studentIntent?: PanelIntent;
+            studentAudio?: TutoringAudioSelection;
         };
     }
 }
@@ -159,6 +162,15 @@ export declare class StudentRemote extends TypertRemoteService {
      * @returns Admission only; the skill generates the admitted course.
      */
     submitIntent(sessionId: StudentSessionId, request: StudentPanelRequest, signal: AbortSignal): Promise<StudentPanelReply>;
+    /** Start tutoring in the authorized conversation using the selected, verified material.
+     * @param sessionId - Main Student session that receives the message.
+     * @param selection - Confirmed source and the revision seen by the learner.
+     * @param requestId - Stable identity reused after an uncertain admission.
+     * @param signal - Cancels preparation before the message enters the conversation.
+     * @returns Admission to the conversation. Tutoring proceeds in the normal Agent turn.
+     */
+    startTutoring(sessionId: StudentSessionId, selection: TutoringSelection, requestId: string, signal: AbortSignal): Promise<StudentPanelReply>;
+    private submitPanel;
     /**
      * Read a shared validated Student projection without activating an absent Agent.
      * @param sessionId - native Session identity resolved through the registered main Agent lookup.
@@ -182,37 +194,11 @@ export declare class StudentRemote extends TypertRemoteService {
      * @returns Persisted operation result or read projection.
      */
     course(sessionId: StudentSessionId, command: CourseCommand, signal: AbortSignal): Promise<import('./types.ts').StudentJsonValue>;
-    /** Save a short activity operation in the authorized conversation before delivery.
-     * @param sessionId - Owning main learning session.
-     * @param command - Validated learner operation and retry identity.
-     * @param signal - Request cancellation signal.
-     * @returns Saved activity or refreshed overview; pending delivery remains retryable.
-     */
-    learning(sessionId: StudentSessionId, command: LearningCommand, signal: AbortSignal): Promise<LearningActivityView | LearningOverview>;
-    /** Locate the durable turn containing retained activity evidence.
-     * @param sessionId - Owning main learning session.
-     * @param id - Activity to locate.
-     * @param attemptId - Exact saved answer, or null for the original material.
-     * @param signal - Request cancellation signal.
-     * @returns Turn start sequence, or null while the message remains queued.
-     */
-    learningAnchor(sessionId: StudentSessionId, id: string, attemptId: string | null, signal: AbortSignal): Promise<number | null>;
-    /** Load one retained material asset; the activity authorizes its exact content hash.
-     * @param sessionId - Owning main learning session.
-     * @param id - Activity retaining the asset.
-     * @param hash - SHA-256 of the retained bytes.
-     * @param signal - Request cancellation signal.
-     * @returns Base64 asset bytes and media type.
-     */
-    learningAsset(sessionId: StudentSessionId, id: string, hash: string, signal: AbortSignal): Promise<{
-        data: string;
-        mediaType: string;
-    }>;
-    /** Save and explicitly review timestamp transcripts against the current audio bytes.
-     * @param sessionId - Authorized main learning session.
-     * @param command - Transcript read, edit or human review operation.
-     * @param signal - Request cancellation signal.
-     * @returns Current transcript, or null when none exists.
+    /** Read or review a transcript for one demonstration recording.
+     * @param sessionId - Authorized main Session.
+     * @param command - Recording identity and observed transcript revision.
+     * @param signal - Cancellation signal.
+     * @returns The latest transcript, or null when no draft exists.
      */
     learningTranscript(sessionId: StudentSessionId, command: TranscriptCommand, signal: AbortSignal): Promise<AudioTranscript | null>;
     private wire;

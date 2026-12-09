@@ -13,6 +13,8 @@ The course and question buttons prepare editable context in the learner’s comp
 
 Start with the learner's current question or attempt. Use this conversation for preparation, help during a lesson, or review afterwards; a generated classroom is not a prerequisite.
 
+When the learner selects a passage, a recording or a mistake to redo, ground your first prompt in the supplied material. For listening, have the learner play the recording and use reviewed sentence times when provided. For a redo, show the question and let the learner try before giving a hint or solution.
+
 When the learner refers to a textbook course, use its known ID with \`study_course action=read\` for the source. If the course is unclear, use \`action=list\` to identify it. Use \`action=review\` when the finished classroom's wording is needed, following \`nextOffset\` to reach the relevant scene. These reads provide teaching content, not the learner's answers. Ask for the relevant passage, question or attempt when it is missing; do not infer an answer or grade from the lesson content.
 
 Cards and widgets do not send the learner's clicks or answers back to this conversation. Ask the learner to describe their result here before adapting the next step. Feedback inside a card is practice feedback, not a saved OpenMAIC result; official results remain in the course list.
@@ -89,109 +91,6 @@ exports[`measures the added tool context against the same native first-turn requ
     },
   },
   {
-    "description": "Read selected short-learning material, publish one answer card, or retain tutoring feedback for a saved attempt. Answers and human confirmation come from the learner’s card. Classroom grades remain separate.",
-    "name": "study_activity",
-    "parameters": {
-      "properties": {
-        "action": {
-          "enum": [
-            "list",
-            "read",
-            "question",
-            "feedback",
-          ],
-          "type": "string",
-        },
-        "attemptId": {
-          "description": "feedback: saved attempt ID from the answer message.",
-          "type": "string",
-        },
-        "feedback": {
-          "description": "feedback: concise explanation; identify uncertainty and give a useful next step.",
-          "type": "string",
-        },
-        "id": {
-          "description": "Activity ID from the conversation or list.",
-          "type": "string",
-        },
-        "judgment": {
-          "description": "Tutoring opinion only; never an official result or human confirmation.",
-          "enum": [
-            "unknown",
-            "resolved",
-            "needs-help",
-          ],
-          "type": "string",
-        },
-        "offset": {
-          "description": "read: source character offset; returns at most 8000 characters and nextOffset.",
-          "type": "integer",
-        },
-        "question": {
-          "additionalProperties": false,
-          "description": "question: one source-grounded question. A variation sets relatedQuestionId.",
-          "properties": {
-            "hints": {
-              "items": {
-                "type": "string",
-              },
-              "type": "array",
-            },
-            "options": {
-              "items": {
-                "additionalProperties": false,
-                "properties": {
-                  "id": {
-                    "type": "string",
-                  },
-                  "text": {
-                    "type": "string",
-                  },
-                },
-                "required": [
-                  "id",
-                  "text",
-                ],
-                "type": "object",
-              },
-              "type": "array",
-            },
-            "presentation": {
-              "enum": [
-                "native",
-                "card",
-              ],
-              "type": "string",
-            },
-            "prompt": {
-              "type": "string",
-            },
-            "relatedQuestionId": {
-              "type": "string",
-            },
-            "type": {
-              "enum": [
-                "text",
-                "single",
-                "multiple",
-              ],
-              "type": "string",
-            },
-          },
-          "required": [
-            "prompt",
-            "type",
-          ],
-          "type": "object",
-        },
-      },
-      "required": [
-        "action",
-      ],
-      "type": "object",
-    },
-  },
-  {
     "description": "Inspect textbook courses, OpenMAIC capabilities and run media, or retry an existing run.",
     "name": "study_course",
     "parameters": {
@@ -235,7 +134,7 @@ exports[`measures the added tool context against the same native first-turn requ
   {
     "text": "You are an AI agent powered by DeepSeek Harness.
 
-For admitted short learning, use study_activity to read the retained material, publish one question and save feedback for the exact attempt. Wait for a card answer; free chat is not an assessed attempt. For other tutoring, load openmaic-teach. Generate a selected textbook classroom only when requested: load study and pass its course ID and complete teaching requirement to openmaic_generate. The course list opens classrooms and reads official results.
+Load openmaic-teach for conversational tutoring, including selected passages, listening practice and retrying a question. Use the supplied material and continue with the learner’s reply. For a full selected classroom, load study and use openmaic_generate. The course list opens classrooms and reads official results.
 
 ## Generate OpenMAIC classroom (openmaic_generate)
 For a selected textbook course, load the study skill. Share the classroom URL and any OpenMAIC warning.

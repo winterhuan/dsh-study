@@ -29,6 +29,9 @@ export function apply(ctx) {
     await books.saveRecord('.study/textbooks/learning-book/knowledge.json', index, undefined)
     const audio = await readFile(new URL('./fixtures/learning-example.wav', import.meta.url))
     const recording = await store.audio.upload({ bookId: page.bookId, lessonId: 'greetings', indexSha256: index.review.candidateSha256, title: 'Unit 8 示例音频（合成配音）', description: '隔离验收素材', filename: 'example.wav', data: audio.toString('base64') }, content.lessons[0], exec.signal)
+    const timing = { bookId: page.bookId, audioId: recording.id, sha256: recording.sha256 }
+    const draft = store.audio.saveTranscript({ ...timing, action: 'save', revision: 0, requestId: 'timing', segments: [{ id: 'first', start: 0, end: 1, text: 'Hello, Lily.' }] }, recording.duration)
+    store.audio.saveTranscript({ ...timing, action: 'review', revision: draft.revision, requestId: 'review-timing' }, recording.duration)
     await ctx.studentMistakes.command(agent, { action: 'create', id: 'learning-intake', operationId: 'capture', revision: 0, title: '数学 · 隔离验收原题', subject: 'math', date: '2026-12-08' })
     await ctx.studentMistakes.upload(agent, 'learning-intake', 'photo', photo)
     await ctx.studentMistakes.command(agent, { action: 'save', operationId: 'question', revision: 0, question: { id: 'learning-mistake', batchId: 'learning-intake', number: '1', stem: '27 + 8 = ?', answer: '34', reference: '35', note: '先凑整十', judgment: 'wrong', grading: 'parent', confirmed: true, links: [], regions: [{ pageId: 'photo', x: 0, y: 0, width: 1, height: 1 }] } })
@@ -37,25 +40,38 @@ export function apply(ctx) {
   class Fixture extends LlmAdapter {
     async listModels(provider) { return [{ provider, id: 'textbook-fixture', name: 'Learning acceptance fixture', inputModalities: ['text', 'image'], contextWindow: 128000, maxTokens: 8000 }] }
     async *stream(options) {
-      const agent = ctx.agents.get(options.sessionId), store = ctx.studentRecords.current(agent.session.header.cwd)
-      const last = [...options.messages].reverse().find(m => m.role === 'user' && m.content.some(p => p.type === 'text' && /学习活动 [a-zA-Z0-9_-]+/u.test(p.text)))
-      const text = last?.content.filter(p => p.type === 'text').map(p => p.text).join('\n') ?? ''
-      const match = /学习活动 ([a-zA-Z0-9_-]+)/u.exec(text)
-      let call, reply = '欢迎。这是隔离验收会话，请从右侧选择材料开始。'
-      if (match) {
-        const activity = store.learning.get(store.courseOwner(), match[1], agent.session.id)
-        const attempt = activity.attempts.at(-1)
-        if (text.includes('本次学习已结束')) reply = '本次学习已结束。回答和使用提示的记录都已保存，可以随时回看。'
-        else if (attempt && text.includes('已保存尝试') && !attempt.skipped && !attempt.feedback.length) call = { action: 'feedback', id: activity.id, attemptId: attempt.id, feedback: '这是辅导建议：先把已知条件说清楚，再检查自己的答案。', judgment: 'unknown' }
-        else if (!activity.questions.length && activity.state === 'active') call = { action: 'question', id: activity.id, question: { prompt: '听到 How are you? 时，可以怎样回答？', type: 'single', options: [{ id: 'fine', text: 'I am fine. Thank you.' }, { id: 'bye', text: 'Goodbye.' }], hints: ['想一想对方是在问候还是告别。'], presentation: activity.source.audio ? 'card' : 'native' } }
-        else reply = attempt ? '你的回答已保存。可以查看辅导建议，或者在输入框继续提问。' : '材料已准备好。请先独立尝试题卡中的问题。'
+      const lastUser = options.messages.findLastIndex(message => message.role === 'user')
+      const turn = options.messages.slice(lastUser)
+      const prompt = turn[0]?.content.filter(part => part.type === 'text').map(part => part.text).join('\n') ?? ''
+      let call
+      let reply = '欢迎。这是隔离验收会话，请从右侧选择材料开始。'
+      if (prompt.includes('请加载 openmaic-teach')) {
+        if (options.tools?.some(tool => tool.name === 'study_activity')) throw new Error('Unexpected retired activity tool')
+        if (prompt.includes('独立重做')) {
+          if (!prompt.includes('27 + 8 = ?') || !turn[0].content.some(part => part.type === 'image')) throw new Error('Missing selected mistake and source image')
+        } else {
+          if (!prompt.includes('Hello, Lily. How are you?')) throw new Error('Missing selected textbook')
+          if (prompt.includes('示范录音') && !prompt.includes('0–1s Hello, Lily.')) throw new Error('Missing reviewed audio context')
+        }
+        const completed = turn.filter(message => message.role === 'tool').length
+        if (completed === 0) call = ['skill', { name: 'openmaic-teach' }]
+        else if (completed === 1) call = ['skill', { name: 'openmaic-render' }]
+        else if (completed === 2) call = ['openmaic_render', {
+          title: 'OpenMAIC 练一练',
+          fragment: prompt.includes('独立重做')
+            ? `<div class="card"><h3>27 + 8 = ?</h3><label>我的回答 <input id="answer"></label><button class="btn" onclick="document.querySelector('#result').textContent=document.querySelector('#answer').value==='35'?'答对了':'再想一想'">提交回答</button><p id="result"></p></div>`
+            : '<div class="card"><h3>How are you?</h3><p>听到这句话时，可以怎么回答？</p></div>',
+        }]
+        else reply = '我们一起练习。试过后，在聊天里告诉我你的想法。'
+      } else if (prompt.includes('35')) {
+        reply = '先把 8 拆成 3 和 5，27 加 3 等于 30，再加 5 等于 35。'
       }
       if (call) {
-        const id = randomUUID(), name = 'study_activity'
-        if (!options.tools?.some(t => t.name === name)) throw new Error('Missing study_activity')
+        const id = randomUUID(), [name, args] = call
+        if (!options.tools?.some(t => t.name === name)) throw new Error('Missing ' + name)
         yield { type: 'block-start', index: 0, blockType: 'tool-call' }
-        yield { type: 'tool-call-delta', index: 0, id, name, argumentsDelta: JSON.stringify(call) }
-        yield { type: 'block-end', index: 0, block: { type: 'tool-call', id, name, arguments: JSON.stringify(call) } }
+        yield { type: 'tool-call-delta', index: 0, id, name, argumentsDelta: JSON.stringify(args) }
+        yield { type: 'block-end', index: 0, block: { type: 'tool-call', id, name, arguments: JSON.stringify(args) } }
         yield { type: 'finish', reason: { kind: 'tool-calls' } }
       } else {
         yield { type: 'block-start', index: 0, blockType: 'text' }

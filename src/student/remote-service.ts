@@ -1,9 +1,11 @@
-import { learningCommand, learningView, learningOverview, learningTranscript } from './learning/activity-service.ts'
-import type { LearningCommand, LearningActivityView, LearningOverview, TranscriptCommand, AudioTranscript } from './learning/activity-schema.ts'
+import { tutoringSelectionSchema, type TutoringAudioSelection, type TutoringSelection } from './tutoring/schema.ts'
+import { tutoringMaterial } from './tutoring/material.ts'
+import { isStudentTaskSession } from './task-session.ts'
+import { transcriptCommandSchema, type TranscriptCommand, type AudioTranscript } from './knowledge/transcript.ts'
 import { lessonSchema, interactiveLessonsView } from './openmaic.ts'
 import { admitCourse, courseOperation, type CourseCommand } from './records/courses.ts'
 import { canonical } from './learning/shared.ts'
-import { panelIntentSchema, panelDisplay } from './panel-intent.ts'
+import { panelIntentSchema, panelDisplay, type PanelIntent } from './panel-intent.ts'
 import type { StudentPanelRequest, StudentPanelReply } from './types.ts'
 import type { MistakeCommand, MistakeReply } from './mistakes/schema.ts'
 import type { TextbookCommand, TextbookReply } from './textbooks/schema.ts'
@@ -35,7 +37,7 @@ import type { StudentTransportConfig, StudentQueryRequest, StudentQueryResult, S
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
     /** Authenticated panel input; source metadata is intent, not verified learning evidence. */
-    'student-panel': { kind: 'user'; rpcId: string; principal?: Principal; studentRequestHash?: string; studentIntent: import('./panel-intent.ts').PanelIntent }
+    'student-panel': { kind: 'user'; rpcId: string; principal?: Principal; studentRequestHash: string; studentIntent?: PanelIntent; studentAudio?: TutoringAudioSelection }
   }
 }
 
@@ -251,33 +253,69 @@ export class StudentRemote extends TypertRemoteService {
     if (!this.ctx.agents.get(sessionId)) await this.ctx.typert.lookups.get('agent')?.resolve(sessionId)
     const agent = await this.mainAgent(sessionId, signal)
     const hash = createHash('sha256').update(canonical(intent)).digest('hex')
+    return this.submitPanel(agent, request.requestId, hash, signal, async () => {
+      const catalog = await this.knowledge(sessionId, { kind: 'catalog' }, signal)
+      if (catalog.kind !== 'catalog') throw new Error('Read the current textbook catalog before starting a lesson.')
+      const { book, lessons } = selectedGenerationScope(catalog.books, intent.generation)
+      const accepted = await admitCourse({ agent, signal }, request.requestId, hash, intent.generation, catalog.books)
+      const { target } = intent.generation
+      const display = `${'unit' in target ? target.unit : lessons[0]!.title} · ${panelDisplay(intent)} · ${book.book.title} · openmaic_generate blockId=${accepted.id}`
+      return [{ type: 'text', text: `${display}\n${intent.request}${intent.generation.requirement ? `\n用户要求：${intent.generation.requirement}` : ''}` }]
+    }, { studentIntent: intent })
+  }
+
+  /** Start tutoring in the authorized conversation using the selected, verified material.
+   * @param sessionId - Main Student session that receives the message.
+   * @param selection - Confirmed source and the revision seen by the learner.
+   * @param requestId - Stable identity reused after an uncertain admission.
+   * @param signal - Cancels preparation before the message enters the conversation.
+   * @returns Admission to the conversation. Tutoring proceeds in the normal Agent turn.
+   */
+  @Remote({ resources: { session: sessionId => sessionId } })
+  async startTutoring(sessionId: StudentSessionId, selection: TutoringSelection, requestId: string, signal: AbortSignal): Promise<StudentPanelReply> {
+    if (isStudentTaskSession(sessionId)) throw new RemoteError('student/main-session-required', '请选择主学习会话', {})
+    const material = tutoringSelectionSchema.parse(selection)
+    if (!/^[a-zA-Z0-9_-]{1,160}$/u.test(requestId)) throw new Error('Invalid Student tutoring request.')
+    const agent = await this.textbookAgent(sessionId, signal)
+    const hash = createHash('sha256').update(canonical(['tutoring', material])).digest('hex')
+    return this.submitPanel(agent, requestId, hash, signal, async () => {
+      const store = agent.ctx.get('studentRecords')!.current(agent.session.header.cwd!)
+      const catalog = material.kind === 'mistake' ? undefined : await this.knowledge(sessionId, { kind: 'catalog' }, signal)
+      const parts = await tutoringMaterial({ agent, signal }, store, this.ctx.attachments, material, catalog?.kind === 'catalog' ? catalog.books : [])
+      signal.throwIfAborted()
+      return this.ctx.attachments.admitPromptContent(parts)
+    }, material.kind === 'audio' ? { studentAudio: material } : {})
+  }
+
+  private async submitPanel(
+    agent: Agent,
+    requestId: string,
+    hash: string,
+    signal: AbortSignal,
+    prepare: () => Promise<Parameters<typeof createUserMessage>[0]['content']>,
+    details: { studentIntent?: PanelIntent; studentAudio?: TutoringAudioSelection },
+  ): Promise<StudentPanelReply> {
     const admitted = () => {
-      const prior = agent.session.snapshotEvents().flatMap(event => event.type === 'agent/inbox/spliced' ? event.data.inserted : []).find(message => message.source.kind === 'user' && 'rpcId' in message.source && message.source.rpcId === request.requestId)
+      const prior = agent.session.snapshotEvents().flatMap(event => event.type === 'agent/inbox/spliced' ? event.data.inserted : []).find(message => message.source.kind === 'user' && 'rpcId' in message.source && message.source.rpcId === requestId)
       if (!prior) return false
-      if (!('studentIntent' in prior.source) || prior.source.studentRequestHash !== hash) throw new Error('Student request identity already belongs to a different input.')
+      if (!('studentRequestHash' in prior.source) || prior.source.studentRequestHash !== hash) throw new Error('Student request identity already belongs to a different input.')
       return true
     }
     if (admitted()) return { accepted: true }
-    const catalog = await this.knowledge(sessionId, { kind: 'catalog' }, signal)
-    if (catalog.kind !== 'catalog') throw new Error('Read the current textbook catalog before starting a lesson.')
-    const { book, lessons } = selectedGenerationScope(catalog.books, intent.generation)
-    const accepted = await admitCourse({ agent, signal }, request.requestId, hash, intent.generation, catalog.books)
-    const { target } = intent.generation
-    const display = `${'unit' in target ? target.unit : lessons[0]!.title} · ${panelDisplay(intent)} · ${book.book.title} · openmaic_generate blockId=${accepted.id}`
     let requests = this.panelIntents.get(agent)
     if (!requests) { requests = new Map(); this.panelIntents.set(agent, requests) }
-    const existing = requests.get(request.requestId)
+    const existing = requests.get(requestId)
     if (existing) { if (existing.hash !== hash) throw new Error('Student request identity already belongs to a different input.'); return existing.pending }
     const principal = principalOf(this.ctx.invocation)
     const pending = (async (): Promise<StudentPanelReply> => {
-      const content = [{ type: 'text' as const, text: `${display}\n${intent.request}${intent.generation.requirement ? `\n用户要求：${intent.generation.requirement}` : ''}` }]
+      const content = await prepare()
       signal.throwIfAborted()
-      if (this.ctx.agents.get(sessionId) !== agent) throw new Error('The original session was closed during admission.')
-      if (!admitted()) agent.followup(createUserMessage({ source: { kind: 'user', rpcId: request.requestId, studentRequestHash: hash, studentIntent: intent, ...(principal ? { principal } : {}) }, content }))
+      if (this.ctx.agents.get(agent.session.id) !== agent) throw new Error('The original session was closed during admission.')
+      if (!admitted()) agent.followup(createUserMessage({ source: { kind: 'user', rpcId: requestId, studentRequestHash: hash, ...details, ...(principal ? { principal } : {}) }, content }))
       return { accepted: true }
     })()
-    requests.set(request.requestId, { hash, pending })
-    try { return await pending } finally { requests.delete(request.requestId) }
+    requests.set(requestId, { hash, pending })
+    try { return await pending } finally { requests.delete(requestId) }
   }
 
   /**
@@ -289,18 +327,15 @@ export class StudentRemote extends TypertRemoteService {
    */
   @Remote({ resources: { session: sessionId => sessionId } })
   async query(sessionId: StudentSessionId, request: StudentQueryRequest, signal: AbortSignal): Promise<StudentQueryResult> {
-    const agent = await (request.kind === 'learning-overview' || request.kind === 'learning-activity' ? this.textbookAgent(sessionId, signal) : this.mainAgent(sessionId, signal))
+    const agent = await this.mainAgent(sessionId, signal)
     this.wire(request)
-    const parsed = jsonSchema.union([jsonSchema.object({ kind: jsonSchema.enum(['settings', 'learning-content', 'learning-overview']) }).strict(), jsonSchema.object({ kind: jsonSchema.literal('learning-activity'), id: jsonSchema.string().min(1).max(160) }).strict()]).parse(request)
-    const kind = parsed.kind
+    const { kind } = jsonSchema.object({ kind: jsonSchema.enum(['settings', 'learning-content']) }).strict().parse(request)
     const now = Date.now()
     let status: StudentQueryResult['status'] = 'valid'
     let data: StudentQueryResult['data'] = null
     const versions: StudentQueryResult['versions'] = []
     const issues: NonNullable<StudentQueryResult['issues']> = []
-    if (parsed.kind === 'learning-activity') data = jsonSchema.json().parse(await learningView({ agent, signal }, parsed.id))
-    else if (kind === 'learning-overview') data = jsonSchema.json().parse(await learningOverview({ agent, signal }))
-    else if (kind === 'learning-content') {
+    if (kind === 'learning-content') {
       const store = agent.ctx.get('studentRecords')?.current(agent.session.header.cwd!)
       const lessons = (store?.interactiveCards() ?? []).map(row => lessonSchema.parse(JSON.parse(String(row.lesson))))
       const content: LearningContent = { learnerId: store?.courseOwner().learnerId ?? null, termId: store?.courseOwner().termId ?? 'default', catalog: interactiveLessonsView(undefined, lessons) }
@@ -366,63 +401,27 @@ export class StudentRemote extends TypertRemoteService {
     return this.wire(await courseOperation({ agent: await this.mainAgent(sessionId, signal), signal }, command))
   }
 
-  /** Save a short activity operation in the authorized conversation before delivery.
-   * @param sessionId - Owning main learning session.
-   * @param command - Validated learner operation and retry identity.
-   * @param signal - Request cancellation signal.
-   * @returns Saved activity or refreshed overview; pending delivery remains retryable.
-   */
-  @Remote({ resources: { session: sessionId => sessionId } })
-  async learning(sessionId: StudentSessionId, command: LearningCommand, signal: AbortSignal): Promise<LearningActivityView | LearningOverview> {
-    return this.wire(await learningCommand({ agent: await this.textbookAgent(sessionId, signal), signal }, command))
-  }
-
-  /** Locate the durable turn containing retained activity evidence.
-   * @param sessionId - Owning main learning session.
-   * @param id - Activity to locate.
-   * @param attemptId - Exact saved answer, or null for the original material.
-   * @param signal - Request cancellation signal.
-   * @returns Turn start sequence, or null while the message remains queued.
-   */
-  @Remote({ resources: { session: sessionId => sessionId } })
-  async learningAnchor(sessionId: StudentSessionId, id: string, attemptId: string | null, signal: AbortSignal): Promise<number | null> {
-    const agent = await this.textbookAgent(sessionId, signal)
-    const store = this.ctx.get('studentRecords')!.current(agent.session.header.cwd!)
-    const activity = store.learning.get(store.courseOwner(), id, sessionId)
-    if (attemptId && !activity.attempts.some(a => a.id === attemptId)) throw new Error('回答不属于这次学习')
-    let start: number | null = null
-    for (const event of agent.session.snapshotEvents()) {
-      if (event.type === 'turn/start') start = event.seq
-      if (event.type !== 'user/message') continue
-      const source = event.data.source
-      if ('studentActivity' in source && source.studentActivity.id === id && (attemptId ? source.studentActivity.attemptId === attemptId : source.studentActivity.action === 'start')) return start ?? event.seq
-    }
-    return null
-  }
-
-  /** Load one retained material asset; the activity authorizes its exact content hash.
-   * @param sessionId - Owning main learning session.
-   * @param id - Activity retaining the asset.
-   * @param hash - SHA-256 of the retained bytes.
-   * @param signal - Request cancellation signal.
-   * @returns Base64 asset bytes and media type.
-   */
-  @Remote({ resources: { session: sessionId => sessionId } })
-  async learningAsset(sessionId: StudentSessionId, id: string, hash: string, signal: AbortSignal): Promise<{ data: string; mediaType: string }> {
-    const agent = await this.textbookAgent(sessionId, signal), store = this.ctx.get('studentRecords')!.current(agent.session.header.cwd!)
-    store.learning.get(store.courseOwner(), id, sessionId)
-    return store.learning.asset(store.courseOwner(), id, jsonSchema.string().regex(/^[a-f0-9]{64}$/u).parse(hash))
-  }
-
-  /** Save and explicitly review timestamp transcripts against the current audio bytes.
-   * @param sessionId - Authorized main learning session.
-   * @param command - Transcript read, edit or human review operation.
-   * @param signal - Request cancellation signal.
-   * @returns Current transcript, or null when none exists.
+  /** Read or review a transcript for one demonstration recording.
+   * @param sessionId - Authorized main Session.
+   * @param command - Recording identity and observed transcript revision.
+   * @param signal - Cancellation signal.
+   * @returns The latest transcript, or null when no draft exists.
    */
   @Remote({ resources: { session: sessionId => sessionId } })
   async learningTranscript(sessionId: StudentSessionId, command: TranscriptCommand, signal: AbortSignal): Promise<AudioTranscript | null> {
-    return this.wire(await learningTranscript({ agent: await this.textbookAgent(sessionId, signal), signal }, command))
+    const request = transcriptCommandSchema.parse(command)
+    const agent = await this.textbookAgent(sessionId, signal)
+    const records = agent.ctx.get('studentRecords')!
+    return records.run(agent.session.header.cwd!, async () => {
+      signal.throwIfAborted()
+      const store = request.action === 'read' ? records.current(agent.session.header.cwd!) : records.ensure({ agent, signal })
+      const audio = store.audio.list(request.bookId).find(item => item.id === request.audioId && item.sha256 === request.sha256)
+      if (!audio) throw new Error('音频已变更，请重新打开音频详情')
+      store.audio.bytes(audio)
+      return this.wire(request.action === 'read'
+        ? store.audio.transcript(audio.id, audio.sha256) ?? null
+        : store.audio.saveTranscript(request, audio.duration))
+    })
   }
 
   private wire<T>(value: T): T {

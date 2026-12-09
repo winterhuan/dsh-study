@@ -26,7 +26,7 @@ export function TeachingAids({ turn, useSessions, sessionId, useChat, t }: Props
   })
   if (preset !== 'student' || !aids.length) return null
   return <section className="student-teaching-aids" aria-label={t('teachingAids')}>
-    <h3>{t('teachingAids')}</h3><p>{t('teachingAidsHelp')}</p><p>{t('learningCardDisplayOnly')}</p>
+    <h3>{t('teachingAids')}</h3><p>{t('teachingAidsHelp')}</p>
     {aids.map(block => <TeachingAid key={block.callId} callId={block.callId} block={block} toolName={block.call?.name ?? block.name} t={t} />)}
   </section>
 }

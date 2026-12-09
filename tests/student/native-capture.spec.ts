@@ -13,11 +13,9 @@ import { LlmAdapter, createUserMessage, type GenerateOptions, type StreamChunk }
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { expect, it, onTestFinished, vi } from 'vitest'
+import { expect, it, onTestFinished } from 'vitest'
 import * as Student from '../../src/student/agent.ts'
 import { StudentRecords } from '../../src/student/records/service.ts'
-import { deliverLearning } from '../../src/student/learning/activity-service.ts'
-import { sourceSchema } from '../../src/student/learning/activity-schema.ts'
 
 class Replies extends LlmAdapter {
   requests: GenerateOptions[] = []
@@ -60,9 +58,9 @@ it('measures the added tool context against the same native first-turn request',
   const f = await fixture()
   await f.answer('Start learning.')
   const request = f.adapter.requests[0]!
-  expect(request.tools?.filter(tool => ['study_course', 'study_activity', 'openmaic_generate'].includes(tool.name))).toMatchSnapshot()
+  expect(request.tools?.filter(tool => ['study_course', 'openmaic_generate'].includes(tool.name))).toMatchSnapshot()
   expect(request.messages.filter(message => message.role === 'system').flatMap(message => message.content)).toMatchSnapshot()
-  const before = structuredClone(request.tools ?? []).filter(tool => !['study_course', 'study_activity'].includes(tool.name))
+  const before = structuredClone(request.tools ?? []).filter(tool => tool.name !== 'study_course')
   const messages = request.messages.reduce((sum, message) => sum + estimateMessage(message), 0)
   const prior = messages + estimateToolsTokens({ tools: before } as never)
   const current = messages + estimateToolsTokens({ tools: request.tools } as never)
@@ -77,27 +75,9 @@ it('exposes course generation and on-demand conversational tutoring in the learn
   await f.answer(prompts.knowledgeGenerationPrompt())
   const request = f.adapter.requests[0]!
   expect(request.tools?.map(tool => tool.name)).toEqual(expect.arrayContaining(['study_course', 'openmaic_generate', 'openmaic_render', 'openmaic_widget', 'openmaic_slide']))
-  expect(request.tools?.map(tool => tool.name)).not.toEqual(expect.arrayContaining(['study_status', 'study_review']))
+  expect(request.tools?.map(tool => tool.name)).not.toContain('study_activity')
   expect(JSON.stringify(request.messages)).not.toMatch(/study_status|study_review|references\//u)
   const teaching = await f.ctx.skills.get('openmaic-teach', { scope: f.agent })
   expect(teaching).toBeDefined()
   expect(teaching?.content).toMatchSnapshot()
-})
-
-it('retains a pending delivery after a failed durability acknowledgement and never starts its message twice', async () => {
-  const f = await fixture(), store = f.ctx.studentRecords.current(f.cwd), owner = store.courseOwner()
-  const source = sourceSchema.parse({ title: 'Original question', subject: 'math', hash: 'a'.repeat(64), selection: { kind: 'mistake', mistakeId: 'original', revision: 1 }, text: '27 + 8 = ?', images: [], original: { answer: '34', reference: '35', note: 'Make ten', judgment: 'wrong', grading: 'parent' } })
-  const activity = store.learning.start(owner, f.agent.session.id, 'start', {}, source, [])
-  const flush = vi.spyOn(f.ctx.sessions, 'flush').mockResolvedValueOnce(false)
-  try {
-    await expect(deliverLearning(f.agent)).rejects.toThrow('回答已保留')
-    expect(store.learning.deliveries(owner, f.agent.session.id)[0]?.state).toBe('pending')
-    await f.agent.whenIdle()
-    await deliverLearning(f.agent)
-    await f.agent.whenIdle()
-    expect(store.learning.deliveries(owner, f.agent.session.id)[0]?.state).toBe('delivered')
-    const messages = f.agent.session.snapshotEvents().filter(e => e.type === 'user/message' && 'studentActivity' in e.data.source && e.data.source.studentActivity.id === activity.id)
-    expect(messages).toHaveLength(1)
-    expect(f.adapter.requests).toHaveLength(1)
-  } finally { flush.mockRestore() }
 })

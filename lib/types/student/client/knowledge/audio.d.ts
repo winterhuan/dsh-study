@@ -1,14 +1,15 @@
-import type { LearningActions } from '../learning-actions.ts';
 import type { ResourceSnapshot } from '@deepseek-ai/dsh-client-resources/client';
 import type { StudentSessionId } from '../../types.ts';
 import type { KnowledgeBook, KnowledgeLesson } from '../../knowledge/schema.ts';
+import type { AudioTranscript, TranscriptCommand } from '../../knowledge/transcript.ts';
+import type { TutoringSelection } from '../../tutoring/schema.ts';
 import { type AudioUpload } from '../../knowledge/audio-schema.ts';
 import { type KnowledgeResource } from '../resource.ts';
 import type { Translate } from './copy.ts';
 /** Authenticated mutations and application-owned feedback supplied by the client registration. */
 export interface AudioActions {
-    start?: LearningActions['start'];
-    transcript?: LearningActions['transcript'];
+    start?(sessionId: StudentSessionId, selection: TutoringSelection, requestId: string): Promise<void>;
+    transcript?(sessionId: StudentSessionId, command: TranscriptCommand, signal?: AbortSignal): Promise<AudioTranscript | null>;
     upload(sessionId: StudentSessionId, input: AudioUpload): Promise<void>;
     remove(sessionId: StudentSessionId, bookId: string, audioId: string): Promise<void>;
     notify(message: string, success: boolean): void;

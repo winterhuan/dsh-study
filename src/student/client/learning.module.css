@@ -1,26 +1,9 @@
 .panel, .card { display: grid; gap: 12px; color: var(--dsw-alias-label-primary); font: 14px/1.6 var(--dsw-font-family); min-width: 0; }
 .panel { margin-bottom: 20px; }
 .card { border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-xl); background: var(--dsw-alias-bg-base); padding: 16px; width: 100%; box-sizing: border-box; overflow-wrap: anywhere; }
-.card h3, .panel h3 { font-size: 16px; font-weight: 500; margin: 0; }
 .card p, .panel p { margin: 0; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.muted { color: var(--dsw-alias-label-secondary); font-size: 13px; }
-.error { color: var(--dsw-alias-label-primary); border-left: 2px solid var(--dsw-alias-border-l2); padding-left: 8px; }
-.field { display: grid; gap: 6px; min-width: 0; }
-.card textarea, .panel select, .editor textarea { box-sizing: border-box; max-width: 100%; width: 100%; min-width: 0; font: inherit; color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-base); border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); padding: 8px; }
-.card textarea, .editor textarea { resize: vertical; min-height: 90px; }
-.card audio { width: 100%; max-width: 100%; }
-.card img { display: block; max-width: 100%; height: auto; }
-.card details { min-width: 0; }
-.card summary { cursor: pointer; }
-.choices, .sentences, .history { display: grid; gap: 8px; }
-.choices label { display: flex; align-items: baseline; gap: 8px; }
-.sentences { max-height: 240px; overflow: auto; padding: 4px; }
-.sentences button { text-align: start; white-space: normal; }
-.current { outline: 1px solid var(--dsw-alias-label-primary); }
-.frame { width: 100%; min-height: 260px; border: 0; color-scheme: inherit; }
+.panel select, .editor textarea { box-sizing: border-box; max-width: 100%; width: 100%; min-width: 0; font: inherit; color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-base); border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); padding: 8px; }
+.editor textarea { resize: vertical; min-height: 90px; }
 .editor { display: grid; gap: 10px; margin-top: 12px; }
-.loading { display: grid; place-items: center; min-height: 80px; }
-.loading span { width: 18px; height: 18px; border: 2px solid var(--dsw-alias-border-l2); border-top-color: var(--dsw-alias-label-primary); border-radius: 50%; animation: spin 1s linear infinite; }
-@keyframes spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .loading span { animation: none; } }
+.tutoringAudio { display: block; width: min(100%, 360px); }

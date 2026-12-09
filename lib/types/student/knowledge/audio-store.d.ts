@@ -2,6 +2,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { type LessonAudio, type AudioUpload } from './audio-schema.ts';
 import type { KnowledgeLesson } from './schema.ts';
+import { type AudioTranscript, type TranscriptCommand } from './transcript.ts';
 /** One connection owns associations; source files remain available to admitted courses after removal. */
 export declare class LessonAudioStore {
     private readonly db;
@@ -15,5 +16,12 @@ export declare class LessonAudioStore {
     remove(bookId: string, id: string): void;
     /** Read the exact retained original and reject file replacement or path escape. */
     bytes(recording: LessonAudio): Buffer;
+    /** Read the latest transcript for this recording, marking a replaced source stale. */
+    transcript(audioId: string, sha256: string): AudioTranscript | undefined;
+    /** Write a new transcript revision and its retry receipt together. */
+    saveTranscript(command: Exclude<TranscriptCommand, {
+        action: 'read';
+    }>, duration: number): AudioTranscript;
+    private writeTranscript;
 }
 //# sourceMappingURL=audio-store.d.ts.map

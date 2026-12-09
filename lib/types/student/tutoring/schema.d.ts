@@ -1,0 +1,26 @@
+import { z } from 'zod';
+/** The observed source identity for a request to start conversational tutoring. */
+export declare const tutoringSelectionSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
+    bookId: z.ZodString;
+    lessonId: z.ZodString;
+    indexSha256: z.ZodString;
+    kind: z.ZodLiteral<"passage">;
+}, z.core.$strict>, z.ZodObject<{
+    bookId: z.ZodString;
+    lessonId: z.ZodString;
+    indexSha256: z.ZodString;
+    kind: z.ZodLiteral<"audio">;
+    audioId: z.ZodString;
+    sha256: z.ZodString;
+}, z.core.$strict>, z.ZodObject<{
+    kind: z.ZodLiteral<"mistake">;
+    mistakeId: z.ZodString;
+    revision: z.ZodNumber;
+}, z.core.$strict>], "kind">;
+/** The Host reads the material only if it still matches this selection. */
+export type TutoringSelection = z.infer<typeof tutoringSelectionSchema>;
+/** Recording selected for playback inside a native tutoring turn. */
+export type TutoringAudioSelection = Extract<TutoringSelection, {
+    kind: 'audio';
+}>;
+//# sourceMappingURL=schema.d.ts.map

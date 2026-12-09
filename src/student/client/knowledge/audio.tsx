@@ -1,11 +1,12 @@
 import { TranscriptEditor } from '../learning-transcript.tsx'
-import type { LearningActions } from '../learning-actions.ts'
 /** Lesson recordings load only on request and share the library's authorized resource lifecycle. */
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { ResourceSnapshot } from '@deepseek-ai/dsh-client-resources/client'
 import type { StudentSessionId } from '../../types.ts'
 import type { KnowledgeBook, KnowledgeLesson } from '../../knowledge/schema.ts'
+import type { AudioTranscript, TranscriptCommand } from '../../knowledge/transcript.ts'
+import type { TutoringSelection } from '../../tutoring/schema.ts'
 import { audioBelongsToLesson, MAX_AUDIO_BYTES, type AudioUpload, type LessonAudio } from '../../knowledge/audio-schema.ts'
 import { knowledgeAddress, type KnowledgeResource } from '../resource.ts'
 import type { Translate } from './copy.ts'
@@ -13,8 +14,8 @@ import css from './library.module.css'
 
 /** Authenticated mutations and application-owned feedback supplied by the client registration. */
 export interface AudioActions {
-  start?: LearningActions['start'];
-  transcript?: LearningActions['transcript'];
+  start?(sessionId: StudentSessionId, selection: TutoringSelection, requestId: string): Promise<void>
+  transcript?(sessionId: StudentSessionId, command: TranscriptCommand, signal?: AbortSignal): Promise<AudioTranscript | null>
   upload(sessionId: StudentSessionId, input: AudioUpload): Promise<void>
   remove(sessionId: StudentSessionId, bookId: string, audioId: string): Promise<void>
   notify(message: string, success: boolean): void
@@ -30,10 +31,24 @@ function Recording({ recording, ...props }: Props & { recording: LessonAudio }) 
   const [opened, setOpened] = useState(false), [attempt, setAttempt] = useState(0), [removing, setRemoving] = useState(false)
   const player = useRef<HTMLAudioElement>(null)
   const startRequest = useRef<string | undefined>(undefined), starting = useRef(false)
+  const [pending, setPending] = useState(false)
   const [startError, setStartError] = useState('')
+  const [transcript, setTranscript] = useState<AudioTranscript | null>(null)
+  const [segmentId, setSegmentId] = useState(''), [loop, setLoop] = useState(false), [hideText, setHideText] = useState(false)
   const resource = props.useResource(opened ? knowledgeAddress(sessionId, { kind: 'audio', bookId: recording.bookId, audioId: recording.id, sha256: recording.sha256 }, props.refresh + attempt) : '')
   const src = resource.value?.kind === 'audio' ? `data:${resource.value.mediaType};base64,${resource.value.data}` : undefined
   const current = audioBelongsToLesson(recording, lesson)
+  const readTranscript = actions?.transcript
+  useEffect(() => {
+    if (!opened || !readTranscript) return
+    const request = new AbortController()
+    void readTranscript(sessionId, { action: 'read', bookId: recording.bookId, audioId: recording.id, sha256: recording.sha256 }, request.signal)
+      .then(value => { if (!request.signal.aborted) setTranscript(previous => previous && previous.revision > (value?.revision ?? 0) ? previous : value) })
+      .catch(() => {})
+    return () => request.abort()
+  }, [opened, readTranscript, sessionId, recording.bookId, recording.id, recording.sha256])
+  const segments = transcript?.state === 'reviewed' ? transcript.segments : []
+  const selected = segments.find(segment => segment.id === segmentId)
   return <div className={css.audioItem}>
     <div className={css.audioControls}><strong>{recording.title}</strong><span className={css.note}>{Math.floor(recording.duration / 60)}:{String(Math.floor(recording.duration % 60)).padStart(2, '0')}</span>
       {actions && <Button size="sm" variant="ghost" disabled={removing} onClick={() => {
@@ -43,18 +58,34 @@ function Recording({ recording, ...props }: Props & { recording: LessonAudio }) 
     </div>
     {recording.description && <p className={css.audioDescription}>{recording.description}</p>}
     {!current && <p className={css.notice}>{t('audioStale')}</p>}
-    {actions?.start && current && <Button size="sm" variant="outline" onClick={() => {
+    {actions?.start && current && <Button size="sm" variant="outline" disabled={pending} onClick={() => {
       if (starting.current) return
-      starting.current = true; startRequest.current ??= crypto.randomUUID(); setStartError('')
-      void actions.start!(sessionId, { kind: 'audio', bookId: recording.bookId, lessonId: lesson.id, indexSha256: props.book.index!.review.candidateSha256, audioId: recording.id, sha256: recording.sha256 }, startRequest.current).then(() => { startRequest.current = undefined }).catch(error => setStartError(error instanceof Error ? error.message : t('audioFailed'))).finally(() => { starting.current = false })
+      starting.current = true; startRequest.current ??= crypto.randomUUID(); setStartError(''); setPending(true)
+      void actions.start!(sessionId, { kind: 'audio', bookId: recording.bookId, lessonId: lesson.id, indexSha256: props.book.index!.review.candidateSha256, audioId: recording.id, sha256: recording.sha256 }, startRequest.current).then(() => { startRequest.current = undefined }).catch(error => setStartError(error instanceof Error ? error.message : t('audioFailed'))).finally(() => { starting.current = false; setPending(false) })
     }}>{t('audioStart')}</Button>}
     {startError && <p role="alert">{startError}</p>}
     {!opened ? <Button size="sm" variant="outline" onClick={() => setOpened(true)}>{t('audioListen')}</Button> : <>
-      {src && <><audio ref={player} controls preload="metadata" src={src} aria-label={recording.title} onError={() => actions?.notify(t('audioPlaybackFailed'), false)} />
-        <div className={css.audioControls}><label>{t('audioSpeed')}<select defaultValue="1" onChange={event => { if (player.current) player.current.playbackRate = Number(event.target.value) }}>{[0.75, 1, 1.25].map(rate => <option key={rate} value={rate}>{rate}×</option>)}</select></label><label><input type="checkbox" onChange={event => { if (player.current) player.current.loop = event.target.checked }} />{t('audioLoop')}</label></div></>}
+      {src && <><audio ref={player} controls preload="metadata" src={src} loop={loop && !selected} aria-label={recording.title} onError={() => actions?.notify(t('audioPlaybackFailed'), false)} onTimeUpdate={event => {
+        const audio = event.currentTarget
+        if (!selected || audio.currentTime < selected.end) return
+        if (!loop) audio.pause()
+        audio.currentTime = selected.start
+      }} />
+        <div className={css.audioControls}><label>{t('audioSpeed')}<select defaultValue="1" onChange={event => { if (player.current) player.current.playbackRate = Number(event.target.value) }}>{[0.5, 0.75, 1, 1.25, 1.5, 2].map(rate => <option key={rate} value={rate}>{rate}×</option>)}</select></label><label><input type="checkbox" checked={loop} onChange={event => setLoop(event.target.checked)} />{t('audioLoop')}</label></div>
+        {!!segments.length && <div className={css.audioControls}>
+          <label>{t('audioSentence')}<select value={selected?.id ?? ''} onChange={event => {
+            const segment = segments.find(item => item.id === event.target.value)
+            setSegmentId(segment?.id ?? '')
+            if (!player.current) return
+            player.current.pause()
+            player.current.currentTime = segment?.start ?? 0
+          }}><option value="">{t('audioWhole')}</option>{segments.map((segment, index) => <option key={segment.id} value={segment.id}>{hideText ? `${index + 1} · ${segment.start}–${segment.end}s` : segment.text}</option>)}</select></label>
+          <label><input type="checkbox" checked={hideText} onChange={event => setHideText(event.target.checked)} />{t('audioHideText')}</label>
+        </div>}
+      </>}
       {resource.status === 'failed' ? <p role="alert">{resource.failure?.message ?? t('audioFailed')} <Button size="sm" variant="outline" onClick={() => setAttempt(value => value + 1)}>{t('retry')}</Button></p> : !src && <div className={css.loading} aria-label={t('audioLoading')} aria-busy="true"><span className={css.spinner} /></div>}
     </>}
-    {opened && actions?.transcript && <TranscriptEditor recording={recording} sessionId={sessionId} transcript={actions.transcript} t={t} />}
+    {opened && readTranscript && <TranscriptEditor recording={recording} sessionId={sessionId} transcript={readTranscript} onChange={value => { setTranscript(value); setSegmentId('') }} t={t} />}
   </div>
 }
 
