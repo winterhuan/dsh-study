@@ -6,7 +6,7 @@ import type {
   TypertRemoteMethod,
 } from '@deepseek-ai/dsh-typert-protocol'
 import type { OpenmaicPlaybackResult } from '@winterhuan/dsh-study/openmaic'
-import type { AudioTranscript, AudioUpload, CourseCommand, KnowledgeReply, KnowledgeRequest, LessonAudio, MistakeCommand, MistakeReply, OpenmaicCredentialField, OpenmaicCredentialSettings, StudentJsonValue, StudentPanelReply, StudentPanelRequest, StudentQueryRequest, StudentQueryResult, StudentSessionId, StudentWatchFrame, TextbookCommand, TextbookDevice, TextbookPairing, TextbookReply, TranscriptCommand, TutoringAnswer, TutoringSelection } from '@winterhuan/dsh-study/types'
+import type { AudioTranscript, AudioUpload, CourseCommand, KnowledgeReply, KnowledgeRequest, LessonAudio, LinkSuggestion, Mistake, MistakeCommand, MistakeReply, OpenmaicCredentialField, OpenmaicCredentialSettings, RecentEntry, StudentJsonValue, StudentPanelReply, StudentPanelRequest, StudentQueryRequest, StudentQueryResult, StudentSessionId, StudentWatchFrame, TextbookCommand, TextbookDevice, TextbookPairing, TextbookReply, TranscriptCommand, TutoringAnswer, TutoringSelection } from '@winterhuan/dsh-study/types'
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface TypertRemoteNamespace$73747564656e74 {
@@ -19,8 +19,10 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     mistakePreview: (sessionId: StudentSessionId, batchId: string, pageId: string, sha256: string, signal?: AbortSignal) => Promise<RemoteResult<{ data: string; mediaType: string; }>>
     mistakes: (sessionId: StudentSessionId, request: MistakeCommand, signal?: AbortSignal) => Promise<RemoteResult<MistakeReply>>
     query: (sessionId: StudentSessionId, request: StudentQueryRequest, signal?: AbortSignal) => Promise<RemoteResult<StudentQueryResult>>
+    recentLearning: (sessionId: StudentSessionId, signal?: AbortSignal) => Promise<RemoteResult<{ rows: (RecentEntry & { sessionId: StudentSessionId; })[]; partial: boolean; }>>
     startTutoring: (sessionId: StudentSessionId, selection: TutoringSelection, requestId: string, signal?: AbortSignal) => Promise<RemoteResult<StudentPanelReply>>
     submitIntent: (sessionId: StudentSessionId, request: StudentPanelRequest, signal?: AbortSignal) => Promise<RemoteResult<StudentPanelReply>>
+    suggestMistakeLinks: (sessionId: StudentSessionId, question: Mistake, revision: number, signal?: AbortSignal) => Promise<RemoteResult<LinkSuggestion[]>>
     textbookAudioRemove: (sessionId: StudentSessionId, bookId: string, audioId: string, signal?: AbortSignal) => Promise<RemoteResult<void>>
     textbookAudioUpload: (sessionId: StudentSessionId, request: AudioUpload, signal?: AbortSignal) => Promise<RemoteResult<LessonAudio>>
     textbookDevices: (sessionId: StudentSessionId, revoke: string | undefined, signal?: AbortSignal) => Promise<RemoteResult<TextbookDevice[]>>
@@ -28,6 +30,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     textbookPair: (sessionId: StudentSessionId, signal?: AbortSignal) => Promise<RemoteResult<TextbookPairing>>
     textbooks: (sessionId: StudentSessionId, request: TextbookCommand, signal?: AbortSignal) => Promise<RemoteResult<TextbookReply>>
     textbookUpload: (sessionId: StudentSessionId, request: { bookId: string; pageId: string; position: number; printedPage: string; requestId?: string; data: string; }, signal?: AbortSignal) => Promise<RemoteResult<TextbookReply>>
+    tutoringReceipt: (sessionId: StudentSessionId, requestId: string, signal?: AbortSignal) => Promise<RemoteResult<boolean>>
     watch: (sessionId: StudentSessionId, request: StudentQueryRequest, signal?: AbortSignal) => RemoteStreamHandle<StudentWatchFrame, never>
   }
   interface TypertRemoteNamespace$73747564656e744f70656e6d616963506c61796261636b {
@@ -47,8 +50,10 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'student/mistakePreview': (sessionId: StudentSessionId, batchId: string, pageId: string, sha256: string, signal?: AbortSignal) => Promise<RemoteResult<{ data: string; mediaType: string; }>>
     'student/mistakes': (sessionId: StudentSessionId, request: MistakeCommand, signal?: AbortSignal) => Promise<RemoteResult<MistakeReply>>
     'student/query': (sessionId: StudentSessionId, request: StudentQueryRequest, signal?: AbortSignal) => Promise<RemoteResult<StudentQueryResult>>
+    'student/recentLearning': (sessionId: StudentSessionId, signal?: AbortSignal) => Promise<RemoteResult<{ rows: (RecentEntry & { sessionId: StudentSessionId; })[]; partial: boolean; }>>
     'student/startTutoring': (sessionId: StudentSessionId, selection: TutoringSelection, requestId: string, signal?: AbortSignal) => Promise<RemoteResult<StudentPanelReply>>
     'student/submitIntent': (sessionId: StudentSessionId, request: StudentPanelRequest, signal?: AbortSignal) => Promise<RemoteResult<StudentPanelReply>>
+    'student/suggestMistakeLinks': (sessionId: StudentSessionId, question: Mistake, revision: number, signal?: AbortSignal) => Promise<RemoteResult<LinkSuggestion[]>>
     'student/textbookAudioRemove': (sessionId: StudentSessionId, bookId: string, audioId: string, signal?: AbortSignal) => Promise<RemoteResult<void>>
     'student/textbookAudioUpload': (sessionId: StudentSessionId, request: AudioUpload, signal?: AbortSignal) => Promise<RemoteResult<LessonAudio>>
     'student/textbookDevices': (sessionId: StudentSessionId, revoke: string | undefined, signal?: AbortSignal) => Promise<RemoteResult<TextbookDevice[]>>
@@ -56,6 +61,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'student/textbookPair': (sessionId: StudentSessionId, signal?: AbortSignal) => Promise<RemoteResult<TextbookPairing>>
     'student/textbooks': (sessionId: StudentSessionId, request: TextbookCommand, signal?: AbortSignal) => Promise<RemoteResult<TextbookReply>>
     'student/textbookUpload': (sessionId: StudentSessionId, request: { bookId: string; pageId: string; position: number; printedPage: string; requestId?: string; data: string; }, signal?: AbortSignal) => Promise<RemoteResult<TextbookReply>>
+    'student/tutoringReceipt': (sessionId: StudentSessionId, requestId: string, signal?: AbortSignal) => Promise<RemoteResult<boolean>>
     'student/watch': (sessionId: StudentSessionId, request: StudentQueryRequest, signal?: AbortSignal) => RemoteStreamHandle<StudentWatchFrame, never>
     'studentOpenmaicPlayback/open': (sessionId: StudentSessionId, lessonId: string, signal?: AbortSignal) => Promise<RemoteResult<OpenmaicPlaybackResult>>
     'studentOpenmaicSettings/describe': (signal?: AbortSignal) => Promise<RemoteResult<OpenmaicCredentialSettings>>
@@ -78,8 +84,10 @@ export declare const TYPERT_REMOTE: TypertRemoteInfo<{
   readonly 'student/mistakePreview': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'batchId': string; readonly 'pageId': string; readonly 'sha256': string }, { data: string; mediaType: string; }>
   readonly 'student/mistakes': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': MistakeCommand }, MistakeReply>
   readonly 'student/query': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': StudentQueryRequest }, StudentQueryResult>
+  readonly 'student/recentLearning': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId }, { rows: (RecentEntry & { sessionId: StudentSessionId; })[]; partial: boolean; }>
   readonly 'student/startTutoring': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'selection': TutoringSelection; readonly 'requestId': string }, StudentPanelReply>
   readonly 'student/submitIntent': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': StudentPanelRequest }, StudentPanelReply>
+  readonly 'student/suggestMistakeLinks': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'question': Mistake; readonly 'revision': number }, LinkSuggestion[]>
   readonly 'student/textbookAudioRemove': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'bookId': string; readonly 'audioId': string }, void>
   readonly 'student/textbookAudioUpload': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': AudioUpload }, LessonAudio>
   readonly 'student/textbookDevices': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'revoke'?: string | undefined }, TextbookDevice[]>
@@ -87,6 +95,7 @@ export declare const TYPERT_REMOTE: TypertRemoteInfo<{
   readonly 'student/textbookPair': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId }, TextbookPairing>
   readonly 'student/textbooks': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': TextbookCommand }, TextbookReply>
   readonly 'student/textbookUpload': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': { bookId: string; pageId: string; position: number; printedPage: string; requestId?: string; data: string; } }, TextbookReply>
+  readonly 'student/tutoringReceipt': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'requestId': string }, boolean>
   readonly 'student/watch': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': StudentQueryRequest }, StudentWatchFrame, 'stream'>
   readonly 'studentOpenmaicPlayback/open': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'lessonId': string }, OpenmaicPlaybackResult>
   readonly 'studentOpenmaicSettings/describe': TypertRemoteMethod<{  }, OpenmaicCredentialSettings>

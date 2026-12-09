@@ -1,3 +1,6 @@
+import { MistakeSuggestions } from './mistake-suggestions.tsx'
+import type { LinkSuggestion } from '../mistakes/suggestions.ts'
+import type { TutoringSelection } from '../tutoring/schema.ts'
 /** Human confirmation is the only path from recognition candidates to the notebook. */
 import { useEffect, useRef, useState } from 'react'
 import { Button, MarkdownText, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
@@ -13,7 +16,10 @@ import { NS, type Translate } from './mistakes-copy.ts'
 import css from './mistakes.module.css'
 
 /** Mutations retain Host revision checks; notices live outside the notebook panel. */
-export interface MistakeActions { practice?(id: string, revision: number, requestId: string): Promise<void>; openSession(id: string): Promise<void>; command(request: MistakeCommand): Promise<MistakeReply>; notify(message: string, success: boolean): void }
+export interface MistakeActions {
+  suggest?(question: Mistake, revision: number, signal: AbortSignal): Promise<LinkSuggestion[]>
+  practiceGroup?(selection: Extract<TutoringSelection, { kind: 'mistakes' }>, requestId: string): Promise<void>
+ practice?(id: string, revision: number, requestId: string): Promise<void>; openSession(id: string): Promise<void>; command(request: MistakeCommand): Promise<MistakeReply>; notify(message: string, success: boolean): void }
 type Props = PropsRuntime<'student.mistakes'> & PropsLocale<typeof NS> & { active?: boolean; mistakeActions: (session: StudentSessionId) => MistakeActions }
 const question = (row: MistakeRow): row is MistakeRow & { value: Mistake } => row.value !== null && row.key.startsWith('question/')
 const capture = (row: MistakeRow): row is MistakeRow & { value: Capture } => row.value !== null && row.key.startsWith('batch/')
@@ -49,6 +55,8 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, useResourc
   const [queue, setQueue] = useState<string[]>([]), [intakeId, setIntakeId] = useState<string>()
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [filter, setFilter] = useState<'all' | 'unlinked' | 'partial' | 'staleFilter'>('all')
+  const [group, setGroup] = useState(''), [practiceIds, setPracticeIds] = useState<string[]>([])
+  const groupRequest = useRef<{ key: string; id: string }>()
   const [last, setLast] = useState<MistakeResource>()
   const practiceRequest = useRef<{ id: string; request: string }>()
   const inFlight = useRef(false), form = useRef<HTMLDivElement>(null)
@@ -114,11 +122,16 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, useResourc
   function returnIntake() { const target = intakeId ?? batch?.value.id; clearEditor(); setId(target); setQueue([]) }
   const confirmed = questions.filter(q => q.value.confirmed), awaiting = questions.filter(q => !q.value.confirmed), openBatches = batches.filter(b => !b.value.closed)
   const stale = (q: Mistake) => catalogReady && q.links.some(link => !links.some(current => sameLink(current, link)))
-  const filtered = questions.filter(r => r.value.confirmed && (filter === 'all' || (filter === 'unlinked' ? !r.value.links.length : filter === 'staleFilter' ? stale(r.value) : r.value.judgment === 'partial')) && (!bookId || r.value.links.some(l => l.bookId === bookId && (!pageIds?.length || pageIds.includes(l.pageId)))) && (!subject || batches.find(b => b.value.id === r.value.batchId)?.value.subject === subject) && (r.value.stem + r.value.answer + batches.find(b => b.value.id === r.value.batchId)?.value.title).toLocaleLowerCase().includes(query.toLocaleLowerCase()))
+  const groupKey = (link: MistakeLink) => JSON.stringify([link.bookId, link.lessonId, link.conceptId ?? ''])
+  const practiceLinks = links.filter(link => catalog.value?.kind === 'catalog' && catalog.value.books.some(book => book.book.id === link.bookId && book.book.enabled !== false))
+  const linkedQuestions = confirmed.filter(row => !subject || batches.some(batch => batch.value.id === row.value.batchId && batch.value.subject === subject)).flatMap(row => row.value.links).filter(link => practiceLinks.some(current => sameLink(link, current)))
+  const groups = [...new Map(practiceLinks.filter(link => link.lessonId && linkedQuestions.some(value => value.bookId === link.bookId && value.lessonId === link.lessonId && (!link.conceptId || value.conceptId === link.conceptId))).map(link => [groupKey(link), link] as const)).entries()]
+  const groupLink = groups.find(([key]) => key === group)?.[1]
+  const filtered = questions.filter(r => r.value.confirmed && (!groupLink || r.value.links.some(link => link.bookId === groupLink.bookId && link.lessonId === groupLink.lessonId && (!groupLink.conceptId || link.conceptId === groupLink.conceptId) && practiceLinks.some(current => sameLink(link, current)))) && (filter === 'all' || (filter === 'unlinked' ? !r.value.links.length : filter === 'staleFilter' ? stale(r.value) : r.value.judgment === 'partial')) && (!bookId || r.value.links.some(l => l.bookId === bookId && (!pageIds?.length || pageIds.includes(l.pageId)))) && (!subject || batches.find(b => b.value.id === r.value.batchId)?.value.subject === subject) && (r.value.stem + r.value.answer + batches.find(b => b.value.id === r.value.batchId)?.value.title).toLocaleLowerCase().includes(query.toLocaleLowerCase()))
   const pending = openBatches.filter(b => (!subject || b.value.subject === subject) && b.value.title.toLocaleLowerCase().includes(query.toLocaleLowerCase()))
   const candidates = questions.filter(q => q.value.batchId === batch?.value.id && !q.value.confirmed && (!saved?.confirmed || q.value.id !== saved.id))
   const next = questions.find(q => queue.includes(q.value.id) && q.value.id !== saved?.id && !q.value.confirmed && q.value.batchId === intakeId)
-  function selectSubject(value?: Capture['subject']) { setSubject(value); setQuery(''); setFilter('all'); setMode('notebook') }
+  function selectSubject(value?: Capture['subject']) { setSubject(value); setQuery(''); setFilter('all'); setGroup(''); setPracticeIds([]); setMode('notebook') }
   function confirmAction(request: MistakeCommand) { setCheckedPhotos(false); setConfirm(request) }
   async function mutate() {
     if (!confirm) return
@@ -157,6 +170,16 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, useResourc
           <div className={css.toolbar}><h3>{t(mode === 'pending' ? 'pendingIntake' : subject ? `${subject}Notebook` : 'allQuestions')}</h3><span className={css.notice}>{mode === 'notebook' ? `${filtered.length} ${t('matches')}` : `${pending.length} ${t('batchesUnit')}`}</span></div>
           <input aria-label={t('search')} placeholder={t('search')} value={query} onChange={e => setQuery(e.target.value)} />
           {mode === 'notebook' && <div className={css.toolbar}>{(['all', 'unlinked', 'partial', 'staleFilter'] as const).map(key => <Button key={key} size="sm" variant={filter === key ? 'primary' : 'outline'} disabled={key === 'staleFilter' && !catalogReady} onClick={() => setFilter(key)}>{t(key === 'all' ? 'allQuestions' : key)}</Button>)}</div>}
+          {mode === 'notebook' && api.practiceGroup && <div className={css.toolbar}>
+            <label>{t('practiceGroup')}<select aria-label={t('practiceGroup')} value={groupLink ? group : ''} disabled={busy || !catalogReady} onChange={event => { setGroup(event.target.value); setPracticeIds([]) }}><option value="">{t('allQuestions')}</option>{groups.map(([key, link]) => <option key={key} value={key}>{link.label}</option>)}</select></label>
+            {groupLink && <Button disabled={busy || !practiceIds.some(id => filtered.some(row => row.value.id === id))} onClick={() => void run(async () => {
+              const selection: Extract<TutoringSelection, { kind: 'mistakes' }> = { kind: 'mistakes', group: { bookId: groupLink.bookId, lessonId: groupLink.lessonId!, ...(groupLink.conceptId ? { conceptId: groupLink.conceptId } : {}) }, questions: filtered.filter(row => practiceIds.includes(row.value.id)).map(row => ({ mistakeId: row.value.id, revision: row.revision })) }
+              const key = JSON.stringify(selection)
+              if (groupRequest.current?.key !== key) groupRequest.current = { key, id: crypto.randomUUID() }
+              await api.practiceGroup!(selection, groupRequest.current.id)
+              groupRequest.current = undefined; setPracticeIds([])
+            })}>{t('practiceSelected')}</Button>}
+          </div>}
           {mode === 'pending' ? pending.length ? pending.map(row => <article className={css.row} key={row.key}>
             <h3>{row.value.title}</h3><span>{row.value.pages.length} {t('photo')} · {questions.filter(q => q.value.batchId === row.value.id && !q.value.confirmed).length} {t('awaiting')}</span>
             <div className={css.toolbar}><Button variant="outline" onClick={() => { clearEditor(); setId(row.value.id); setSelectedIds([]) }}>{t('reviewIntake')}</Button>
@@ -166,7 +189,7 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, useResourc
             const source = batches.find(b => b.value.id === row.value.batchId)?.value
             return <article className={css.questionRow} key={row.key}>
               <button className={css.previewButton} aria-label={`${t('viewQuestion')} · ${row.value.number || t('noNumber')}`} onClick={() => openQuestion(row.value, row.revision, false)}>{source && <MistakePreview {...{ active, t }} session={sessionId} batch={source} q={row.value} useResource={useResource<'student-mistakes'>} />}</button>
-              <div><div className={css.stemExcerpt}><Text text={row.value.stem.slice(0, 500)} t={t} /></div><small>{source?.title} · {row.value.number || t('noNumber')}{row.value.regions.length > 1 && ` · ${row.value.regions.length} ${t('sourceRegion')}`}</small>
+              <div>{groupLink && <label className={css.practiceChoice}><input type="checkbox" checked={practiceIds.includes(row.value.id)} disabled={busy || (!practiceIds.includes(row.value.id) && practiceIds.length >= 5)} onChange={event => setPracticeIds(ids => event.target.checked ? [...ids, row.value.id] : ids.filter(id => id !== row.value.id))} />{t('selectPractice')}</label>}<div className={css.stemExcerpt}><Text text={row.value.stem.slice(0, 500)} t={t} /></div><small>{source?.title} · {row.value.number || t('noNumber')}{row.value.regions.length > 1 && ` · ${row.value.regions.length} ${t('sourceRegion')}`}</small>
                 <div className={css.metadata}><span>{t(row.value.judgment)}</span><span>{t(!row.value.links.length ? 'unlinked' : !catalogReady ? 'catalogUnknown' : stale(row.value) ? 'stale' : 'linkedCount')}</span></div>
               </div><div className={css.rowActions}><Button size="sm" variant="outline" onClick={() => openQuestion(row.value, row.revision, false)}>{t('viewQuestion')}</Button><Button size="sm" variant="outline" onClick={() => openQuestion(row.value, row.revision, true)}>{t('edit')}</Button></div>
             </article>
@@ -189,7 +212,8 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, useResourc
               <fieldset data-field="regions" tabIndex={-1}><legend>{t('regions')}</legend>{batch?.value.pages.map((page, index) => <label key={page.id}><span><input type="checkbox" checked={edit.q.regions.some(r => r.pageId === page.id)} onChange={e => update({ regions: e.target.checked ? [...edit.q.regions, { pageId: page.id, x: 0, y: 0, width: 1, height: 1 }] : edit.q.regions.filter(r => r.pageId !== page.id) })} /> {t('photo')} {index + 1}</span></label>)}</fieldset>
               <details><summary>{t('preciseCrop')}</summary>{edit.q.regions.map((region, index) => <fieldset key={`${region.pageId}:${index}`}><legend>{t('sourceRegion')} {index + 1}</legend>{(['x', 'y', 'width', 'height'] as const).map(axis => <label key={axis}>{t(axis)}<input type="number" min={axis === 'width' || axis === 'height' ? .001 : 0} max={1} step={.01} value={region[axis]} onChange={e => update({ regions: edit.q.regions.map((r, n) => n === index ? { ...r, [axis]: Number(e.target.value) } : r) })} /></label>)}</fieldset>)}</details>
             </> : <>
-              <p>{t('linkHint')}</p>{!catalogReady && <p role="status">{t(catalog.failure ? 'linkUnavailable' : 'loading')}</p>}
+              <p>{t('linkHint')}</p>
+              {api.suggest && catalogReady && <MistakeSuggestions key={JSON.stringify([edit.q.id, edit.q.stem, edit.revision])} question={edit.q} revision={edit.revision} suggest={api.suggest} choose={link => update({ links: [...edit.q.links, link] })} preview={link => <LinkedPage session={sessionId} link={link} useResource={useResource<'student-knowledge'>} {...{ active, t }} />} t={t} />}{!catalogReady && <p role="status">{t(catalog.failure ? 'linkUnavailable' : 'loading')}</p>}
               {edit.q.links.map((link, index) => <div key={index}><span>{link.label} {catalogReady && !links.some(l => sameLink(l, link)) && t('stale')}</span><Button size="sm" variant="outline" onClick={() => update({ links: edit.q.links.filter((_, n) => n !== index) })}>{t('remove')}</Button></div>)}
               {!edit.q.links.length && <label>{t('linkReason')}<select data-field="reason" value={linkReason} onChange={e => setLinkReason(e.target.value)}><option value="">{t('chooseReason')}</option>{(['reasonMissing', 'reasonEdition', 'reasonUnavailable', 'reasonLater'] as const).map(reason => <option key={reason} value={t(reason)}>{t(reason)}</option>)}</select></label>}
               <label>{t('linkSearch')}<input value={search} onChange={e => setSearch(e.target.value)} /></label>

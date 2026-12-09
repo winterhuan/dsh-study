@@ -1,5 +1,6 @@
 export const NS = 'studentMistakes' as const
 export const zh = {
+  suggestLinks: '建议关联课页', suggestHelp: '根据题干和教材生成最多三项建议，可能产生模型费用；选择后仍需确认保存', suggestEmpty: '没有找到可靠依据，可手动搜索关联', practiceGroup: '按章节或知识点练习', practiceSelected: '练习所选题目', selectPractice: '选入练习（最多五题）',
   practice: '独立重做',
   staleResolve: '请先移除或替换已变化的课本关联',
   cleanEmpty: '清理空录入', cleanEmptyPrompt: '仅清理没有照片和题目的空录入。请先确认手机也没有这份录入的待上传照片。', validationNote: '备注超过 8000 字，请缩短后保存',
@@ -78,6 +79,8 @@ export const zh = {
   copy: '复制', copied: '已复制', noText: '课页尚未同步', all: '全部科目', math: '数学', chinese: '语文', english: '英语', other: '其他',
 } as const
 export const en: Record<keyof typeof zh, string> = {
+  suggestLinks: 'Suggest textbook links', suggestHelp: 'Generate up to three suggestions using the question and textbook. Model charges may apply. Confirm and save your choices.', suggestEmpty: 'No reliable evidence found. Search for a link manually.', practiceGroup: 'Practice by lesson or concept', practiceSelected: 'Practice selected questions', selectPractice: 'Select for practice (up to five)',
+
   practice: 'Try independently',
   staleResolve: 'Remove or replace changed textbook links before saving.',
   cleanEmpty: 'Clean up empty intake', cleanEmptyPrompt: 'Remove only an intake with no photos or questions. First confirm Phone has no queued photos for this intake.', validationNote: 'Shorten the note to 8000 characters before saving',

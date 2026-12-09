@@ -1,3 +1,6 @@
+import { StudentRecords } from '../../src/student/records/service.ts'
+import SessionProjections from '@deepseek-ai/dsh-session-projection'
+import { StudentRecent } from '../../src/student/tutoring/recent.ts'
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
@@ -15,13 +18,15 @@ import StudentRemote from '../../src/student/remote-service.ts'
 import { StudentMistakes } from '../../src/student/mistakes/service.ts'
 import { NOW, setup } from './fixtures.ts'
 
-async function fixture(maxWireBytes = 1_048_576, child = false, refreshIntervalMs = 3000) {
+async function fixture(maxWireBytes = 1_048_576, child = false, refreshIntervalMs = 3000, useRecords = false) {
   const cwd = await mkdtemp(join(tmpdir(), 'student-transport-'))
   onTestFinished(() => rm(cwd, { recursive: true, force: true }))
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   await ctx.plugin(LocalFileSystem, { cwd })
   await ctx.plugin(SessionStore)
+  await ctx.plugin(SessionProjections)
+  await ctx.plugin(StudentRecent)
   await ctx.plugin(SessionQuery)
   await ctx.plugin(TypertRegistry)
   await ctx.plugin(RemoteAccessService)
@@ -31,13 +36,17 @@ async function fixture(maxWireBytes = 1_048_576, child = false, refreshIntervalM
   const id = SessionId('student-main')
   const session = ctx.sessions.create(id, { meta: { cwd, ...(child ? { origin: 'subagent' as const } : {}) } })
   // This registered lookup is the external native Agent seat; no model is driven by this fixture.
-  const agent = { session, ctx: { root: ctx.root, get: (name: string) => name === 'sandboxPolicy' ? { resolve: () => undefined } : ctx.get(name) } } as Agent
+  const agent = { session, ctx: { root: ctx.root, get: (name: string) => name === 'sandboxPolicy' ? { resolve: () => undefined } : name === 'studentRecords' && !useRecords ? undefined : ctx.get(name) } } as Agent
   const get = vi.fn((wire: SessionId) => wire === id ? agent : undefined)
   const resolve = vi.fn((wire: SessionId) => wire === id ? agent : undefined)
   ctx.provide('agents', { get } as Context['agents'])
   vi.spyOn(new StudentMistakes(ctx), 'command').mockResolvedValue({ workspaceId: 'test', rows: [], cursor: 0, more: false })
   ctx.provide('studentTextbooks', { command: vi.fn(async () => ({ books: [] })) } as Context['studentTextbooks'])
   ctx.typert.lookups.register('agent', { parameter: 'agent', wire: 'agentId', resource: 'session', hostTypeSymbol: '@deepseek-ai/dsh-agent#Agent', wireTypeSymbol: '@deepseek-ai/dsh-session#SessionId', resolve })
+  await ctx.plugin(StudentRecords, { root: join(cwd, 'records') })
+  ctx.provide('sessionTitle', { rename: vi.fn() } as Context['sessionTitle'])
+  ctx.provide('credentials', { resolve: vi.fn() } as Context['credentials'])
+  ctx.provide('attachments', { admitPromptContent: async (parts: unknown) => parts } as Context['attachments'])
   await ctx.plugin(StudentRemote, { refreshIntervalMs, maxWireBytes })
   return { cwd, ctx, id, agent, get, resolve, signal: new AbortController().signal }
 }
@@ -138,12 +147,9 @@ it('reads settings and courses without creating learning backups', async () => {
 })
 
 it('admits teaching answers once, rejects missing sources and preserves actual text', async () => {
-  const { ctx, id, agent, signal } = await fixture()
-  const { StudentRecords } = await import('../../src/student/records/service.ts')
+  const { ctx, id, agent, signal } = await fixture(1_048_576, false, 3000, true)
   const { createToolResultMessage } = await import('@deepseek-ai/dsh-llm')
   const { brandString } = await import('@deepseek-ai/dsh-brand')
-  await ctx.plugin(StudentRecords, { root: join(agent.session.header.cwd!, 'records') })
-  ctx.provide('attachments', { admitPromptContent: async (parts: unknown) => parts } as Context['attachments'])
   agent.followup = vi.fn(message => { agent.session.append('agent/inbox/spliced', { target: 'next-turn', start: 0, inserted: [message] }) })
   const callId = brandString<import('@deepseek-ai/dsh-llm').ToolCallId>('practice')
   agent.session.append('tool/call', { turn: 1, step: 0, callId, name: 'openmaic_render', arguments: '{}' })
@@ -157,4 +163,22 @@ it('admits teaching answers once, rejects missing sources and preserves actual t
   await expect(ctx.student.answerTutoring(id, { ...answer, answer: '6' }, 'answer-one', signal)).rejects.toThrow('different input')
   await expect(ctx.student.answerTutoring(id, { ...answer, source: { ...answer.source, callId: 'another-session' } }, 'answer-two', signal)).rejects.toThrow('本会话')
   expect(agent.followup).toHaveBeenCalledOnce()
+})
+
+declare module '@deepseek-ai/dsh-typert-protocol' {
+  interface PrincipalMap { 'study-reader': { kind: 'study-reader' } }
+}
+it('filters recent history by workspace and per-session access without activating other agents', async () => {
+  const { ctx, id, cwd, resolve } = await fixture()
+  const { createUserMessage } = await import('@deepseek-ai/dsh-llm')
+  for (const [name, directory, origin] of [['visible', cwd, undefined], ['private', cwd, undefined], ['outside', cwd + '-other', undefined], ['child', cwd, 'subagent']] as const) {
+    const session = ctx.sessions.create(SessionId(name), { meta: { cwd: directory, ...(origin ? { origin } : {}) } })
+    session.append('agent/inbox/spliced', { target: 'next-turn', start: 0, inserted: [createUserMessage({ source: { kind: 'user', rpcId: name, studentRequestHash: name, studentAttempt: { question: name, answer: 'answer', recording: false } }, content: [{ type: 'text', text: name }] })] })
+  }
+  ctx.remoteAccess.registerPolicy('study-reader', { bindings: () => [id, SessionId('visible'), SessionId('outside'), SessionId('child')].map(id => ({ role: { name: 'study-reader', resource: 'session' as const, actions: ['student/recentLearning'] }, resource: { kind: 'session' as const, id } })) })
+  const peer = new Peer(ctx.root, { principal: { kind: 'study-reader' } })
+  const result = await ctx.typertGateway.invoke({ peer, namespace: 'student', method: 'recentLearning', args: { sessionId: id } })
+  expect(result).toMatchObject({ partial: false, rows: expect.arrayContaining([expect.objectContaining({ sessionId: 'visible', answer: 'answer' })]) })
+  for (const hidden of ['private', 'outside', 'child']) expect(JSON.stringify(result)).not.toContain('"sessionId":"' + hidden + '"')
+  expect(resolve).not.toHaveBeenCalled()
 })

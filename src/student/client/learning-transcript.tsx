@@ -1,31 +1,36 @@
 /** Review a timestamp transcript next to its original audio; edits always create a new draft. */
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { AudioTranscript, TranscriptCommand } from '../knowledge/transcript.ts'
 import type { LessonAudio, StudentSessionId } from '../types.ts'
 import type { Translate } from './knowledge/copy.ts'
 import css from './learning.module.css'
 
-export function TranscriptEditor({ recording, sessionId, transcript, onChange, t }: {
+export function TranscriptEditor({ recording, sessionId, transcript, onChange, t, src }: {
+  src?: string | undefined
   recording: LessonAudio
   sessionId: StudentSessionId
-  transcript(sessionId: StudentSessionId, command: TranscriptCommand): Promise<AudioTranscript | null>
+  transcript(sessionId: StudentSessionId, command: TranscriptCommand, signal?: AbortSignal): Promise<AudioTranscript | null>
   onChange(value: AudioTranscript | null): void
   t: Translate
 }) {
   const [open, setOpen] = useState(false), [value, setValue] = useState<AudioTranscript | null>(null), [body, setBody] = useState(''), [saved, setSaved] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('')
+  const player = useRef<HTMLAudioElement>(null), boundary = useRef<number>(), controller = useRef<AbortController>()
+  useEffect(() => () => controller.current?.abort(), [])
   const request = useRef<{ key: string; id: string }>(), lock = useRef(false)
   const binding = { bookId: recording.bookId, audioId: recording.id, sha256: recording.sha256 }
   async function run(command: TranscriptCommand) {
     if (lock.current) return
     lock.current = true; setBusy(true); setError('')
+    const task = new AbortController(); controller.current = task
     try {
-      const result = await transcript(sessionId, command)
+      const result = await transcript(sessionId, command, task.signal)
+      if (task.signal.aborted) return
       onChange(result)
       setValue(result)
       const text = result?.segments.map(s => `${s.start} | ${s.end} | ${s.text}`).join('\n') ?? ''
       setBody(text); setSaved(text); setOpen(true); request.current = undefined
-    } catch (reason) { setError(reason instanceof Error ? reason.message : t('audioTranscriptInvalid')) }
+    } catch (reason) { if (!task.signal.aborted) setError(reason instanceof Error ? reason.message : t('audioTranscriptInvalid')) }
     finally { lock.current = false; setBusy(false) }
   }
   function save(review: boolean) {
@@ -41,9 +46,31 @@ export function TranscriptEditor({ recording, sessionId, transcript, onChange, t
       void run({ ...binding, action: 'save', revision: value?.revision ?? 0, requestId: request.current.id, segments })
     } catch (reason) { setError(reason instanceof Error ? reason.message : t('audioTranscriptInvalid')) }
   }
+  const rows = body.split('\n').filter(line => line.trim())
+  function timing(index: number, field: 'start' | 'end') {
+    if (!player.current) return
+    const cells = rows[index]!.split('|')
+    if (cells.length < 3) return
+    cells[field === 'start' ? 0 : 1] = String(Math.round(player.current.currentTime * 100) / 100)
+    setBody(rows.map((row, i) => i === index ? cells.join(' | ') : row).join('\n'))
+  }
   return <div className={css.editor}>
     <Button size="sm" variant="outline" disabled={busy} onClick={() => { if (open) setOpen(false); else void run({ ...binding, action: 'read' }) }}>{t(open ? 'audioCancel' : 'audioTranscript')}</Button>
-    {open && <><label>{t('audioTranscriptFormat')}<textarea rows={8} value={body} disabled={busy} maxLength={100000} onChange={e => setBody(e.target.value)} /></label><div className={css.actions}><Button size="sm" disabled={busy || !body.trim() || (body === saved && value?.state !== 'reviewed')} onClick={() => save(false)}>{t('audioTranscriptSave')}</Button><Button size="sm" variant="outline" disabled={busy || !value || value.state !== 'draft' || body !== saved} onClick={() => save(true)}>{t('audioTranscriptReview')}</Button></div>{value?.state === 'reviewed' && body === saved && <p role="status">{t('audioTranscriptReviewed')}</p>}</>}
+    {open && <>
+      <p>{t('audioGenerateHelp')}</p>
+      <div className={css.actions}><Button size="sm" disabled={busy || body !== saved} onClick={() => {
+        const key = JSON.stringify(['generate', value?.revision ?? 0])
+        if (request.current?.key !== key) request.current = { key, id: crypto.randomUUID() }
+        void run({ ...binding, action: 'generate', revision: value?.revision ?? 0, requestId: request.current.id })
+      }}>{t('audioGenerate')}</Button>{busy && <Button size="sm" variant="outline" onClick={() => controller.current?.abort()}>{t('audioAbort')}</Button>}</div>
+      {src && <audio ref={player} controls src={src} aria-label={t('audioPreview')} onTimeUpdate={event => { if (boundary.current !== undefined && event.currentTarget.currentTime >= boundary.current) { event.currentTarget.pause(); boundary.current = undefined } }} />}
+      {src && rows.map((row, i) => <div className={css.actions} key={i}><span>{i + 1}</span><Button size="sm" variant="outline" disabled={busy} onClick={() => {
+        const cells = row.split('|'), start = Number(cells[0]), end = Number(cells[1])
+        if (!player.current || !Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start || end > recording.duration) { setError(t('audioTranscriptInvalid')); return }
+        player.current.currentTime = start; boundary.current = end
+        void player.current.play().catch(() => setError(t('audioPlaybackFailed')))
+      }}>{t('audioPreview')}</Button><Button size="sm" variant="ghost" disabled={busy} onClick={() => timing(i, 'start')}>{t('audioMarkStart')}</Button><Button size="sm" variant="ghost" disabled={busy} onClick={() => timing(i, 'end')}>{t('audioMarkEnd')}</Button>{value?.segments[i]?.note && <p>{value.segments[i]!.note}</p>}</div>)}
+      <label>{t('audioTranscriptFormat')}<textarea rows={8} value={body} disabled={busy} maxLength={100000} onChange={e => setBody(e.target.value)} /></label><div className={css.actions}><Button size="sm" disabled={busy || !body.trim() || (body === saved && value?.state !== 'reviewed')} onClick={() => save(false)}>{t('audioTranscriptSave')}</Button><Button size="sm" variant="outline" disabled={busy || !value || value.state !== 'draft' || body !== saved} onClick={() => save(true)}>{t('audioTranscriptReview')}</Button></div>{value?.state === 'reviewed' && body === saved && <p role="status">{t('audioTranscriptReviewed')}</p>}</>}
     {error && <p role="alert">{error}</p>}
   </div>
 }

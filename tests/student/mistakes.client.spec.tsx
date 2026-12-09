@@ -3,6 +3,8 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { SessionId } from '@deepseek-ai/dsh-session/types'
 import { MistakePanel } from '../../src/student/client/mistakes-view.tsx'
+import type { KnowledgeBook } from '../../src/student/knowledge/schema.ts'
+import { knowledgeLinks } from '../../src/student/knowledge/links.ts'
 import { en } from '../../src/student/client/mistakes-copy.ts'
 import { mistakeSchema, captureSchema, type MistakeRow } from '../../src/student/mistakes/schema.ts'
 afterEach(cleanup)
@@ -11,12 +13,12 @@ function fixture(confirmed = false) {
   const q = mistakeSchema.parse({ id:'q', batchId:'b', number:'12', stem:'27 + 8 = ?', answer:'34', reference:'', note:'', judgment:'wrong', grading:'teacher', confirmed, links:[], regions:[{ pageId:'p', x:0, y:0, width:.5, height:.2 }, { pageId:'p', x:0, y:.7, width:.5, height:.2 }] })
   const batch = captureSchema.parse({ id:'b', title:'Practice', subject:'math', date:'2026-12-05', closed:false, pages:[photo] })
   const rows: MistakeRow[] = [{ key:'batch/b', revision:1, operationId:'create', value:batch }, { key:'question/q', revision:2, operationId:'parse', value:q }]
-  const api = { command:vi.fn(async () => ({})), openSession:vi.fn(async () => {}), notify:vi.fn() }
-  const state = { loaded:true, failure:undefined as undefined | { message:string }, catalog:false }
+  const api = { practiceGroup:vi.fn(async (..._args: unknown[]) => {}), command:vi.fn(async () => ({})), openSession:vi.fn(async () => {}), notify:vi.fn() }
+  const state = { loaded:true, failure:undefined as undefined | { message:string }, catalog:false, books:[] as KnowledgeBook[] }
   const snapshot = () => ({ status:'live', failure:state.failure, value:state.loaded ? { rows, links:[], image:{ mediaType:'image/png', data:'' } } : undefined })
   let data = snapshot()
   const unavailable = { status:'pending' }
-  const readyCatalog = { status:'live', value:{ kind:'catalog', books:[] } }
+  const readyCatalog = { status:'live', value:{ kind:'catalog', books:state.books } }
   const props = { sessionId:SessionId('mistakes-test'), t:(key:keyof typeof en) => en[key], mistakeActions:() => api, useResource:(address:string) => address.includes('student-knowledge') ? state.catalog ? readyCatalog : unavailable : data }
   const view = render(<MistakePanel {...props as never} />)
   const rerender = () => { data = snapshot(); view.rerender(<MistakePanel {...props as never} />) }
@@ -88,4 +90,33 @@ it('confirms empty cleanup explicitly without offering recognition', async () =>
   fireEvent.click(within(confirmation).getByRole('checkbox')); fireEvent.click(submit)
   await waitFor(() => expect(f.api.command).toHaveBeenCalledTimes(1))
   expect(f.api.command.mock.calls[0]?.[0]).toMatchObject({ action:'clean-empty', id:'b', revision:1 })
+})
+
+it('groups concept-linked questions by their parent lesson, caps selection at five and reuses failed requests', async () => {
+  const f = fixture(true)
+  const index = { format:1, bookId:'book', pages:[], lessons:[{ id:'lesson', unit:'Unit', title:'Addition', pageIds:['page'], supplemental:false }], concepts:[{ id:'concept', name:'Make ten', definition:'', example:'', foundation:'', related:[], sources:[{ lessonId:'lesson', pageId:'page' }] }], review:{ model:'fixture', candidateSha256:'c'.repeat(64), at:'2026-12-09T00:00:00Z', requests:[], minimumScore:1, threshold:0.7 } }
+  f.state.books.push({ book:{ format:1, id:'book', title:'Math', subject:'math', revision:1, expectedPages:1 }, pages:[{ id:'page', position:1, printedPage:'1', status:'confirmed', hasContent:true, contentSha256:'b'.repeat(64), revision:1 }], indexState:'current', index } as KnowledgeBook)
+  const link = knowledgeLinks(f.state.books).find(link => link.conceptId === 'concept')!
+  f.q.links = [link]
+  for (let i=2;i<=6;i++) f.rows.push({ key:'question/q'+i, revision:i, operationId:'save'+i, value:{ ...f.q, id:'q'+i, number:String(i) } })
+  f.state.catalog=true; f.rerender()
+  const select = screen.getByRole<HTMLSelectElement>('combobox', { name:en.practiceGroup })
+  expect([...select.options].map(option=>option.text)).toEqual(['All questions','Math · 1 · Addition','Math · 1 · Addition · Make ten'])
+  fireEvent.change(select,{target:{value:JSON.stringify(['book','lesson',''])}})
+  const choices = screen.getAllByRole<HTMLInputElement>('checkbox', { name:en.practiceSelect })
+  expect(choices).toHaveLength(6)
+  for (const choice of choices.slice(0,5)) fireEvent.click(choice)
+  expect(choices[5]!.disabled).toBe(true)
+  f.api.practiceGroup.mockRejectedValueOnce(new Error('Try again'))
+  fireEvent.click(screen.getByRole('button', {name:en.practiceSelected}))
+  await waitFor(()=>expect(f.api.notify).toHaveBeenCalledWith('Try again',false))
+  fireEvent.click(screen.getByRole('button', {name:en.practiceSelected}))
+  await waitFor(()=>expect(f.api.practiceGroup).toHaveBeenCalledTimes(2))
+  expect(f.api.practiceGroup.mock.calls[0]).toEqual(f.api.practiceGroup.mock.calls[1])
+  expect(f.api.practiceGroup.mock.calls[1]?.[0]).toMatchObject({kind:'mistakes',group:{bookId:'book',lessonId:'lesson'},questions:f.rows.slice(1,6).map(row=>({mistakeId:row.value!.id,revision:row.revision}))})
+  f.q.links=[]
+  for (const row of f.rows.slice(2)) if (row.value && 'links' in row.value) row.value.links=[]
+  f.rerender()
+  expect(select.value).toBe('')
+  expect(screen.getAllByRole('button',{name:en.edit})).toHaveLength(6)
 })

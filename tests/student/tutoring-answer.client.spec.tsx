@@ -50,3 +50,55 @@ it('releases a late microphone grant after the listening view closes', async () 
   grant({ getTracks: () => [{ stop }] } as MediaStream)
   await waitFor(() => expect(stop).toHaveBeenCalledOnce())
 })
+
+it('restores sentence position and text, confirming admission before showing submitted', async () => {
+  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
+  const key = 'study-listening:test-restore'
+  localStorage.removeItem(key)
+  const submit = vi.fn().mockResolvedValue(undefined), confirmReceipt = vi.fn().mockResolvedValue(true)
+  const props = { src: 'audio', transcript, requestId: 'source', storageKey: key, confirmReceipt, submit, t }
+  let view = render(<ListeningPractice {...props} />)
+  fireEvent.change(screen.getByLabelText(en.listeningSentence), { target: { value: '1' } })
+  fireEvent.change(screen.getByLabelText(en.listeningHeard), { target: { value: 'Goodbye' } })
+  view.unmount()
+  view = render(<ListeningPractice {...props} />)
+  expect((screen.getByLabelText(en.listeningSentence) as HTMLSelectElement).value).toBe('1')
+  expect((screen.getByLabelText(en.listeningHeard) as HTMLTextAreaElement).value).toBe('Goodbye')
+  fireEvent.click(screen.getByRole('button', { name: en.tutoringSend }))
+  await screen.findByText(en.tutoringSaved)
+  const receipt = submit.mock.calls[0]![1]
+  view.unmount()
+  render(<ListeningPractice {...props} />)
+  await screen.findByText(en.tutoringSaved)
+  expect(confirmReceipt).toHaveBeenCalledWith(receipt)
+  expect(submit).toHaveBeenCalledOnce()
+  localStorage.removeItem(key)
+})
+
+it('retains a text submission identity across refresh after an uncertain result', async () => {
+  const key = 'study-listening:test-retry'
+  localStorage.removeItem(key)
+  const submit = vi.fn().mockRejectedValueOnce(new Error('Offline')).mockResolvedValue(undefined)
+  const props = { src: 'audio', transcript, requestId: 'source', storageKey: key, confirmReceipt: async () => false, submit, t }
+  const view = render(<ListeningPractice {...props} />)
+  fireEvent.change(screen.getByLabelText(en.listeningHeard), { target: { value: 'Hello' } })
+  fireEvent.click(screen.getByRole('button', { name: en.tutoringSend }))
+  await screen.findByText('Offline')
+  view.unmount()
+  render(<ListeningPractice {...props} />)
+  await waitFor(() => expect((screen.getByRole('button', { name: en.tutoringSend }) as HTMLButtonElement).disabled).toBe(false))
+  fireEvent.click(screen.getByRole('button', { name: en.tutoringSend }))
+  await screen.findByText(en.tutoringSaved)
+  expect(submit.mock.calls[0]).toEqual(submit.mock.calls[1])
+  localStorage.removeItem(key)
+})
+
+it('keeps stale text visible and blocks submission until the changed timing is reviewed', () => {
+  const key = 'study-listening:test-stale'
+  localStorage.setItem(key, JSON.stringify({ revision: 0, index: 1, answer: 'old text', hadRecording: false }))
+  render(<ListeningPractice src="audio" transcript={transcript} requestId="source" storageKey={key} submit={vi.fn()} t={t} />)
+  expect(screen.getByText(en.listeningDraftStale)).toBeTruthy()
+  expect((screen.getByLabelText(en.listeningHeard) as HTMLTextAreaElement).value).toBe('old text')
+  expect((screen.getByRole('button', { name: en.tutoringSend }) as HTMLButtonElement).disabled).toBe(true)
+  localStorage.removeItem(key)
+})

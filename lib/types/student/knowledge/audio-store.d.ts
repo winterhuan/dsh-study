@@ -18,10 +18,14 @@ export declare class LessonAudioStore {
     bytes(recording: LessonAudio): Buffer;
     /** Read the latest transcript for this recording, marking a replaced source stale. */
     transcript(audioId: string, sha256: string): AudioTranscript | undefined;
+    /** Return a completed request before spending another model call. */
+    transcriptReceipt(command: Exclude<TranscriptCommand, {
+        action: 'read';
+    }>): AudioTranscript | undefined;
     /** Write a new transcript revision and its retry receipt together. */
     saveTranscript(command: Exclude<TranscriptCommand, {
         action: 'read';
-    }>, duration: number): AudioTranscript;
+    }>, duration: number, generated?: AudioTranscript['segments']): AudioTranscript;
     private writeTranscript;
 }
 //# sourceMappingURL=audio-store.d.ts.map

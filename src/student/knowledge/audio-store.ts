@@ -76,8 +76,16 @@ export class LessonAudioStore {
     return value.sha256 === sha256 ? value : { ...value, state: 'stale' }
   }
 
+  /** Return a completed request before spending another model call. */
+  transcriptReceipt(command: Exclude<TranscriptCommand, { action: 'read' }>): AudioTranscript | undefined {
+    const row = this.db.prepare('SELECT hash, result FROM learning_receipts WHERE id=?').get(hash(canonical(['transcript', command.audioId, command.requestId])))
+    if (!row) return
+    if (row.hash !== hash(canonical(command))) throw new Error('同一次操作的内容已改变，请重新打开后重试')
+    return transcriptSchema.parse(JSON.parse(String(row.result)))
+  }
+
   /** Write a new transcript revision and its retry receipt together. */
-  saveTranscript(command: Exclude<TranscriptCommand, { action: 'read' }>, duration: number): AudioTranscript {
+  saveTranscript(command: Exclude<TranscriptCommand, { action: 'read' }>, duration: number, generated?: AudioTranscript['segments']): AudioTranscript {
     const id = hash(canonical(['transcript', command.audioId, command.requestId]))
     const digest = hash(canonical(command))
     this.db.exec('BEGIN IMMEDIATE')
@@ -86,7 +94,7 @@ export class LessonAudioStore {
       if (prior && prior.hash !== digest) throw new Error('同一次操作的内容已改变，请刷新后重试')
       const value = prior
         ? transcriptSchema.parse(JSON.parse(String(prior.result)))
-        : this.writeTranscript(command, duration)
+        : this.writeTranscript(command, duration, generated)
       if (!prior) this.db.prepare('INSERT INTO learning_receipts VALUES(?,?,?)').run(id, digest, JSON.stringify(value))
       this.db.exec('COMMIT')
       return value
@@ -96,14 +104,14 @@ export class LessonAudioStore {
     }
   }
 
-  private writeTranscript(command: Exclude<TranscriptCommand, { action: 'read' }>, duration: number): AudioTranscript {
+  private writeTranscript(command: Exclude<TranscriptCommand, { action: 'read' }>, duration: number, generated?: AudioTranscript['segments']): AudioTranscript {
     const current = this.transcript(command.audioId, command.sha256)
     if ((current?.revision ?? 0) !== command.revision) throw new Error('转写已更新，请重新打开后核对')
     if (command.action === 'review' && current?.state !== 'draft') throw new Error('请先保存转写草稿，再对照音频核对')
     const transcript = transcriptSchema.parse({
       audioId: command.audioId, sha256: command.sha256, duration, revision: command.revision + 1,
       state: command.action === 'review' ? 'reviewed' : 'draft',
-      segments: command.action === 'save' ? command.segments : current!.segments,
+      segments: command.action === 'generate' ? generated : command.action === 'save' ? command.segments : current!.segments,
       reviewedAt: command.action === 'review' ? Date.now() : null,
     })
     this.db.prepare('INSERT INTO learning_transcripts VALUES(?,?,?)').run(transcript.audioId, transcript.revision, JSON.stringify(transcript))

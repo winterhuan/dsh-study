@@ -1,3 +1,9 @@
+import { transcribe } from './knowledge/transcribe.ts'
+import { assist } from './tutoring/assist.ts'
+import { linkCandidates, parseSuggestions, type LinkSuggestion } from './mistakes/suggestions.ts'
+import { knowledgeLinks } from './knowledge/links.ts'
+import { mistakeSchema, mistakeLinkKey, type Mistake } from './mistakes/schema.ts'
+import type { RecentEntry } from './tutoring/recent.ts'
 import { tutoringAnswerSchema, tutoringAnswerContent, type TutoringAnswer } from './tutoring/answer.ts'
 import { tutoringSelectionSchema, type TutoringAudioSelection, type TutoringSelection } from './tutoring/schema.ts'
 import { tutoringMaterial } from './tutoring/material.ts'
@@ -38,7 +44,7 @@ import type { StudentTransportConfig, StudentQueryRequest, StudentQueryResult, S
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
     /** Authenticated panel input; source metadata is intent, not verified learning evidence. */
-    'student-panel': { kind: 'user'; rpcId: string; principal?: Principal; studentRequestHash: string; studentIntent?: PanelIntent; studentAudio?: TutoringAudioSelection }
+    'student-panel': { kind: 'user'; rpcId: string; principal?: Principal; studentRequestHash: string; studentIntent?: PanelIntent; studentAudio?: TutoringAudioSelection; studentLearning?: { title: string; selection: TutoringSelection }; studentAttempt?: { question: string; answer: string; recording: boolean } }
   }
 }
 
@@ -57,13 +63,18 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
 /** Host owner for the generated student Remote namespace. */
 export class StudentRemote extends TypertRemoteService {
   private readonly panelIntents = new WeakMap<Agent, Map<string, { hash: string; pending: Promise<StudentPanelReply> }>>()
-  static inject = ['typert', 'sessionQuery', 'agents', 'remoteAccess', 'studentTextbooks', 'studentMistakes', 'sessions', 'fs']
-  static Config: z<StudentTransportConfig> = z.object({ refreshIntervalMs: z.number().step(1).min(1).max(2_147_483_647).default(3000), maxWireBytes: z.number().step(1).min(1024).default(1_048_576) })
+  private readonly assistance = new Map<string, { hash: string; task: Promise<AudioTranscript> }>()
+  private readonly shutdown = new AbortController()
+  private readonly jobs = new Set<Promise<unknown>>()
+  static inject = ['typert', 'sessionQuery', 'agents', 'remoteAccess', 'studentTextbooks', 'studentMistakes', 'sessions', 'fs', 'studentRecent', 'studentRecords', 'sessionTitle', 'credentials', 'attachments']
+  static Config: z<StudentTransportConfig> = z.object({ refreshIntervalMs: z.number().step(1).min(1).max(2_147_483_647).default(3000), maxWireBytes: z.number().step(1).min(1024).default(1_048_576), speech: z.object({ baseUrl: z.string().default(''), apiKeyRef: z.string().default('STUDY_SPEECH_API_KEY'), model: z.string().default('whisper-1') }).default({}), assistanceTimeoutMs: z.number().step(1).min(1000).max(600000).default(120000) })
   /**
    * @param ctx - Host services containing authorized native Agent lookups.
    * @param config - validated refresh interval and complete wire-response limit.
    */
-  constructor(ctx: Context, private readonly config: StudentTransportConfig) { super(ctx, 'student') }
+  constructor(ctx: Context, private readonly config: StudentTransportConfig) { super(ctx, 'student')
+    ctx.effect(() => async () => { this.shutdown.abort(); await Promise.allSettled([...this.jobs]) }, 'student: material assistance')
+  }
 
   /** Read a library in an authorized main Session's workspace, including a cold Session.
    * @param sessionId - Native Session whose header owns the workspace.
@@ -279,13 +290,16 @@ export class StudentRemote extends TypertRemoteService {
     if (!/^[a-zA-Z0-9_-]{1,160}$/u.test(requestId)) throw new Error('Invalid Student tutoring request.')
     const agent = await this.textbookAgent(sessionId, signal)
     const hash = createHash('sha256').update(canonical(['tutoring', material])).digest('hex')
+    const title = material.kind === 'mistake' ? mistakeSchema.parse(agent.ctx.get('studentRecords')!.current(agent.session.header.cwd!).mistakes.row('question/' + material.mistakeId)?.value).stem.slice(0, 160)
+      : material.kind === 'mistakes' ? '错题专项 · ' + material.questions.length
+      : await this.knowledge(sessionId, { kind: 'catalog' }, signal).then(catalog => catalog.kind === 'catalog' ? selectedKnowledgeLesson(catalog.books, material).lesson.title : '')
     return this.submitPanel(agent, requestId, hash, signal, async () => {
       const store = agent.ctx.get('studentRecords')!.current(agent.session.header.cwd!)
       const catalog = material.kind === 'mistake' ? undefined : await this.knowledge(sessionId, { kind: 'catalog' }, signal)
       const parts = await tutoringMaterial({ agent, signal }, store, this.ctx.attachments, material, catalog?.kind === 'catalog' ? catalog.books : [])
       signal.throwIfAborted()
       return this.ctx.attachments.admitPromptContent(parts)
-    }, material.kind === 'audio' ? { studentAudio: material } : {})
+    }, { studentLearning: { title, selection: material }, ...(material.kind === 'audio' ? { studentAudio: material } : {}) })
   }
 
   /** Admit an actual practice answer to the same authorized conversation.
@@ -301,12 +315,14 @@ export class StudentRemote extends TypertRemoteService {
     if (!/^[a-zA-Z0-9_-]{1,160}$/u.test(requestId)) throw new Error('Invalid Student tutoring request.')
     const agent = await this.textbookAgent(sessionId, signal)
     const hash = createHash('sha256').update(canonical(['answer', input])).digest('hex')
+    const studentAttempt = { question: '', answer: input.answer, recording: !!input.recording }
     return this.submitPanel(agent, requestId, hash, signal, async () => {
       const store = agent.ctx.get('studentRecords')!.current(agent.session.header.cwd!)
-      const parts = await tutoringAnswerContent(agent, store, this.ctx.attachments, input)
+      const { question, parts } = await tutoringAnswerContent(agent, store, this.ctx.attachments, input)
+      studentAttempt.question = question
       signal.throwIfAborted()
       return this.ctx.attachments.admitPromptContent(parts)
-    }, {})
+    }, { studentAttempt })
   }
 
   private async submitPanel(
@@ -315,7 +331,7 @@ export class StudentRemote extends TypertRemoteService {
     hash: string,
     signal: AbortSignal,
     prepare: () => Promise<Parameters<typeof createUserMessage>[0]['content']>,
-    details: { studentIntent?: PanelIntent; studentAudio?: TutoringAudioSelection },
+    details: { studentIntent?: PanelIntent; studentAudio?: TutoringAudioSelection; studentLearning?: { title: string; selection: TutoringSelection }; studentAttempt?: { question: string; answer: string; recording: boolean } },
   ): Promise<StudentPanelReply> {
     const admitted = () => {
       const prior = agent.session.snapshotEvents().flatMap(event => event.type === 'agent/inbox/spliced' ? event.data.inserted : []).find(message => message.source.kind === 'user' && 'rpcId' in message.source && message.source.rpcId === requestId)
@@ -434,6 +450,14 @@ export class StudentRemote extends TypertRemoteService {
     const request = transcriptCommandSchema.parse(command)
     const agent = await this.textbookAgent(sessionId, signal)
     const records = agent.ctx.get('studentRecords')!
+    if (request.action === 'generate') {
+      const key = canonical([agent.session.header.cwd, request.requestId]), hash = canonical(request)
+      const existing = this.assistance.get(key)
+      if (existing) { if (existing.hash !== hash) throw new Error('请求身份已用于其他分句参数'); return existing.task }
+      const task = this.generateTranscript(agent, sessionId, request, AbortSignal.any([signal, this.shutdown.signal]))
+      this.assistance.set(key, { hash, task }); this.jobs.add(task)
+      try { return await task } finally { this.assistance.delete(key); this.jobs.delete(task) }
+    }
     return records.run(agent.session.header.cwd!, async () => {
       signal.throwIfAborted()
       const store = request.action === 'read' ? records.current(agent.session.header.cwd!) : records.ensure({ agent, signal })
@@ -444,6 +468,109 @@ export class StudentRemote extends TypertRemoteService {
         ? store.audio.transcript(audio.id, audio.sha256) ?? null
         : store.audio.saveTranscript(request, audio.duration))
     })
+  }
+
+  private async generateTranscript(agent: Agent, sessionId: StudentSessionId, request: Extract<TranscriptCommand, { action: 'generate' }>, signal: AbortSignal): Promise<AudioTranscript> {
+    const records = agent.ctx.get('studentRecords')!, workspace = agent.session.header.cwd!, store = records.ensure({ agent, signal })
+    const audio = store.audio.list(request.bookId).find(item => item.id === request.audioId && item.sha256 === request.sha256)
+    if (!audio) throw new Error('音频已变化，请重新打开')
+    const bytes = store.audio.bytes(audio), prior = store.audio.transcriptReceipt(request)
+    if (prior) return prior
+    if ((store.audio.transcript(audio.id, audio.sha256)?.revision ?? 0) !== request.revision) throw new Error('分句已更新，请重新打开')
+    const catalog = await this.knowledge(sessionId, { kind: 'catalog' }, signal)
+    const book = catalog.kind === 'catalog' ? catalog.books.find(item => item.book.id === audio.bookId) : undefined
+    const reference: string[] = []
+    for (const pageId of audio.pageIds.slice(0, 20)) {
+      const page = book?.pages.find(item => item.id === pageId && item.status === 'confirmed')
+      if (!page) continue
+      const result = await this.knowledge(sessionId, { kind: 'page', bookId: audio.bookId, pageId, revision: page.revision }, signal)
+      if (result.kind === 'page') reference.push(result.markdown.slice(0, 4000))
+    }
+    const segments = await transcribe(this.ctx, agent, audio, bytes, reference.join('\n').slice(0, 16000),
+      this.config.speech ?? { baseUrl: '', apiKeyRef: 'STUDY_SPEECH_API_KEY', model: 'whisper-1' },
+      AbortSignal.any([signal, AbortSignal.timeout(this.config.assistanceTimeoutMs ?? 120000)]))
+    return records.run(workspace, async () => {
+      signal.throwIfAborted()
+      if (!store.audio.list(request.bookId).some(item => item.id === audio.id && item.sha256 === audio.sha256)) throw new Error('音频已移除，请重新打开')
+      store.audio.bytes(audio)
+      return store.audio.saveTranscript(request, audio.duration, segments)
+    })
+  }
+
+  /** Confirm admission without resubmitting a browser draft.
+   * @param sessionId - Original authorized session.
+   * @param requestId - Browser-retained submission identity.
+   * @param signal - Cancels the session lookup.
+   * @returns Whether the bounded native receipt projection contains the request.
+   */
+  @Remote({ resources: { session: sessionId => sessionId } })
+  async tutoringReceipt(sessionId: StudentSessionId, requestId: string, signal: AbortSignal): Promise<boolean> {
+    const agent = await this.textbookAgent(sessionId, signal)
+    return this.ctx.studentRecent.accepted(agent.session, jsonSchema.string().min(1).max(160).parse(requestId))
+  }
+
+  /** Read recent native learning messages from authorized sessions in this workspace.
+   * @param sessionId - Main session selecting the workspace.
+   * @param signal - Cancels session preparation.
+   * @returns Recent excerpts and readable legacy session links, without inferred outcomes.
+   */
+  @Remote({ resources: { session: sessionId => sessionId } })
+  async recentLearning(sessionId: StudentSessionId, signal: AbortSignal): Promise<{ rows: (RecentEntry & { sessionId: StudentSessionId })[]; partial: boolean }> {
+    const agent = await this.textbookAgent(sessionId, signal), rows: (RecentEntry & { sessionId: StudentSessionId })[] = []
+    let partial = false
+    const sessions = (await this.ctx.sessionQuery.listSessions(signal)).filter(({ header }) => header.cwd === agent.session.header.cwd && !header.parentSession && header.origin !== 'subagent' && !isStudentTaskSession(header.id) && this.ctx.remoteAccess.allows({ kind: 'session', id: header.id }))
+    for (const { header } of sessions.slice(0, 40)) {
+      signal.throwIfAborted()
+      try {
+        const entries = await this.ctx.sessionQuery.inspectSession(header.id, session => this.ctx.studentRecent.entries(session), signal)
+        if (entries.length) rows.push(...entries.map(row => ({ ...row, sessionId: header.id })))
+        else rows.push({ id: '', seq: 0, at: header.createdAt, title: (await this.ctx.sessionQuery.readTitle(header.id, signal))?.title ?? '', question: '', answer: '', feedback: '', recording: false, sessionId: header.id })
+      } catch (error) { signal.throwIfAborted(); partial = true; this.ctx.logger.warn('Student recent session could not be read: %s', error) }
+    }
+    return this.wire({ rows: rows.filter(row => this.ctx.remoteAccess.allows({ kind: 'session', id: row.sessionId })).sort((a, b) => b.at - a.at).slice(0, 20), partial: partial || sessions.length > 40 })
+  }
+
+  /** Suggest evidence-backed links without saving or confirming a question.
+   * @param sessionId - Authorized learning session.
+   * @param question - Current editor content to match.
+   * @param revision - Observed question revision, zero for a new manual question.
+   * @param signal - Cancels candidate reads and model work.
+   * @returns At most three suggestions, each quoting supplied textbook text.
+   */
+  @Remote({ resources: { session: sessionId => sessionId } })
+  async suggestMistakeLinks(sessionId: StudentSessionId, question: Mistake, revision: number, signal: AbortSignal): Promise<LinkSuggestion[]> {
+    const agent = await this.textbookAgent(sessionId, signal)
+    const input = mistakeSchema.parse(question)
+    jsonSchema.number().int().nonnegative().parse(revision)
+    signal = AbortSignal.any([signal, this.shutdown.signal])
+    const work = this.suggestLinks(agent, sessionId, input, revision, signal)
+    this.jobs.add(work)
+    try { return await work } finally { this.jobs.delete(work) }
+  }
+
+  private async suggestLinks(agent: Agent, sessionId: StudentSessionId, question: Mistake, revision: number, signal: AbortSignal): Promise<LinkSuggestion[]> {
+    const store = agent.ctx.get('studentRecords')!.current(agent.session.header.cwd!)
+    const unchanged = () => { if ((store.mistakes.row('question/' + question.id)?.revision ?? 0) !== revision) throw new Error('错题已更新，请重新核对') }
+    unchanged()
+    const subject = store.mistakes.batch(question.batchId).subject
+    const catalog = await this.knowledge(sessionId, { kind: 'catalog' }, signal)
+    if (catalog.kind !== 'catalog') throw new Error('请重新加载课本目录')
+    const candidates: { link: import('./mistakes/schema.ts').MistakeLink; text: string }[] = []
+    for (const link of linkCandidates(catalog.books, subject, question.stem)) {
+      const page = catalog.books.find(book => book.book.id === link.bookId)!.pages.find(page => page.id === link.pageId)!
+      const result = await this.knowledge(sessionId, { kind: 'page', bookId: link.bookId, pageId: link.pageId, revision: page.revision }, signal)
+      if (result.kind === 'page') candidates.push({ link, text: result.markdown.slice(0, 8000) })
+    }
+    if (!candidates.length) return []
+    const result = await assist(this.ctx, agent, { title: '错题关联 · ' + question.number, timeoutMs: this.config.assistanceTimeoutMs ?? 120000,
+      instructions: 'Suggest up to three textbook links for the question. Return JSON {suggestions:[{candidate,quote,reason}]}. candidate is the zero-based source number; quote must be a verbatim excerpt from its supplied text, reason explains the connection. Prefer the specific concept over a broad lesson. Return an empty list when evidence is insufficient. Do not solve or grade the question.',
+      content: [{ type: 'text', text: JSON.stringify({ question: question.stem, candidates }) }], parse: value => parseSuggestions(value, candidates),
+    }, signal)
+    unchanged()
+    const current = await this.knowledge(sessionId, { kind: 'catalog' }, signal)
+    const keys = new Set(current.kind === 'catalog' ? knowledgeLinks(current.books.filter(book => book.book.enabled !== false)).map(mistakeLinkKey) : [])
+    if (result.some(row => !keys.has(mistakeLinkKey(row.link)))) throw new Error('教材来源已变化，请重新获取建议')
+    return this.wire(result)
   }
 
   private wire<T>(value: T): T {

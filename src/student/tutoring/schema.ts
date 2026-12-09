@@ -6,6 +6,7 @@ import { textbookId } from '../textbooks/schema.ts'
 export const tutoringSelectionSchema = z.discriminatedUnion('kind', [
   knowledgeLessonSelectionSchema.extend({ kind: z.literal('passage') }),
   knowledgeLessonSelectionSchema.extend({ kind: z.literal('audio'), audioId: textbookId, sha256: z.string().regex(/^[a-f0-9]{64}$/u) }),
+  z.object({ kind: z.literal('mistakes'), questions: z.array(z.object({ mistakeId: textbookId, revision: z.number().int().positive() }).strict()).min(1).max(5), group: z.object({ bookId: textbookId, lessonId: textbookId, conceptId: textbookId.optional() }).strict() }).strict(),
   z.object({ kind: z.literal('mistake'), mistakeId: textbookId, revision: z.number().int().positive() }).strict(),
 ])
 /** The Host reads the material only if it still matches this selection. */

@@ -33,7 +33,11 @@ export type TutoringAnswer = z.infer<typeof tutoringAnswerSchema>;
  * @param store - Workspace records for reviewed sentence timing.
  * @param attachments - Native attachment storage.
  * @param input - Parsed learner response.
- * @returns Text and optional recording; rejects missing or stale source material.
+ * @returns Source context, display question, text and optional recording; rejects missing or stale source material.
  */
-export declare function tutoringAnswerContent(agent: Agent, store: StudentRecordStore, attachments: AttachmentStore, input: TutoringAnswer): Promise<AttachmentAdmissionPart[]>;
+export declare function tutoringAnswerContent(agent: Agent, store: StudentRecordStore, attachments: AttachmentStore, input: TutoringAnswer): Promise<{
+    context: string;
+    question: string;
+    parts: AttachmentAdmissionPart[];
+}>;
 //# sourceMappingURL=answer.d.ts.map

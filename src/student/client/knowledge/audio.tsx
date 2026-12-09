@@ -85,7 +85,7 @@ function Recording({ recording, ...props }: Props & { recording: LessonAudio }) 
       </>}
       {resource.status === 'failed' ? <p role="alert">{resource.failure?.message ?? t('audioFailed')} <Button size="sm" variant="outline" onClick={() => setAttempt(value => value + 1)}>{t('retry')}</Button></p> : !src && <div className={css.loading} aria-label={t('audioLoading')} aria-busy="true"><span className={css.spinner} /></div>}
     </>}
-    {opened && readTranscript && <TranscriptEditor recording={recording} sessionId={sessionId} transcript={readTranscript} onChange={value => { setTranscript(value); setSegmentId('') }} t={t} />}
+    {opened && readTranscript && <TranscriptEditor src={src} recording={recording} sessionId={sessionId} transcript={readTranscript} onChange={value => { setTranscript(value); setSegmentId('') }} t={t} />}
   </div>
 }
 

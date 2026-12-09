@@ -42,6 +42,10 @@ OpenMAIC shows cards, quizzes and other aids beneath the reply. Check the answer
 
 To listen sentence by sentence in the library, load the recording and choose **Review sentence text**. Enter each segment as `start seconds | end seconds | text`, save a draft and confirm after checking it against the recording. Reviewed text and times support sentence selection, looping, speed control and hidden text. In the tutoring message, choose **Load demonstration recording**, listen to a sentence, enter what you heard, record or upload your reading, then replay and submit it. Successful submission enables the next sentence. Reading recordings are limited to two minutes and 6 MB; without reviewed sentence times, practice uses the whole recording. Upload is available if microphone permission fails, and leaving the controls releases the microphone. A model that cannot read the recording states that limitation instead of guessing pronunciation scores.
 
+The sidebar’s **Recent learning and review** shows material, actual answers, and feedback from accessible sessions in this workspace, with links to complete conversations and recordings. Listening restores sentence position and text drafts in this browser. The Host confirms submitted status; changed transcripts require sentence reselection. Unsubmitted recordings are not stored in the browser, so submit them before leaving.
+
+The mistake association step can request up to three textbook suggestions. Review the verbatim evidence and page before selecting and saving a link. Filter the library by confirmed lesson or concept and select one to five questions for sequential practice in the current conversation. Suggestions use the current model and may incur charges; they never confirm links or grades automatically.
+
 ### Generate and study a course
 
 1. Open the knowledge library, choose a lesson or unit, select its pages, and choose Generate interactive course. Optionally specify teaching goals, pacing or a question count.
@@ -57,13 +61,15 @@ Open a reviewed lesson and choose Add demonstration audio to import M4A, MP3 or 
 
 Generating a lesson or unit selects its recordings by default. Deselect any you do not need; each course accepts up to three. The confirmation lists the recordings, and the Host uploads their originals together with text and page images to OpenMAIC. Courses retain their original selection after recordings are removed from the library. Audio belongs to the whole lesson; selecting fewer pages does not trim it. If the lesson’s pages change, check and add the recording again. Sentence times require manual review. The player uses the linked recording in the library. Original-audio playback in the remote classroom depends on generation; the library keeps its own original player.
 
+In the sentence editor, **Generate sentence draft** produces an unreviewed transcript. Preview and correct text and boundaries, save, then confirm it before sentence practice. Configure `speech.baseUrl`, `speech.apiKeyRef` (default `STUDY_SPEECH_API_KEY`), and `speech.model` (default `whisper-1`) in Study, with the matching DSH credential. Generation is disabled by default. The service must support OpenAI-compatible `/audio/transcriptions`, `verbose_json`, and segment timestamps, over HTTPS or loopback HTTP. Original audio and textbook reference text are sent to that service and may incur charges; `assistanceTimeoutMs` defaults to 120000 milliseconds. Retry failures or edit manually; successful request retries do not call the service again.
+
 ### Get help in the conversation
 
 Ask a specific question in the learning session, such as "Help me understand how clouds form in What Am I?" or "I chose B for this question; why is it wrong?" The agent follows `openmaic-teach` to ask questions and offer hints about the current difficulty, using a teaching card, interactive widget or single slide when useful. An existing course can supply textbook content and questions; tutoring neither requires a generated classroom nor precedes every generation request.
 
 Use **Discuss this course** beside a course or **Explain this question** beside an official result to append its context to the current composer, preserving the existing draft and attachments. Edit the message and send it to start tutoring. Teaching cards, widgets and slides appear directly beneath the assistant reply; widgets and slides can be expanded.
 
-Clicks and answers inside a card are not automatically sent back to the assistant; describe the observation or answer in chat so it can respond. Practice feedback inside cards is not saved as an official OpenMAIC learning result. For a full classroom, select a course in the textbook library and confirm its teaching requirement.
+Compatible teaching aids fill the answer form below them; choose **Send to tutor** so the assistant can respond to the attempt. Other observations can be described directly in chat. Practice feedback inside cards is not saved as an official OpenMAIC learning result. For a full classroom, select a course in the textbook library and confirm its teaching requirement.
 
 ### Configure OpenMAIC
 
@@ -144,6 +150,7 @@ When replacing `@winterhuan/dsh-student`, remove its package layer before adding
 ## Further Exploration
 
 - [Study skill](knowledge/skills/study/SKILL.md) — engaging course design, selected material and generation retries.
+- [Learning continuity and material assistance specification](docs/learning-expansion-spec.md) — recent learning, transcript drafts, and grouped mistake practice.
 - [Storage](docs/storage-v2.md) — textbook retention and course results.
 
 <a id="model-experience"></a>
@@ -162,6 +169,20 @@ The native first-turn snapshot covers tools and system instructions, including s
 #### KV Cache effect
 
 Skills load on demand and tools use ordinary DSH history. Student does not rewrite previous messages or launch a separate course-review model context. The textbook selection message includes the user’s requirements in model-visible text.
+
+### Material assistance and recent learning
+
+#### What the model sees
+
+Mistake link suggestions run in a separate background session using the selected chat model. The model receives the question and at most twelve candidate source excerpts, each capped at 8,000 characters, and can only return up to three suggestions through `study_assist_submit`. The Host checks verbatim evidence and current revisions before returning choices for human review. Transcript drafting sends the original audio and confirmed textbook vocabulary to the configured speech service, independently of the chat model. Recent learning reads native history without invoking a model.
+
+#### Token effect
+
+Link suggestions add only their on-demand task context; they do not enlarge the first tutoring turn. Transcript costs depend on the configured speech service and recording length, rather than a chat-token estimate.
+
+#### KV Cache effect
+
+Each suggestion request has its own bounded context. Recent-learning reads do not rewrite native history or alter the tutoring prompt prefix.
 
 ## Known Limitations and Deferred Work
 

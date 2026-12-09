@@ -17,7 +17,7 @@ export function LearningPanel({ sessionId, visible, useResource, startTutoring, 
   openKnowledge(): void
   t: Translate
 }) {
-  const [mode, setMode] = useState<TutoringSelection['kind']>(), [selected, setSelected] = useState('')
+  const [mode, setMode] = useState<Exclude<TutoringSelection['kind'], 'mistakes'>>(), [selected, setSelected] = useState('')
   const [refresh, setRefresh] = useState(0), [busy, setBusy] = useState(false), [error, setError] = useState('')
   const lock = useRef(false)
   const request = useRef<{ key: string; id: string }>()

@@ -1,3 +1,4 @@
+import { RecentLearning, type RecentActions } from './recent-learning.tsx'
 import { LearningPanel } from './learning-panel.tsx'
 import type { TutoringSelection } from '../tutoring/schema.ts'
 /** Interactive courses generated from the knowledge library, with no daily-plan state. */
@@ -17,6 +18,7 @@ import css from './learning-content.module.css'
 import { tutoringPrompt } from './prompts.ts'
 
 type Playback = {
+  recentActions?: RecentActions
   startTutoring?: (sessionId: StudentSessionId, selection: TutoringSelection, requestId: string) => Promise<void>
   openLesson: (sessionId: StudentSessionId, id: string) => Promise<OpenmaicPlaybackResult>
   prepareLesson: (sessionId: StudentSessionId, id: string, retry?: boolean) => Promise<void>
@@ -36,6 +38,7 @@ export function LearningSidebar({ sessionId, visible, running, pending, useResou
   const available = view.status === 'live' && !!data && !data.catalog.error
   return <section className={css.sidebar} aria-label={props.t('contentTitle')}>
     {props.startTutoring && <LearningPanel key={sessionId} {...{ sessionId, visible, useResource }} startTutoring={props.startTutoring} openKnowledge={props.openKnowledge} t={props.t} />}
+    {props.recentActions && <RecentLearning key={sessionId} sessionId={sessionId} active={visible} actions={props.recentActions} t={props.t} />}
     <LearningContentView key={JSON.stringify([sessionId, data?.learnerId, data?.termId])} {...props} {...{ sessionId, data, available }} working={running || pending} />
     {view.status === 'failed' && <p role="alert">{props.t(view.failure?.code === 'student/invalid-records' ? 'contentInvalid' : 'menuUnavailable')}</p>}
     {!data && view.status === 'live' && <p role="alert">{props.t(view.value?.status === 'missing' ? 'setupFirst' : 'contentInvalid')}</p>}

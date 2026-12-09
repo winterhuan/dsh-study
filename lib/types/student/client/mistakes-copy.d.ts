@@ -1,5 +1,11 @@
 export declare const NS: "studentMistakes";
 export declare const zh: {
+    readonly suggestLinks: "建议关联课页";
+    readonly suggestHelp: "根据题干和教材生成最多三项建议，可能产生模型费用；选择后仍需确认保存";
+    readonly suggestEmpty: "没有找到可靠依据，可手动搜索关联";
+    readonly practiceGroup: "按章节或知识点练习";
+    readonly practiceSelected: "练习所选题目";
+    readonly selectPractice: "选入练习（最多五题）";
     readonly practice: "独立重做";
     readonly staleResolve: "请先移除或替换已变化的课本关联";
     readonly cleanEmpty: "清理空录入";

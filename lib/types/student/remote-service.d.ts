@@ -1,3 +1,6 @@
+import { type LinkSuggestion } from './mistakes/suggestions.ts';
+import { type Mistake } from './mistakes/schema.ts';
+import type { RecentEntry } from './tutoring/recent.ts';
 import { type TutoringAnswer } from './tutoring/answer.ts';
 import { type TutoringAudioSelection, type TutoringSelection } from './tutoring/schema.ts';
 import { type TranscriptCommand, type AudioTranscript } from './knowledge/transcript.ts';
@@ -23,6 +26,15 @@ declare module '@deepseek-ai/dsh-llm' {
             studentRequestHash: string;
             studentIntent?: PanelIntent;
             studentAudio?: TutoringAudioSelection;
+            studentLearning?: {
+                title: string;
+                selection: TutoringSelection;
+            };
+            studentAttempt?: {
+                question: string;
+                answer: string;
+                recording: boolean;
+            };
         };
     }
 }
@@ -42,6 +54,9 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
 export declare class StudentRemote extends TypertRemoteService {
     private readonly config;
     private readonly panelIntents;
+    private readonly assistance;
+    private readonly shutdown;
+    private readonly jobs;
     static inject: string[];
     static Config: z<StudentTransportConfig>;
     /**
@@ -210,6 +225,34 @@ export declare class StudentRemote extends TypertRemoteService {
      * @returns The latest transcript, or null when no draft exists.
      */
     learningTranscript(sessionId: StudentSessionId, command: TranscriptCommand, signal: AbortSignal): Promise<AudioTranscript | null>;
+    private generateTranscript;
+    /** Confirm admission without resubmitting a browser draft.
+     * @param sessionId - Original authorized session.
+     * @param requestId - Browser-retained submission identity.
+     * @param signal - Cancels the session lookup.
+     * @returns Whether the bounded native receipt projection contains the request.
+     */
+    tutoringReceipt(sessionId: StudentSessionId, requestId: string, signal: AbortSignal): Promise<boolean>;
+    /** Read recent native learning messages from authorized sessions in this workspace.
+     * @param sessionId - Main session selecting the workspace.
+     * @param signal - Cancels session preparation.
+     * @returns Recent excerpts and readable legacy session links, without inferred outcomes.
+     */
+    recentLearning(sessionId: StudentSessionId, signal: AbortSignal): Promise<{
+        rows: (RecentEntry & {
+            sessionId: StudentSessionId;
+        })[];
+        partial: boolean;
+    }>;
+    /** Suggest evidence-backed links without saving or confirming a question.
+     * @param sessionId - Authorized learning session.
+     * @param question - Current editor content to match.
+     * @param revision - Observed question revision, zero for a new manual question.
+     * @param signal - Cancels candidate reads and model work.
+     * @returns At most three suggestions, each quoting supplied textbook text.
+     */
+    suggestMistakeLinks(sessionId: StudentSessionId, question: Mistake, revision: number, signal: AbortSignal): Promise<LinkSuggestion[]>;
+    private suggestLinks;
     private wire;
     private textbookAgent;
     private mainAgent;

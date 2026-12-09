@@ -16,6 +16,16 @@ export interface StudentHostConfig extends StudentTransportConfig {
 }
 export declare const Config: z<Schemastery.ObjectS<NoInfer<{
     refreshIntervalMs: z<number, number, "defined">;
+    speech: z<Schemastery.ObjectS<NoInfer<{
+        baseUrl: z<string, string, "defined">;
+        apiKeyRef: z<string, string, "defined">;
+        model: z<string, string, "defined">;
+    }>>, Schemastery.ObjectT<NoInfer<{
+        baseUrl: z<string, string, "defined">;
+        apiKeyRef: z<string, string, "defined">;
+        model: z<string, string, "defined">;
+    }>>, "defined">;
+    assistanceTimeoutMs: z<number, number, "defined">;
     maxWireBytes: z<number, number, "defined">;
     openmaic: z<StudentOpenmaicConfig, StudentOpenmaicConfig, "defined">;
     textbooks: z<Schemastery.ObjectS<NoInfer<{
@@ -43,6 +53,16 @@ export declare const Config: z<Schemastery.ObjectS<NoInfer<{
     }>>, "defined">;
 }>>, Schemastery.ObjectT<NoInfer<{
     refreshIntervalMs: z<number, number, "defined">;
+    speech: z<Schemastery.ObjectS<NoInfer<{
+        baseUrl: z<string, string, "defined">;
+        apiKeyRef: z<string, string, "defined">;
+        model: z<string, string, "defined">;
+    }>>, Schemastery.ObjectT<NoInfer<{
+        baseUrl: z<string, string, "defined">;
+        apiKeyRef: z<string, string, "defined">;
+        model: z<string, string, "defined">;
+    }>>, "defined">;
+    assistanceTimeoutMs: z<number, number, "defined">;
     maxWireBytes: z<number, number, "defined">;
     openmaic: z<StudentOpenmaicConfig, StudentOpenmaicConfig, "defined">;
     textbooks: z<Schemastery.ObjectS<NoInfer<{

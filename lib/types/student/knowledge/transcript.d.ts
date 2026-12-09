@@ -15,6 +15,7 @@ export declare const transcriptSchema: z.ZodObject<{
         start: z.ZodNumber;
         end: z.ZodNumber;
         text: z.ZodString;
+        note: z.ZodOptional<z.ZodString>;
     }, z.core.$strict>>;
     reviewedAt: z.ZodNullable<z.ZodNumber>;
 }, z.core.$strict>;
@@ -27,12 +28,20 @@ export declare const transcriptCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObje
     audioId: z.ZodString;
     sha256: z.ZodString;
 }, z.core.$strict>, z.ZodObject<{
+    action: z.ZodLiteral<"generate">;
+    revision: z.ZodNumber;
+    requestId: z.ZodString;
+    bookId: z.ZodString;
+    audioId: z.ZodString;
+    sha256: z.ZodString;
+}, z.core.$strict>, z.ZodObject<{
     action: z.ZodLiteral<"save">;
     segments: z.ZodArray<z.ZodObject<{
         id: z.ZodString;
         start: z.ZodNumber;
         end: z.ZodNumber;
         text: z.ZodString;
+        note: z.ZodOptional<z.ZodString>;
     }, z.core.$strict>>;
     revision: z.ZodNumber;
     requestId: z.ZodString;

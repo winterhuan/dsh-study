@@ -18,17 +18,17 @@
   en: 58735b156969bf02
   zh: d2661ea2322c30ff
 /winterhuan-dsh-study/use-this-package/learn-in-the-current-conversation:
-  en: 4da51c1f468b6ef6
-  zh: 747704f7f10dd1e6
+  en: e07fd482a1688b9b
+  zh: 171850d3b42b61f4
 /winterhuan-dsh-study/use-this-package/generate-and-study-a-course:
   en: 0b4ea52ff97fbfc5
   zh: 0dd35fb54db9f195
 /winterhuan-dsh-study/use-this-package/use-demonstration-audio:
-  en: 43a8134e03adc271
-  zh: efcd275ea4268f13
+  en: c1e108555f5c0a20
+  zh: 7a96e8394aa57698
 /winterhuan-dsh-study/use-this-package/get-help-in-the-conversation:
-  en: 209c87aa2cb952cd
-  zh: 01c28b92313e1a7a
+  en: 03c5daeebb8d3c4d
+  zh: d7706923bc9a32c0
 /winterhuan-dsh-study/use-this-package/configure-openmaic:
   en: 440a35cc39ae346c
   zh: 4722e792958eaac0
@@ -45,8 +45,8 @@
   en: aa6d9dcd1645c053
   zh: 25ada4dc1b34cd9f
 /winterhuan-dsh-study/further-exploration:
-  en: 32f50e0d26bd3fab
-  zh: d497c0219b7876af
+  en: 1c028d00481fb583
+  zh: 074c6aea95df9563
 /winterhuan-dsh-study/model-experience:
   en: 215e7ba838619b7b
   zh: a311da3843709f90
@@ -62,6 +62,18 @@
 /winterhuan-dsh-study/model-experience/course-generation/kv-cache-effect:
   en: 43ab73a0468e0f21
   zh: 683f219e070224d3
+/winterhuan-dsh-study/model-experience/material-assistance-and-recent-learning:
+  en: 95824710c6997450
+  zh: 9a8d03573cf283dd
+/winterhuan-dsh-study/model-experience/material-assistance-and-recent-learning/what-the-model-sees:
+  en: 6b3ad2bae2d14235
+  zh: f5bff31067c30a53
+/winterhuan-dsh-study/model-experience/material-assistance-and-recent-learning/token-effect:
+  en: 0f4e5691ecb1b22f
+  zh: 8cae45c1bd58ac11
+/winterhuan-dsh-study/model-experience/material-assistance-and-recent-learning/kv-cache-effect:
+  en: 8edd1602b1d2f054
+  zh: 334e43d6ab3dd73c
 /winterhuan-dsh-study/known-limitations-and-deferred-work:
   en: 2f2674ce5b47489a
   zh: ed1bd17fc06c68bd

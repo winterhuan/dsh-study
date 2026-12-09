@@ -1,5 +1,18 @@
 export declare const NS = "studentDesk";
 export declare const zh: {
+    recentTitle: string;
+    recentFailed: string;
+    recentPartial: string;
+    recentEmpty: string;
+    recentLegacy: string;
+    recentOpen: string;
+    recentRecording: string;
+    recentFeedback: string;
+    listeningDraftFailed: string;
+    listeningDraftStale: string;
+    listeningRecordingLost: string;
+    listeningDraftLocal: string;
+    listeningChooseAgain: string;
     learningTutoring: string;
     learningStart: string;
     learningStarting: string;

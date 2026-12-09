@@ -11,7 +11,9 @@ export type StudentJsonValue = null | boolean | number | string | StudentJsonVal
 export type StudentSessionId = SessionId
 
 /** Host refresh and complete serialized-response caps. */
-export interface StudentTransportConfig { refreshIntervalMs: number; maxWireBytes: number }
+export interface StudentTransportConfig {
+  speech?: import('./knowledge/transcribe.ts').SpeechConfig;
+  assistanceTimeoutMs?: number; refreshIntervalMs: number; maxWireBytes: number }
 /** Query selector uses shared business query kinds and bounded pagination. */
 export type StudentQueryRequest = { kind: 'settings' | 'learning-content' }
 /** Current bounded settings or course projection, with actual source versions. */
@@ -34,3 +36,5 @@ export type { OpenmaicCredentialField, OpenmaicCredentialSettings } from './open
 export type { MistakeCommand, MistakeReply, MistakeRow, Mistake, MistakeLink, Capture, SourcePage } from './mistakes/schema.ts'
 export type { TranscriptCommand, AudioTranscript } from './knowledge/transcript.ts'
 export type { TutoringSelection } from './tutoring/schema.ts'
+export type { RecentEntry } from './tutoring/recent.ts'
+export type { LinkSuggestion } from './mistakes/suggestions.ts'

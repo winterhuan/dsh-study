@@ -6,7 +6,8 @@ import { workspaceStudyFiles } from '../files/application.ts'
 import { audioBelongsToLesson } from '../knowledge/audio-schema.ts'
 import { selectedKnowledgeLesson } from '../knowledge/read.ts'
 import type { KnowledgeBook } from '../knowledge/schema.ts'
-import { mistakeSchema } from '../mistakes/schema.ts'
+import { knowledgeLinks } from '../knowledge/links.ts'
+import { mistakeSchema, mistakeLinkKey } from '../mistakes/schema.ts'
 import type { StudentRecordStore } from '../records/store.ts'
 import { TextbookStore } from '../textbooks/store.ts'
 import type { TutoringSelection } from './schema.ts'
@@ -23,6 +24,22 @@ export async function tutoringMaterial(
   selection: TutoringSelection,
   books: KnowledgeBook[],
 ): Promise<AttachmentAdmissionPart[]> {
+  if (selection.kind === 'mistakes') {
+    if (new Set(selection.questions.map(row => row.mistakeId)).size !== selection.questions.length) throw new Error('请选择不同的错题')
+    const links = knowledgeLinks(books.filter(book => book.book.enabled !== false))
+    const parts: AttachmentAdmissionPart[] = [{ type: 'text', text: '请加载 openmaic-teach，按下列顺序练习同组错题。一次只展示一道，等我提交实际回答后再提示、补讲和进入下一题。原照片中的答案不是本次作答。全部选题尝试后可给一道同类变式题并等待回答，不提前公布答案，不宣称已掌握。' }]
+    for (const [index, item] of selection.questions.entries()) {
+      const row = store.mistakes.row('question/' + item.mistakeId)
+      if (row?.revision !== item.revision) throw new Error('错题已更新，请重新选择')
+      const question = mistakeSchema.parse(row.value)
+      if (!question.links.some(link => link.bookId === selection.group.bookId && link.lessonId === selection.group.lessonId && (!selection.group.conceptId || link.conceptId === selection.group.conceptId) && links.some(current => mistakeLinkKey(current) === mistakeLinkKey(link)))) throw new Error('教材关联已变化，请重新核对后练习')
+      parts.push({ type: 'text', text: '选题 ' + (index + 1) + ' / ' + selection.questions.length }, ...await tutoringMaterial(exec, store, attachments, { kind: 'mistake', ...item }, books))
+    }
+    if (selection.questions.some(item => store.mistakes.row('question/' + item.mistakeId)?.revision !== item.revision)) throw new Error('错题已更新，请重新选择')
+    const images = parts.filter(part => part.type === 'image')
+    if (images.length > attachments.imageLimits.maxImagesPerMessage || images.reduce((bytes, part) => bytes + (part.type === 'image' && 'data' in part ? Buffer.byteLength(part.data, 'base64') : 0), 0) > attachments.imageLimits.maxMessageImageBytes) throw new Error('选题原图超出单次附件限制，请减少题目后重试')
+    return parts
+  }
   const { signal } = exec
   const limits = attachments.imageLimits
   const images: AttachmentAdmissionPart[] = []

@@ -73,3 +73,17 @@ it.skipIf(process.platform === 'win32')('rejects a symbolic audio directory befo
   await expect(f.store.audio.upload(f.input, f.lesson, f.signal)).rejects.toThrow('音频目录')
   expect(f.store.audio.list('book')).toEqual([])
 })
+
+it('publishes generated timing as a draft and rejects generation overwriting an edited revision', async () => {
+  const f = await fixture(), audio = await f.store.audio.upload(f.input, f.lesson, f.signal)
+  const generate = { bookId: audio.bookId, audioId: audio.id, sha256: audio.sha256, revision: 0, requestId: 'generate', action: 'generate' as const }
+  const segments = [{ id: 'one', start: 0, end: 1, text: 'Hello.', note: 'Review this.' }]
+  const first = f.store.audio.saveTranscript(generate, audio.duration, segments)
+  expect(first).toMatchObject({ state: 'draft', reviewedAt: null, revision: 1, segments })
+  f.reopen()
+  expect(f.store.audio.transcriptReceipt(generate)).toEqual(first)
+  const manual = f.store.audio.saveTranscript({ ...generate, action: 'save', revision: 1, requestId: 'manual', segments: [{ ...segments[0]!, text: 'Corrected.' }] }, audio.duration)
+  expect(() => f.store.audio.saveTranscript({ ...generate, requestId: 'late', revision: 1 }, audio.duration, segments)).toThrow('转写已更新')
+  expect(f.store.audio.transcript(audio.id, audio.sha256)).toEqual(manual)
+  expect(() => f.store.audio.transcriptReceipt({ ...generate, revision: 1 })).toThrow()
+})

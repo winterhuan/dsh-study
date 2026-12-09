@@ -9,6 +9,8 @@
 .root input:focus-visible, .root textarea:focus-visible, .root select:focus-visible, .subjects button:focus-visible, .previewButton:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 2px; }
 .root fieldset { border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); min-width: 0; padding: 12px; display: grid; gap: 8px; }
 .root input[type=checkbox] { flex: none; }
+.root .practiceChoice { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.practiceChoice input { margin: 0; }
 .shelfHeader { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .shelfHeader > div { flex: 1; }
 .shelfHeader p { margin-top: 8px; }
