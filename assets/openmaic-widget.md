@@ -33,3 +33,7 @@ postMessage listener); follow the contract they spell out, not a generic card.
 
 Call `openmaic_widget` with the full document in `html`, the `widgetType`, and
 a short `title`. Do not paste the HTML anywhere else; the tool renders it.
+
+## Conversational answers
+
+For a question with a learner answer, call `window.openmaicSubmitAnswer(question, answer)` from an explicit answer action after the page loads. Both arguments are strings. The surrounding card lets the learner review and send that answer to the same conversation; use actual input, not a generated grade.

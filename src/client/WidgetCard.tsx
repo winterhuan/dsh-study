@@ -70,6 +70,7 @@ function WidgetFrame({ meta, callId, height }: { meta: WidgetMeta; callId: strin
   const doc = buildWidgetDoc(meta.html, callId)
   return (
     <iframe
+      data-openmaic-call={callId}
       sandbox="allow-scripts"
       referrerPolicy="no-referrer"
       title={meta.title}
@@ -105,7 +106,7 @@ function Frame({ meta, callId, t }: { t: Translate; meta: WidgetMeta; callId: st
       </div>
       <WidgetFrame meta={meta} callId={callId} height={height} />
       <Modal open={expanded} onClose={() => setExpanded(false)} title={meta.title} closeLabel={t('openmaicClose')} className={css.modal}>
-        <div className={css.content}><WidgetFrame meta={meta} callId={`${callId}:expanded`} height="100%" /></div>
+        <div className={css.content}><WidgetFrame meta={meta} callId={callId} height="100%" /></div>
       </Modal>
     </div>
   )

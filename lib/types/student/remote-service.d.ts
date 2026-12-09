@@ -1,3 +1,4 @@
+import { type TutoringAnswer } from './tutoring/answer.ts';
 import { type TutoringAudioSelection, type TutoringSelection } from './tutoring/schema.ts';
 import { type TranscriptCommand, type AudioTranscript } from './knowledge/transcript.ts';
 import { type CourseCommand } from './records/courses.ts';
@@ -170,6 +171,14 @@ export declare class StudentRemote extends TypertRemoteService {
      * @returns Admission to the conversation. Tutoring proceeds in the normal Agent turn.
      */
     startTutoring(sessionId: StudentSessionId, selection: TutoringSelection, requestId: string, signal: AbortSignal): Promise<StudentPanelReply>;
+    /** Admit an actual practice answer to the same authorized conversation.
+     * @param sessionId - Main learning session containing the source.
+     * @param answer - Learner text and optional recording.
+     * @param requestId - Stable identity reused for retries of this input.
+     * @param signal - Cancels preparation before admission.
+     * @returns Native admission; repeated requests do not create another answer.
+     */
+    answerTutoring(sessionId: StudentSessionId, answer: TutoringAnswer, requestId: string, signal: AbortSignal): Promise<StudentPanelReply>;
     private submitPanel;
     /**
      * Read a shared validated Student projection without activating an absent Agent.

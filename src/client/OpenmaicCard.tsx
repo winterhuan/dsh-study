@@ -102,6 +102,7 @@ function Frame({ meta, callId, t }: { t: Translate; meta: OpenmaicMeta; callId: 
         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{t('openmaicBrand')}</span>
       </div>
       <iframe
+        data-openmaic-call={callId}
         sandbox="allow-scripts"
         referrerPolicy="no-referrer"
         title={meta.title}

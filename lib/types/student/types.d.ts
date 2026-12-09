@@ -1,3 +1,4 @@
+export type { TutoringAnswer } from './tutoring/answer.ts';
 /** Student wire DTOs contain projections and current versions, never raw file bytes. */
 export type { CourseCommand } from './records/courses.ts';
 export type { Textbook, TextbookPage, TextbookContent, TextbookModel, TextbookCommand, TextbookReply, TextbookUpload, TextbookProcessing } from './textbooks/schema.ts';

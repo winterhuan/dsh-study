@@ -6,10 +6,11 @@ import type {
   TypertRemoteMethod,
 } from '@deepseek-ai/dsh-typert-protocol'
 import type { OpenmaicPlaybackResult } from '@winterhuan/dsh-study/openmaic'
-import type { AudioTranscript, AudioUpload, CourseCommand, KnowledgeReply, KnowledgeRequest, LessonAudio, MistakeCommand, MistakeReply, OpenmaicCredentialField, OpenmaicCredentialSettings, StudentJsonValue, StudentPanelReply, StudentPanelRequest, StudentQueryRequest, StudentQueryResult, StudentSessionId, StudentWatchFrame, TextbookCommand, TextbookDevice, TextbookPairing, TextbookReply, TranscriptCommand, TutoringSelection } from '@winterhuan/dsh-study/types'
+import type { AudioTranscript, AudioUpload, CourseCommand, KnowledgeReply, KnowledgeRequest, LessonAudio, MistakeCommand, MistakeReply, OpenmaicCredentialField, OpenmaicCredentialSettings, StudentJsonValue, StudentPanelReply, StudentPanelRequest, StudentQueryRequest, StudentQueryResult, StudentSessionId, StudentWatchFrame, TextbookCommand, TextbookDevice, TextbookPairing, TextbookReply, TranscriptCommand, TutoringAnswer, TutoringSelection } from '@winterhuan/dsh-study/types'
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface TypertRemoteNamespace$73747564656e74 {
+    answerTutoring: (sessionId: StudentSessionId, answer: TutoringAnswer, requestId: string, signal?: AbortSignal) => Promise<RemoteResult<StudentPanelReply>>
     course: (sessionId: StudentSessionId, command: CourseCommand, signal?: AbortSignal) => Promise<RemoteResult<import('./types.ts').StudentJsonValue>>
     knowledge: (sessionId: StudentSessionId, request: KnowledgeRequest, signal?: AbortSignal) => Promise<RemoteResult<KnowledgeReply>>
     learningTranscript: (sessionId: StudentSessionId, command: TranscriptCommand, signal?: AbortSignal) => Promise<RemoteResult<AudioTranscript | null>>
@@ -37,6 +38,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     set: (field: OpenmaicCredentialField, ref: string, value: string) => Promise<RemoteResult<void>>
   }
   interface TypertRemoteMap {
+    'student/answerTutoring': (sessionId: StudentSessionId, answer: TutoringAnswer, requestId: string, signal?: AbortSignal) => Promise<RemoteResult<StudentPanelReply>>
     'student/course': (sessionId: StudentSessionId, command: CourseCommand, signal?: AbortSignal) => Promise<RemoteResult<import('./types.ts').StudentJsonValue>>
     'student/knowledge': (sessionId: StudentSessionId, request: KnowledgeRequest, signal?: AbortSignal) => Promise<RemoteResult<KnowledgeReply>>
     'student/learningTranscript': (sessionId: StudentSessionId, command: TranscriptCommand, signal?: AbortSignal) => Promise<RemoteResult<AudioTranscript | null>>
@@ -67,6 +69,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
 }
 
 export declare const TYPERT_REMOTE: TypertRemoteInfo<{
+  readonly 'student/answerTutoring': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'answer': TutoringAnswer; readonly 'requestId': string }, StudentPanelReply>
   readonly 'student/course': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'command': CourseCommand }, import('./types.ts').StudentJsonValue>
   readonly 'student/knowledge': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': KnowledgeRequest }, KnowledgeReply>
   readonly 'student/learningTranscript': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'command': TranscriptCommand }, AudioTranscript | null>

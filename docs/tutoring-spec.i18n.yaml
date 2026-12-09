@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for tutoring-spec.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/tutoring-spec.md
+/conversational-tutoring-specification:
+  en: 1b01f6681501bdc2
+  zh: 287fc98f240affeb
+/conversational-tutoring-specification/summary:
+  en: df4be6803b4a8cba
+  zh: 982a71950027c472
+/conversational-tutoring-specification/contents:
+  en: 214902fb59ef07da
+  zh: 2c5c3c39466760d7
+/conversational-tutoring-specification/teaching-flow:
+  en: 022e6cf6ad2bebc8
+  zh: 01c357bdc27afae0
+/conversational-tutoring-specification/persistence-and-failures:
+  en: bea812aa340623ce
+  zh: 3bb232033320b6bc
+/conversational-tutoring-specification/acceptance:
+  en: 08bd7e987d404553
+  zh: 0cd51983c628395b

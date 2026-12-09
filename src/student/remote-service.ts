@@ -1,3 +1,4 @@
+import { tutoringAnswerSchema, tutoringAnswerContent, type TutoringAnswer } from './tutoring/answer.ts'
 import { tutoringSelectionSchema, type TutoringAudioSelection, type TutoringSelection } from './tutoring/schema.ts'
 import { tutoringMaterial } from './tutoring/material.ts'
 import { isStudentTaskSession } from './task-session.ts'
@@ -285,6 +286,27 @@ export class StudentRemote extends TypertRemoteService {
       signal.throwIfAborted()
       return this.ctx.attachments.admitPromptContent(parts)
     }, material.kind === 'audio' ? { studentAudio: material } : {})
+  }
+
+  /** Admit an actual practice answer to the same authorized conversation.
+   * @param sessionId - Main learning session containing the source.
+   * @param answer - Learner text and optional recording.
+   * @param requestId - Stable identity reused for retries of this input.
+   * @param signal - Cancels preparation before admission.
+   * @returns Native admission; repeated requests do not create another answer.
+   */
+  @Remote({ resources: { session: sessionId => sessionId } })
+  async answerTutoring(sessionId: StudentSessionId, answer: TutoringAnswer, requestId: string, signal: AbortSignal): Promise<StudentPanelReply> {
+    const input = tutoringAnswerSchema.parse(answer)
+    if (!/^[a-zA-Z0-9_-]{1,160}$/u.test(requestId)) throw new Error('Invalid Student tutoring request.')
+    const agent = await this.textbookAgent(sessionId, signal)
+    const hash = createHash('sha256').update(canonical(['answer', input])).digest('hex')
+    return this.submitPanel(agent, requestId, hash, signal, async () => {
+      const store = agent.ctx.get('studentRecords')!.current(agent.session.header.cwd!)
+      const parts = await tutoringAnswerContent(agent, store, this.ctx.attachments, input)
+      signal.throwIfAborted()
+      return this.ctx.attachments.admitPromptContent(parts)
+    }, {})
   }
 
   private async submitPanel(

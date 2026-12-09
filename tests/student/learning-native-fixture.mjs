@@ -30,7 +30,7 @@ export function apply(ctx) {
     const audio = await readFile(new URL('./fixtures/learning-example.wav', import.meta.url))
     const recording = await store.audio.upload({ bookId: page.bookId, lessonId: 'greetings', indexSha256: index.review.candidateSha256, title: 'Unit 8 示例音频（合成配音）', description: '隔离验收素材', filename: 'example.wav', data: audio.toString('base64') }, content.lessons[0], exec.signal)
     const timing = { bookId: page.bookId, audioId: recording.id, sha256: recording.sha256 }
-    const draft = store.audio.saveTranscript({ ...timing, action: 'save', revision: 0, requestId: 'timing', segments: [{ id: 'first', start: 0, end: 1, text: 'Hello, Lily.' }] }, recording.duration)
+    const draft = store.audio.saveTranscript({ ...timing, action: 'save', revision: 0, requestId: 'timing', segments: [{ id: 'first', start: 0, end: 1, text: 'Hello, Lily.' }, { id: 'second', start: 1, end: 2, text: 'How are you?' }] }, recording.duration)
     store.audio.saveTranscript({ ...timing, action: 'review', revision: draft.revision, requestId: 'review-timing' }, recording.duration)
     await ctx.studentMistakes.command(agent, { action: 'create', id: 'learning-intake', operationId: 'capture', revision: 0, title: '数学 · 隔离验收原题', subject: 'math', date: '2026-12-08' })
     await ctx.studentMistakes.upload(agent, 'learning-intake', 'photo', photo)
@@ -40,7 +40,7 @@ export function apply(ctx) {
   class Fixture extends LlmAdapter {
     async listModels(provider) { return [{ provider, id: 'textbook-fixture', name: 'Learning acceptance fixture', inputModalities: ['text', 'image'], contextWindow: 128000, maxTokens: 8000 }] }
     async *stream(options) {
-      const lastUser = options.messages.findLastIndex(message => message.role === 'user')
+      const lastUser = options.messages.findLastIndex(message => message.role === 'user' && message.content.some(part => part.type === 'text' && /请加载 openmaic-teach|这是我的本次练习作答|开始学习/u.test(part.text)))
       const turn = options.messages.slice(lastUser)
       const prompt = turn[0]?.content.filter(part => part.type === 'text').map(part => part.text).join('\n') ?? ''
       let call
@@ -59,12 +59,14 @@ export function apply(ctx) {
         else if (completed === 2) call = ['openmaic_render', {
           title: 'OpenMAIC 练一练',
           fragment: prompt.includes('独立重做')
-            ? `<div class="card"><h3>27 + 8 = ?</h3><label>我的回答 <input id="answer"></label><button class="btn" onclick="document.querySelector('#result').textContent=document.querySelector('#answer').value==='35'?'答对了':'再想一想'">提交回答</button><p id="result"></p></div>`
-            : '<div class="card"><h3>How are you?</h3><p>听到这句话时，可以怎么回答？</p></div>',
+            ? `<div class="card"><h3>27 + 8 = ?</h3><label>我的回答 <input id="answer"></label><button class="btn" onclick="window.openmaicSubmitAnswer('27 + 8 = ?',document.querySelector('#answer').value)">提交回答</button><p id="result"></p></div>`
+            : `<div class="card"><h3>How are you?</h3><label>我的回答 <input id="answer"></label><button class="btn" onclick="window.openmaicSubmitAnswer('How are you?',document.querySelector('#answer').value)">提交回答</button></div>`,
         }]
         else reply = '我们一起练习。试过后，在聊天里告诉我你的想法。'
-      } else if (prompt.includes('35')) {
-        reply = '先把 8 拆成 3 和 5，27 加 3 等于 30，再加 5 等于 35。'
+      } else if (prompt.includes('这是我的本次练习作答')) {
+        const completed = turn.filter(message => message.role === 'tool').length
+        if (prompt.includes('27 + 8') && prompt.includes('我的回答：35') && completed === 0) call = ['openmaic_render', { title: '同类题再试试', fragment: `<div class="card"><p>27 加 3 到 30，再加 5 是 35。现在试试 26 + 7。</p><label>我的回答 <input id="answer"></label><button class="btn" onclick="window.openmaicSubmitAnswer('26 + 7 = ?',document.querySelector('#answer').value)">提交回答</button></div>` }]
+        else reply = prompt.includes('来源：听读') ? '已收到这句的实际听辨与跟读记录。请回放对照，再继续下一句。' : prompt.includes('我的回答：34') ? '先想一想：27 还差几可以凑成 30？' : prompt.includes('我的回答：33') ? '26 加 4 到 30，再加 3 是 33。你完成了这道同类题。' : '收到你的真实回答，我们继续练习。'
       }
       if (call) {
         const id = randomUUID(), [name, args] = call

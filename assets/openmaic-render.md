@@ -19,7 +19,7 @@ Rules:
   so the card inherits the host theme. Colors come from `--foreground`,
   `--card`, `--border`, `--primary`, and the `--viz-series-*` palette.
 - Self-grading quizzes: implement grading in a `<script>` and render the result
-  locally. Do not post data back to the model for simple right/wrong checks.
+  locally. For conversational practice, call `window.openmaicSubmitAnswer(question, answer)` from the learner’s answer action. Pass the question and actual answer as strings. The surrounding form lets the learner check and submit to the tutor; do not send a computed grade in place of the answer.
 
 ## When to call
 
@@ -45,9 +45,9 @@ A quiz example:
 ```html
 <div class="card"><h3>光合作用发生在哪个细胞器？</h3>
 <div class="viz-row">
-  <button class="btn" onclick="this.classList.toggle('is-selected')">线粒体</button>
-  <button class="btn" onclick="this.classList.toggle('is-selected')">叶绿体</button>
-  <button class="btn" onclick="this.classList.toggle('is-selected')">细胞核</button>
+  <button class="btn" onclick="window.openmaicSubmitAnswer('光合作用发生在哪个细胞器？', this.textContent)">线粒体</button>
+  <button class="btn" onclick="window.openmaicSubmitAnswer('光合作用发生在哪个细胞器？', this.textContent)">叶绿体</button>
+  <button class="btn" onclick="window.openmaicSubmitAnswer('光合作用发生在哪个细胞器？', this.textContent)">细胞核</button>
 </div></div>
 ```
 

@@ -102,6 +102,10 @@ function heightReporter(reportToken: string): string {
   const token = JSON.stringify(reportToken)
   return `
 (function () {
+  window.openmaicSubmitAnswer = function (question, answer) {
+    if (typeof question !== 'string' || typeof answer !== 'string') return;
+    parent.postMessage({ type: 'dsh-openmaic:answer', token: ${token}, question: question, answer: answer }, '*');
+  };
   var post = function () {
     parent.postMessage({
       type: ${JSON.stringify(HEIGHT_EVENT_TYPE)},

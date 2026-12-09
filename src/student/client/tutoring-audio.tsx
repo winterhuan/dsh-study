@@ -5,28 +5,50 @@ import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots
 import { z } from 'zod'
 import { NS } from './locales.ts'
 import { knowledgeAddress } from './resource.ts'
+import { ListeningPractice } from './listening-practice.tsx'
+import type { AudioTranscript } from '../knowledge/transcript.ts'
+import type { SubmitTutoringAnswer } from './tutoring-answer.tsx'
 import css from './learning.module.css'
 
-/** Play the selected library recording from its tutoring turn. */
-function TutoringAudio({ source, sessionId, useResource, t }: PropsRuntime<'conversation.chat.user.before'> & PropsLocale<typeof NS>) {
-  const [load, setLoad] = useState(0)
-  const selection = audioSource.safeParse(source).data?.studentAudio
-  const address = selection && load ? knowledgeAddress(sessionId, { kind: 'audio', bookId: selection.bookId, audioId: selection.audioId, sha256: selection.sha256 }, load) : ''
+const audioSource = z.object({ rpcId: z.string(), studentAudio: z.object({ bookId: z.string(), audioId: z.string(), sha256: z.string() }) })
+type Props = PropsRuntime<'conversation.chat.user.before'> & PropsLocale<typeof NS> & {
+  readTranscript(sessionId: PropsRuntime<'conversation.chat.user.before'>['sessionId'], selection: z.infer<typeof audioSource>['studentAudio']): Promise<AudioTranscript | null>
+  submit(sessionId: PropsRuntime<'conversation.chat.user.before'>['sessionId'], ...args: Parameters<SubmitTutoringAnswer>): Promise<void>
+}
+
+/** Load original audio and reviewed timing only when the learner opens practice. */
+function TutoringAudio({ source, sessionId, useResource, t, readTranscript, submit }: Props) {
+  const [load, setLoad] = useState(0), [ready, setReady] = useState(false)
+  const [transcript, setTranscript] = useState<AudioTranscript | null>(null), [error, setError] = useState('')
+  const selection = audioSource.safeParse(source).data
+  const address = selection && load ? knowledgeAddress(sessionId, { kind: 'audio', ...selection.studentAudio }, load) : ''
   const audio = useResource<'student-knowledge'>(address)
   if (!selection) return null
-  if (audio.value?.kind === 'audio') return <audio className={css.tutoringAudio} controls preload="metadata" aria-label={t('learningRecording')} src={`data:${audio.value.mediaType};base64,${audio.value.data}`} />
+  if (audio.value?.kind === 'audio' && ready) return <ListeningPractice src={`data:${audio.value.mediaType};base64,${audio.value.data}`} transcript={transcript} requestId={selection.rpcId} submit={(answer, requestId) => submit(sessionId, answer, requestId)} t={t} />
   return <div className={css.actions}>
-    <Button size="sm" variant="outline" disabled={!!load && !audio.failure} onClick={() => setLoad(value => value + 1)}>{t(load && !audio.failure ? 'learningLoadingRecording' : 'learningLoadRecording')}</Button>
-    {audio.failure && <span role="alert">{audio.failure.message}</span>}
+    <Button size="sm" variant="outline" disabled={!!load && !audio.failure && !error} onClick={() => {
+      setLoad(value => value + 1); setError(''); setReady(false)
+      void readTranscript(sessionId, selection.studentAudio).then(value => { setTranscript(value); setReady(true) }).catch(reason => setError(reason instanceof Error ? reason.message : t('tutoringFailed')))
+    }}>{t(load && !audio.failure && !error ? 'learningLoadingRecording' : 'learningLoadRecording')}</Button>
+    {(audio.failure || error) && <span role="alert">{error || audio.failure?.message}</span>}
   </div>
 }
 
-const audioSource = z.object({ studentAudio: z.object({ bookId: z.string(), audioId: z.string(), sha256: z.string() }) })
-
-/** Mount the recording player on user messages that carry verified listening material. */
+/** Mount listening practice on messages carrying verified listening material. */
 export function registerTutoringAudio(context: Context): void {
   context.slots.inject('conversation.chat.user.before', () => context.slots.register({
     name: 'conversation.chat.user.before', registrant: 'student-tutoring-audio', priority: -10, locale: NS,
     select: ({ source }) => audioSource.safeParse(source).success ? {} : null,
+    inject: () => ({
+      readTranscript: async (sessionId: Props['sessionId'], selection: z.infer<typeof audioSource>['studentAudio']) => {
+        const result = await context.remote.student.learningTranscript(sessionId, { action: 'read', ...selection }, new AbortController().signal)
+        if (!result.ok) throw new Error(result.error.message)
+        return result.value
+      },
+      submit: async (sessionId: Props['sessionId'], answer: Parameters<SubmitTutoringAnswer>[0], requestId: string) => {
+        const result = await context.remote.student.answerTutoring(sessionId, answer, requestId, new AbortController().signal)
+        if (!result.ok) throw new Error(result.error.message)
+      },
+    }),
   }, TutoringAudio))
 }
