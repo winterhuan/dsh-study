@@ -1,7 +1,6 @@
 import { Context, Service } from '@deepseek-ai/cordis';
 import z from '@deepseek-ai/schemastery';
 import { OpenmaicConnection, type OpenmaicConnectionConfig } from './connection.ts';
-import { OpenmaicBrowser } from './browser.ts';
 import { OpenmaicFeedback } from './feedback.ts';
 import { OpenmaicGeneration } from './generation.ts';
 declare module '@deepseek-ai/cordis' {
@@ -11,11 +10,10 @@ declare module '@deepseek-ai/cordis' {
 }
 /** Host account settings name credential references; secret values stay in credentials-local. */
 export interface StudentOpenmaicConfig extends OpenmaicConnectionConfig {
-    browserProfileRoot: string;
     pollIntervalMs?: number;
     maxWaitMs?: number;
 }
-/** Host defaults for the official service, credential references and private browser root. */
+/** Host defaults for the official service, credential references. */
 export declare const openmaicConfig: z<StudentOpenmaicConfig>;
 /** Installed once at Host scope, shared by every Student agent. */
 export declare class StudentOpenmaic extends Service {
@@ -27,8 +25,6 @@ export declare class StudentOpenmaic extends Service {
     readonly pollIntervalMs: number;
     /** Maximum wait for one native generation tool call. */
     readonly maxWaitMs: number;
-    /** Dedicated Chrome profile and process owned by this service. */
-    readonly browser: OpenmaicBrowser;
     private readonly feedbackReaders;
     private readonly generations;
     constructor(ctx: Context, config: StudentOpenmaicConfig);

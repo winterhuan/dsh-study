@@ -83,7 +83,7 @@ In Plugins → Built-in plugin settings → Study → OpenMAIC authorization, sa
 
 Credentials resolve through the profile’s DSH provider, using `OPEN_MAIC_USER`, `OPEN_MAIC_PASSWORD` and `OPEN_MAIC_ACCESS_CODE` by default. The Host renews expiring authorization and verifies the learner identity. `openmaic.requestTimeoutMs` defaults to 30,000 and `openmaic.operationTimeoutMs` to 120,000. `openmaic.pollIntervalMs` defaults to 60,000 and `openmaic.maxWaitMs` to 600,000 for the generation tool. Canceling or timing out local waiting retains the remote job; resume with the same course ID. The Host submits the teaching requirement and material IDs following the [OpenMAIC generation flow](https://github.com/THU-MAIC/OpenMAIC/blob/main/skills/openmaic/references/generate-flow.md) and retains media warnings with the classroom result.
 
-Opening a classroom uses a dedicated installed Chrome profile and the official login flow. A login challenge leaves that window available for the account owner. `openmaic.browserProfileRoot` defaults to `$DSH_HOME/student-openmaic-browser`, or `~/.dsh/student-openmaic-browser`.
+Continue classroom and Open classroom open the original course in a new tab of the current browser, using its existing login state. Users sign in on OpenMAIC when needed and ensure they use the classroom’s account; Study does not control the browser or fill login forms. If the tab is blocked, allow pop-ups for this site and retry. Generation and official result reads still use the account configured in the plugin.
 
 ### Import photographed textbooks
 
@@ -201,7 +201,7 @@ Each suggestion request has its own bounded context. Recent-learning reads do no
 - OpenMAIC and the configured model determine teaching quality and official grading. Student preserves returned results without independently certifying them.
 - The course list shows the most recent 80 courses for the current workspace owner. A single Host owns writes; independent offline editing is unsupported.
 - Cutover removes old learning history and learning backups. It does not provide an in-place downgrade or merge older backups into new results.
-- Browser playback requires installed Chrome. Automated tests do not establish classroom teaching effectiveness or phone offline behavior.
+- Classrooms open in the current browser; users handle sign-in and account consistency. Automated tests do not establish classroom teaching effectiveness or phone offline behavior.
 
 <a id="dev-note"></a>
 ### Dev Note

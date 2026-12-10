@@ -13,7 +13,10 @@ import type { StudentSessionId } from '../../src/student/types.ts'
 it('keeps playback Session-bound while registering the primary knowledge library', async () => {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  const value: OpenmaicPlaybackResult = { status: 'unavailable', reason: 'offline test' }
+  const value: OpenmaicPlaybackResult = { status: 'opened', classroomUrl: 'https://open.maic.chat/classroom/original' }
+  const popup = { opener: window, closed: false, location: { replace: vi.fn() }, close: vi.fn() }
+  const openTab = vi.spyOn(window, 'open').mockReturnValue(popup as Window)
+  onTestFinished(() => openTab.mockRestore())
   const call = vi.fn(async () => ({ ok: true, value }))
   const unexpected = () => { throw new Error('Unexpected playback transport operation') }
   ctx.provide('typert', { remotes: { register: () => () => {} }, contexts: { getClient: () => undefined } })
@@ -88,13 +91,20 @@ it('keeps playback Session-bound while registering the primary knowledge library
   const factory = entry!.inject as () => { openLesson: (sessionId: StudentSessionId, lessonId: string) => Promise<OpenmaicPlaybackResult> }
   const sessionId = 'playback-session' as StudentSessionId
   const open = factory().openLesson(sessionId, 'playback-lesson')
+  expect(openTab).toHaveBeenCalledWith('about:blank', '_blank')
+  expect(popup.opener).toBeNull()
   await expect(open).resolves.toEqual(value)
+  expect(popup.location.replace).toHaveBeenCalledWith(value.classroomUrl)
   expect(call).toHaveBeenCalledExactlyOnceWith('/api', 'studentOpenmaicPlayback/open', { args: { sessionId: 'playback-session', lessonId: 'playback-lesson' } }, expect.any(AbortSignal))
   const library = ctx.slots.entries('student.knowledge.textbooks')[0]!
   const { generation, pairPhone } = (library.inject as () => { pairPhone(id: StudentSessionId): Promise<unknown>; generation: {
+    openCourse(source: StudentSessionId, id: string): Promise<void>
     create(source: StudentSessionId): Promise<StudentSessionId>
     submit(target: StudentSessionId, selection: KnowledgeGeneration, id: string): Promise<void>
   } })()
+  await generation.openCourse(sessionId, 'playback-lesson')
+  expect(openTab).toHaveBeenCalledTimes(2)
+  expect(popup.location.replace).toHaveBeenCalledTimes(2)
   const target = await generation.create(sessionId)
   expect(create).toHaveBeenCalledExactlyOnceWith({ workspaceId: 'books', agentPreset: 'student' })
   const selection: KnowledgeGeneration = { bookId: 'book', indexSha256: 'a'.repeat(64), target: { unit: 'Unit One' }, mode: 'course' }

@@ -1,3 +1,4 @@
+import { openClassroom } from './classroom.ts'
 import type { ReactNode } from 'react'
 import { MistakePanel, type MistakeActions } from './mistakes-view.tsx'
 import { NS as mistakeNS, zh as mistakeZh, en as mistakeEn } from './mistakes-copy.ts'
@@ -76,7 +77,7 @@ function studentCallbacks(scope: Context, notifyMistake: MistakeActions['notify'
       async upload(request) { const result = await scope.remote.student.textbookUpload(sessionId, request, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value },
       async image(bookId, pageId, kind, index, candidate, revision) { const result = await scope.remote.student.textbookImage(sessionId, bookId, pageId, kind, index, candidate, revision, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value },
     }),
-    openLesson: async (sessionId: StudentSessionId, lessonId: string) => { const result = await scope.remote.studentOpenmaicPlayback.open(sessionId, lessonId, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value },
+    openLesson: (sessionId: StudentSessionId, lessonId: string) => openClassroom(async () => { const result = await scope.remote.studentOpenmaicPlayback.open(sessionId, lessonId, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value }, scope.locale.bind(NS)),
   }
 }
 declare module '@deepseek-ai/dsh-client-ui-slots' {
@@ -130,11 +131,11 @@ export async function apply(context: Context): Promise<void> {
     let noticeId = 0
     const notifyMistake: MistakeActions['notify'] = (message, success) => mistakeNotice.set({ id: ++noticeId, message, success })
     scope.slots.inject('shell.overlay', () => scope.slots.register({ name: 'shell.overlay', id: 'student-mistakes-toast', inject: () => ({ hooks: { notice: mistakeNotice }, dismiss: () => mistakeNotice.set(undefined) }) }, MistakeToast))
+    const { openLesson, openKnowledge, draftTutoring, startTutoring, mistakeActions, textbookActions, openSession } = studentCallbacks(scope, notifyMistake)
     const generation = {
       async openCourse(sessionId: StudentSessionId, id: string) {
-        const result = await scope.remote.studentOpenmaicPlayback.open(sessionId, id, new AbortController().signal)
-        if (!result.ok) throw new Error(result.error.message)
-        if (result.value.status !== 'opened') throw new Error(scope.locale.bind(knowledgeNS)('startFailed'))
+        const result = await openLesson(sessionId, id)
+        if (result.status !== 'opened') throw new Error(scope.locale.bind(knowledgeNS)('startFailed'))
       },
       async create(source: StudentSessionId) {
         const workspace = scope.workspaces.list.getSnapshot().items.find(item => item.sessionIds.includes(source))
@@ -147,7 +148,6 @@ export async function apply(context: Context): Promise<void> {
         scope.uiWorkspace.openSession(sessionId)
       },
     }
-    const { openLesson, openKnowledge, draftTutoring, startTutoring, mistakeActions, textbookActions, openSession } = studentCallbacks(scope, notifyMistake)
     scope.slots.inject('main', () => scope.slots.register({ name: 'main', key: knowledgePanel, locale: NS, children: { 'student.knowledge.textbooks': { kind: 'single', scope: 'root' }, 'student.knowledge.mistakes': { kind: 'single', scope: 'root' } } }, KnowledgeHome))
     const audioActions: AudioActions = {
       start: startTutoring,

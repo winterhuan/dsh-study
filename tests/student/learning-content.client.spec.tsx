@@ -18,7 +18,7 @@ const lesson = { id: 'class', ...owner, status: 'ready' as const, blockId: 'bloc
 const catalog = { ...interactiveLessonsView(undefined, [lesson]), miniLessons: [mini] }
 const click = (name: string) => fireEvent.click(screen.getByRole('button', { name, exact: true }))
 function show(initial = catalog) {
-  const openLesson = vi.fn(async () => ({ status: 'opened' as const, browser: 'dedicated-chrome' as const, classroomUrl: '' }))
+  const openLesson = vi.fn(async () => ({ status: 'opened' as const, classroomUrl: '' }))
   const pollLesson = vi.fn(async () => ({ checkedAt: 1, result: { status: 'ready' } }))
   const prepareLesson = vi.fn(async () => {})
   const openKnowledge = vi.fn()

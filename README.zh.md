@@ -83,7 +83,7 @@ OpenMAIC 在回复下方展示卡片、小测或其他教具。完成题目后�
 
 凭据通过 profile 的 DSH provider 解析，默认引用 `OPEN_MAIC_USER`、`OPEN_MAIC_PASSWORD` 和 `OPEN_MAIC_ACCESS_CODE`。Host 自动续期并核对学习者身份。`openmaic.requestTimeoutMs` 默认 30,000，`openmaic.operationTimeoutMs` 默认 120,000。`openmaic.pollIntervalMs` 默认 60,000，生成工具的 `openmaic.maxWaitMs` 默认 600,000。取消本地等待或等待超时会保留远端任务；用原课程 ID 即可续查。Host 按 [OpenMAIC 制课流程](https://github.com/THU-MAIC/OpenMAIC/blob/main/skills/openmaic/references/generate-flow.md) 提交教学要求和材料 ID，课程结果保留媒体警告。
 
-打开课堂使用已安装 Chrome 的独立 profile 和官方登录流程。遇到登录挑战时保留窗口供账号所有者处理。`openmaic.browserProfileRoot` 默认是 `$DSH_HOME/student-openmaic-browser`，未设置 DSH_HOME 时为 `~/.dsh/student-openmaic-browser`。
+“继续课堂”和“打开课堂”在当前浏览器的新标签页打开原课堂，复用浏览器自身的登录状态。未登录时由用户在 OpenMAIC 页面登录，并自行保证使用课堂所属账号；Study 不控制浏览器或自动填写登录信息。若新标签页被阻止，请允许本站弹出窗口后重试。生成课程和读取官方结果仍使用插件中配置的账号。
 
 ### 导入课本照片
 
@@ -199,7 +199,7 @@ Jev 退回的正文项目会在独立视觉会话中逐项复核原图、稿件�
 - 教学质量和官方评分由 OpenMAIC 与所用模型决定。Student 保存返回结果，不独立认证其正确性。
 - 课程列表显示当前工作区学习者最近 80 门课程。写入由单个 Host 负责，不支持独立离线编辑。
 - 切换会删除旧学习记录和学习备份，不提供原位降级或将旧备份合并进新结果。
-- 浏览器播放需要已安装 Chrome。自动测试不证明课堂教学效果或手机离线行为。
+- 课堂在当前浏览器打开，登录及账号一致性由用户负责。自动测试不证明课堂教学效果或手机离线行为。
 
 <a id="dev-note"></a>
 ### 开发备注

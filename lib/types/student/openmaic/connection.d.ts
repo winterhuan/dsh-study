@@ -24,9 +24,9 @@ export interface OpenmaicNetwork {
 }
 /** Credential failures expose only actionable codes, never server messages or secret payloads. */
 export declare class OpenmaicError extends Error {
-    readonly code: 'login-required' | 'login-challenge' | 'identity-changed' | 'permission-denied' | 'not-found' | 'service-unavailable' | 'invalid-response' | 'unsafe-origin' | 'generation-unknown' | 'browser-unavailable' | 'operation-timeout' | 'operation-canceled' | 'response-too-large' | 'incomplete-read' | 'read-limit' | 'unsupported-version';
+    readonly code: 'login-required' | 'login-challenge' | 'identity-changed' | 'permission-denied' | 'not-found' | 'service-unavailable' | 'invalid-response' | 'unsafe-origin' | 'generation-unknown' | 'operation-timeout' | 'operation-canceled' | 'response-too-large' | 'incomplete-read' | 'read-limit' | 'unsupported-version';
     readonly status?: number | undefined;
-    constructor(code: 'login-required' | 'login-challenge' | 'identity-changed' | 'permission-denied' | 'not-found' | 'service-unavailable' | 'invalid-response' | 'unsafe-origin' | 'generation-unknown' | 'browser-unavailable' | 'operation-timeout' | 'operation-canceled' | 'response-too-large' | 'incomplete-read' | 'read-limit' | 'unsupported-version', status?: number | undefined);
+    constructor(code: 'login-required' | 'login-challenge' | 'identity-changed' | 'permission-denied' | 'not-found' | 'service-unavailable' | 'invalid-response' | 'unsafe-origin' | 'generation-unknown' | 'operation-timeout' | 'operation-canceled' | 'response-too-large' | 'incomplete-read' | 'read-limit' | 'unsupported-version', status?: number | undefined);
 }
 /**
  * Bound local waiting without reporting that the remote job was canceled.

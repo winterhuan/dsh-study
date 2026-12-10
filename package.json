@@ -1,6 +1,6 @@
 {
   "name": "@winterhuan/dsh-study",
-  "version": "0.5.38",
+  "version": "0.5.39",
   "description": "Textbook learning and interactive OpenMAIC classrooms",
   "type": "module",
   "license": "MIT",
@@ -106,7 +106,6 @@
     "@deepseek-ai/dsh-typert-protocol": "0.2.2-rc.5",
     "@deepseek-ai/schemastery": "3.19.0",
     "mdast-util-from-markdown": "2.0.3",
-    "playwright-core": "1.56.1",
     "sharp": "0.35.5",
     "zod": "4.6.6",
     "@openmaic/dsl": "^0.8.0",

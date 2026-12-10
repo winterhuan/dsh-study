@@ -4,23 +4,19 @@ import { Context, Service } from '@deepseek-ai/cordis'
 import { credentialKey, credentialRef } from '@deepseek-ai/dsh-credentials'
 import z from '@deepseek-ai/schemastery'
 import { OpenmaicConnection, type OpenmaicConnectionConfig } from './connection.ts'
-import { homedir } from 'node:os'
-import { join } from 'node:path'
-import { OpenmaicBrowser } from './browser.ts'
 import { OpenmaicFeedback } from './feedback.ts'
 import { OpenmaicGeneration } from './generation.ts'
 import type {} from '../records/service.ts'
 
 declare module '@deepseek-ai/cordis' { interface Context { /** Protected account transport and official job recovery, without learning writes. */ studentOpenmaic: StudentOpenmaic } }
 /** Host account settings name credential references; secret values stay in credentials-local. */
-export interface StudentOpenmaicConfig extends OpenmaicConnectionConfig { browserProfileRoot: string; pollIntervalMs?: number; maxWaitMs?: number }
-/** Host defaults for the official service, credential references and private browser root. */
+export interface StudentOpenmaicConfig extends OpenmaicConnectionConfig { pollIntervalMs?: number; maxWaitMs?: number }
+/** Host defaults for the official service, credential references. */
 export const openmaicConfig: z<StudentOpenmaicConfig> = z.object({
   pollIntervalMs: z.number().step(1).min(1000).max(2_147_483_647).default(60000),
   maxWaitMs: z.number().step(1).min(1000).max(2_147_483_647).default(600000),
   requestTimeoutMs: z.number().step(1).min(1).max(2_147_483_647).default(30000),
   operationTimeoutMs: z.number().step(1).min(1).max(2_147_483_647).default(120000),
-  browserProfileRoot: z.string().default(''),
   baseUrl: z.string().default('https://open.maic.chat'),
   accountBaseUrl: z.string().default('https://maic.chat/api'),
   accountRef: z.string().default('OPEN_MAIC_USER'),
@@ -39,8 +35,6 @@ export class StudentOpenmaic extends Service {
   readonly pollIntervalMs: number
   /** Maximum wait for one native generation tool call. */
   readonly maxWaitMs: number
-  /** Dedicated Chrome profile and process owned by this service. */
-  readonly browser: OpenmaicBrowser
   private readonly feedbackReaders = new Map<string, OpenmaicFeedback>()
   private readonly generations = new Map<string, OpenmaicGeneration>()
   constructor(ctx: Context, config: StudentOpenmaicConfig) {
@@ -54,11 +48,7 @@ export class StudentOpenmaic extends Service {
       async load() { const record = await ctx.credentials.readRecord(authKey); return record?.kind === 'grant' ? record.payload : undefined },
       async save(payload) { await ctx.credentials.modifyRecord(authKey, async () => ({ kind: 'grant', payload })) },
     })
-    this.browser = new OpenmaicBrowser(this.connection, {
-      profileRoot: config.browserProfileRoot || join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'student-openmaic-browser'),
-      async credentials() { const account = await ctx.credentials.resolve(credentialRef(config.accountRef)); const password = await ctx.credentials.resolve(credentialRef(config.passwordRef)); return account && password ? { account: account.value, password: password.value } : undefined },
-    })
-    ctx.effect(() => () => this.browser.dispose(), 'student-openmaic: browser')
+
   }
   /**
    * Read original authorized feedback with protected capture ownership shared across children.

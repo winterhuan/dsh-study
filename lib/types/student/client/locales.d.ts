@@ -98,6 +98,8 @@ export declare const zh: {
     menuNoSession: string;
     menuUnavailable: string;
     menuLoading: string;
+    classroomPopupBlocked: string;
+    classroomTabClosed: string;
     menuPlaying: string;
     tbProcess: string;
     tbRetryUncertain: string;
