@@ -1,4 +1,5 @@
 /** Protected entity storage with document projections for the existing Student client. */
+import { LearningRewardStore } from '../rewards/store.ts'
 import { LearningProfileStore } from '../profile/store.ts'
 import { DatabaseSync } from 'node:sqlite'
 import { chmodSync, lstatSync, mkdirSync, readFileSync, existsSync, readdirSync, rmSync } from 'node:fs'
@@ -26,6 +27,7 @@ export class StudentRecordStore {
   readonly mistakes: MistakeStore
   readonly audio: LessonAudioStore
   readonly learningProfile: LearningProfileStore
+  readonly learningRewards: LearningRewardStore
   constructor(readonly path: string, readonly workspace = dirname(path)) {
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
     if (existsSync(path) && lstatSync(path).isSymbolicLink()) throw new Error('Student database must not be a symbolic link.')
@@ -46,6 +48,7 @@ export class StudentRecordStore {
     this.mistakes = new MistakeStore(this.db, workspace)
     this.audio = new LessonAudioStore(this.db, workspace)
     this.learningProfile = new LearningProfileStore(this.db)
+    this.learningRewards = new LearningRewardStore(this.db)
   }
   /** Remove only the superseded learning data on first use by the new Host. */
   cutover(): void {

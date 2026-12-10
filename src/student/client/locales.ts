@@ -1,9 +1,10 @@
 /** Copy owned by the student workbench. */
 import type {} from '@deepseek-ai/dsh-client-ui-slots'
+import { rewardZh, rewardEn } from './reward-copy.ts'
 import { workbenchZh, workbenchEn } from './workbench-copy.ts'
 export const NS = 'studentDesk'
 export const zh = {
-  ...workbenchZh,
+  ...workbenchZh, ...rewardZh,
   recentTitle: '最近学习与回看', recentFailed: '暂时无法读取学习记录，请刷新重试', recentPartial: '部分记录未加载，可打开原会话查看', recentEmpty: '还没有学习记录', recentLegacy: '原会话（未记录材料身份）', recentOpen: '打开原会话', recentRecording: '包含跟读录音，可在原会话回放', recentFeedback: '助手反馈摘录',
   listeningDraftFailed: '本机草稿无法保存或恢复，请保留当前文字', listeningDraftStale: '分句已变化，旧文字已保留，请核对并重新选择句子', listeningRecordingLost: '未提交录音未保留，请重新录制或上传', listeningDraftLocal: '文字和句子位置保存在本浏览器；未提交录音离开后不保留', listeningChooseAgain: '已核对，使用当前分句',
 
@@ -107,7 +108,7 @@ export const zh = {
   "openmaicFailed": "生成失败",
 }
 export const en: Record<keyof typeof zh, string> = {
-  ...workbenchEn,
+  ...workbenchEn, ...rewardEn,
   recentTitle: 'Recent learning', recentFailed: 'Could not read learning records. Refresh to retry.', recentPartial: 'Some records are unavailable. Open the original conversation.', recentEmpty: 'No learning records yet', recentLegacy: 'Original conversation (material identity unavailable)', recentOpen: 'Open original conversation', recentRecording: 'A reading recording is available in the original conversation', recentFeedback: 'Assistant feedback excerpt',
   listeningDraftFailed: 'Could not save or restore this browser draft. Keep your text.', listeningDraftStale: 'Sentence timing changed. Your text is retained; review and select the sentence again.', listeningRecordingLost: 'Unsubmitted audio was not retained. Record or upload it again.', listeningDraftLocal: 'Text and sentence position stay in this browser. Unsubmitted audio is lost when leaving.', listeningChooseAgain: 'Reviewed; use current sentences',
 

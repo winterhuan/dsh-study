@@ -5,6 +5,7 @@ import { z } from 'zod'
 import type { StudentSessionId } from '../types.ts'
 import type { StudentTransportConfig } from '../types.ts'
 import { profileCommandSchema, type ProfileCommand, type PersonalProfile, type LearningProfileView, type LearningEvidence } from './schema.ts'
+import { rewardCommandSchema, type RewardCommand, type RewardResult } from '../rewards/schema.ts'
 import { courseEvidence } from '../records/courses.ts'
 import { isStudentTaskSession } from '../task-session.ts'
 import { learningTopics, evidenceForTopic } from './derive.ts'
@@ -12,8 +13,8 @@ import { setTimeout } from 'node:timers/promises'
 
 declare module '@deepseek-ai/cordis' { interface Context { studentProfile: StudentProfile } }
 /** Select an evidence page, exact topic or original course without limiting historical aggregation. */
-export interface ProfileQuery { offset?: number; topicId?: string; courseId?: string }
-const querySchema = z.object({ offset: z.number().int().nonnegative().max(1000000).optional(), topicId: z.string().max(1000).optional(), courseId: z.string().max(160).optional() }).strict()
+export interface ProfileQuery { offset?: number; topicId?: string; courseId?: string; evidenceId?: string; rewardOffset?: number }
+const querySchema = z.object({ offset: z.number().int().nonnegative().max(1000000).optional(), topicId: z.string().max(1000).optional(), courseId: z.string().max(160).optional(), evidenceId: z.string().max(500).optional(), rewardOffset: z.number().int().nonnegative().max(1000000).optional() }).strict()
 
 /** Profile Remote owns evidence aggregation and explicit user edits independently of material actions. */
 export class StudentProfile extends TypertRemoteService {
@@ -33,15 +34,8 @@ export class StudentProfile extends TypertRemoteService {
     return agent
   }
 
-  /** Read evidence from individually authorized sessions, without running a model or fetching external grades.
-   * @param sessionId - Main session owning the workspace.
-   * @param query - Evidence page and optional topic.
-   * @param signal - Cancels all session and catalog reads.
-   * @returns Profile, recomputed topic states and one page of original evidence.
-   */
-  @Remote({ resources: { session: sessionId => sessionId } })
-  async read(sessionId: StudentSessionId, query: ProfileQuery, signal: AbortSignal): Promise<LearningProfileView> {
-    const input = querySchema.parse(query), agent = await this.agent(sessionId, signal)
+  private async evidence(sessionId: StudentSessionId, signal: AbortSignal) {
+    const agent = await this.agent(sessionId, signal)
     const store = this.ctx.studentRecords.current(agent.session.header.cwd!), owner = store.courseOwner(), ownerKey = JSON.stringify(owner)
     const rows: LearningEvidence[] = []
     let partial = false
@@ -67,21 +61,35 @@ export class StudentProfile extends TypertRemoteService {
           title: request.title, question: answer.question, answer: Array.isArray(answer.answer) ? answer.answer.join(', ') : answer.answer,
           feedback: answer.feedback, recording: false, source: 'classroom', courseId: request.id, grade: answer.grade,
           outcome: answer.correct === true ? 'correct' : answer.correct === false ? 'incorrect' : 'unknown', hint: 'unknown',
-          ...('lessonId' in request.selection.target ? { selection: { kind: 'passage' as const, bookId: request.selection.bookId, lessonId: request.selection.target.lessonId, indexSha256: request.selection.indexSha256 } } : {}) })
+          ...('lessonId' in request.selection.target ? { selection: { kind: 'passage' as const, bookId: request.selection.bookId, lessonId: request.selection.target.lessonId, indexSha256: request.selection.indexSha256 } } : { courseMaterial: { bookId: request.selection.bookId, unit: request.selection.target.unit } }) })
       }
     }
-    const catalog = await this.ctx.student.knowledge(sessionId, { kind: 'catalog' }, signal)
     const visible = rows.filter(row => this.ctx.remoteAccess.allows({ kind: 'session', id: row.sessionId })).sort((a, b) => (b.at ?? 0) - (a.at ?? 0) || a.id.localeCompare(b.id))
-    const topics = learningTopics(catalog.kind === 'catalog' ? catalog.books : [], visible, Date.now())
+    return { store, ownerKey, visible, partial, agent }
+  }
+
+  /** Read evidence from individually authorized sessions, without running a model or fetching external grades.
+   * @param sessionId - Main session owning the workspace.
+   * @param query - Evidence page and optional topic.
+   * @param signal - Cancels all session and catalog reads.
+   * @returns Profile, recomputed topic states and one page of original evidence.
+   */
+  @Remote({ resources: { session: sessionId => sessionId } })
+  async read(sessionId: StudentSessionId, query: ProfileQuery, signal: AbortSignal): Promise<LearningProfileView> {
+    const input = querySchema.parse(query), { store, ownerKey, visible, partial } = await this.evidence(sessionId, signal)
+    const catalog = await this.ctx.student.knowledge(sessionId, { kind: 'catalog' }, signal)
+    signal.throwIfAborted()
+    const authorized = visible.filter(row => this.ctx.remoteAccess.allows({ kind: 'session', id: row.sessionId }))
+    const topics = learningTopics(catalog.kind === 'catalog' ? catalog.books : [], authorized, Date.now())
     // A changed or removed question cannot remain an actionable recommendation.
     for (const topic of topics) if (topic.selection?.kind === 'mistake') {
       const row = store.mistakes.row('question/' + topic.selection.mistakeId)
       if (row?.revision !== topic.selection.revision) topic.selection = null
     }
     const selected = input.topicId ? topics.find(topic => topic.id === input.topicId) : undefined
-    const evidence = input.courseId ? visible.filter(row => row.courseId === input.courseId) : input.topicId ? selected ? evidenceForTopic(selected, visible) : [] : visible
+    const evidence = input.evidenceId ? authorized.filter(row => row.id === input.evidenceId) : input.courseId ? authorized.filter(row => row.courseId === input.courseId) : input.topicId ? selected ? evidenceForTopic(selected, authorized) : [] : authorized
     const offset = input.offset ?? 0
-    const value = { profile: store.learningProfile.read(ownerKey), topics, evidence: evidence.slice(offset, offset + 30), total: evidence.length, offset, partial }
+    const value = { profile: store.learningProfile.read(ownerKey), topics, evidence: evidence.slice(offset, offset + 30), total: evidence.length, offset, partial, rewards: store.learningRewards.view(ownerKey, authorized, id => this.ctx.remoteAccess.allows({ kind: 'session', id }), Date.now(), input.rewardOffset) }
     if (Buffer.byteLength(JSON.stringify(value)) > this.config.maxWireBytes) throw new Error('档案内容较多，请缩小学习材料范围')
     return value
   }
@@ -99,6 +107,25 @@ export class StudentProfile extends TypertRemoteService {
       signal.throwIfAborted()
       const store = this.ctx.studentRecords.ensure({ agent, signal })
       return store.learningProfile.command(JSON.stringify(store.courseOwner()), input)
+    })
+  }
+
+  /** Update the adventure using host-read evidence; retries cannot award the same question twice.
+   * @param sessionId - Authorized learning workspace.
+   * @param command - Theme, evidence receipt or revision-checked family agreement.
+   * @param signal - Cancels reads and prevents a commit after cancellation.
+   * @returns Current rewards and the original receipt for an idempotent retry.
+   */
+  @Remote({ resources: { session: sessionId => sessionId } })
+  async reward(sessionId: StudentSessionId, command: RewardCommand, signal: AbortSignal): Promise<RewardResult> {
+    const input = rewardCommandSchema.parse(command), agent = await this.agent(sessionId, signal)
+    return this.ctx.studentRecords.run(agent.session.header.cwd!, async () => {
+      this.ctx.studentRecords.ensure({ agent, signal })
+      const { store, ownerKey, visible } = await this.evidence(sessionId, signal)
+      signal.throwIfAborted()
+      const allows = (id: StudentSessionId) => this.ctx.remoteAccess.allows({ kind: 'session', id })
+      const result = store.learningRewards.command(ownerKey, input, visible.filter(row => allows(row.sessionId)), allows, Date.now())
+      return { ...result, rewards: store.learningRewards.view(ownerKey, visible, allows, Date.now()) }
     })
   }
 

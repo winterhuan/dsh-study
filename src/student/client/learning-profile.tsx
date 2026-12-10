@@ -13,9 +13,9 @@ export interface ProfileActions {
 const statusKeys = { unknown: 'wbUnknown', weak: 'wbWeak', assisted: 'wbAssisted', uncertain: 'wbUncertain', progress: 'wbProgressState', stable: 'wbStable', review: 'wbReview' } as const
 export function statusLabel(status: LearningStatus, t: Translate): string { return t(statusKeys[status]) }
 
-export function LearningProfile({ sessionId, data, available, actions, topicId, courseId = '', selectTopic, page, setPage, practice, openCourse, notify, t }: {
+export function LearningProfile({ sessionId, data, available, actions, topicId, courseId = '', evidenceId = '', selectTopic, page, setPage, practice, openCourse, notify, t }: {
   sessionId: StudentSessionId; data: LearningProfileView | undefined; available: boolean; actions: ProfileActions
-  topicId: string; courseId?: string; selectTopic(id: string): void; page: number; setPage(page: number): void
+  topicId: string; courseId?: string; evidenceId?: string; selectTopic(id: string): void; page: number; setPage(page: number): void
   practice(topic: LearningTopic): Promise<void>; openCourse(id: string): void; notify(message: string, success: boolean): void; t: Translate
 }) {
   const [tab, setTab] = useState<'knowledge' | 'records' | 'basic'>('knowledge'), [subject, setSubject] = useState('all')
@@ -35,9 +35,9 @@ export function LearningProfile({ sessionId, data, available, actions, topicId, 
     finally { lock.current = false; setBusy(false) }
   }
   return <div className={css.stack}>
-    <SegmentedControl id="learning-profile-tabs" label={t('wbProfile')} value={courseId ? 'records' : topicId ? 'knowledge' : tab} onChange={value => { setTab(value); selectTopic(''); setPage(0) }} options={[{ value: 'knowledge', label: t('wbTopics') }, { value: 'records', label: t('wbRecords') }, { value: 'basic', label: t('wbBasic') }]} />
+    <SegmentedControl id="learning-profile-tabs" label={t('wbProfile')} value={courseId || evidenceId ? 'records' : topicId ? 'knowledge' : tab} onChange={value => { setTab(value); selectTopic(''); setPage(0) }} options={[{ value: 'knowledge', label: t('wbTopics') }, { value: 'records', label: t('wbRecords') }, { value: 'basic', label: t('wbBasic') }]} />
     {error && <p role="alert">{error}</p>}
-    {tab === 'basic' && !topicId && !courseId ? <>
+    {tab === 'basic' && !topicId && !courseId && !evidenceId ? <>
       <form className={css.form} onSubmit={event => { event.preventDefault(); void run(async () => {
         const result = await actions.update(sessionId, { action: 'save', revision: draft?.revision ?? profile.revision, fields })
         setSaved(result); setDraft(undefined); notify(t('wbSaved'), true)
@@ -59,15 +59,15 @@ export function LearningProfile({ sessionId, data, available, actions, topicId, 
         }) }}><label>{t('wbNotes')}<textarea maxLength={1000} required disabled={busy} value={note} onChange={event => setNote(event.target.value)} /></label><Button type="submit" disabled={!available || busy || !note.trim()}>{t('wbAddNote')}</Button></form>
       </section>
     </> : <>
-      {tab === 'knowledge' && !topicId && !courseId && <>
+      {tab === 'knowledge' && !topicId && !courseId && !evidenceId && <>
         <div className={css.filters} role="group" aria-label={t('wbFilters')}>{(['all', 'chinese', 'math', 'english'] as const).map(value => <Button key={value} size="sm" variant={subject === value ? 'primary' : 'ghost'} aria-pressed={subject === value} onClick={() => setSubject(value)}>{t(value === 'all' ? 'wbAll' : value)}</Button>)}</div>
         {data.topics.filter(row => subject === 'all' || row.subject === subject).map(row => <Button key={row.id} variant="outline" className={css.choice} onClick={() => { selectTopic(row.id); setPage(0) }}><strong>{row.title}</strong><small>{row.lessonTitle} · {statusLabel(row.status, t)}</small><small>{t('wbCount').replace('{n}', String(row.evidenceCount))}</small></Button>)}
         {!data.topics.length && <p>{t('wbNoEvidence')}</p>}<p className={css.muted}>{t('wbTopicScope')}</p>
       </>}
-      {(topicId || courseId || tab === 'records') && <>
+      {(topicId || courseId || evidenceId || tab === 'records') && <>
         {topicId && <><Button variant="ghost" size="sm" onClick={() => { selectTopic(''); setPage(0) }}>{t('wbBack')}</Button><h3>{topic?.title}</h3>{topic && <p>{statusLabel(topic.status, t)} · {t('wbCount').replace('{n}', String(topic.evidenceCount))}</p>}
           {topic?.selection ? <Button disabled={!available || busy} onClick={() => void run(() => practice(topic))}>{t('wbPractice')}</Button> : <p>{t('wbSourceChanged')}</p>}</>}
-        {!data.evidence.length && <p>{t('wbNoEvidence')}</p>}
+        {!data.evidence.length && <p>{t(evidenceId ? 'rwMissing' : 'wbNoEvidence')}</p>}
         {data.evidence.map(row => <article className={css.evidence} key={row.id}>
           <div className={css.between}><small>{row.at === null ? t('wbTimeUnknown') : new Date(row.at).toLocaleString()}</small><span className={css.badge}>{t(row.outcome === 'correct' ? 'wbCorrect' : row.outcome === 'incorrect' ? 'wbIncorrect' : 'wbUnassessed')}</span></div>
           <small>{t(row.source === 'classroom' ? 'wbOfficial' : 'wbInteractive')}</small><h3>{row.question || row.title}</h3><p>{t('contentAnswer')}: {row.answer}</p>

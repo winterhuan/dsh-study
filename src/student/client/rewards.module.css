@@ -1,0 +1,23 @@
+.entry { display: grid; grid-template-columns: 1fr 84px; gap: 8px; width: 100%; padding: 14px; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-xl); background: var(--dsw-alias-bg-layer-2); color: inherit; text-align: left; font: inherit; cursor: pointer; }
+.entry strong { font-size: 14px; font-weight: 500; }
+.entry span { display: grid; gap: 4px; }
+.art { width: 100%; height: auto; display: block; border-radius: var(--dsw-radius-lg); }
+.scene { background: var(--dsw-alias-bg-layer-2); border-radius: var(--dsw-radius-xl); overflow: hidden; }
+.scene .art { max-height: 180px; object-fit: contain; }
+.marks { display: flex; gap: 8px; margin: 8px 0; }
+.mark { width: 24px; height: 8px; border-radius: var(--dsw-radius-sm); background: var(--dsw-alias-border-l2); }
+.filled { background: var(--dsw-alias-state-business-primary); }
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.tile, .theme { display: grid; gap: 8px; align-content: start; width: 100%; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-xl); padding: 10px; font: inherit; text-align: left; color: inherit; background: var(--dsw-alias-bg-layer-2); cursor: pointer; }
+.tile strong, .theme strong { font-weight: 500; }
+.tile .art { height: 100px; }
+.theme { grid-template-columns: 96px 1fr; align-items: center; }
+.theme[aria-pressed=true] { border-color: var(--dsw-alias-state-business-primary); }
+.theme span { display: grid; gap: 5px; }
+.entry:focus-visible, .tile:focus-visible, .theme:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 2px; }
+.theme:disabled { cursor: wait; opacity: .6; }
+.locked .art { filter: grayscale(.85); opacity: .6; }
+.celebration { display: grid; gap: 16px; text-align: center; }
+.celebration .marks { justify-content: center; }
+.celebration .art { max-height: 200px; object-fit: contain; }
+.panel button { white-space: normal; height: auto; min-height: 32px; overflow-wrap: anywhere; }

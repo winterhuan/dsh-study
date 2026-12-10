@@ -1,6 +1,7 @@
 /** Personal observations remain separate from source-backed learning evidence. */
 import { z } from 'zod'
 import { tutoringSelectionSchema, type TutoringSelection } from '../tutoring/schema.ts'
+import type { RewardView } from '../rewards/schema.ts'
 import type { StudentSessionId } from '../types.ts'
 
 export const profileFieldsSchema = z.object({
@@ -34,7 +35,7 @@ export interface LearningEvidence {
   id: string; at: number | null; sessionId: StudentSessionId; title: string
   question: string; answer: string; feedback: string; recording: boolean
   source: 'conversation' | 'classroom'; outcome: LearningAssessment['outcome']; hint: LearningAssessment['hint']
-  selection?: TutoringSelection; conceptId?: string; courseId?: string; grade?: number | null
+  selection?: TutoringSelection; conceptId?: string; courseMaterial?: { bookId: string; unit: string }; courseId?: string; grade?: number | null
 }
 /** Descriptive evidence state rather than a mastery percentage. */
 export type LearningStatus = 'unknown' | 'weak' | 'assisted' | 'uncertain' | 'progress' | 'stable' | 'review'
@@ -46,5 +47,5 @@ export interface LearningTopic {
 /** Authorized topic summary and one page of original answer evidence. */
 export interface LearningProfileView {
   profile: PersonalProfile; topics: LearningTopic[]; evidence: LearningEvidence[]
-  total: number; offset: number; partial: boolean
+  total: number; offset: number; partial: boolean; rewards: RewardView
 }

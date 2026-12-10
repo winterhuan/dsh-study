@@ -1,0 +1,88 @@
+/** The protected SQLite ledger commits each question once, including retries from another connection. */
+import type { DatabaseSync } from 'node:sqlite'
+import { z } from 'zod'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { createHash } from 'node:crypto'
+import type { LearningEvidence } from '../profile/schema.ts'
+import type { StudentSessionId } from '../types.ts'
+import { rewardSettingsSchema, type RewardSettings, type RewardCommand, type RewardReceipt, type RewardView } from './schema.ts'
+import { rewardKind, rewardQuestion } from './derive.ts'
+
+const receiptSchema = z.object({ evidenceId: z.string(), sessionId: z.string(), kind: z.enum(['try', 'progress', 'remember']), at: z.number(), step: z.number().int().positive() })
+export class LearningRewardStore {
+  constructor(private readonly db: DatabaseSync) {
+    db.exec('CREATE TABLE IF NOT EXISTS learning_rewards (owner TEXT PRIMARY KEY, body TEXT NOT NULL) STRICT; CREATE TABLE IF NOT EXISTS learning_reward_receipts (owner TEXT NOT NULL, question TEXT NOT NULL, evidence_id TEXT NOT NULL, session_id TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY(owner,question), UNIQUE(owner,evidence_id)) STRICT')
+  }
+  private settings(owner: string): RewardSettings {
+    const row = this.db.prepare('SELECT body FROM learning_rewards WHERE owner=?').get(owner)
+    return row ? rewardSettingsSchema.parse(JSON.parse(String(row.body))) : { revision: 0, theme: null, startedAt: null, agreement: null }
+  }
+  private ledger(owner: string): { question: string; receipt: RewardReceipt }[] {
+    return this.db.prepare('SELECT question,body FROM learning_reward_receipts WHERE owner=? ORDER BY rowid').all(owner).map(row => {
+      const saved = receiptSchema.parse(JSON.parse(String(row.body)))
+      return { question: String(row.question), receipt: { ...saved, sessionId: SessionId(saved.sessionId) } }
+    })
+  }
+  private hash(row: LearningEvidence): string | null {
+    const key = rewardQuestion(row)
+    return key ? createHash('sha256').update(key).digest('hex') : null
+  }
+  private eligible(settings: RewardSettings, row: LearningEvidence, now: number): boolean {
+    return settings.startedAt !== null && row.at !== null && row.at > settings.startedAt && row.at <= now && !!row.feedback.trim() && this.hash(row) !== null
+  }
+  view(owner: string, evidence: LearningEvidence[], allows: (id: StudentSessionId) => boolean, now: number, offset = 0): RewardView {
+    const settings = this.settings(owner), ledger = this.ledger(owner), claimed = new Set(ledger.map(row => row.question))
+    const receipts = ledger.map(row => row.receipt).filter(row => allows(row.sessionId))
+    const pending = evidence.filter(row => {
+      const key = this.hash(row)
+      if (!allows(row.sessionId) || !key || claimed.has(key) || !this.eligible(settings, row, now)) return false
+      claimed.add(key); return true
+    })
+    return { settings, count: receipts.length, receipts: receipts.map((row, index) => ({ ...row, step: index + 1, question: evidence.find(item => item.id === row.evidenceId)?.question.slice(0, 160) ?? null })).reverse().slice(offset, offset + 20), total: receipts.length, offset, pending: pending.slice(0, 10), pendingTotal: pending.length,
+      agreementProgress: settings.agreement ? Math.min(5, receipts.filter(row => row.step > settings.agreement!.start).length) : 0 }
+  }
+  /** Re-read settings and deduplication keys under one write lock; failure leaves both tables unchanged. */
+  command(owner: string, command: RewardCommand, evidence: LearningEvidence[], allows: (id: StudentSessionId) => boolean, now: number): { receipt: RewardReceipt | null; added: boolean } {
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      const settings = this.settings(owner), ledger = this.ledger(owner)
+      let receipt: RewardReceipt | null = null, added = false
+      if (command.action === 'claim') {
+        const prior = ledger.find(row => row.receipt.evidenceId === command.evidenceId)
+        if (prior && allows(prior.receipt.sessionId)) receipt = prior.receipt
+        else {
+          const row = evidence.find(item => item.id === command.evidenceId && allows(item.sessionId))
+          if (!row || !this.eligible(settings, row, now)) throw new Error('这次作答暂不能记录成长，请先完成新题并查看反馈')
+          const question = this.hash(row)!
+          const duplicate = ledger.find(item => item.question === question)
+          if (duplicate) {
+            if (!allows(duplicate.receipt.sessionId)) throw new Error('这道题已经记录过成长印记')
+            receipt = duplicate.receipt
+          } else {
+            receipt = { evidenceId: row.id, sessionId: row.sessionId, kind: rewardKind(row, evidence), at: now, step: ledger.length + 1 }
+            this.db.prepare('INSERT INTO learning_reward_receipts VALUES(?,?,?,?,?)').run(owner, question, row.id, row.sessionId, JSON.stringify(receipt))
+            added = true
+          }
+        }
+      } else {
+        if (command.revision !== settings.revision) throw new Error('成长探险册已更新，请刷新后核对再保存')
+        if (command.action === 'theme') { settings.theme = command.theme; settings.startedAt ??= now }
+        else {
+          if (!settings.theme) throw new Error('请先选择探险主题')
+          if (command.action === 'agreement') settings.agreement = { title: command.title, start: ledger.length, fulfilledAt: null }
+          else {
+            if (!settings.agreement || ledger.filter(row => row.receipt.step > settings.agreement!.start && allows(row.receipt.sessionId)).length < 5) throw new Error('约定还在积累中，完成五个新目标后再一起安排')
+            settings.agreement.fulfilledAt ??= now
+          }
+        }
+        settings.revision++
+        this.db.prepare('INSERT INTO learning_rewards VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET body=excluded.body').run(owner, JSON.stringify(settings))
+      }
+      if (receipt) {
+        const ordinal = this.ledger(owner).filter(row => row.receipt.step <= receipt!.step && allows(row.receipt.sessionId)).length
+        receipt = { ...receipt, step: ordinal }
+      }
+      this.db.exec('COMMIT'); return { receipt, added }
+    } catch (error) { this.db.exec('ROLLBACK'); throw error }
+  }
+}

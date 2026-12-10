@@ -1,0 +1,34 @@
+# Bilingual-pair consistency record for learning-rewards-spec.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/learning-rewards-spec.md
+/:
+  en: d77a37ce71a035f1
+  zh: be97c9803f9d9cea
+/learning-rewards-specification:
+  en: 4e4c886c886b0fc3
+  zh: c6d8b615e604ffe0
+/learning-rewards-specification/summary:
+  en: f0decabebf6a0823
+  zh: aa69354fb44f81c4
+/learning-rewards-specification/contents:
+  en: cd02de62e9faf5d4
+  zh: a50caa74af9fc4da
+/learning-rewards-specification/experience:
+  en: 5d8861e00b48aa34
+  zh: 30a41ce68ece0717
+/learning-rewards-specification/award-rules:
+  en: b44c45e5fffb401c
+  zh: 68671f1be6dd2941
+/learning-rewards-specification/family-agreement:
+  en: 477385f769280bfb
+  zh: 56ec54fc33853552
+/learning-rewards-specification/storage-and-authorization:
+  en: fcfea5094be0c261
+  zh: 300ed6695d6e0ddc
+/learning-rewards-specification/acceptance:
+  en: ae4c6b16a37a727d
+  zh: 38ae99934b78c1ec
+/learning-rewards-specification/dev-note:
+  en: e7d3865d12e9b345
+  zh: 25cce702e8ba9e55

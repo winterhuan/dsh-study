@@ -6,13 +6,14 @@ export interface ProfileActions {
     openSession(sessionId: StudentSessionId): Promise<void>;
 }
 export declare function statusLabel(status: LearningStatus, t: Translate): string;
-export declare function LearningProfile({ sessionId, data, available, actions, topicId, courseId, selectTopic, page, setPage, practice, openCourse, notify, t }: {
+export declare function LearningProfile({ sessionId, data, available, actions, topicId, courseId, evidenceId, selectTopic, page, setPage, practice, openCourse, notify, t }: {
     sessionId: StudentSessionId;
     data: LearningProfileView | undefined;
     available: boolean;
     actions: ProfileActions;
     topicId: string;
     courseId?: string;
+    evidenceId?: string;
     selectTopic(id: string): void;
     page: number;
     setPage(page: number): void;

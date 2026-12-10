@@ -10,6 +10,7 @@ import { studentResourceAddress } from './resource.ts'
 import { profileAddress } from './profile-resource.ts'
 import { LearningContentView, type Playback } from './learning-content.tsx'
 import { LearningPanel } from './learning-panel.tsx'
+import { LearningRewards, RewardEntry } from './learning-rewards.tsx'
 import { LearningProfile, statusLabel } from './learning-profile.tsx'
 import type { Translate } from './locales.ts'
 import css from './workbench.module.css'
@@ -17,21 +18,23 @@ import css from './workbench.module.css'
 function contentValue(value: StudentJsonValue | undefined): value is StudentJsonValue & LearningContent {
   return !!value && typeof value === 'object' && 'catalog' in value && 'learnerId' in value && 'termId' in value
 }
-type Props = { t: Translate } & Playback & PropsRuntime<'student.desk'>
-type Route = 'home' | 'courses' | 'library' | 'profile'
+type Props = { t: Translate; rewardCommand(sessionId: import('../types.ts').StudentSessionId, command: import('../rewards/schema.ts').RewardCommand): Promise<import('../rewards/schema.ts').RewardResult> } & Playback & PropsRuntime<'student.desk'>
+type Route = 'home' | 'courses' | 'library' | 'profile' | 'rewards'
 const statuses = { planned: 'courseDraft', unknown: 'openmaicUnknown', generating: 'openmaicGenerating', ready: 'openmaicReady', failed: 'openmaicFailed' } as const
 /** Session identity resets local navigation and drafts before another learner is rendered. */
 export function LearningSidebar(props: Props) { return <Workbench key={props.sessionId} {...props} /> }
 function Workbench(props: Props) {
   const { sessionId, visible, useResource, t } = props
   const [route, setRoute] = useState<Route>('home'), [history, setHistory] = useState<Route[]>([])
+  const [rewardEntry, setRewardEntry] = useState(0)
+  const [rewardOpened, setRewardOpened] = useState(false), [rewardPage, setRewardPage] = useState(0), [evidenceId, setEvidenceId] = useState('')
   const [libraryOpened, setLibraryOpened] = useState(false), [profileOpened, setProfileOpened] = useState(false)
   const [courseId, setCourseId] = useState(''), [evidenceCourseId, setEvidenceCourseId] = useState(''), [topicId, setTopicId] = useState(''), [page, setPage] = useState(0), [refresh, setRefresh] = useState(0)
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), lock = useRef(false), request = useRef<{ key: string; id: string }>()
   const courseResource = useResource<'student'>(visible ? studentResourceAddress(sessionId, { kind: 'learning-content' }) : '')
   const raw = courseResource.value?.data
   const data: LearningContent | undefined = contentValue(raw) ? raw : undefined
-  const profileResource = useResource<'student-profile'>(visible ? profileAddress(sessionId, route === 'profile' ? { offset: page * 30, ...(topicId ? { topicId } : {}), ...(evidenceCourseId ? { courseId: evidenceCourseId } : {}) } : {}, refresh) : '')
+  const profileResource = useResource<'student-profile'>(visible ? profileAddress(sessionId, route === 'profile' ? { offset: page * 30, ...(evidenceId ? { evidenceId } : {}), ...(topicId ? { topicId } : {}), ...(evidenceCourseId ? { courseId: evidenceCourseId } : {}) } : { rewardOffset: rewardPage * 20 }, refresh) : '')
   const profile = profileResource.value
   const available = courseResource.status === 'live' && !!data && !data.catalog.error
   const profileAvailable = profileResource.status === 'live' && !!profile
@@ -43,6 +46,7 @@ function Workbench(props: Props) {
     setError('')
     if (next === 'home') setHistory([])
     else if (next !== route) setHistory(previous => [...previous, route])
+    if (next === 'rewards') setRewardOpened(true)
     if (next === 'library') setLibraryOpened(true)
     if (next === 'profile') setProfileOpened(true)
     setRoute(next)
@@ -72,10 +76,11 @@ function Workbench(props: Props) {
     request.current = undefined; props.notify(t('wbSent'), true)
   }
   return <section className={css.sidebar} aria-label={t('wbTitle')}>
-    {route !== 'home' && <header className={css.header}><Button size="sm" variant="ghost" onClick={() => navigate('home')}>{t('wbHome')}</Button>{route !== 'library' && <Button size="sm" variant="ghost" onClick={back}>{t('wbBack')}</Button>}</header>}
+    {route !== 'home' && <header className={css.header}><Button size="sm" variant="ghost" onClick={() => navigate('home')}>{t('wbHome')}</Button>{route !== 'library' && route !== 'rewards' && <Button size="sm" variant="ghost" onClick={back}>{t('wbBack')}</Button>}</header>}
     {error && <p className={css.notice} role="alert">{error}</p>}
     {route === 'home' && <div className={css.stack}>
-      <div className={css.between}><div><h2>{profile?.profile.fields.name || t('wbLearner')}</h2><small>{profile?.profile.fields.grade}</small></div><Button size="sm" variant="ghost" onClick={() => { setTopicId(''); setEvidenceCourseId(''); setPage(0); navigate('profile') }}>{t('wbProfile')}</Button></div>
+      <div className={css.between}><div><h2>{profile?.profile.fields.name || t('wbLearner')}</h2><small>{profile?.profile.fields.grade}</small></div><Button size="sm" variant="ghost" onClick={() => { setEvidenceId(''); setTopicId(''); setEvidenceCourseId(''); setPage(0); navigate('profile') }}>{t('wbProfile')}</Button></div>
+      {profile && <RewardEntry data={profile.rewards} open={() => { setRewardEntry(value => value + 1); navigate('rewards') }} t={t} />}
       <section className={css.section}><header className={css.between}><h3>{t('wbContinue')}</h3><Button size="sm" variant="ghost" onClick={() => { setCourseId(''); navigate('courses') }}>{t('wbCourses')} · {lessons.length}</Button></header>
         {course ? <article className={css.continueCard}><div className={css.between}><small>{t('contentCourses')}</small><span className={css.badge}>{t(statuses[course.status])}</span></div><h2>{course.title}</h2>
           {course.error && <p role="alert">{course.error}</p>}{course.warning && <p role="status">{course.warning}</p>}
@@ -90,16 +95,17 @@ function Workbench(props: Props) {
       </section>
       <section className={css.section}><header className={css.between}><h3>{t('wbTarget')}</h3><small>{t('wbFromProfile')}</small></header>
         {topic ? <article className={css.card}>{topic.lessonTitle !== topic.title && <small>{topic.lessonTitle}</small>}<h2>{topic.title}</h2><span className={css.badge}>{statusLabel(topic.status, t)}</span><p>{t(topic.status === 'weak' ? 'wbReasonWeak' : topic.status === 'assisted' ? 'wbReasonAssisted' : topic.status === 'review' ? 'wbReasonReview' : 'wbReasonUncertain')}</p>
-          <div className={css.between}><Button variant="outline" disabled={!profileAvailable || busy || working} onClick={() => void run(() => practice(topic))}>{t('wbPractice')}</Button><Button size="sm" variant="ghost" onClick={() => { setTopicId(topic.id); setEvidenceCourseId(''); setPage(0); navigate('profile') }}>{t('wbEvidence')} · {topic.evidenceCount}</Button></div>
+          <div className={css.between}><Button variant="outline" disabled={!profileAvailable || busy || working} onClick={() => void run(() => practice(topic))}>{t('wbPractice')}</Button><Button size="sm" variant="ghost" onClick={() => { setEvidenceId(''); setTopicId(topic.id); setEvidenceCourseId(''); setPage(0); navigate('profile') }}>{t('wbEvidence')} · {topic.evidenceCount}</Button></div>
         </article> : profile && <p className={css.notice}>{t('wbNoRecommendation')}</p>}
       </section>
       <section className={css.section}><h3>{t('wbSelf')}</h3><Button variant="outline" className={css.choice} onClick={() => navigate('library')}><span><IconLayersOutlineRegular /> {t('wbLibrary')}</span><small>{t('wbMaterials')}</small></Button></section>
     </div>}
     {route === 'courses' && <><h2>{t('wbCourses')}</h2><LearningContentView {...props} data={data && courseId ? { ...data, catalog: { ...data.catalog, lessons: lessons.filter(row => row.id === courseId) } } : data} available={available} working={working} showEvidence={id => {
-      setTopicId(''); setEvidenceCourseId(id); setPage(0); navigate('profile')
+      setEvidenceId(''); setTopicId(''); setEvidenceCourseId(id); setPage(0); navigate('profile')
     }} /></>}
     {libraryOpened && props.startTutoring && <div hidden={route !== 'library'}><LearningPanel {...props} visible={visible && route === 'library'} working={working} startTutoring={props.startTutoring} done={() => navigate('home')} openCourse={showCourse} /></div>}
-    {profileOpened && <div hidden={route !== 'profile'}><LearningProfile {...props} data={profile} available={profileAvailable} actions={props.profileActions} topicId={topicId} courseId={evidenceCourseId} selectTopic={id => { setTopicId(id); setEvidenceCourseId('') }} page={page} setPage={setPage} practice={practice} openCourse={showCourse} /></div>}
+    {profileOpened && <div hidden={route !== 'profile'}><LearningProfile {...props} data={profile} available={profileAvailable} actions={props.profileActions} topicId={topicId} courseId={evidenceCourseId} evidenceId={evidenceId} selectTopic={id => { setEvidenceId(''); setTopicId(id); setEvidenceCourseId('') }} page={page} setPage={setPage} practice={practice} openCourse={showCourse} /></div>}
+    {rewardOpened && <div hidden={route !== 'rewards'}><LearningRewards entry={rewardEntry} data={profile?.rewards} available={profileAvailable} command={input => props.rewardCommand(sessionId, input)} evidence={id => { setEvidenceId(id); setTopicId(''); setEvidenceCourseId(''); setPage(0); navigate('profile') }} home={() => navigate('home')} refresh={() => setRefresh(value => value + 1)} page={rewardPage} setPage={setRewardPage} notify={props.notify} t={t} /></div>}
     {working && <p className={css.notice} role="status">{t('contentPreparing')}</p>}
     {courseResource.failure && <p role="alert">{courseResource.failure.message}</p>}
     {!data && courseResource.status === 'live' && <p role="alert">{t(courseResource.value?.status === 'missing' ? 'setupFirst' : 'contentInvalid')}</p>}

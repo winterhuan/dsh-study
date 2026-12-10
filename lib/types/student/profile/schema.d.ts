@@ -1,6 +1,7 @@
 /** Personal observations remain separate from source-backed learning evidence. */
 import { z } from 'zod';
 import { type TutoringSelection } from '../tutoring/schema.ts';
+import type { RewardView } from '../rewards/schema.ts';
 import type { StudentSessionId } from '../types.ts';
 export declare const profileFieldsSchema: z.ZodObject<{
     name: z.ZodString;
@@ -115,6 +116,10 @@ export interface LearningEvidence {
     hint: LearningAssessment['hint'];
     selection?: TutoringSelection;
     conceptId?: string;
+    courseMaterial?: {
+        bookId: string;
+        unit: string;
+    };
     courseId?: string;
     grade?: number | null;
 }
@@ -140,5 +145,6 @@ export interface LearningProfileView {
     total: number;
     offset: number;
     partial: boolean;
+    rewards: RewardView;
 }
 //# sourceMappingURL=schema.d.ts.map

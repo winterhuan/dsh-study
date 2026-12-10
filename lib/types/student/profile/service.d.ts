@@ -4,6 +4,7 @@ import { TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol';
 import type { StudentSessionId } from '../types.ts';
 import type { StudentTransportConfig } from '../types.ts';
 import { type ProfileCommand, type PersonalProfile, type LearningProfileView } from './schema.ts';
+import { type RewardCommand, type RewardResult } from '../rewards/schema.ts';
 declare module '@deepseek-ai/cordis' {
     interface Context {
         studentProfile: StudentProfile;
@@ -14,6 +15,8 @@ export interface ProfileQuery {
     offset?: number;
     topicId?: string;
     courseId?: string;
+    evidenceId?: string;
+    rewardOffset?: number;
 }
 /** Profile Remote owns evidence aggregation and explicit user edits independently of material actions. */
 export declare class StudentProfile extends TypertRemoteService {
@@ -21,6 +24,7 @@ export declare class StudentProfile extends TypertRemoteService {
     static inject: string[];
     constructor(ctx: Context, config: StudentTransportConfig);
     private agent;
+    private evidence;
     /** Read evidence from individually authorized sessions, without running a model or fetching external grades.
      * @param sessionId - Main session owning the workspace.
      * @param query - Evidence page and optional topic.
@@ -35,6 +39,13 @@ export declare class StudentProfile extends TypertRemoteService {
      * @returns The committed profile revision.
      */
     update(sessionId: StudentSessionId, command: ProfileCommand, signal: AbortSignal): Promise<PersonalProfile>;
+    /** Update the adventure using host-read evidence; retries cannot award the same question twice.
+     * @param sessionId - Authorized learning workspace.
+     * @param command - Theme, evidence receipt or revision-checked family agreement.
+     * @param signal - Cancels reads and prevents a commit after cancellation.
+     * @returns Current rewards and the original receipt for an idempotent retry.
+     */
+    reward(sessionId: StudentSessionId, command: RewardCommand, signal: AbortSignal): Promise<RewardResult>;
     /** Follow profile evidence while the resource is visible; no external learning actions occur.
      * @param sessionId - Authorized workspace session.
      * @param query - Evidence selection.

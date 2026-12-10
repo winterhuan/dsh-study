@@ -128,3 +128,30 @@ it('records feedback only for actual source-bound attempts and rejects fabricate
   expect(result.evidence).toHaveLength(1)
   expect(result.evidence[0]).toMatchObject({ question: '27 + 8?', answer: '34', outcome: 'incorrect', hint: 'unknown' })
 })
+
+it('awards native answers through the authorized Remote and keeps filtered evidence addressable', async () => {
+  const { ctx, cwd, session, signal } = await fixture()
+  const store = ctx.studentRecords.current(cwd), owner = store.courseOwner()
+  // A fixed clock is needed only for the opt-in boundary; session events retain their real timestamps.
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(1)
+  try { await ctx.studentProfile.reward(session.id, { action: 'theme', revision: 0, theme: 'forest' }, signal) }
+  finally { clock.mockRestore() }
+  const message = createUserMessage({ source: { kind: 'user', rpcId: 'reward-answer', studentRequestHash: 'reward-answer', studentAttempt: { question: '27 + 8?', answer: '34', recording: false, material: { owner, selection: { kind: 'mistake', mistakeId: 'q', revision: 1 } } } }, content: [{ type: 'text', text: '34' }] })
+  session.append('agent/inbox/spliced', { target: 'next-turn', start: 0, inserted: [message] })
+  store.learningProfile.assess(JSON.stringify(owner), session.id, { attemptId: 'reward-answer', outcome: 'incorrect', hint: 'unknown', reason: 'Try making ten' })
+  const before = await ctx.studentProfile.read(session.id, {}, signal)
+  expect(before.rewards.pending).toHaveLength(1)
+  const evidenceId = before.rewards.pending[0]!.id
+  const award = await ctx.studentProfile.reward(session.id, { action: 'claim', evidenceId }, signal)
+  expect(award).toMatchObject({ added: true, rewards: { count: 1, pending: [] }, receipt: { kind: 'try' } })
+  expect((await ctx.studentProfile.reward(session.id, { action: 'claim', evidenceId }, signal)).added).toBe(false)
+  expect((await ctx.studentProfile.read(session.id, { evidenceId }, signal)).evidence).toHaveLength(1)
+  expect((await ctx.studentProfile.read(session.id, { evidenceId: 'missing' }, signal)).total).toBe(0)
+  await expect(ctx.studentProfile.reward(session.id, { action: 'claim', evidenceId: 'fabricated' }, signal)).rejects.toThrow()
+  const canceled = new AbortController(); canceled.abort()
+  await expect(ctx.studentProfile.reward(session.id, { action: 'theme', revision: 1, theme: 'space' }, canceled.signal)).rejects.toThrow()
+  expect((await ctx.studentProfile.read(session.id, {}, signal)).rewards.settings.theme).toBe('forest')
+  vi.spyOn(ctx.remoteAccess, 'allows').mockReturnValue(false)
+  expect((await ctx.studentProfile.read(session.id, {}, signal)).rewards.count).toBe(0)
+  await expect(ctx.studentProfile.reward(session.id, { action: 'claim', evidenceId }, signal)).rejects.toThrow()
+})

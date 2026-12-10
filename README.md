@@ -44,6 +44,8 @@ To listen sentence by sentence in the library, load the recording and choose **R
 
 Learning profile at the top saves personal details and parent observations, then builds knowledge states from actual answers. Records open the original conversation or course; unknown help never counts as independent performance. Listening restores the sentence position and text drafts in this browser; the Host confirms submitted state, and transcript revisions require selecting the sentence again. Unsubmitted recordings are not saved in browser storage; submit them before leaving.
 
+The growth adventure lives in the right workbench. After choosing a theme, new answers with feedback can earn growth marks, including encouragement for mistakes. A question in the same material counts once, and every five steps unlocks a collectible. Switching themes and taking breaks preserve progress. Growth moments open original evidence; family agreements count five new goals after saving. Rewards do not change knowledge states or official grades.
+
 The mistake association step can request up to three textbook suggestions. Review the verbatim evidence and page before selecting and saving a link. Filter the library by confirmed lesson or concept and select one to five questions for sequential practice in the current conversation. Suggestions use the current model and may incur charges; they never confirm links or grades automatically.
 
 ### Generate and study a course
@@ -153,6 +155,7 @@ When replacing `@winterhuan/dsh-student`, remove its package layer before adding
 
 - [Study skill](knowledge/skills/study/SKILL.md) — engaging course design, selected material and generation retries.
 - [Learning workbench and personal profile specification](docs/learning-profile-spec.md) — navigation, actual-answer evidence and focused practice.
+- [Learning rewards specification](docs/learning-rewards-spec.md) — adventure collections, actual-answer awards and family agreements.
 - [Learning continuity and material assistance specification](docs/learning-expansion-spec.md) — recent learning, transcript drafts, and grouped mistake practice.
 - [Storage](docs/storage-v2.md) — textbook retention and course results.
 

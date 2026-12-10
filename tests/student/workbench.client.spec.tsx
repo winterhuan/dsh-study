@@ -14,14 +14,14 @@ const dossier: LearningProfileView = {
   profile: { revision: 1, fields: { name: 'Student', grade: '2', progress: '', goal: '' }, notes: [], lastCourseId: 'course' },
   topics: [{ id: 'topic', title: 'Borrowing', lessonTitle: 'Subtraction', subject: 'math', status: 'weak', evidenceCount: 1, latestAt: 1, selection }],
   evidence: [{ id: 'answer', at: 1, sessionId, title: 'Subtraction', question: '43 − 17?', answer: '36', feedback: 'Check tens', recording: false, outcome: 'incorrect', hint: 'unknown', source: 'conversation', selection }],
-  total: 1, offset: 0, partial: false,
+  total: 1, offset: 0, partial: false, rewards: { settings: { revision: 0, theme: null, startedAt: null, agreement: null }, count: 0, receipts: [], pending: [], pendingTotal: 0, total: 0, offset: 0, agreementProgress: 0 },
 }
 const lesson = { id: 'course', learnerId: 'student', termId: 'term', title: 'Existing classroom', status: 'ready', createdAt: '2026-12-10T00:00:00Z', updatedAt: '2026-12-10T00:00:00Z', requirement: 'Subtraction' }
 const catalog = { kind: 'catalog', books: [{ book: { id: 'book', title: 'Math book', subject: 'math' }, indexState: 'current', pages: [{ id: 'page', status: 'confirmed', hasContent: true }], index: { review: { candidateSha256: selection.indexSha256 }, lessons: [{ id: 'lesson', title: 'Subtraction', pageIds: ['page'], supplemental: false }], concepts: [] }, courses: [{ id: 'course', chapterId: 'lesson', title: 'Existing classroom', state: 'ready' }], audio: [] }] }
 const click = (name: string) => fireEvent.click(screen.getByRole('button', { name, exact: true }))
 function show() {
   const actions = {
-    startTutoring: vi.fn(async () => {}), submitCourse: vi.fn(async () => {}), notify: vi.fn(),
+    rewardCommand: vi.fn(), startTutoring: vi.fn(async () => {}), submitCourse: vi.fn(async () => {}), notify: vi.fn(),
     openLesson: vi.fn(async () => ({ status: 'opened' })), prepareLesson: vi.fn(async () => {}),
     openKnowledge: vi.fn(), draftTutoring: vi.fn(), profileActions: { update: vi.fn(), openSession: vi.fn(async () => {}) },
   }

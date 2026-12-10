@@ -6,7 +6,7 @@ import type {
   TypertRemoteMethod,
 } from '@deepseek-ai/dsh-typert-protocol'
 import type { OpenmaicPlaybackResult } from '@winterhuan/dsh-study/openmaic'
-import type { AudioTranscript, AudioUpload, CourseCommand, KnowledgeReply, KnowledgeRequest, LearningProfileView, LessonAudio, LinkSuggestion, Mistake, MistakeCommand, MistakeReply, OpenmaicCredentialField, OpenmaicCredentialSettings, PersonalProfile, ProfileCommand, ProfileQuery, RecentEntry, StudentJsonValue, StudentPanelReply, StudentPanelRequest, StudentQueryRequest, StudentQueryResult, StudentSessionId, StudentWatchFrame, TextbookCommand, TextbookDevice, TextbookPairing, TextbookReply, TranscriptCommand, TutoringAnswer, TutoringSelection } from '@winterhuan/dsh-study/types'
+import type { AudioTranscript, AudioUpload, CourseCommand, KnowledgeReply, KnowledgeRequest, LearningProfileView, LessonAudio, LinkSuggestion, Mistake, MistakeCommand, MistakeReply, OpenmaicCredentialField, OpenmaicCredentialSettings, PersonalProfile, ProfileCommand, ProfileQuery, RecentEntry, RewardCommand, RewardResult, StudentJsonValue, StudentPanelReply, StudentPanelRequest, StudentQueryRequest, StudentQueryResult, StudentSessionId, StudentWatchFrame, TextbookCommand, TextbookDevice, TextbookPairing, TextbookReply, TranscriptCommand, TutoringAnswer, TutoringSelection } from '@winterhuan/dsh-study/types'
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface TypertRemoteNamespace$73747564656e74 {
@@ -42,6 +42,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
   }
   interface TypertRemoteNamespace$73747564656e7450726f66696c65 {
     read: (sessionId: StudentSessionId, query: ProfileQuery, signal?: AbortSignal) => Promise<RemoteResult<LearningProfileView>>
+    reward: (sessionId: StudentSessionId, command: RewardCommand, signal?: AbortSignal) => Promise<RemoteResult<RewardResult>>
     update: (sessionId: StudentSessionId, command: ProfileCommand, signal?: AbortSignal) => Promise<RemoteResult<PersonalProfile>>
     watch: (sessionId: StudentSessionId, query: ProfileQuery, signal?: AbortSignal) => RemoteStreamHandle<{ value: LearningProfileView; } | { error: string; }, never>
   }
@@ -72,6 +73,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'studentOpenmaicSettings/describe': (signal?: AbortSignal) => Promise<RemoteResult<OpenmaicCredentialSettings>>
     'studentOpenmaicSettings/set': (field: OpenmaicCredentialField, ref: string, value: string) => Promise<RemoteResult<void>>
     'studentProfile/read': (sessionId: StudentSessionId, query: ProfileQuery, signal?: AbortSignal) => Promise<RemoteResult<LearningProfileView>>
+    'studentProfile/reward': (sessionId: StudentSessionId, command: RewardCommand, signal?: AbortSignal) => Promise<RemoteResult<RewardResult>>
     'studentProfile/update': (sessionId: StudentSessionId, command: ProfileCommand, signal?: AbortSignal) => Promise<RemoteResult<PersonalProfile>>
     'studentProfile/watch': (sessionId: StudentSessionId, query: ProfileQuery, signal?: AbortSignal) => RemoteStreamHandle<{ value: LearningProfileView; } | { error: string; }, never>
   }
@@ -110,6 +112,7 @@ export declare const TYPERT_REMOTE: TypertRemoteInfo<{
   readonly 'studentOpenmaicSettings/describe': TypertRemoteMethod<{  }, OpenmaicCredentialSettings>
   readonly 'studentOpenmaicSettings/set': TypertRemoteMethod<{ readonly 'field': OpenmaicCredentialField; readonly 'ref': string; readonly 'value': string }, void>
   readonly 'studentProfile/read': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'query': ProfileQuery }, LearningProfileView>
+  readonly 'studentProfile/reward': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'command': RewardCommand }, RewardResult>
   readonly 'studentProfile/update': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'command': ProfileCommand }, PersonalProfile>
   readonly 'studentProfile/watch': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'query': ProfileQuery }, { value: LearningProfileView; } | { error: string; }, 'stream'>
 }>
