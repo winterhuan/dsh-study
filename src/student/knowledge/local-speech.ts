@@ -12,8 +12,8 @@ const rate = 16000
 const maxSeconds = 600
 
 /** Decode only the admitted audio formats; cancellation joins the child before removing its private files. */
-export async function decodeSpeechAudio(ctx: Context, bytes: Buffer, audio: LessonAudio, executable: string, signal: AbortSignal): Promise<Buffer> {
-  if (audio.duration > maxSeconds) throw new Error('本地自动分句支持最长 10 分钟的音频，请分段上传或手动核对分句')
+export async function decodeSpeechAudio(ctx: Context, bytes: Buffer, audio: { mediaType: LessonAudio['mediaType'] | 'audio/webm' | 'audio/ogg'; duration?: number }, executable: string, signal: AbortSignal, limitSeconds = maxSeconds): Promise<Buffer> {
+  if (audio.duration !== undefined && audio.duration > limitSeconds) throw new Error('本地自动分句支持最长 10 分钟的音频，请分段上传或手动核对分句')
   const subprocess = ctx.get('subprocess')
   if (!subprocess) throw new Error('本地音频解码需要启用 DSH subprocess 服务')
   signal.throwIfAborted()
@@ -22,9 +22,9 @@ export async function decodeSpeechAudio(ctx: Context, bytes: Buffer, audio: Less
     const input = join(root, 'source'), output = join(root, 'audio.pcm')
     await writeFile(input, bytes)
     signal.throwIfAborted()
-    const format = { 'audio/wav': 'wav', 'audio/mpeg': 'mp3', 'audio/mp4': 'mov' }[audio.mediaType]
+    const format = { 'audio/wav': 'wav', 'audio/mpeg': 'mp3', 'audio/mp4': 'mov', 'audio/webm': 'matroska', 'audio/ogg': 'ogg' }[audio.mediaType]
     const handle = subprocess.spawn({
-      argv: [executable, '-nostdin', '-hide_banner', '-loglevel', 'error', '-protocol_whitelist', 'file,pipe', '-f', format, '-i', input, '-map', '0:a:0', '-vn', '-t', String(maxSeconds + 1), '-ac', '1', '-ar', String(rate), '-f', 's16le', output],
+      argv: [executable, '-nostdin', '-hide_banner', '-loglevel', 'error', '-protocol_whitelist', 'file,pipe', '-f', format, '-i', input, '-map', '0:a:0', '-vn', '-t', String(limitSeconds + 1), '-ac', '1', '-ar', String(rate), '-f', 's16le', output],
       cwd: root, graceMs: 1000, signal,
       stdio: { stdin: 'ignore', stdout: { maxBytes: 1024 }, stderr: { maxBytes: 4096 } },
     })
@@ -38,8 +38,8 @@ export async function decodeSpeechAudio(ctx: Context, bytes: Buffer, audio: Less
       throw error
     } finally { handle.terminate(); await handle.waitForExit() }
     const size = (await stat(output)).size
-    if (!size || size % 2 || size > maxSeconds * rate * 2) throw new Error('解码后的音频为空或超过本地 10 分钟限制')
-    if (Math.abs(size / (rate * 2) - audio.duration) > 0.25) throw new Error('解码时长与原音记录不符，请重新上传原音后再生成')
+    if (!size || size % 2 || size > limitSeconds * rate * 2) throw new Error('解码后的音频为空或超过 ' + limitSeconds + ' 秒限制')
+    if (audio.duration !== undefined && Math.abs(size / (rate * 2) - audio.duration) > 0.25) throw new Error('解码时长与原音记录不符，请重新上传原音后再生成')
     signal.throwIfAborted()
     return await readFile(output)
   } finally { await rm(root, { recursive: true, force: true }) }
@@ -94,7 +94,7 @@ export function localSpeech(ctx: Context, config: SpeechConfig) {
   const spec = service.resolve({ audio: new Uint8Array(), providerId: provider.id, language: config.language })
   return {
     arguments: { mode: 'local', providerId: provider.id, language: spec.language, timing: 'audio-pauses', maxSegmentSeconds: 30 },
-    async run(bytes: Buffer, audio: LessonAudio, signal: AbortSignal) {
+    async run(bytes: Buffer, audio: Pick<LessonAudio, 'mediaType' | 'duration'>, signal: AbortSignal) {
       const pcm = await decodeSpeechAudio(ctx, bytes, audio, config.ffmpegPath, signal)
       const segments: { start: number; end: number; text: string }[] = []
       for (const range of speechRanges(pcm)) {

@@ -64,3 +64,10 @@ it('rejects failed, missing, overlong and mismatched decoding without leaving fi
   spy.mockRestore()
   await expect(decodeSpeechAudio(ctx, Buffer.from('source'), audio, 'study-nonexistent-decoder', new AbortController().signal)).rejects.toThrow('未找到 FFmpeg')
 })
+
+it('measures learner audio duration, supports browser formats and rejects clips over two minutes', async () => {
+  const { ctx, spy } = await decoder("require('fs').writeFileSync(process.argv[1], Buffer.alloc(32000 * 121))")
+  await expect(decodeSpeechAudio(ctx, Buffer.from('clip'), { mediaType: 'audio/webm' }, 'ffmpeg', new AbortController().signal, 120)).rejects.toThrow('120 秒')
+  expect(spy.mock.calls[0]![0].argv).toContain('matroska')
+  await expect(stat(spy.mock.calls[0]![0].cwd)).rejects.toMatchObject({ code: 'ENOENT' })
+})

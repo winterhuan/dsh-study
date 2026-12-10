@@ -146,5 +146,6 @@ export interface LearningProfileView {
     offset: number;
     partial: boolean;
     rewards: RewardView;
+    weekly?: import('./review.ts').WeeklyReview;
 }
 //# sourceMappingURL=schema.d.ts.map

@@ -182,3 +182,55 @@ it('filters recent history by workspace and per-session access without activatin
   for (const hidden of ['private', 'outside', 'child']) expect(JSON.stringify(result)).not.toContain('"sessionId":"' + hidden + '"')
   expect(resolve).not.toHaveBeenCalled()
 })
+
+it('validates reviewed listening identity before local recognition and retains self-review only as annotation', async () => {
+  const { ctx, id, agent, cwd, signal } = await fixture(1_048_576, false, 3000, true)
+  const { createUserMessage } = await import('@deepseek-ai/dsh-llm')
+  const store = ctx.studentRecords.current(cwd)
+  store.commit([{ path: '.study/textbooks/book/book.json', expected: null, body: JSON.stringify({ format: 1, id: 'book', title: 'English', subject: 'english', expectedPages: 1, revision: 1 }) }])
+  const bytes = await readFile(new URL('./fixtures/learning-example.wav', import.meta.url))
+  const audio = await store.audio.upload({ bookId: 'book', lessonId: 'lesson', indexSha256: 'a'.repeat(64), title: 'Example', description: '', filename: 'example.wav', data: bytes.toString('base64') }, { id: 'lesson', unit: 'unit', title: 'Lesson', pageIds: ['page'], supplemental: false }, signal)
+  const timing = { bookId: 'book', audioId: audio.id, sha256: audio.sha256 }
+  const draft = store.audio.saveTranscript({ ...timing, action: 'save', revision: 0, requestId: 'timing', segments: [{ id: 'one', start: 0, end: 1, text: 'Hello.' }] }, audio.duration)
+  const reviewed = store.audio.saveTranscript({ ...timing, action: 'review', revision: draft.revision, requestId: 'review' }, audio.duration)
+  const selection = { ...timing, kind: 'audio' as const, lessonId: 'lesson', indexSha256: 'a'.repeat(64) }
+  agent.session.append('agent/inbox/spliced', { target: 'next-turn', start: 0, inserted: [createUserMessage({ source: { kind: 'user', rpcId: 'listen', studentRequestHash: 'listen', studentAudio: selection }, content: [{ type: 'text', text: 'Listen' }] })] })
+  const input = { source: { kind: 'listening' as const, requestId: 'listen', segmentId: 'one', transcriptRevision: reviewed.revision }, answer: '', recording: { mediaType: 'audio/wav' as const, data: bytes.toString('base64') }, readingReview: { recognized: 'Hallo.', text: 'Hello.' } }
+  await expect(ctx.student.checkReading(id, { ...input, source: { ...input.source, requestId: 'foreign' } }, signal)).rejects.toThrow('本会话')
+  await expect(ctx.student.checkReading(id, { ...input, source: { ...input.source, transcriptRevision: 0 } }, signal)).rejects.toThrow('分句已更新')
+  await expect(ctx.student.checkReading(id, { ...input, source: { ...input.source, segmentId: '' } }, signal)).rejects.toThrow('选择一句')
+  await expect(ctx.student.checkReading(id, input, signal)).rejects.toThrow('本地语音服务')
+  expect(ctx.studentRecent.attempts(agent.session)).toEqual([])
+  Object.assign(ctx.attachments, { saveFile: vi.fn(async () => ({ id: 'audio-attachment' })) })
+  agent.followup = vi.fn(message => { agent.session.append('agent/inbox/spliced', { target: 'next-turn', start: 0, inserted: [message] }) })
+  await ctx.student.answerTutoring(id, input, 'reading-answer', signal)
+  const rows = ctx.studentRecent.attempts(agent.session)
+  expect(rows).toMatchObject([{ answer: '', recording: true }])
+  const messages = agent.session.snapshotEvents().flatMap(event => event.type === 'agent/inbox/spliced' ? event.data.inserted : [])
+  const last = messages.at(-1)!
+  expect(JSON.stringify(last.content)).toContain('recognitionDraft')
+  expect(JSON.stringify(last.content)).toContain('不是听辨答案')
+  expect(last.content.filter(part => part.type === 'text')).toMatchSnapshot()
+  await ctx.student.answerTutoring(id, input, 'reading-answer', signal)
+  expect(agent.followup).toHaveBeenCalledOnce()
+})
+
+it('admits historical practice through the gateway without a circular required profile dependency', async () => {
+  const { ctx, id, agent, cwd } = await fixture(1_048_576, false, 3000, true)
+  const sharp = (await import('sharp')).default
+  const store = ctx.studentRecords.current(cwd)
+  store.mistakes.write('batch/practice', 0, 'create', {}, () => ({ id: 'practice', title: 'Practice', subject: 'math', date: '', closed: false, pages: [] }))
+  await store.mistakes.upload('practice', 'page', await sharp({ create: { width: 20, height: 20, channels: 3, background: '#fff' } }).png().toBuffer())
+  const row = store.mistakes.write('question/q', 0, 'question', {}, () => ({ id: 'q', batchId: 'practice', number: '1', stem: '27 + 8?', answer: '34', reference: '35', note: '', judgment: 'wrong', grading: 'parent', confirmed: true, links: [], regions: [{ pageId: 'page', x: 0, y: 0, width: 1, height: 1 }] }))
+  const context = vi.fn(async () => '历史练习参考：先前回答 34')
+  ctx.provide('studentProfile', { practiceContext: context } as Context['studentProfile'])
+  Object.assign(ctx.attachments, { imageLimits: { maxImagesPerMessage: 8, maxMessageImageBytes: 10_000_000, maxImageBytes: 5_000_000, maxImageDimension: 1600, maxImagePixels: 2_560_000 } })
+  agent.followup = vi.fn(message => agent.session.append('agent/inbox/spliced', { target: 'next-turn', start: 0, inserted: [message] }))
+  const peer = new Peer(ctx.root, { principal: { kind: 'owner' } })
+  const args = { sessionId: id, selection: { kind: 'mistake', mistakeId: 'q', revision: row.revision }, requestId: 'practice-history' }
+  expect(await ctx.typertGateway.invoke({ peer, namespace: 'student', method: 'startTutoring', args })).toEqual({ accepted: true })
+  expect(context).toHaveBeenCalledOnce()
+  expect(JSON.stringify(agent.session.snapshotEvents())).toContain('历史练习参考：先前回答 34')
+  expect(await ctx.typertGateway.invoke({ peer, namespace: 'student', method: 'startTutoring', args })).toEqual({ accepted: true })
+  expect(context).toHaveBeenCalledOnce()
+})

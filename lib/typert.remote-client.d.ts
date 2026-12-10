@@ -11,6 +11,7 @@ import type { AudioTranscript, AudioUpload, CourseCommand, KnowledgeReply, Knowl
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface TypertRemoteNamespace$73747564656e74 {
     answerTutoring: (sessionId: StudentSessionId, answer: TutoringAnswer, requestId: string, signal?: AbortSignal) => Promise<RemoteResult<StudentPanelReply>>
+    checkReading: (sessionId: StudentSessionId, answer: TutoringAnswer, signal?: AbortSignal) => Promise<RemoteResult<{ reference: string; text: string; }>>
     course: (sessionId: StudentSessionId, command: CourseCommand, signal?: AbortSignal) => Promise<RemoteResult<import('./types.ts').StudentJsonValue>>
     knowledge: (sessionId: StudentSessionId, request: KnowledgeRequest, signal?: AbortSignal) => Promise<RemoteResult<KnowledgeReply>>
     learningTranscript: (sessionId: StudentSessionId, command: TranscriptCommand, signal?: AbortSignal) => Promise<RemoteResult<AudioTranscript | null>>
@@ -48,6 +49,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
   }
   interface TypertRemoteMap {
     'student/answerTutoring': (sessionId: StudentSessionId, answer: TutoringAnswer, requestId: string, signal?: AbortSignal) => Promise<RemoteResult<StudentPanelReply>>
+    'student/checkReading': (sessionId: StudentSessionId, answer: TutoringAnswer, signal?: AbortSignal) => Promise<RemoteResult<{ reference: string; text: string; }>>
     'student/course': (sessionId: StudentSessionId, command: CourseCommand, signal?: AbortSignal) => Promise<RemoteResult<import('./types.ts').StudentJsonValue>>
     'student/knowledge': (sessionId: StudentSessionId, request: KnowledgeRequest, signal?: AbortSignal) => Promise<RemoteResult<KnowledgeReply>>
     'student/learningTranscript': (sessionId: StudentSessionId, command: TranscriptCommand, signal?: AbortSignal) => Promise<RemoteResult<AudioTranscript | null>>
@@ -87,6 +89,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
 
 export declare const TYPERT_REMOTE: TypertRemoteInfo<{
   readonly 'student/answerTutoring': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'answer': TutoringAnswer; readonly 'requestId': string }, StudentPanelReply>
+  readonly 'student/checkReading': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'answer': TutoringAnswer }, { reference: string; text: string; }>
   readonly 'student/course': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'command': CourseCommand }, import('./types.ts').StudentJsonValue>
   readonly 'student/knowledge': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': KnowledgeRequest }, KnowledgeReply>
   readonly 'student/learningTranscript': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'command': TranscriptCommand }, AudioTranscript | null>

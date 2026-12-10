@@ -15,6 +15,10 @@ export declare const tutoringAnswerSchema: z.ZodObject<{
         transcriptRevision: z.ZodNumber;
     }, z.core.$strict>], "kind">;
     answer: z.ZodString;
+    readingReview: z.ZodOptional<z.ZodObject<{
+        recognized: z.ZodString;
+        text: z.ZodString;
+    }, z.core.$strict>>;
     recording: z.ZodOptional<z.ZodObject<{
         mediaType: z.ZodEnum<{
             "audio/mp4": "audio/mp4";
@@ -28,6 +32,38 @@ export declare const tutoringAnswerSchema: z.ZodObject<{
 }, z.core.$strict>;
 /** One actual attempt submitted from a teaching aid or listening message. */
 export type TutoringAnswer = z.infer<typeof tutoringAnswerSchema>;
+/** Resolve reviewed listening material from the original authorized message; stale revisions reject.
+ * @param agent - Authorized session containing the listening request.
+ * @param store - Its workspace recording store.
+ * @param source - Submitted listening identity.
+ * @returns Original recording and the reviewed segment, when selected.
+ */
+export declare function listeningSource(agent: Agent, store: StudentRecordStore, source: Extract<TutoringAnswer['source'], {
+    kind: 'listening';
+}>): {
+    audio: {
+        id: string;
+        bookId: string;
+        lessonId: string;
+        pageIds: string[];
+        title: string;
+        description: string;
+        filename: string;
+        path: string;
+        sha256: string;
+        mediaType: "audio/mp4" | "audio/mpeg" | "audio/wav";
+        byteLength: number;
+        duration: number;
+        createdAt: number;
+    };
+    segment: {
+        id: string;
+        start: number;
+        end: number;
+        text: string;
+        note?: string | undefined;
+    } | undefined;
+};
 /** Resolve the source in native history and retain the actual attempt as message content.
  * @param agent - Authorized main conversation.
  * @param store - Workspace records for reviewed sentence timing.

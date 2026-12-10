@@ -34,7 +34,7 @@ function Workbench(props: Props) {
   const courseResource = useResource<'student'>(visible ? studentResourceAddress(sessionId, { kind: 'learning-content' }) : '')
   const raw = courseResource.value?.data
   const data: LearningContent | undefined = contentValue(raw) ? raw : undefined
-  const profileResource = useResource<'student-profile'>(visible ? profileAddress(sessionId, route === 'profile' ? { offset: page * 30, ...(evidenceId ? { evidenceId } : {}), ...(topicId ? { topicId } : {}), ...(evidenceCourseId ? { courseId: evidenceCourseId } : {}) } : { rewardOffset: rewardPage * 20 }, refresh) : '')
+  const profileResource = useResource<'student-profile'>(visible ? profileAddress(sessionId, route === 'profile' ? { weekly: true, offset: page * 30, ...(evidenceId ? { evidenceId } : {}), ...(topicId ? { topicId } : {}), ...(evidenceCourseId ? { courseId: evidenceCourseId } : {}) } : { rewardOffset: rewardPage * 20 }, refresh) : '')
   const profile = profileResource.value
   const available = courseResource.status === 'live' && !!data && !data.catalog.error
   const profileAvailable = profileResource.status === 'live' && !!profile

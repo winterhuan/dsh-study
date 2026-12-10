@@ -1,3 +1,4 @@
+import { practiceContext } from '../../src/student/profile/review.ts'
 import * as prompts from '../../src/student/client/prompts.ts'
 import { estimateMessage, estimateToolsTokens } from '../../upstream/packages/llm/token-meter/src/estimate.ts'
 import { Context } from '@deepseek-ai/cordis'
@@ -80,4 +81,14 @@ it('exposes course generation and on-demand conversational tutoring in the learn
   const teaching = await f.ctx.skills.get('openmaic-teach', { scope: f.agent })
   expect(teaching).toBeDefined()
   expect(teaching?.content).toMatchSnapshot()
+})
+
+it('delivers bounded diagnostic history to the native model as historical data', async () => {
+  const f = await fixture()
+  const context = practiceContext([{ id: 'old-answer', at: 1000, sessionId: SessionId('past'), title: 'Addition', question: '27 + 8?', answer: '34', feedback: 'Check the carry', recording: false, source: 'conversation', outcome: 'incorrect', hint: 'unknown', selection: { kind: 'mistake', mistakeId: 'q', revision: 1 } }], false, 2000)
+  await f.answer('请给一道新的练习。\n' + context)
+  const input = f.adapter.requests[0]!.messages.filter(message => message.role === 'user' && message.content.some(part => part.type === 'text' && part.text.includes('old-answer')))
+  expect(input.map(message => message.content)).toMatchSnapshot()
+  expect(JSON.stringify(input)).toContain('old-answer')
+  expect(JSON.stringify(input)).toContain('不是本次作答')
 })

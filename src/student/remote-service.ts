@@ -1,13 +1,14 @@
 import type { z as Zod } from 'zod'
 import type { attemptMaterialSchema } from './profile/schema.ts'
 import { speechConfig } from './knowledge/speech-config.ts'
+import { readingText } from './tutoring/reading.ts'
 import { transcribe } from './knowledge/transcribe.ts'
 import { assist } from './tutoring/assist.ts'
 import { linkCandidates, parseSuggestions, type LinkSuggestion } from './mistakes/suggestions.ts'
 import { knowledgeLinks } from './knowledge/links.ts'
 import { mistakeSchema, mistakeLinkKey, type Mistake } from './mistakes/schema.ts'
 import type { RecentEntry } from './tutoring/recent.ts'
-import { tutoringAnswerSchema, tutoringAnswerContent, type TutoringAnswer } from './tutoring/answer.ts'
+import { tutoringAnswerSchema, tutoringAnswerContent, listeningSource, type TutoringAnswer } from './tutoring/answer.ts'
 import { tutoringSelectionSchema, type TutoringAudioSelection, type TutoringSelection } from './tutoring/schema.ts'
 import { tutoringMaterial } from './tutoring/material.ts'
 import { isStudentTaskSession } from './task-session.ts'
@@ -300,9 +301,40 @@ export class StudentRemote extends TypertRemoteService {
       const store = agent.ctx.get('studentRecords')!.current(agent.session.header.cwd!)
       const catalog = material.kind === 'mistake' ? undefined : await this.knowledge(sessionId, { kind: 'catalog' }, signal)
       const parts = await tutoringMaterial({ agent, signal }, store, this.ctx.attachments, material, catalog?.kind === 'catalog' ? catalog.books : [])
+      if (material.kind === 'mistake' || material.kind === 'passage' && material.practice) {
+        const profile = this.ctx.get('studentProfile')
+        if (!profile) throw new Error('学习档案尚未就绪，请稍后重试')
+        parts.push({ type: 'text', text: await profile.practiceContext(sessionId, material, signal) })
+      }
       signal.throwIfAborted()
       return this.ctx.attachments.admitPromptContent(parts)
     }, { studentLearning: { title, selection: material, material: { title: title.slice(0, 160), owner: this.ctx.studentRecords.current(agent.session.header.cwd!).courseOwner(), selection: material } }, ...(material.kind === 'audio' ? { studentAudio: material } : {}) })
+  }
+
+  /** Recognize one reviewed sentence locally, without admitting an answer or generating a grade.
+   * @param sessionId - Authorized original listening session.
+   * @param answer - Recording and exact reviewed sentence identity.
+   * @param signal - Cancels local work; shutdown and timeout also cancel.
+   * @returns Reference text and an unreviewed recognition draft.
+   */
+  @Remote({ resources: { session: sessionId => sessionId } })
+  async checkReading(sessionId: StudentSessionId, answer: TutoringAnswer, signal: AbortSignal): Promise<{ reference: string; text: string }> {
+    const input = tutoringAnswerSchema.parse(answer), agent = await this.textbookAgent(sessionId, signal)
+    if (input.source.kind !== 'listening' || !input.recording) throw new Error('请先选择已核对的句子并录制跟读')
+    const source = input.source, recording = input.recording
+    const store = this.ctx.studentRecords.current(agent.session.header.cwd!)
+    const { segment } = listeningSource(agent, store, source)
+    if (!segment) throw new Error('请先核对逐句文本并选择一句')
+    const lifetime = AbortSignal.any([signal, this.shutdown.signal, AbortSignal.timeout(this.config.assistanceTimeoutMs ?? 120000)])
+    const task = readingText(this.ctx, agent, recording, this.config.speech ?? speechConfig({}), lifetime)
+    this.jobs.add(task)
+    try {
+      const text = await task
+      lifetime.throwIfAborted()
+      const current = listeningSource(agent, store, source).segment
+      if (!current || current.text !== segment.text) throw new Error('分句已更新，请重新加载听读材料')
+      return { reference: segment.text, text }
+    } finally { this.jobs.delete(task) }
   }
 
   /** Admit an actual practice answer to the same authorized conversation.

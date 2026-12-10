@@ -1,5 +1,34 @@
 /** Copy for the compact workbench and evidence-oriented profile. */
 export declare const workbenchZh: {
+    wkTab: string;
+    rrTitle: string;
+    rrHelp: string;
+    rrCheck: string;
+    rrCancel: string;
+    rrFailed: string;
+    rrReference: string;
+    rrRaw: string;
+    rrDraft: string;
+    rrDifference: string;
+    rrLegend: string;
+    rrConfirm: string;
+    rrConfirmed: string;
+    rrPrevious: string;
+    wkTitle: string;
+    wkCount: string;
+    wkEmpty: string;
+    wkProgress: string;
+    wkDifficulty: string;
+    wkNoProgress: string;
+    wkNoDifficulty: string;
+    wkImproved: string;
+    wkRepeated: string;
+    wkBefore: string;
+    wkAfter: string;
+    wkSuggestion: string;
+    wkPracticeHelp: string;
+    wkNoSuggestion: string;
+    wkScope: string;
     wbTimeUnknown: string;
     wbTitle: string;
     wbHome: string;

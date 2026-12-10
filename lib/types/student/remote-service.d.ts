@@ -190,6 +190,16 @@ export declare class StudentRemote extends TypertRemoteService {
      * @returns Admission to the conversation. Tutoring proceeds in the normal Agent turn.
      */
     startTutoring(sessionId: StudentSessionId, selection: TutoringSelection, requestId: string, signal: AbortSignal): Promise<StudentPanelReply>;
+    /** Recognize one reviewed sentence locally, without admitting an answer or generating a grade.
+     * @param sessionId - Authorized original listening session.
+     * @param answer - Recording and exact reviewed sentence identity.
+     * @param signal - Cancels local work; shutdown and timeout also cancel.
+     * @returns Reference text and an unreviewed recognition draft.
+     */
+    checkReading(sessionId: StudentSessionId, answer: TutoringAnswer, signal: AbortSignal): Promise<{
+        reference: string;
+        text: string;
+    }>;
     /** Admit an actual practice answer to the same authorized conversation.
      * @param sessionId - Main learning session containing the source.
      * @param answer - Learner text and optional recording.

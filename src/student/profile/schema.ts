@@ -47,5 +47,5 @@ export interface LearningTopic {
 /** Authorized topic summary and one page of original answer evidence. */
 export interface LearningProfileView {
   profile: PersonalProfile; topics: LearningTopic[]; evidence: LearningEvidence[]
-  total: number; offset: number; partial: boolean; rewards: RewardView
+  total: number; offset: number; partial: boolean; rewards: RewardView; weekly?: import('./review.ts').WeeklyReview
 }

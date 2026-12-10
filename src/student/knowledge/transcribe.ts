@@ -10,6 +10,7 @@ import { z } from 'zod'
 import { createImportAgent } from '../task-sessions.ts'
 import { transcriptSchema, type AudioTranscript } from './transcript.ts'
 import type { LessonAudio } from './audio-schema.ts'
+type SpeechRecording = Pick<LessonAudio, 'id' | 'title' | 'filename' | 'mediaType' | 'duration' | 'sha256'>
 
 import type { SpeechConfig } from './speech-config.ts'
 import { localSpeech } from './local-speech.ts'
@@ -18,7 +19,7 @@ import { localSpeech } from './local-speech.ts'
  * @param audio - Immutable source identity and measured duration.
  * @returns Ordered draft segments with a human-review reminder.
  */
-export function transcriptionSegments(value: unknown, audio: LessonAudio): AudioTranscript['segments'] {
+export function transcriptionSegments(value: unknown, audio: SpeechRecording): AudioTranscript['segments'] {
   const parsed = z.object({ segments: z.array(z.object({ start: z.number(), end: z.number(), text: z.string() })).min(1).max(500) }).parse(value)
   return transcriptSchema.parse({
     audioId: audio.id, sha256: audio.sha256, duration: audio.duration, revision: 1, state: 'draft', reviewedAt: null,
@@ -35,7 +36,7 @@ export function transcriptionSegments(value: unknown, audio: LessonAudio): Audio
  * @param signal - Request and task lifetime cancellation.
  * @returns Validated sentence timing; no model-derived grades.
  */
-export async function transcribe(ctx: Context, agent: Agent, audio: LessonAudio, bytes: Buffer, reference: string, config: SpeechConfig, signal: AbortSignal): Promise<AudioTranscript['segments']> {
+export async function transcribe(ctx: Context, agent: Agent, audio: SpeechRecording, bytes: Buffer, reference: string, config: SpeechConfig, signal: AbortSignal): Promise<AudioTranscript['segments']> {
   const local = config.mode === 'local' ? localSpeech(ctx, config) : undefined
   signal.throwIfAborted()
   const handle = await createImportAgent(ctx, agent.session.header.cwd!, {
@@ -63,7 +64,7 @@ export async function transcribe(ctx: Context, agent: Agent, audio: LessonAudio,
   } finally { await handle.dispose() }
 }
 
-async function externalSpeech(ctx: Context, audio: LessonAudio, bytes: Buffer, reference: string, config: SpeechConfig, signal: AbortSignal): Promise<unknown> {
+async function externalSpeech(ctx: Context, audio: SpeechRecording, bytes: Buffer, reference: string, config: SpeechConfig, signal: AbortSignal): Promise<unknown> {
   if (!config.baseUrl) throw new Error('请配置外部语音服务的 speech.baseUrl、speech.apiKeyRef 和 speech.model，或使用本地模式')
   const url = new URL(config.baseUrl.replace(/\/$/u, '') + '/audio/transcriptions')
   if (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname))) throw new Error('语音服务须使用 HTTPS，或本机回环地址')

@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { speechConfig } from '../../src/student/knowledge/speech-config.ts'
+import { readingText } from '../../src/student/tutoring/reading.ts'
 import { transcribe } from '../../src/student/knowledge/transcribe.ts'
 import type { LessonAudio } from '../../src/student/knowledge/audio-schema.ts'
 
@@ -153,5 +154,20 @@ it('cancels local inference, waits for settlement and records no successful resu
   abort.abort()
   expect(await pending).toMatchObject({ name: 'AbortError' })
   expect(f.worker.snapshotEvents().filter(event => event.type === 'tool/result')).toMatchObject([{ data: { message: { isError: true } } }])
+  expect(f.dispose).toHaveBeenCalledOnce()
+})
+
+it('checks learner speech locally even with external configuration and never supplies the expected words', async () => {
+  const upload = vi.fn()
+  const f = await fixture(() => { upload(); throw new Error('Learner audio must remain local') })
+  await localFixture(f.ctx)
+  // The fixture decoder emits PCM for both source formats, independently of the input container.
+  vi.mocked(f.ctx.subprocess.spawn).mockRestore()
+  const actual = f.ctx.subprocess.spawn.bind(f.ctx.subprocess)
+  vi.spyOn(f.ctx.subprocess, 'spawn').mockImplementation(spec => actual({ ...spec, argv: [process.execPath, '-e', "require('fs').writeFileSync(process.argv[1], Buffer.from(process.argv[2], 'base64'))", spec.argv.at(-1)!, localPcm().toString('base64')] }))
+  const text = await readingText(f.ctx, f.agent, { mediaType: 'audio/webm', data: Buffer.from('webm').toString('base64') }, f.config, new AbortController().signal)
+  expect(text).toBe('First. Second.')
+  expect(upload).not.toHaveBeenCalled()
+  expect(JSON.stringify(f.worker.snapshotEvents())).toContain('mode')
   expect(f.dispose).toHaveBeenCalledOnce()
 })

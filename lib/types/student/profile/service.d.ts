@@ -5,6 +5,7 @@ import type { StudentSessionId } from '../types.ts';
 import type { StudentTransportConfig } from '../types.ts';
 import { type ProfileCommand, type PersonalProfile, type LearningProfileView } from './schema.ts';
 import { type RewardCommand, type RewardResult } from '../rewards/schema.ts';
+import type { TutoringSelection } from '../tutoring/schema.ts';
 declare module '@deepseek-ai/cordis' {
     interface Context {
         studentProfile: StudentProfile;
@@ -17,6 +18,7 @@ export interface ProfileQuery {
     courseId?: string;
     evidenceId?: string;
     rewardOffset?: number;
+    weekly?: boolean;
 }
 /** Profile Remote owns evidence aggregation and explicit user edits independently of material actions. */
 export declare class StudentProfile extends TypertRemoteService {
@@ -32,6 +34,13 @@ export declare class StudentProfile extends TypertRemoteService {
      * @returns Profile, recomputed topic states and one page of original evidence.
      */
     read(sessionId: StudentSessionId, query: ProfileQuery, signal: AbortSignal): Promise<LearningProfileView>;
+    /** Read bounded context for an exact practice source, checking each historical session.
+     * @param sessionId - Authorized learning session.
+     * @param selection - Verified source revision and optional concept.
+     * @param signal - Cancels historical reads.
+     * @returns Historical data and diagnostic guidance; never writes a judgment.
+     */
+    practiceContext(sessionId: StudentSessionId, selection: TutoringSelection, signal: AbortSignal): Promise<string>;
     /** Save explicit user edits; stale versions leave the existing profile unchanged.
      * @param sessionId - Authorized workspace session.
      * @param command - Profile fields or an idempotent observation.

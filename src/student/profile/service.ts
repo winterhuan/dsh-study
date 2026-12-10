@@ -8,13 +8,15 @@ import { profileCommandSchema, type ProfileCommand, type PersonalProfile, type L
 import { rewardCommandSchema, type RewardCommand, type RewardResult } from '../rewards/schema.ts'
 import { courseEvidence } from '../records/courses.ts'
 import { isStudentTaskSession } from '../task-session.ts'
+import { practiceContext, weeklyReview } from './review.ts'
+import type { TutoringSelection } from '../tutoring/schema.ts'
 import { learningTopics, evidenceForTopic } from './derive.ts'
 import { setTimeout } from 'node:timers/promises'
 
 declare module '@deepseek-ai/cordis' { interface Context { studentProfile: StudentProfile } }
 /** Select an evidence page, exact topic or original course without limiting historical aggregation. */
-export interface ProfileQuery { offset?: number; topicId?: string; courseId?: string; evidenceId?: string; rewardOffset?: number }
-const querySchema = z.object({ offset: z.number().int().nonnegative().max(1000000).optional(), topicId: z.string().max(1000).optional(), courseId: z.string().max(160).optional(), evidenceId: z.string().max(500).optional(), rewardOffset: z.number().int().nonnegative().max(1000000).optional() }).strict()
+export interface ProfileQuery { offset?: number; topicId?: string; courseId?: string; evidenceId?: string; rewardOffset?: number; weekly?: boolean }
+const querySchema = z.object({ weekly: z.boolean().optional(), offset: z.number().int().nonnegative().max(1000000).optional(), topicId: z.string().max(1000).optional(), courseId: z.string().max(160).optional(), evidenceId: z.string().max(500).optional(), rewardOffset: z.number().int().nonnegative().max(1000000).optional() }).strict()
 
 /** Profile Remote owns evidence aggregation and explicit user edits independently of material actions. */
 export class StudentProfile extends TypertRemoteService {
@@ -89,9 +91,28 @@ export class StudentProfile extends TypertRemoteService {
     const selected = input.topicId ? topics.find(topic => topic.id === input.topicId) : undefined
     const evidence = input.evidenceId ? authorized.filter(row => row.id === input.evidenceId) : input.courseId ? authorized.filter(row => row.courseId === input.courseId) : input.topicId ? selected ? evidenceForTopic(selected, authorized) : [] : authorized
     const offset = input.offset ?? 0
-    const value = { profile: store.learningProfile.read(ownerKey), topics, evidence: evidence.slice(offset, offset + 30), total: evidence.length, offset, partial, rewards: store.learningRewards.view(ownerKey, authorized, id => this.ctx.remoteAccess.allows({ kind: 'session', id }), Date.now(), input.rewardOffset) }
+    const value = { ...(input.weekly ? { weekly: weeklyReview(topics, authorized, Date.now()) } : {}), profile: store.learningProfile.read(ownerKey), topics, evidence: evidence.slice(offset, offset + 30), total: evidence.length, offset, partial, rewards: store.learningRewards.view(ownerKey, authorized, id => this.ctx.remoteAccess.allows({ kind: 'session', id }), Date.now(), input.rewardOffset) }
     if (Buffer.byteLength(JSON.stringify(value)) > this.config.maxWireBytes) throw new Error('档案内容较多，请缩小学习材料范围')
     return value
+  }
+
+  /** Read bounded context for an exact practice source, checking each historical session.
+   * @param sessionId - Authorized learning session.
+   * @param selection - Verified source revision and optional concept.
+   * @param signal - Cancels historical reads.
+   * @returns Historical data and diagnostic guidance; never writes a judgment.
+   */
+  async practiceContext(sessionId: StudentSessionId, selection: TutoringSelection, signal: AbortSignal): Promise<string> {
+    const { visible, partial } = await this.evidence(sessionId, signal)
+    const concept = selection.kind === 'passage' ? selection.practice?.conceptId : undefined
+    const matches = visible.filter(row => {
+      if (!this.ctx.remoteAccess.allows({ kind: 'session', id: row.sessionId }) || row.conceptId !== concept) return false
+      const source = row.selection
+      if (selection.kind === 'mistake') return source?.kind === 'mistake' && source.mistakeId === selection.mistakeId && source.revision === selection.revision
+      return selection.kind === 'passage' && source && 'bookId' in source && source.bookId === selection.bookId && source.lessonId === selection.lessonId && source.indexSha256 === selection.indexSha256
+    })
+    signal.throwIfAborted()
+    return practiceContext(matches, partial, Date.now())
   }
 
   /** Save explicit user edits; stale versions leave the existing profile unchanged.

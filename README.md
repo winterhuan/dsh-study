@@ -48,6 +48,8 @@ The growth adventure lives in the right workbench. After choosing a theme, new a
 
 The mistake association step can request up to three textbook suggestions. Review the verbatim evidence and page before selecting and saving a link. Filter the library by confirmed lesson or concept and select one to five questions for sequential practice in the current conversation. Suggestions use the current model and may incur charges; they never confirm links or grades automatically.
 
+Focused practice uses up to three valid answers for the same material and concept to ask a diagnostic question, then offer help and a new check based on the actual response. The profile’s seven-day review links progress, recurring difficulties and family practice suggestions to original evidence. For reviewed sentences, “Check reading text” uses local speech to produce an editable recognition draft for comparison and replay. Explicitly confirmed text accompanies the recording as self-review; it does not fill the listening answer or create pronunciation scores. The previous recording stays only in the current control; unsubmitted audio and review drafts do not survive refresh. See the [learning feedback and weekly review specification](docs/learning-feedback-spec.md).
+
 ### Generate and study a course
 
 1. Open the knowledge library, choose a lesson or unit, select its pages, and choose Generate interactive course. Optionally specify teaching goals, pacing or a question count.
@@ -154,6 +156,7 @@ When replacing `@winterhuan/dsh-student`, remove its package layer before adding
 ## Further Exploration
 
 - [Study skill](knowledge/skills/study/SKILL.md) — engaging course design, selected material and generation retries.
+- [Learning feedback and weekly review specification](docs/learning-feedback-spec.md) — Historical practice context, reading self-review and family review.
 - [Learning workbench and personal profile specification](docs/learning-profile-spec.md) — navigation, actual-answer evidence and focused practice.
 - [Learning rewards specification](docs/learning-rewards-spec.md) — adventure collections, actual-answer awards and family agreements.
 - [Learning continuity and material assistance specification](docs/learning-expansion-spec.md) — recent learning, transcript drafts, and grouped mistake practice.
@@ -180,7 +183,7 @@ Skills load on demand and tools use ordinary DSH history. Student does not rewri
 
 #### What the model sees
 
-Mistake link suggestions run in a separate background session using the selected chat model. The model receives the question and at most twelve candidate source excerpts, each capped at 8,000 characters, and can only return up to three suggestions through `study_assist_submit`. The Host checks verbatim evidence and current revisions before returning choices for human review. Transcript drafting reuses the prepared local speech provider by default, independently of the chat model; only explicit external mode sends original audio and textbook vocabulary to an endpoint. Recent learning reads native history without invoking a model. Profile reads do not invoke a model. `study_learning_feedback` receives an actual submission identity from the current session, inspects allowed lesson concepts and records a reasoned formative judgment. It cannot create an answer, rewrite official grades or claim mastery.
+Mistake link suggestions run in a separate background session using the selected chat model. The model receives the question and at most twelve candidate source excerpts, each capped at 8,000 characters, and can only return up to three suggestions through `study_assist_submit`. The Host checks verbatim evidence and current revisions before returning choices for human review. Transcript drafting reuses the prepared local speech provider by default, independently of the chat model; only explicit external mode sends original audio and textbook vocabulary to an endpoint. Recent learning reads native history without invoking a model. Profile reads do not invoke a model. `study_learning_feedback` receives an actual submission identity from the current session, inspects allowed lesson concepts and records a reasoned formative judgment. It cannot create an answer, rewrite official grades or claim mastery. Focused practice reads the last three authorized answers for the exact source, bounding each question, answer and feedback to 1,200 characters, and records them in the current native message as labeled historical data. The seven-day review makes no model calls. Reading self-review uses local speech without the expected reference text; recognized and user-confirmed text enters the original conversation only on explicit submission, without changing listening answers or official grades.
 
 #### Token effect
 

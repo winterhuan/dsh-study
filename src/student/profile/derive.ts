@@ -38,7 +38,7 @@ export function learningTopics(books: KnowledgeBook[], evidence: LearningEvidenc
   for (const row of evidence) {
     const source = row.selection
     const id = source && 'bookId' in source ? key(source.bookId, source.indexSha256, source.lessonId, row.conceptId)
-      : JSON.stringify(['source', source?.kind === 'mistake' ? source.mistakeId : row.courseId ?? row.id])
+      : JSON.stringify(['source', source?.kind === 'mistake' ? [source.mistakeId, source.revision] : row.courseId ?? row.id])
     let topic = topics.get(id)
     if (!topic) {
       topic = { id, title: row.title, lessonTitle: row.title, subject: '', status: 'unknown', evidenceCount: 0, latestAt: null,
@@ -66,7 +66,7 @@ export function evidenceForTopic(topic: LearningTopic, evidence: LearningEvidenc
   return evidence.filter(row => {
     const source = row.selection
     const id = source && 'bookId' in source ? JSON.stringify([source.bookId, source.indexSha256, source.lessonId, row.conceptId ?? ''])
-      : JSON.stringify(['source', source?.kind === 'mistake' ? source.mistakeId : row.courseId ?? row.id])
+      : JSON.stringify(['source', source?.kind === 'mistake' ? [source.mistakeId, source.revision] : row.courseId ?? row.id])
     return id === topic.id
   })
 }

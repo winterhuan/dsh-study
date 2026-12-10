@@ -1,4 +1,5 @@
 /** Dossier presentation keeps judgments, original evidence and parent observations distinct. */
+import { WeeklyReview } from './weekly-review.tsx'
 import { useRef, useState } from 'react'
 import { Button, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { PersonalProfile, ProfileCommand, LearningProfileView, LearningTopic, LearningStatus } from '../profile/schema.ts'
@@ -18,7 +19,7 @@ export function LearningProfile({ sessionId, data, available, actions, topicId, 
   topicId: string; courseId?: string; evidenceId?: string; selectTopic(id: string): void; page: number; setPage(page: number): void
   practice(topic: LearningTopic): Promise<void>; openCourse(id: string): void; notify(message: string, success: boolean): void; t: Translate
 }) {
-  const [tab, setTab] = useState<'knowledge' | 'records' | 'basic'>('knowledge'), [subject, setSubject] = useState('all')
+  const [tab, setTab] = useState<'knowledge' | 'records' | 'basic' | 'weekly'>('knowledge'), [subject, setSubject] = useState('all')
   const [draft, setDraft] = useState<{ fields: PersonalProfile['fields']; revision: number }>()
   const [saved, setSaved] = useState<PersonalProfile>(), [note, setNote] = useState('')
   const noteRequest = useRef<{ text: string; id: string }>()
@@ -35,8 +36,9 @@ export function LearningProfile({ sessionId, data, available, actions, topicId, 
     finally { lock.current = false; setBusy(false) }
   }
   return <div className={css.stack}>
-    <SegmentedControl id="learning-profile-tabs" label={t('wbProfile')} value={courseId || evidenceId ? 'records' : topicId ? 'knowledge' : tab} onChange={value => { setTab(value); selectTopic(''); setPage(0) }} options={[{ value: 'knowledge', label: t('wbTopics') }, { value: 'records', label: t('wbRecords') }, { value: 'basic', label: t('wbBasic') }]} />
+    <SegmentedControl id="learning-profile-tabs" label={t('wbProfile')} value={courseId || evidenceId ? 'records' : topicId ? 'knowledge' : tab} onChange={value => { setTab(value); selectTopic(''); setPage(0) }} options={[{ value: 'knowledge', label: t('wbTopics') }, { value: 'records', label: t('wbRecords') }, { value: 'basic', label: t('wbBasic') }, { value: 'weekly', label: t('wkTab') }]} />
     {error && <p role="alert">{error}</p>}
+    {tab === 'weekly' && !topicId && !courseId && !evidenceId && data.weekly && <WeeklyReview review={data.weekly} partial={data.partial} available={available && !busy} t={t} practice={topic => { void run(() => practice(topic)) }} open={row => row.courseId ? openCourse(row.courseId) : void run(() => actions.openSession(row.sessionId))} />}
     {tab === 'basic' && !topicId && !courseId && !evidenceId ? <>
       <form className={css.form} onSubmit={event => { event.preventDefault(); void run(async () => {
         const result = await actions.update(sessionId, { action: 'save', revision: draft?.revision ?? profile.revision, fields })

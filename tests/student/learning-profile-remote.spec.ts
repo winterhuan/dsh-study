@@ -47,7 +47,7 @@ it('aggregates only authorized same-workspace attempts, retains unknown hints an
   append(denied, 'private-answer'); append(foreign, 'foreign-answer')
   append(session, 'other-learner', { ...material, owner: { ...owner, learnerId: 'someone-else' } })
   ctx.studentRecords.current(cwd).learningProfile.assess(key, session.id, { attemptId: 'answer-2', outcome: 'incorrect', hint: 'unknown', reason: 'Tutor explanation' })
-  const first = await ctx.studentProfile.read(session.id, {}, signal), second = await ctx.studentProfile.read(session.id, { offset: 30 }, signal)
+  const first = await ctx.studentProfile.read(session.id, { weekly: true }, signal), second = await ctx.studentProfile.read(session.id, { offset: 30 }, signal)
   expect(first.total).toBe(35); expect(first.evidence).toHaveLength(30); expect(second.evidence).toHaveLength(5)
   const all = [...first.evidence, ...second.evidence]
   expect(new Set(all.map(row => row.id)).size).toBe(35)
@@ -56,6 +56,12 @@ it('aggregates only authorized same-workspace attempts, retains unknown hints an
   expect(all.find(row => row.id.endsWith('/answer-3'))).toMatchObject({ outcome: 'unknown', hint: 'unknown' })
   expect(first.topics.every(row => row.selection === null)).toBe(true)
   expect(ctx.student.knowledge).toHaveBeenCalledTimes(2)
+  expect(first.weekly?.count).toBe(35)
+  const history = await ctx.studentProfile.practiceContext(session.id, material.selection, signal)
+  expect(history).not.toMatch(/private-answer|foreign-answer|other-learner/)
+  expect(history).toContain('answer-')
+  expect(await ctx.studentProfile.practiceContext(session.id, { ...material.selection, indexSha256: 'b'.repeat(64) }, signal)).toContain('没有可用历史')
+
 })
 it('saves user edits, rejects stale saves and stops an active watch on cancellation', async () => {
   const { ctx, session, signal } = await fixture()
