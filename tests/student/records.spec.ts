@@ -100,7 +100,7 @@ it('admits a textbook once and submits the chosen material as a separate attachm
   expect(await courseOperation(f.exec, command)).toMatchObject({ status: 'ready', classroomId: 'room' })
   expect(run.mock.calls[2]?.[0]).not.toHaveProperty('material')
   expect(courseRequests(f.store)).toHaveLength(1)
-  const observations = [{ responseId: 'answer', source: { questionId: 'q', submittedAnswer: '2' }, question: { snapshot: { id: 'q', type: 'short_answer', question: 'How many?' } } }]
+  const observations = [{ responseId: 'answer', source: { questionId: 'q', submittedAnswer: '2', submission: { id: 'submitted', seq: 0, createdAt: '2026-12-10T00:00:00Z' } }, question: { snapshot: { id: 'q', type: 'short_answer', question: 'How many?' } } }]
   Object.assign(f.ctx.studentOpenmaic, { feedback: () => ({ prepare: async () => ({ binding: {} }), read: async () => ({ observations }) }) })
   const result = await courseOperation(f.exec, { action: 'results', id: f.id })
   expect(result).toMatchObject({ answers: [{ answer: '2', grade: null }] })

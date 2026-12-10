@@ -1,0 +1,34 @@
+# Bilingual-pair consistency record for learning-profile-spec.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/learning-profile-spec.md
+/:
+  en: 70ee043e8bd179f0
+  zh: 6dc83b26681992ca
+/learning-workbench-and-personal-profile-specification:
+  en: cdfcf87296852e8a
+  zh: 3283f80eec9d1fec
+/learning-workbench-and-personal-profile-specification/summary:
+  en: 5b3b07cda96e4ffd
+  zh: 439c5800c209f336
+/learning-workbench-and-personal-profile-specification/table-of-contents:
+  en: 0a1f73e9dac587f4
+  zh: 2f1571fd96589234
+/learning-workbench-and-personal-profile-specification/entry-points-and-navigation:
+  en: 1a1a61b17b49bd08
+  zh: 2fc48a18f7e421e7
+/learning-workbench-and-personal-profile-specification/personal-profile:
+  en: 148e177b3dffabc7
+  zh: 15e9ab6cd3a41e88
+/learning-workbench-and-personal-profile-specification/evidence-and-judgments:
+  en: 3a893fa68f91829a
+  zh: a3adc72bab50325e
+/learning-workbench-and-personal-profile-specification/data-and-authorization:
+  en: a314e3b6c7d86153
+  zh: 807ec10300564da5
+/learning-workbench-and-personal-profile-specification/acceptance:
+  en: e6d6e6735038bf32
+  zh: 466b1585c0aa2b13
+/learning-workbench-and-personal-profile-specification/dev-note:
+  en: afbe24f9ce950270
+  zh: 6b6585dcdf91735a

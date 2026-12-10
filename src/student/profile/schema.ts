@@ -1,0 +1,50 @@
+/** Personal observations remain separate from source-backed learning evidence. */
+import { z } from 'zod'
+import { tutoringSelectionSchema, type TutoringSelection } from '../tutoring/schema.ts'
+import type { StudentSessionId } from '../types.ts'
+
+export const profileFieldsSchema = z.object({
+  name: z.string().trim().max(40), grade: z.string().trim().max(40),
+  progress: z.string().trim().max(500), goal: z.string().trim().max(500),
+}).strict()
+export const personalProfileSchema = z.object({
+  revision: z.number().int().nonnegative(), fields: profileFieldsSchema,
+  notes: z.array(z.object({ id: z.string(), text: z.string(), at: z.number() })),
+  lastCourseId: z.string().nullable(),
+})
+/** Explicit learner details and observations, isolated by workspace owner. */
+export type PersonalProfile = z.infer<typeof personalProfileSchema>
+export const profileCommandSchema = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('save'), revision: z.number().int().nonnegative(), fields: profileFieldsSchema }).strict(),
+  z.object({ action: z.literal('note'), id: z.string().regex(/^[a-zA-Z0-9_-]{1,160}$/u), text: z.string().trim().min(1).max(1000) }).strict(),
+])
+/** Revision-checked fields or an idempotent parent observation. */
+export type ProfileCommand = z.infer<typeof profileCommandSchema>
+export const learningOwnerSchema = z.object({ learnerId: z.string(), termId: z.string() })
+export const attemptMaterialSchema = z.object({ owner: learningOwnerSchema, title: z.string().max(160).optional(), selection: tutoringSelectionSchema })
+export const assessmentSchema = z.object({
+  attemptId: z.string().min(1).max(160), outcome: z.enum(['correct', 'incorrect', 'unknown']),
+  hint: z.enum(['independent', 'assisted', 'unknown']), reason: z.string().trim().min(1).max(2000),
+  conceptId: z.string().min(1).max(160).optional(),
+}).strict()
+/** Immutable tutor judgment bound to an existing native answer. */
+export type LearningAssessment = z.infer<typeof assessmentSchema>
+/** Original submission and its known assessment; missing times and help stay unknown. */
+export interface LearningEvidence {
+  id: string; at: number | null; sessionId: StudentSessionId; title: string
+  question: string; answer: string; feedback: string; recording: boolean
+  source: 'conversation' | 'classroom'; outcome: LearningAssessment['outcome']; hint: LearningAssessment['hint']
+  selection?: TutoringSelection; conceptId?: string; courseId?: string; grade?: number | null
+}
+/** Descriptive evidence state rather than a mastery percentage. */
+export type LearningStatus = 'unknown' | 'weak' | 'assisted' | 'uncertain' | 'progress' | 'stable' | 'review'
+/** One revision-bound lesson or explicitly attributed concept and its practice source. */
+export interface LearningTopic {
+  id: string; title: string; lessonTitle: string; subject: string; status: LearningStatus
+  evidenceCount: number; latestAt: number | null; selection: TutoringSelection | null; conceptId?: string
+}
+/** Authorized topic summary and one page of original answer evidence. */
+export interface LearningProfileView {
+  profile: PersonalProfile; topics: LearningTopic[]; evidence: LearningEvidence[]
+  total: number; offset: number; partial: boolean
+}

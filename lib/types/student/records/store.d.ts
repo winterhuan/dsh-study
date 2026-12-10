@@ -1,3 +1,5 @@
+/** Protected entity storage with document projections for the existing Student client. */
+import { LearningProfileStore } from '../profile/store.ts';
 import type { StudyFiles } from '../files/read.ts';
 import { MistakeStore } from '../mistakes/store.ts';
 import { LessonAudioStore } from '../knowledge/audio-store.ts';
@@ -22,6 +24,7 @@ export declare class StudentRecordStore {
     private readVersion;
     readonly mistakes: MistakeStore;
     readonly audio: LessonAudioStore;
+    readonly learningProfile: LearningProfileStore;
     constructor(path: string, workspace?: string);
     /** Remove only the superseded learning data on first use by the new Host. */
     cutover(): void;
@@ -37,6 +40,8 @@ export declare class StudentRecordStore {
     };
     interactive(id: string): Record<string, import("node:sqlite").SQLOutputValue> | undefined;
     interactiveCards(): Record<string, import("node:sqlite").SQLOutputValue>[];
+    /** All cached classroom evidence for the active learner; sidebar card limits do not discard history. */
+    interactiveEvidence(): Record<string, import("node:sqlite").SQLOutputValue>[];
     saveInteractive(id: string, column: 'lesson' | 'result', value: unknown): void;
     close(): void;
     verifyIntegrity(): void;

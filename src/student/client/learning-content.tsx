@@ -1,5 +1,6 @@
-import { RecentLearning, type RecentActions } from './recent-learning.tsx'
-import { LearningPanel } from './learning-panel.tsx'
+import type { RecentActions } from './recent-learning.tsx'
+import type { ProfileActions } from './learning-profile.tsx'
+import type { KnowledgeGeneration } from '../knowledge/schema.ts'
 import type { TutoringSelection } from '../tutoring/schema.ts'
 /** Interactive courses generated from the knowledge library, with no daily-plan state. */
 import { z } from 'zod'
@@ -17,8 +18,11 @@ import { useLibraryWorkspace } from './knowledge/library.tsx'
 import css from './learning-content.module.css'
 import { tutoringPrompt } from './prompts.ts'
 
-type Playback = {
+export type Playback = {
   recentActions?: RecentActions
+  profileActions: ProfileActions
+  submitCourse: (sessionId: StudentSessionId, selection: KnowledgeGeneration, requestId: string) => Promise<void>
+  notify: (message: string, success: boolean) => void
   startTutoring?: (sessionId: StudentSessionId, selection: TutoringSelection, requestId: string) => Promise<void>
   openLesson: (sessionId: StudentSessionId, id: string) => Promise<OpenmaicPlaybackResult>
   prepareLesson: (sessionId: StudentSessionId, id: string, retry?: boolean) => Promise<void>
@@ -27,27 +31,7 @@ type Playback = {
   draftTutoring: (sessionId: StudentSessionId, prompt: string) => void
 }
 const statusKeys = { planned: 'courseDraft', unknown: 'openmaicUnknown', generating: 'openmaicGenerating', ready: 'openmaicReady', failed: 'openmaicFailed' } as const
-function contentValue(value: StudentJsonValue | undefined): value is StudentJsonValue & LearningContent {
-  return !!value && typeof value === 'object' && 'catalog' in value && 'learnerId' in value && 'termId' in value
-}
-
-/** Display saved interactive courses through the existing authorized resource stream. */
-export function LearningSidebar({ sessionId, visible, running, pending, useResource, ...props }: { t: Translate } & Playback & PropsRuntime<'student.desk'>) {
-  const view = useResource<'student'>(visible ? studentResourceAddress(sessionId, { kind: 'learning-content' }) : '')
-  const data = contentValue(view.value?.data) ? view.value.data : undefined
-  const available = view.status === 'live' && !!data && !data.catalog.error
-  return <section className={css.sidebar} aria-label={props.t('contentTitle')}>
-    {props.startTutoring && <LearningPanel key={sessionId} {...{ sessionId, visible, useResource }} startTutoring={props.startTutoring} openKnowledge={props.openKnowledge} t={props.t} />}
-    {props.recentActions && <RecentLearning key={sessionId} sessionId={sessionId} active={visible} actions={props.recentActions} t={props.t} />}
-    <LearningContentView key={JSON.stringify([sessionId, data?.learnerId, data?.termId])} {...props} {...{ sessionId, data, available }} working={running || pending} />
-    {view.status === 'failed' && <p role="alert">{props.t(view.failure?.code === 'student/invalid-records' ? 'contentInvalid' : 'menuUnavailable')}</p>}
-    {!data && view.status === 'live' && <p role="alert">{props.t(view.value?.status === 'missing' ? 'setupFirst' : 'contentInvalid')}</p>}
-    {!data && view.status !== 'live' && view.status !== 'failed' && !running && !pending && <div className={css.loading} aria-busy="true" aria-label={props.t('menuLoading')}><span /></div>}
-    {data?.catalog.error && <p role="alert">{data.catalog.error}</p>}
-  </section>
-}
-
-function LearningContentView({ sessionId, data, available, working, t, openLesson, prepareLesson, readResult, openKnowledge, draftTutoring }: Playback & { sessionId: StudentSessionId; data: LearningContent | undefined; available: boolean; working: boolean; t: Translate }) {
+export function LearningContentView({ sessionId, data, available, working, t, openLesson, prepareLesson, readResult, draftTutoring, notify, showEvidence }: Playback & { sessionId: StudentSessionId; data: LearningContent | undefined; available: boolean; working: boolean; t: Translate; showEvidence?: (courseId: string) => void }) {
   const [busy, setBusy] = useState(false), [message, setMessage] = useState(''), [error, setError] = useState('')
   const lock = useRef(false)
   const [results, setResults] = useState<Record<string, ClassroomAnswers>>({})
@@ -60,7 +44,7 @@ function LearningContentView({ sessionId, data, available, working, t, openLesso
     finally { lock.current = false; setBusy(false) }
   }
   return <div className={css.menu}>
-    <header><h2>{t('contentTitle')}</h2><Button size="sm" onClick={openKnowledge}>{t('contentChoose')}</Button></header>
+
     {working && <p role="status">{t('contentPreparing')}</p>}
     {error && <p role="alert">{error}</p>}
     {message && <p role="status">{message}</p>}
@@ -76,7 +60,7 @@ function LearningContentView({ sessionId, data, available, working, t, openLesso
           if (!ready) { await prepareLesson(sessionId, lesson.id, lesson.status === 'failed' && lesson.retryable === true); return }
           const opened = await openLesson(sessionId, lesson.id)
           if (opened.status !== 'opened') throw new Error(t('classroomUnavailable'))
-          setMessage(t('menuPlaying'))
+          notify(t('menuPlaying'), true)
         })}>{t(ready ? 'contentOpenCourse' : lesson.retryable && lesson.status === 'failed' ? 'contentRetryStep' : lesson.status === 'generating' ? 'openmaicQuery' : 'contentPrepare')}</Button>
         {ready && readResult && <Button variant="outline" disabled={busy} onClick={() => void run(async () => {
           const value = await readResult(sessionId, lesson.id)
@@ -85,6 +69,7 @@ function LearningContentView({ sessionId, data, available, working, t, openLesso
           if (cached) setMessage(t('contentCached'))
         })}>{t('contentAnswers')}</Button>}
         <Button variant="outline" disabled={!available || busy} onClick={() => draftTutoring(sessionId, tutoringPrompt(t, lesson))}>{t('tutorCourseAction')}</Button></div>
+        {results[lesson.id] && showEvidence && <Button variant="ghost" size="sm" onClick={() => showEvidence(lesson.id)}>{t('wbEvidence')}</Button>}
         {results[lesson.id]?.length === 0 && <p>{t('contentNoResults')}</p>}
         {results[lesson.id]?.map(answer => <div key={answer.id}><p>{answer.question}</p><p>{t('contentAnswer')}: {Array.isArray(answer.answer) ? answer.answer.join(', ') : answer.answer}</p><p>{t('contentScore')}: {answer.grade ?? t('contentPending')}{answer.feedback && ' · ' + answer.feedback}</p><Button variant="outline" size="sm" disabled={!available || busy} onClick={() => draftTutoring(sessionId, tutoringPrompt(t, lesson, answer))}>{t('tutorQuestionAction')}</Button></div>)}
       </article>
@@ -134,3 +119,5 @@ function LibrarySections({ sessionId, t, useResource, renderSlot }: { sessionId:
 function settingsValue(value: StudentJsonValue | undefined): value is StudentJsonValue & TermSettings {
   return !!value && typeof value === 'object' && 'profile' in value && 'termId' in value
 }
+
+export { LearningSidebar } from './workbench.tsx'

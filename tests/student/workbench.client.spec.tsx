@@ -1,0 +1,96 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { LearningSidebar } from '../../src/student/client/workbench.tsx'
+import { LearningProfile } from '../../src/student/client/learning-profile.tsx'
+import { en } from '../../src/student/client/locales.ts'
+import type { LearningProfileView } from '../../src/student/profile/schema.ts'
+
+afterEach(cleanup)
+const t = (key: keyof typeof en) => en[key], sessionId = SessionId('main')
+const selection = { kind: 'passage' as const, bookId: 'book', lessonId: 'lesson', indexSha256: 'a'.repeat(64) }
+const dossier: LearningProfileView = {
+  profile: { revision: 1, fields: { name: 'Student', grade: '2', progress: '', goal: '' }, notes: [], lastCourseId: 'course' },
+  topics: [{ id: 'topic', title: 'Borrowing', lessonTitle: 'Subtraction', subject: 'math', status: 'weak', evidenceCount: 1, latestAt: 1, selection }],
+  evidence: [{ id: 'answer', at: 1, sessionId, title: 'Subtraction', question: '43 − 17?', answer: '36', feedback: 'Check tens', recording: false, outcome: 'incorrect', hint: 'unknown', source: 'conversation', selection }],
+  total: 1, offset: 0, partial: false,
+}
+const lesson = { id: 'course', learnerId: 'student', termId: 'term', title: 'Existing classroom', status: 'ready', createdAt: '2026-12-10T00:00:00Z', updatedAt: '2026-12-10T00:00:00Z', requirement: 'Subtraction' }
+const catalog = { kind: 'catalog', books: [{ book: { id: 'book', title: 'Math book', subject: 'math' }, indexState: 'current', pages: [{ id: 'page', status: 'confirmed', hasContent: true }], index: { review: { candidateSha256: selection.indexSha256 }, lessons: [{ id: 'lesson', title: 'Subtraction', pageIds: ['page'], supplemental: false }], concepts: [] }, courses: [{ id: 'course', chapterId: 'lesson', title: 'Existing classroom', state: 'ready' }], audio: [] }] }
+const click = (name: string) => fireEvent.click(screen.getByRole('button', { name, exact: true }))
+function show() {
+  const actions = {
+    startTutoring: vi.fn(async () => {}), submitCourse: vi.fn(async () => {}), notify: vi.fn(),
+    openLesson: vi.fn(async () => ({ status: 'opened' })), prepareLesson: vi.fn(async () => {}),
+    openKnowledge: vi.fn(), draftTutoring: vi.fn(), profileActions: { update: vi.fn(), openSession: vi.fn(async () => {}) },
+  }
+  const addresses: string[] = []
+  const resource = (address: string) => {
+    addresses.push(address)
+    if (!address) return { status: 'pending' }
+    if (address.includes('student-profile')) return { status: 'live', value: dossier }
+    if (address.includes('student-knowledge')) return { status: 'live', value: catalog }
+    if (address.includes('student-mistakes')) return { status: 'live', value: { rows: [] } }
+    return { status: 'live', value: { status: 'valid', data: { learnerId: 'student', termId: 'term', catalog: { lessons: [lesson] } } } }
+  }
+  const props = { sessionId, visible: true, pending: false, running: false, t, useResource: resource, ...actions }
+  const view = render(<LearningSidebar {...props} />)
+  return { ...actions, addresses, update: (id = sessionId, visible = true) => view.rerender(<LearningSidebar {...props} sessionId={id} visible={visible} />) }
+}
+it('shows only three home paths, preserves existing courses, and enters focused practice with source identity', async () => {
+  const f = show()
+  expect(screen.getByText(en.wbContinue)).toBeTruthy()
+  expect(screen.getByText(en.wbTarget)).toBeTruthy()
+  expect(screen.getByText(en.wbSelf)).toBeTruthy()
+  expect(screen.queryByText(en.wbGenerate)).toBeNull()
+  click(en.wbResume)
+  await waitFor(() => expect(f.openLesson).toHaveBeenCalledWith(sessionId, 'course'))
+  click(en.wbPractice)
+  await waitFor(() => expect(f.startTutoring).toHaveBeenCalledWith(sessionId, { ...selection, practice: {} }, expect.any(String)))
+  click(en.wbCourses + ' · 1')
+  expect(screen.getByText('Existing classroom')).toBeTruthy()
+  expect(screen.getByRole('button', { name: en.contentOpenCourse })).toBeTruthy()
+})
+it('defers modes until a lesson is selected and preserves the generation draft through an existing course visit', async () => {
+  const f = show()
+  fireEvent.click(screen.getByRole('button', { name: new RegExp(en.wbLibrary) }))
+  expect(screen.queryByText(en.wbGenerate)).toBeNull()
+  click('Math book'); click('Subtraction')
+  fireEvent.click(screen.getByRole('button', { name: new RegExp(en.wbGenerate) }))
+  fireEvent.change(screen.getByRole('textbox', { name: en.teachingRequest }), { target: { value: 'Use sticks first' } })
+  click('Existing classroom'); click(en.wbBack)
+  expect(screen.getByRole('textbox', { name: en.teachingRequest }).value).toBe('Use sticks first')
+  click(en.wbSubmitCourse)
+  await waitFor(() => expect(f.submitCourse).toHaveBeenCalledOnce())
+  expect(f.submitCourse.mock.calls[0]?.[1]).toMatchObject({ mode: 'course', target: { lessonId: 'lesson' }, requirement: 'Use sticks first' })
+  expect(f.startTutoring).not.toHaveBeenCalled()
+})
+it('reuses an uncertain request identity and clears navigation on session changes', async () => {
+  const f = show()
+  f.startTutoring.mockRejectedValueOnce(new Error('Connection interrupted'))
+  click(en.wbPractice)
+  await screen.findByRole('alert')
+  click(en.wbPractice)
+  await waitFor(() => expect(f.startTutoring).toHaveBeenCalledTimes(2))
+  expect(f.startTutoring.mock.calls[0]?.[2]).toBe(f.startTutoring.mock.calls[1]?.[2])
+  click(en.wbProfile)
+  expect(screen.getByRole('tab', { name: en.wbBasic })).toBeTruthy()
+  f.update(SessionId('other'))
+  expect(screen.queryByRole('tab', { name: en.wbBasic })).toBeNull()
+  f.update(SessionId('other'), false)
+  expect(f.addresses.slice(-2)).toEqual(['', ''])
+})
+it('retains drafts while evidence reloads and rejects overwriting a newer profile revision', async () => {
+  const actions = { update: vi.fn(async () => ({ ...dossier.profile, revision: 3 })), openSession: vi.fn() }
+  const props = { sessionId, data: dossier, available: true, actions, topicId: '', selectTopic: vi.fn(), page: 0, setPage: vi.fn(), practice: vi.fn(), openCourse: vi.fn(), notify: vi.fn(), t }
+  const view = render(<LearningProfile {...props} />)
+  fireEvent.click(screen.getByRole('tab', { name: en.wbBasic }))
+  fireEvent.change(screen.getByRole('textbox', { name: en.wbGoal }), { target: { value: 'Explain tens' } })
+  view.rerender(<LearningProfile {...props} data={undefined} available={false} />)
+  view.rerender(<LearningProfile {...props} data={{ ...dossier, profile: { ...dossier.profile, revision: 2 } }} />)
+  expect(screen.getByRole('textbox', { name: en.wbGoal }).value).toBe('Explain tens')
+  expect(screen.getByRole('button', { name: en.wbSave }).disabled).toBe(true)
+  click(en.wbRebase); click(en.wbSave)
+  await waitFor(() => expect(actions.update).toHaveBeenCalledWith(sessionId, expect.objectContaining({ action: 'save', revision: 2, fields: expect.objectContaining({ goal: 'Explain tens' }) })))
+})

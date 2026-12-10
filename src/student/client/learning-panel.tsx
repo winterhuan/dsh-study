@@ -1,79 +1,94 @@
+/** Sidebar material selection defers the learning-mode decision until a lesson is chosen. */
 import { useRef, useState } from 'react'
-import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { StudentSessionId } from '../types.ts'
 import type { TutoringSelection } from '../tutoring/schema.ts'
+import type { KnowledgeGeneration } from '../knowledge/schema.ts'
 import { audioBelongsToLesson } from '../knowledge/audio-schema.ts'
 import { knowledgeAddress } from './resource.ts'
 import { mistakeAddress } from './mistakes-resource.ts'
 import type { Translate } from './locales.ts'
-import css from './learning.module.css'
+import css from './workbench.module.css'
 
 const choices = { passage: 'learningPassage', audio: 'learningAudio', mistake: 'learningMistake' } as const
-
-/** Select verified material for an OpenMAIC tutoring turn in the current conversation. */
-export function LearningPanel({ sessionId, visible, useResource, startTutoring, openKnowledge, t }: Pick<PropsRuntime<'student.desk'>, 'sessionId' | 'visible' | 'useResource'> & {
+export function LearningPanel({ sessionId, visible, useResource, startTutoring, submitCourse, openKnowledge, openCourse, done, notify, working, t }: Pick<PropsRuntime<'student.desk'>, 'sessionId' | 'visible' | 'useResource'> & {
   startTutoring(sessionId: StudentSessionId, selection: TutoringSelection, requestId: string): Promise<void>
-  openKnowledge(): void
-  t: Translate
+  submitCourse(sessionId: StudentSessionId, selection: KnowledgeGeneration, requestId: string): Promise<void>
+  openKnowledge(): void; openCourse(id: string): void; done(): void; notify(message: string, success: boolean): void
+  working: boolean; t: Translate
 }) {
-  const [mode, setMode] = useState<Exclude<TutoringSelection['kind'], 'mistakes'>>(), [selected, setSelected] = useState('')
+  const [kind, setKind] = useState<'passage' | 'audio' | 'mistake'>('passage')
+  const [bookId, setBookId] = useState(''), [lessonId, setLessonId] = useState(''), [generation, setGeneration] = useState(false)
+  const [query, setQuery] = useState(''), [subject, setSubject] = useState('all')
+  const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [refresh, setRefresh] = useState(0), [busy, setBusy] = useState(false), [error, setError] = useState('')
-  const lock = useRef(false)
-  const request = useRef<{ key: string; id: string }>()
-  const catalog = useResource<'student-knowledge'>(visible && mode && mode !== 'mistake' ? knowledgeAddress(sessionId, { kind: 'catalog' }, refresh) : '')
-  const mistakes = useResource<'student-mistakes'>(visible && mode === 'mistake' ? mistakeAddress(sessionId, refresh) : '')
-  const options: { key: string; title: string; selection: TutoringSelection }[] = []
-  if (mode === 'mistake') {
-    for (const row of mistakes.value?.rows ?? []) {
-      if (!row.value || !('stem' in row.value) || !row.value.confirmed) continue
-      options.push({ key: row.key, title: `${row.value.number} ${row.value.stem.slice(0, 100)}`.trim(), selection: { kind: 'mistake', mistakeId: row.value.id, revision: row.revision } })
-    }
-  } else if (catalog.value?.kind === 'catalog') {
-    for (const { book, index, indexState, pages, audio } of catalog.value.books) {
-      if (!index || indexState !== 'current' || book.enabled === false) continue
-      for (const lesson of index.lessons) {
-        if (lesson.supplemental || !lesson.pageIds.every(id => pages.some(page => page.id === id && page.status === 'confirmed' && page.hasContent))) continue
-        const selection = { bookId: book.id, lessonId: lesson.id, indexSha256: index.review.candidateSha256 }
-        if (mode === 'passage') options.push({ key: `${book.id}/${lesson.id}`, title: `${book.title} · ${lesson.title}`, selection: { kind: mode, ...selection } })
-        if (mode === 'audio') for (const recording of audio ?? []) {
-          if (audioBelongsToLesson(recording, lesson)) options.push({ key: recording.id, title: `${lesson.title} · ${recording.title}`, selection: { kind: mode, ...selection, audioId: recording.id, sha256: recording.sha256 } })
-        }
-      }
-    }
-  }
-  const resource = mode === 'mistake' ? mistakes : catalog
-  const choice = options.find(option => option.key === selected)
-  async function start(selection: TutoringSelection) {
+  const lock = useRef(false), request = useRef<{ key: string; id: string }>()
+  const catalog = useResource<'student-knowledge'>(visible && kind !== 'mistake' ? knowledgeAddress(sessionId, { kind: 'catalog' }, refresh) : '')
+  const mistakes = useResource<'student-mistakes'>(visible && kind === 'mistake' ? mistakeAddress(sessionId, refresh) : '')
+  const books = catalog.value?.kind === 'catalog' ? catalog.value.books.filter(item => item.book.enabled !== false) : []
+  const book = books.find(item => item.book.id === bookId)
+  const lesson = book?.index?.lessons.find(item => item.id === lessonId)
+  const resource = kind === 'mistake' ? mistakes : catalog
+  const disabled = busy || working || resource.status !== 'live'
+  const valid = book?.indexState === 'current' && !!lesson && lesson.pageIds.every(id => book.pages.some(page => page.id === id && page.status === 'confirmed' && page.hasContent))
+  const selection = book?.index && lesson ? { bookId, lessonId, indexSha256: book.index.review.candidateSha256 } : undefined
+  const key = JSON.stringify([bookId, lessonId])
+  const search = query.trim().toLocaleLowerCase()
+  const matches = (text: string, value: string) => (subject === 'all' || subject === value) && text.toLocaleLowerCase().includes(search)
+  async function start(value: TutoringSelection | KnowledgeGeneration) {
     if (lock.current) return
-    lock.current = true
-    setBusy(true)
-    setError('')
-    const key = JSON.stringify(selection)
-    if (request.current?.key !== key) request.current = { key, id: crypto.randomUUID() }
+    lock.current = true; setBusy(true); setError('')
+    const signature = JSON.stringify(value)
+    if (request.current?.key !== signature) request.current = { key: signature, id: crypto.randomUUID() }
     try {
-      await startTutoring(sessionId, selection, request.current.id)
-      request.current = undefined
-      setMode(undefined)
-      setSelected('')
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : t('menuUnavailable'))
-    } finally {
-      lock.current = false
-      setBusy(false)
-    }
+      if ('mode' in value) await submitCourse(sessionId, value, request.current.id)
+      else await startTutoring(sessionId, value, request.current.id)
+      request.current = undefined; notify(t('wbSent'), true); done()
+    } catch (reason) { setError(reason instanceof Error ? reason.message : t('menuUnavailable')) }
+    finally { lock.current = false; setBusy(false) }
   }
-  return <section className={css.panel} aria-label={t('learningTutoring')}>
-    <div className={css.actions}>{(['passage', 'audio', 'mistake'] as const).map(kind => <Button key={kind} size="sm" disabled={busy} aria-pressed={mode === kind} variant={mode === kind ? 'primary' : 'outline'} onClick={() => { setMode(kind); setSelected(''); setError('') }}>{t(choices[kind])}</Button>)}</div>
-    {mode && <div className={css.card}>
-      <label>{t('learningChoose')}<select value={choice?.key ?? ''} disabled={busy} onChange={event => { setSelected(event.target.value); setError('') }}>
-        <option value="">{t('learningChoose')}</option>
-        {options.map(option => <option key={option.key} value={option.key}>{option.title}</option>)}
-      </select></label>
-      {choice && <Button size="sm" disabled={busy} onClick={() => void start(choice.selection)}>{t(busy ? 'learningStarting' : 'learningStart')}</Button>}
-      {!options.length && resource.status === 'live' && <p>{t('learningEmpty')}</p>}
-      {(error || resource.failure) && <p role="alert">{error || resource.failure?.message} <Button variant="outline" size="sm" onClick={() => { setError(''); setRefresh(value => value + 1) }}>{t('learningRefresh')}</Button></p>}
-      <Button size="sm" variant="ghost" onClick={openKnowledge}>{t('contentChoose')}</Button>
-    </div>}
-  </section>
+  const audio = books.flatMap(item => item.indexState === 'current' ? (item.audio ?? []).flatMap(recording => item.index!.lessons.filter(row => !row.supplemental && row.pageIds.every(id => item.pages.some(page => page.id === id && page.status === 'confirmed' && page.hasContent)) && audioBelongsToLesson(recording, row)).map(row => ({ recording, row, book: item }))) : [])
+  const questions = (mistakes.value?.rows ?? []).flatMap(row => row.value && 'stem' in row.value && row.value.confirmed ? [{ question: row.value, revision: row.revision }] : []).filter(({ question }) => {
+    const batch = mistakes.value?.rows.find(row => row.value && 'subject' in row.value && row.value.id === question.batchId)?.value
+    return matches(question.number + ' ' + question.stem, batch && 'subject' in batch ? batch.subject : '')
+  })
+  return <div className={css.stack}>
+    <header className={css.between}><Button size="sm" variant="ghost" disabled={busy} onClick={() => {
+      setError('')
+      if (generation) setGeneration(false)
+      else if (lessonId) setLessonId('')
+      else if (bookId) setBookId('')
+      else done()
+    }}>{t('wbBack')}</Button><h2>{t(generation ? 'wbGenerate' : lesson ? 'wbMode' : book ? 'wbSelectLesson' : 'wbSelf')}</h2></header>
+    {error && <p role="alert">{error}</p>}
+    {resource.failure && <p role="alert">{resource.failure.message}</p>}
+    {resource.status !== 'live' && resource.status !== 'failed' && <div className={css.loading} aria-busy="true" aria-label={t('menuLoading')}><span /></div>}
+    {!bookId && <>
+      <SegmentedControl id="workbench-materials" label={t('wbMaterials')} value={kind} onChange={value => { setKind(value); setQuery(''); setSubject('all'); setError('') }} options={Object.entries(choices).map(([value, label]) => ({ value: value as typeof kind, label: t(label) }))} />
+      <input type="search" className={css.input} aria-label={t('learningFilter')} placeholder={t('learningFilter')} value={query} onChange={event => setQuery(event.target.value)} />
+      <div className={css.filters} role="group" aria-label={t('wbFilters')}>{(['all', 'chinese', 'math', 'english'] as const).map(value => <Button key={value} size="sm" variant={subject === value ? 'primary' : 'ghost'} aria-pressed={subject === value} onClick={() => setSubject(value)}>{t(value === 'all' ? 'wbAll' : value)}</Button>)}</div>
+      {kind === 'passage' && books.filter(item => matches(item.book.title + ' ' + item.index?.lessons.map(row => row.title).join(' '), item.book.subject)).map(item => <Button key={item.book.id} variant="outline" className={css.choice} onClick={() => setBookId(item.book.id)}><strong>{item.book.title}</strong>{item.indexState !== 'current' && <small>{t('wbStale')}</small>}</Button>)}
+      {kind === 'audio' && audio.filter(item => matches(item.book.book.title + item.row.title + item.recording.title, item.book.book.subject)).map(({ book: item, row, recording }) => <article className={css.card} key={recording.id + row.id}><h3>{recording.title}</h3><p>{item.book.title} · {row.title}</p><Button size="sm" disabled={disabled} onClick={() => void start({ kind: 'audio', bookId: item.book.id, lessonId: row.id, indexSha256: item.index!.review.candidateSha256, audioId: recording.id, sha256: recording.sha256 })}>{t('learningAudio')}</Button></article>)}
+      {kind === 'mistake' && questions.map(({ question, revision }) => <article className={css.card} key={question.id}><h3>{question.number}</h3><p>{question.stem}</p><Button size="sm" disabled={disabled} onClick={() => void start({ kind: 'mistake', mistakeId: question.id, revision })}>{t('learningMistake')}</Button></article>)}
+      {resource.status === 'live' && (kind === 'passage' ? !books.some(item => matches(item.book.title + ' ' + item.index?.lessons.map(row => row.title).join(' '), item.book.subject)) : kind === 'audio' ? !audio.some(item => matches(item.book.book.title + item.row.title + item.recording.title, item.book.book.subject)) : !questions.length) && <p>{t(search ? 'learningNoMatch' : 'learningEmpty')}</p>}
+    </>}
+    {bookId && !lessonId && <>
+      <h3>{book?.book.title}</h3>
+      {book?.indexState === 'current' ? book.index!.lessons.filter(row => !row.supplemental).map(row => <Button key={row.id} variant="outline" className={css.choice} onClick={() => setLessonId(row.id)}>{row.title}</Button>) : <p role="status">{t('wbStale')}</p>}
+    </>}
+    {lessonId && <>
+      <p className={css.muted}>{book?.book.title}</p><h3>{lesson?.title}</h3>
+      {!valid && <p role="status">{t('wbStale')}</p>}
+      {generation ? <form className={css.form} onSubmit={event => { event.preventDefault(); if (valid && selection) void start({ bookId, indexSha256: selection.indexSha256, target: { lessonId }, mode: 'course', ...(drafts[key]?.trim() ? { requirement: drafts[key].trim() } : {}) }) }}>
+        <label>{t('teachingRequest')}<textarea maxLength={2000} value={drafts[key] ?? ''} onChange={event => setDrafts(previous => ({ ...previous, [key]: event.target.value }))} /></label>
+        <Button type="submit" disabled={disabled || !valid}>{t('wbSubmitCourse')}</Button>
+      </form> : <div className={css.stack}>
+        <Button className={css.choice} variant="outline" disabled={disabled || !valid} onClick={() => setGeneration(true)}><strong>{t('wbGenerate')}</strong><small>{t('wbGenerateHelp')}</small></Button>
+        <Button className={css.choice} variant="outline" disabled={disabled || !valid} onClick={() => { if (selection) void start({ kind: 'passage', ...selection }) }}><strong>{t('wbInteractive')}</strong><small>{t('wbInteractiveHelp')}</small></Button>
+      </div>}
+      {!!book?.courses?.some(course => course.chapterId === lessonId) && <section className={css.stack}><h3>{t('wbExisting')}</h3>{book.courses.filter(course => course.chapterId === lessonId).map(course => <Button key={course.id} variant="ghost" onClick={() => openCourse(course.id)}>{course.title}</Button>)}</section>}
+    </>}
+    <footer className={css.between}><Button size="sm" variant="ghost" disabled={busy} onClick={() => { setRefresh(value => value + 1); setError('') }}>{t('wbRefresh')}</Button><Button size="sm" variant="ghost" onClick={openKnowledge}>{t('wbManage')}</Button></footer>
+  </div>
 }

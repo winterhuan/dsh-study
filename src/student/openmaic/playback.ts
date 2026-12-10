@@ -43,6 +43,8 @@ export class StudentOpenmaicPlayback extends TypertRemoteService {
     if (active.learnerId !== lesson.learnerId || active.termId !== lesson.termId) return { status: 'ownership-unresolved', reason: 'Course belongs to a different learner or term.' }
     const owner = { learnerId: lesson.learnerId, termId: lesson.termId, blockId: lessonId, classroomId: lesson.classroomId, learnerKey: lesson.learnerKey, base: lesson.base }
     if (!await this.ctx.studentOpenmaic.generation(workspace).verify(owner, lesson.classroomId, signal)) return { status: 'ownership-unresolved', reason: 'Classroom identity changed.' }
-    return this.ctx.studentOpenmaic.browser.open(lesson.classroomId, signal)
+    const result = await this.ctx.studentOpenmaic.browser.open(lesson.classroomId, signal)
+    if (result.status === 'opened') store!.learningProfile.opened(JSON.stringify(active), lessonId)
+    return result
   }
 }

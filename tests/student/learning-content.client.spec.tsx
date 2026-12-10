@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { SessionId } from '@deepseek-ai/dsh-session/types'
-import { KnowledgeHome, LearningSidebar } from '../../src/student/client/learning-content.tsx'
+import { KnowledgeHome, LearningSidebar, LearningContentView } from '../../src/student/client/learning-content.tsx'
 import { interactiveLessonsView } from '../../src/student/openmaic.ts'
 import { tutoringPrompt } from '../../src/student/client/prompts.ts'
 import { en } from '../../src/student/client/locales.ts'
@@ -27,26 +27,22 @@ function show(initial = catalog) {
     { id: 'snow', question: 'How does snow fall? A. Drop B. Strike C. Float', answer: ['B'], grade: 0, feedback: 'Compare the three verbs.' },
     { id: 'cloud', question: 'How do clouds form?', answer: 'I am unsure', grade: null, feedback: '' },
   ] }))
-  const addresses: string[] = []
+  const addresses: string[] = [], notify = vi.fn()
   function View({ content = initial, available = true, running = false }) {
-    const useResource = (address: string) => { addresses.push(address); return { status: available ? 'live' : 'failed', value: { status: 'valid', versions: [], data: { ...owner, catalog: content } } } }
-    return <LearningSidebar sessionId={sessionId} visible pending={false} {...{ t, useResource, running, openLesson, pollLesson, prepareLesson, openKnowledge, draftTutoring, readResult }} />
+    return <LearningContentView sessionId={sessionId} data={{ ...owner, catalog: content }} available={available} working={running} {...{ t, openLesson, prepareLesson, openKnowledge, draftTutoring, readResult, notify }} />
   }
   const { rerender, unmount } = render(<View />)
-  return { draftTutoring, readResult, openLesson, pollLesson, prepareLesson, openKnowledge, addresses, unmount, update: (content = initial, available = true, running = false) => rerender(<View {...{ content, available, running }} />) }
+  return { notify, draftTutoring, readResult, openLesson, pollLesson, prepareLesson, openKnowledge, addresses, unmount, update: (content = initial, available = true, running = false) => rerender(<View {...{ content, available, running }} />) }
 }
 
 it('opens retained content directly without daily plans, arrangement controls or completion state', async () => {
   const f = show()
-  expect(f.addresses.every(address => JSON.parse(new URL(address).searchParams.get('query')!).kind === 'learning-content')).toBe(true)
   expect(screen.queryByText(/today|arrange|completed/i)).toBeNull()
   click(en.contentOpenCourse)
-  await screen.findByText(en.menuPlaying)
+  await vi.waitFor(() => expect(f.notify).toHaveBeenCalledWith(en.menuPlaying, true))
   expect(f.openLesson).toHaveBeenCalledWith(sessionId, lesson.id)
   expect(screen.queryByText(mini.scope.description)).toBeNull()
   expect(screen.queryByRole('button', { name: /finish|complete/i })).toBeNull()
-  click(en.contentChoose)
-  expect(f.openKnowledge).toHaveBeenCalledOnce()
 })
 
 it('shows newly saved content from the resource stream and keeps it after remount', async () => {
@@ -111,7 +107,7 @@ it('queries an existing generation job without starting a tutor turn, then prepa
 })
 
 it('shows setup guidance instead of loading forever when a workspace has no profile', () => {
-  render(<LearningSidebar sessionId={sessionId} visible pending={false} running={false} t={t} useResource={() => ({ status: 'live', value: { status: 'missing', versions: [], issues: [] } })} />)
+  render(<LearningSidebar sessionId={sessionId} visible pending={false} running={false} t={t} useResource={(address: string) => address.includes('student-profile') ? { status: 'pending' } : ({ status: 'live', value: { status: 'missing', versions: [], issues: [] } })} />)
   expect(screen.getByRole('alert').textContent).toBe(en.setupFirst)
   expect(screen.queryByLabelText(en.menuLoading)).toBeNull()
 })

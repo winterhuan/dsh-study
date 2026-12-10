@@ -1,3 +1,5 @@
+import type { z as Zod } from 'zod';
+import type { attemptMaterialSchema } from './profile/schema.ts';
 import { type LinkSuggestion } from './mistakes/suggestions.ts';
 import { type Mistake } from './mistakes/schema.ts';
 import type { RecentEntry } from './tutoring/recent.ts';
@@ -29,11 +31,13 @@ declare module '@deepseek-ai/dsh-llm' {
             studentLearning?: {
                 title: string;
                 selection: TutoringSelection;
+                material?: Zod.infer<typeof attemptMaterialSchema>;
             };
             studentAttempt?: {
                 question: string;
                 answer: string;
                 recording: boolean;
+                material?: Zod.infer<typeof attemptMaterialSchema>;
             };
         };
     }

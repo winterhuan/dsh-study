@@ -1,3 +1,5 @@
+import type { z as Zod } from 'zod'
+import type { attemptMaterialSchema } from './profile/schema.ts'
 import { speechConfig } from './knowledge/speech-config.ts'
 import { transcribe } from './knowledge/transcribe.ts'
 import { assist } from './tutoring/assist.ts'
@@ -45,7 +47,7 @@ import type { StudentTransportConfig, StudentQueryRequest, StudentQueryResult, S
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
     /** Authenticated panel input; source metadata is intent, not verified learning evidence. */
-    'student-panel': { kind: 'user'; rpcId: string; principal?: Principal; studentRequestHash: string; studentIntent?: PanelIntent; studentAudio?: TutoringAudioSelection; studentLearning?: { title: string; selection: TutoringSelection }; studentAttempt?: { question: string; answer: string; recording: boolean } }
+    'student-panel': { kind: 'user'; rpcId: string; principal?: Principal; studentRequestHash: string; studentIntent?: PanelIntent; studentAudio?: TutoringAudioSelection; studentLearning?: { title: string; selection: TutoringSelection; material?: Zod.infer<typeof attemptMaterialSchema> }; studentAttempt?: { question: string; answer: string; recording: boolean; material?: Zod.infer<typeof attemptMaterialSchema> } }
   }
 }
 
@@ -300,7 +302,7 @@ export class StudentRemote extends TypertRemoteService {
       const parts = await tutoringMaterial({ agent, signal }, store, this.ctx.attachments, material, catalog?.kind === 'catalog' ? catalog.books : [])
       signal.throwIfAborted()
       return this.ctx.attachments.admitPromptContent(parts)
-    }, { studentLearning: { title, selection: material }, ...(material.kind === 'audio' ? { studentAudio: material } : {}) })
+    }, { studentLearning: { title, selection: material, material: { title: title.slice(0, 160), owner: this.ctx.studentRecords.current(agent.session.header.cwd!).courseOwner(), selection: material } }, ...(material.kind === 'audio' ? { studentAudio: material } : {}) })
   }
 
   /** Admit an actual practice answer to the same authorized conversation.
@@ -316,11 +318,13 @@ export class StudentRemote extends TypertRemoteService {
     if (!/^[a-zA-Z0-9_-]{1,160}$/u.test(requestId)) throw new Error('Invalid Student tutoring request.')
     const agent = await this.textbookAgent(sessionId, signal)
     const hash = createHash('sha256').update(canonical(['answer', input])).digest('hex')
-    const studentAttempt = { question: '', answer: input.answer, recording: !!input.recording }
+    const material = this.ctx.studentRecent.materialFor(agent.session, input.source)
+    const studentAttempt = { question: '', answer: input.answer, recording: !!input.recording, ...(material ? { material } : {}) }
     return this.submitPanel(agent, requestId, hash, signal, async () => {
       const store = agent.ctx.get('studentRecords')!.current(agent.session.header.cwd!)
       const { question, parts } = await tutoringAnswerContent(agent, store, this.ctx.attachments, input)
       studentAttempt.question = question
+      parts.push({ type: 'text', text: '\n\n本次作答身份：' + requestId + '。反馈后使用 study_learning_feedback 记录辅导判断；不能把提示后的作答记为独立完成。' })
       signal.throwIfAborted()
       return this.ctx.attachments.admitPromptContent(parts)
     }, { studentAttempt })
@@ -332,7 +336,7 @@ export class StudentRemote extends TypertRemoteService {
     hash: string,
     signal: AbortSignal,
     prepare: () => Promise<Parameters<typeof createUserMessage>[0]['content']>,
-    details: { studentIntent?: PanelIntent; studentAudio?: TutoringAudioSelection; studentLearning?: { title: string; selection: TutoringSelection }; studentAttempt?: { question: string; answer: string; recording: boolean } },
+    details: { studentIntent?: PanelIntent; studentAudio?: TutoringAudioSelection; studentLearning?: { title: string; selection: TutoringSelection; material?: Zod.infer<typeof attemptMaterialSchema> }; studentAttempt?: { question: string; answer: string; recording: boolean; material?: Zod.infer<typeof attemptMaterialSchema> } },
   ): Promise<StudentPanelReply> {
     const admitted = () => {
       const prior = agent.session.snapshotEvents().flatMap(event => event.type === 'agent/inbox/spliced' ? event.data.inserted : []).find(message => message.source.kind === 'user' && 'rpcId' in message.source && message.source.rpcId === requestId)

@@ -38,3 +38,5 @@ export type { TranscriptCommand, AudioTranscript } from './knowledge/transcript.
 export type { TutoringSelection } from './tutoring/schema.ts'
 export type { RecentEntry } from './tutoring/recent.ts'
 export type { LinkSuggestion } from './mistakes/suggestions.ts'
+export type { LearningProfileView, PersonalProfile, ProfileCommand, LearningEvidence, LearningTopic, LearningStatus, LearningAssessment } from './profile/schema.ts'
+export type { ProfileQuery } from './profile/service.ts'

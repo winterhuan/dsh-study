@@ -20,11 +20,16 @@ type Execution = Pick<ToolExecution, 'agent' | 'signal'>
 const requestSchema = z.object({ id: z.string(), requestId: z.string(), hash: z.string(), sessionId: z.string(), learnerId: z.string(), termId: z.string(), selection: knowledgeGenerationSchema, title: z.string(), subject: z.enum(['math', 'chinese', 'english']), sourcePath: z.string(), sourceHash: z.string(), audio: z.array(lessonAudioSchema).max(3).optional(), lessonId: z.string().optional(), createdAt: z.number() }).strict()
 /** Persisted admission is visible before any model output or external submission. */
 export type CourseRequest = z.infer<typeof requestSchema>
+export const classroomAnswersSchema = z.array(z.object({ id: z.string(), question: z.string(), answer: z.union([z.string(), z.array(z.string())]), grade: z.number().nullable(), feedback: z.string(), correct: z.boolean().nullable().optional(), at: z.number().optional() }))
 const commandSchema = z.object({ action: z.enum(['list', 'read', 'review', 'continue', 'results', 'capabilities', 'media', 'retry']), id: z.string().min(1).max(160).optional(), requirement: z.string().trim().min(1).max(COURSE_REQUIREMENT_LIMIT).optional(), elementId: z.string().min(1).max(200).optional(), offset: z.number().int().nonnegative().optional() }).strict()
 /** Course generation actions and the UI-only result read. */
 export type CourseCommand = z.infer<typeof commandSchema>
 export function courseRequests(store: StudentRecordStore | undefined): CourseRequest[] {
   return (store?.interactiveCards() ?? []).map(row => requestSchema.parse(JSON.parse(String(row.admission))))
+}
+/** Read all cached results for this owner without fetching external classroom data. */
+export function courseEvidence(store: StudentRecordStore) {
+  return store.interactiveEvidence().map(row => ({ request: requestSchema.parse(JSON.parse(String(row.admission))), answers: classroomAnswersSchema.parse(JSON.parse(String(row.result))) }))
 }
 export async function admitCourse(exec: Execution, requestId: string, hash: string, selection: KnowledgeGeneration, books: KnowledgeBook[]): Promise<CourseRequest> {
   const agent = exec.agent
@@ -148,7 +153,7 @@ async function runCourseCommand(exec: Execution, command: CourseCommand, approve
         const end = offset + text.length
         return { contentHash, text, nextOffset: end < content.length ? end : null }
       }
-      const saved = z.array(z.object({ id: z.string(), question: z.string(), answer: z.union([z.string(), z.array(z.string())]), grade: z.number().nullable(), feedback: z.string() })).parse(JSON.parse(String(row.result ?? '[]')))
+      const saved = classroomAnswersSchema.parse(JSON.parse(String(row.result ?? '[]')))
       let observations
       try {
         const { binding } = await reader.prepare(original, { goalId: request.id, familyId: request.id, scope: { id: request.id, description: request.title, modality: 'written' } }, exec.signal)
@@ -163,7 +168,7 @@ async function runCourseCommand(exec: Execution, command: CourseCommand, approve
         const grade = observation.official?.result
         const previous = values.get(observation.responseId)
         if (previous && JSON.stringify(previous.answer) !== JSON.stringify(observation.source.submittedAnswer)) throw new Error('The original classroom answer changed.')
-        values.set(observation.responseId, { id: observation.responseId, question: question.data ? [question.data.question, ...(question.data.options ?? []).map(option => `${option.value}. ${option.label}`)].join('\n') : observation.source.questionId, answer: observation.source.submittedAnswer, grade: grade?.earned ?? (observation.official ? null : previous?.grade ?? null), feedback: grade?.aiComment ?? (observation.official ? '' : previous?.feedback ?? '') })
+        values.set(observation.responseId, { id: observation.responseId, correct: grade?.correct ?? (observation.official ? null : previous?.correct ?? null), at: Date.parse(observation.source.submission.createdAt), question: question.data ? [question.data.question, ...(question.data.options ?? []).map(option => `${option.value}. ${option.label}`)].join('\n') : observation.source.questionId, answer: observation.source.submittedAnswer, grade: grade?.earned ?? (observation.official ? null : previous?.grade ?? null), feedback: grade?.aiComment ?? (observation.official ? '' : previous?.feedback ?? '') })
       }
       const answers = [...values.values()]
       store.saveInteractive(request.id, 'result', answers)

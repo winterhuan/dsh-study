@@ -13,7 +13,7 @@ import { expect, it, onTestFinished } from 'vitest'
 import * as student from '../../src/student/agent.ts'
 
 const domains = [
-  { id: 'student', agent: student, tools: ['study_course'], skills: 1 },
+  { id: 'student', agent: student, tools: ['study_course', 'study_learning_feedback'], skills: 1 },
 ]
 
 it('isolates domain capabilities from Standard and sibling modes, including native children', async () => {

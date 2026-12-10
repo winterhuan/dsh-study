@@ -1,0 +1,14 @@
+/** Protected profile edits use optimistic revisions; assessments refer to native attempts. */
+import type { DatabaseSync } from 'node:sqlite';
+import { type PersonalProfile, type ProfileCommand, type LearningAssessment } from './schema.ts';
+export declare class LearningProfileStore {
+    private readonly db;
+    constructor(db: DatabaseSync);
+    read(owner: string): PersonalProfile;
+    private write;
+    command(owner: string, command: ProfileCommand): PersonalProfile;
+    opened(owner: string, id: string): void;
+    assess(owner: string, sessionId: string, assessment: LearningAssessment): void;
+    assessment(owner: string, sessionId: string, attemptId: string): LearningAssessment | undefined;
+}
+//# sourceMappingURL=store.d.ts.map

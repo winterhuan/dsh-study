@@ -68,7 +68,7 @@ export function apply(ctx) {
         if (prompt.includes('独立重做')) {
           if (!prompt.includes('27 + 8 = ?') || !turn[0].content.some(part => part.type === 'image')) throw new Error('Missing selected mistake and source image')
         } else {
-          if (!prompt.includes('Hello, Lily. How are you?')) throw new Error('Missing selected textbook')
+          if (!prompt.includes('Hello, Lily. How are you?') && !prompt.includes('先凑成整十')) throw new Error('Missing selected textbook')
           if (prompt.includes('示范录音') && !prompt.includes('0–1s Hello, Lily.')) throw new Error('Missing reviewed audio context')
         }
         const completed = turn.filter(message => message.role === 'tool').length
@@ -76,13 +76,13 @@ export function apply(ctx) {
         else if (completed === 1) call = ['skill', { name: 'openmaic-render' }]
         else if (completed === 2) call = ['openmaic_render', {
           title: 'OpenMAIC 练一练',
-          fragment: prompt.includes('按下列顺序练习同组错题') ? card(order[0]) : prompt.includes('独立重做')
+          fragment: prompt.includes('新的独立练习') ? card('26 + 7 = ?') : prompt.includes('先凑成整十') ? card('27 + 8 = ?') : prompt.includes('按下列顺序练习同组错题') ? card(order[0]) : prompt.includes('独立重做')
             ? `<div class="card"><h3>27 + 8 = ?</h3><label>我的回答 <input id="answer"></label><button class="btn" onclick="window.openmaicSubmitAnswer('27 + 8 = ?',document.querySelector('#answer').value)">提交回答</button><p id="result"></p></div>`
             : `<div class="card"><h3>How are you?</h3><label>我的回答 <input id="answer"></label><button class="btn" onclick="window.openmaicSubmitAnswer('How are you?',document.querySelector('#answer').value)">提交回答</button></div>`,
         }]
         else reply = '我们一起练习。试过后，在聊天里告诉我你的想法。'
       } else if (prompt.includes('这是我的本次练习作答')) {
-        const completed = turn.filter(message => message.role === 'tool').length
+        const completed = turn.filter(message => message.role === 'tool' && message.name !== 'study_learning_feedback').length
         const position = order.findIndex(question => prompt.includes(question))
         const expected = order[position] === '26 + 7 = ?' ? '33' : '35'
         if (position >= 0 && prompt.includes('我的回答：' + expected)) {
@@ -90,6 +90,11 @@ export function apply(ctx) {
           else reply = position + 1 < order.length ? '已收到本题作答，请继续下一道所选题目。' : '两道所选题目的实际作答均已收到。'
         } else if (prompt.includes('27 + 8') && prompt.includes('我的回答：35') && completed === 0) call = ['openmaic_render', { title: '同类题再试试', fragment: `<div class="card"><p>27 加 3 到 30，再加 5 是 35。现在试试 26 + 7。</p><label>我的回答 <input id="answer"></label><button class="btn" onclick="window.openmaicSubmitAnswer('26 + 7 = ?',document.querySelector('#answer').value)">提交回答</button></div>` }]
         else reply = prompt.includes('来源：听读') ? '已收到这句的实际听辨与跟读记录。请回放对照，再继续下一句。' : prompt.includes('我的回答：34') ? '先想一想：27 还差几可以凑成 30？' : prompt.includes('我的回答：33') ? '26 加 4 到 30，再加 3 是 33。你完成了这道同类题。' : '收到你的真实回答，我们继续练习。'
+      }
+      if (prompt.includes('这是我的本次练习作答') && !turn.some(message => message.role === 'assistant' && message.content.some(part => part.type === 'tool-call' && part.name === 'study_learning_feedback'))) {
+        const attemptId = prompt.match(/本次作答身份：([^。]+)/u)?.[1]
+        if (!attemptId) throw new Error('Missing actual attempt identity')
+        call = ['study_learning_feedback', { attemptId, outcome: prompt.includes('我的回答：34') ? 'incorrect' : 'unknown', hint: 'unknown', reason: prompt.includes('我的回答：34') ? '27 加 8 应为 35，本次回答为 34，需要再练习进位。' : '已收到真实作答；此验收模型不推断未验证的正确性与提示情况。' }]
       }
       if (call) {
         const id = randomUUID(), [name, args] = call

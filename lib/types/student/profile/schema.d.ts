@@ -1,0 +1,144 @@
+/** Personal observations remain separate from source-backed learning evidence. */
+import { z } from 'zod';
+import { type TutoringSelection } from '../tutoring/schema.ts';
+import type { StudentSessionId } from '../types.ts';
+export declare const profileFieldsSchema: z.ZodObject<{
+    name: z.ZodString;
+    grade: z.ZodString;
+    progress: z.ZodString;
+    goal: z.ZodString;
+}, z.core.$strict>;
+export declare const personalProfileSchema: z.ZodObject<{
+    revision: z.ZodNumber;
+    fields: z.ZodObject<{
+        name: z.ZodString;
+        grade: z.ZodString;
+        progress: z.ZodString;
+        goal: z.ZodString;
+    }, z.core.$strict>;
+    notes: z.ZodArray<z.ZodObject<{
+        id: z.ZodString;
+        text: z.ZodString;
+        at: z.ZodNumber;
+    }, z.core.$strip>>;
+    lastCourseId: z.ZodNullable<z.ZodString>;
+}, z.core.$strip>;
+/** Explicit learner details and observations, isolated by workspace owner. */
+export type PersonalProfile = z.infer<typeof personalProfileSchema>;
+export declare const profileCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
+    action: z.ZodLiteral<"save">;
+    revision: z.ZodNumber;
+    fields: z.ZodObject<{
+        name: z.ZodString;
+        grade: z.ZodString;
+        progress: z.ZodString;
+        goal: z.ZodString;
+    }, z.core.$strict>;
+}, z.core.$strict>, z.ZodObject<{
+    action: z.ZodLiteral<"note">;
+    id: z.ZodString;
+    text: z.ZodString;
+}, z.core.$strict>], "action">;
+/** Revision-checked fields or an idempotent parent observation. */
+export type ProfileCommand = z.infer<typeof profileCommandSchema>;
+export declare const learningOwnerSchema: z.ZodObject<{
+    learnerId: z.ZodString;
+    termId: z.ZodString;
+}, z.core.$strip>;
+export declare const attemptMaterialSchema: z.ZodObject<{
+    owner: z.ZodObject<{
+        learnerId: z.ZodString;
+        termId: z.ZodString;
+    }, z.core.$strip>;
+    title: z.ZodOptional<z.ZodString>;
+    selection: z.ZodDiscriminatedUnion<[z.ZodObject<{
+        bookId: z.ZodString;
+        lessonId: z.ZodString;
+        indexSha256: z.ZodString;
+        kind: z.ZodLiteral<"passage">;
+        practice: z.ZodOptional<z.ZodObject<{
+            conceptId: z.ZodOptional<z.ZodString>;
+        }, z.core.$strict>>;
+    }, z.core.$strict>, z.ZodObject<{
+        bookId: z.ZodString;
+        lessonId: z.ZodString;
+        indexSha256: z.ZodString;
+        kind: z.ZodLiteral<"audio">;
+        audioId: z.ZodString;
+        sha256: z.ZodString;
+    }, z.core.$strict>, z.ZodObject<{
+        kind: z.ZodLiteral<"mistakes">;
+        questions: z.ZodArray<z.ZodObject<{
+            mistakeId: z.ZodString;
+            revision: z.ZodNumber;
+        }, z.core.$strict>>;
+        group: z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            conceptId: z.ZodOptional<z.ZodString>;
+        }, z.core.$strict>;
+    }, z.core.$strict>, z.ZodObject<{
+        kind: z.ZodLiteral<"mistake">;
+        mistakeId: z.ZodString;
+        revision: z.ZodNumber;
+    }, z.core.$strict>], "kind">;
+}, z.core.$strip>;
+export declare const assessmentSchema: z.ZodObject<{
+    attemptId: z.ZodString;
+    outcome: z.ZodEnum<{
+        unknown: "unknown";
+        correct: "correct";
+        incorrect: "incorrect";
+    }>;
+    hint: z.ZodEnum<{
+        unknown: "unknown";
+        assisted: "assisted";
+        independent: "independent";
+    }>;
+    reason: z.ZodString;
+    conceptId: z.ZodOptional<z.ZodString>;
+}, z.core.$strict>;
+/** Immutable tutor judgment bound to an existing native answer. */
+export type LearningAssessment = z.infer<typeof assessmentSchema>;
+/** Original submission and its known assessment; missing times and help stay unknown. */
+export interface LearningEvidence {
+    id: string;
+    at: number | null;
+    sessionId: StudentSessionId;
+    title: string;
+    question: string;
+    answer: string;
+    feedback: string;
+    recording: boolean;
+    source: 'conversation' | 'classroom';
+    outcome: LearningAssessment['outcome'];
+    hint: LearningAssessment['hint'];
+    selection?: TutoringSelection;
+    conceptId?: string;
+    courseId?: string;
+    grade?: number | null;
+}
+/** Descriptive evidence state rather than a mastery percentage. */
+export type LearningStatus = 'unknown' | 'weak' | 'assisted' | 'uncertain' | 'progress' | 'stable' | 'review';
+/** One revision-bound lesson or explicitly attributed concept and its practice source. */
+export interface LearningTopic {
+    id: string;
+    title: string;
+    lessonTitle: string;
+    subject: string;
+    status: LearningStatus;
+    evidenceCount: number;
+    latestAt: number | null;
+    selection: TutoringSelection | null;
+    conceptId?: string;
+}
+/** Authorized topic summary and one page of original answer evidence. */
+export interface LearningProfileView {
+    profile: PersonalProfile;
+    topics: LearningTopic[];
+    evidence: LearningEvidence[];
+    total: number;
+    offset: number;
+    partial: boolean;
+}
+//# sourceMappingURL=schema.d.ts.map

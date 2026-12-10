@@ -5,6 +5,9 @@ export declare const tutoringSelectionSchema: z.ZodDiscriminatedUnion<[z.ZodObje
     lessonId: z.ZodString;
     indexSha256: z.ZodString;
     kind: z.ZodLiteral<"passage">;
+    practice: z.ZodOptional<z.ZodObject<{
+        conceptId: z.ZodOptional<z.ZodString>;
+    }, z.core.$strict>>;
 }, z.core.$strict>, z.ZodObject<{
     bookId: z.ZodString;
     lessonId: z.ZodString;

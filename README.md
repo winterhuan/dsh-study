@@ -36,13 +36,13 @@ The profile layer adds the Student Host, Student mode, knowledge library and cou
 
 ### Learn in the current conversation
 
-Choose **Read a passage**, **Listen to English**, or **Retry a question** in the right sidebar. Select confirmed material and choose **Start tutoring**. Lesson, recording and confirmed mistake details offer the same entry points. The selected text, recording or relevant images enter the current conversation and the agent uses `openmaic-teach`.
+The right-side Learning workbench lets you continue a course, start focused practice or choose material. Selection follows textbook → lesson → Generate interactive course / Interactive learning; listening and mistakes enter the current conversation directly. The full library remains available for material management. Conversational learning gives the agent verified text, audio or question images and asks it to load `openmaic-teach`.
 
 OpenMAIC shows cards, quizzes and other aids beneath the reply. Check the answer below the card and choose **Send to tutor** to save it in the current conversation and receive follow-up based on the actual attempt; you can also type into the submission form. Mistakes begin with an independent retry, followed by hints, explanations from valid linked pages and a similar question. Card feedback is not an official grade; the course list still opens full classrooms and official results.
 
 To listen sentence by sentence in the library, load the recording and choose **Review sentence text**. Enter each segment as `start seconds | end seconds | text`, save a draft and confirm after checking it against the recording. Reviewed text and times support sentence selection, looping, speed control and hidden text. In the tutoring message, choose **Load demonstration recording**, listen to a sentence, enter what you heard, record or upload your reading, then replay and submit it. Successful submission enables the next sentence. Reading recordings are limited to two minutes and 6 MB; without reviewed sentence times, practice uses the whole recording. Upload is available if microphone permission fails, and leaving the controls releases the microphone. A model that cannot read the recording states that limitation instead of guessing pronunciation scores.
 
-The sidebar’s **Recent learning and review** shows material, actual answers, and feedback from accessible sessions in this workspace, with links to complete conversations and recordings. Listening restores sentence position and text drafts in this browser. The Host confirms submitted status; changed transcripts require sentence reselection. Unsubmitted recordings are not stored in the browser, so submit them before leaving.
+Learning profile at the top saves personal details and parent observations, then builds knowledge states from actual answers. Records open the original conversation or course; unknown help never counts as independent performance. Listening restores the sentence position and text drafts in this browser; the Host confirms submitted state, and transcript revisions require selecting the sentence again. Unsubmitted recordings are not saved in browser storage; submit them before leaving.
 
 The mistake association step can request up to three textbook suggestions. Review the verbatim evidence and page before selecting and saving a link. Filter the library by confirmed lesson or concept and select one to five questions for sequential practice in the current conversation. Suggestions use the current model and may incur charges; they never confirm links or grades automatically.
 
@@ -152,6 +152,7 @@ When replacing `@winterhuan/dsh-student`, remove its package layer before adding
 ## Further Exploration
 
 - [Study skill](knowledge/skills/study/SKILL.md) — engaging course design, selected material and generation retries.
+- [Learning workbench and personal profile specification](docs/learning-profile-spec.md) — navigation, actual-answer evidence and focused practice.
 - [Learning continuity and material assistance specification](docs/learning-expansion-spec.md) — recent learning, transcript drafts, and grouped mistake practice.
 - [Storage](docs/storage-v2.md) — textbook retention and course results.
 
@@ -176,7 +177,7 @@ Skills load on demand and tools use ordinary DSH history. Student does not rewri
 
 #### What the model sees
 
-Mistake link suggestions run in a separate background session using the selected chat model. The model receives the question and at most twelve candidate source excerpts, each capped at 8,000 characters, and can only return up to three suggestions through `study_assist_submit`. The Host checks verbatim evidence and current revisions before returning choices for human review. Transcript drafting reuses the prepared local speech provider by default, independently of the chat model; only explicit external mode sends original audio and textbook vocabulary to an endpoint. Recent learning reads native history without invoking a model.
+Mistake link suggestions run in a separate background session using the selected chat model. The model receives the question and at most twelve candidate source excerpts, each capped at 8,000 characters, and can only return up to three suggestions through `study_assist_submit`. The Host checks verbatim evidence and current revisions before returning choices for human review. Transcript drafting reuses the prepared local speech provider by default, independently of the chat model; only explicit external mode sends original audio and textbook vocabulary to an endpoint. Recent learning reads native history without invoking a model. Profile reads do not invoke a model. `study_learning_feedback` receives an actual submission identity from the current session, inspects allowed lesson concepts and records a reasoned formative judgment. It cannot create an answer, rewrite official grades or claim mastery.
 
 #### Token effect
 
@@ -184,7 +185,7 @@ Link suggestions add only their on-demand task context; they do not enlarge the 
 
 #### KV Cache effect
 
-Each suggestion request has its own bounded context. Recent-learning reads do not rewrite native history or alter the tutoring prompt prefix.
+Each suggestion request has its own bounded context. Recent-learning reads do not rewrite native history or alter the tutoring prompt prefix. The feedback tool adds a fixed tool definition and appends judgments and results after answers on demand, without rewriting sent messages.
 
 ## Known Limitations and Deferred Work
 

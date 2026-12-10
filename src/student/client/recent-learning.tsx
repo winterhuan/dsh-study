@@ -26,7 +26,7 @@ export function RecentLearning({ sessionId, active, actions, t }: { sessionId: S
     return () => controller.abort()
   }, [open, active, refresh, sessionId, actions, t])
   return <section className={css.panel}>
-    <Button size="sm" variant="outline" onClick={() => setOpen(value => !value)}>{t('recentTitle')}</Button>
+    <Button size="sm" variant="outline" aria-expanded={open} onClick={() => setOpen(value => !value)}>{t('recentTitle')}</Button>
     {open && <><Button size="sm" variant="ghost" disabled={busy} onClick={() => setRefresh(value => value + 1)}>{t('learningRefresh')}</Button>
       {busy && <div aria-busy="true" aria-label={t('recentTitle')}>…</div>}
       {error && <p role="alert">{error}</p>}{data?.partial && <p role="status">{t('recentPartial')}</p>}

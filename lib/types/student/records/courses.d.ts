@@ -57,15 +57,24 @@ declare const requestSchema: z.ZodObject<{
 }, z.core.$strict>;
 /** Persisted admission is visible before any model output or external submission. */
 export type CourseRequest = z.infer<typeof requestSchema>;
+export declare const classroomAnswersSchema: z.ZodArray<z.ZodObject<{
+    id: z.ZodString;
+    question: z.ZodString;
+    answer: z.ZodUnion<readonly [z.ZodString, z.ZodArray<z.ZodString>]>;
+    grade: z.ZodNullable<z.ZodNumber>;
+    feedback: z.ZodString;
+    correct: z.ZodOptional<z.ZodNullable<z.ZodBoolean>>;
+    at: z.ZodOptional<z.ZodNumber>;
+}, z.core.$strip>>;
 declare const commandSchema: z.ZodObject<{
     action: z.ZodEnum<{
         review: "review";
         list: "list";
         continue: "continue";
-        read: "read";
         results: "results";
         retry: "retry";
         media: "media";
+        read: "read";
         capabilities: "capabilities";
     }>;
     id: z.ZodOptional<z.ZodString>;
@@ -76,6 +85,60 @@ declare const commandSchema: z.ZodObject<{
 /** Course generation actions and the UI-only result read. */
 export type CourseCommand = z.infer<typeof commandSchema>;
 export declare function courseRequests(store: StudentRecordStore | undefined): CourseRequest[];
+/** Read all cached results for this owner without fetching external classroom data. */
+export declare function courseEvidence(store: StudentRecordStore): {
+    request: {
+        id: string;
+        requestId: string;
+        hash: string;
+        sessionId: string;
+        learnerId: string;
+        termId: string;
+        selection: {
+            bookId: string;
+            indexSha256: string;
+            target: {
+                unit: string;
+            } | {
+                lessonId: string;
+            };
+            mode: "course";
+            requirement?: string | undefined;
+            pageIds?: string[] | undefined;
+            audioIds?: string[] | undefined;
+        };
+        title: string;
+        subject: "chinese" | "math" | "english";
+        sourcePath: string;
+        sourceHash: string;
+        createdAt: number;
+        audio?: {
+            id: string;
+            bookId: string;
+            lessonId: string;
+            pageIds: string[];
+            title: string;
+            description: string;
+            filename: string;
+            path: string;
+            sha256: string;
+            mediaType: "audio/mp4" | "audio/mpeg" | "audio/wav";
+            byteLength: number;
+            duration: number;
+            createdAt: number;
+        }[] | undefined;
+        lessonId?: string | undefined;
+    };
+    answers: {
+        id: string;
+        question: string;
+        answer: string | string[];
+        grade: number | null;
+        feedback: string;
+        correct?: boolean | null | undefined;
+        at?: number | undefined;
+    }[];
+}[];
 export declare function admitCourse(exec: Execution, requestId: string, hash: string, selection: KnowledgeGeneration, books: KnowledgeBook[]): Promise<CourseRequest>;
 export declare function courseOperation(exec: Execution, raw: CourseCommand): Promise<StudentJsonValue>;
 export {};

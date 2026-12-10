@@ -1,3 +1,4 @@
+export { StudentProfile } from './profile/service.ts';
 import type { Context } from '@deepseek-ai/cordis';
 import type { StudentTransportConfig } from './types.ts';
 import type { StudentOpenmaicConfig } from './openmaic/service.ts';

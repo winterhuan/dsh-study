@@ -142,3 +142,47 @@ it('drops late knowledge results after selection cancellation', async () => {
   pending.resolve({ ok: true, value: { kind: 'catalog', books: [] } })
   expect(await result).toEqual({ done: true, value: undefined })
 })
+
+it('cancels profile evidence streams on owner disposal and reports carrier failures with retained evidence', async () => {
+  const { createProfileResourceOwner, profileAddress } = await import('../../src/student/client/profile-resource.ts')
+  const runtime = await SlotTestRuntime.create()
+  onTestFinished(() => runtime.dispose())
+  await runtime.mount({ inject: resourcesInject, apply: applyResources })
+  const generation = createSnapshotStore<ConnectionGeneration | undefined>({ id: 1, host: { home: '/' } })
+  const lose = Promise.withResolvers<void>()
+  let closed = 0, opens = 0
+  const owner = createProfileResourceOwner({
+    $stream<T>(options: RemoteStreamOptions<T>) { return new RemoteStream({ generation }, options) },
+    studentProfile: { watch(_id, _query, signal) {
+      const current = ++opens
+      const source = (async function* () {
+        try {
+          yield { value: { profile: { revision: current, fields: { name: 'Child', grade: '', progress: '', goal: '' }, lastCourseId: null, notes: [] }, topics: [], evidence: [], total: 0, offset: 0, partial: false } }
+          if (current > 1) {
+            await new Promise<void>(resolve => { if (signal?.aborted) resolve(); else signal?.addEventListener('abort', () => resolve(), { once: true }) })
+            return
+          }
+          const abort = () => lose.resolve()
+          signal?.addEventListener('abort', abort, { once: true })
+          try { if (!signal?.aborted) await lose.promise } finally { signal?.removeEventListener('abort', abort) }
+          if (signal?.aborted) return
+          generation.set(undefined)
+          throw new RemoteStreamCarrierError('Carrier lost')
+        } finally { closed++ }
+      })()
+      return { [Symbol.asyncIterator]: () => source, dispose() {}, end() {}, send() {} }
+    } },
+  })
+  onTestFinished(() => owner.dispose())
+  onTestFinished(runtime.ctx.resources.register(owner.provider))
+  const source = runtime.ctx.resources.source(profileAddress(SessionId('s'), {}))
+  const unsubscribe = source.subscribe(() => {})
+  onTestFinished(unsubscribe)
+  await waitFor(() => expect(source.getSnapshot()).toMatchObject({ status: 'live', value: { profile: { fields: { name: 'Child' } } } }))
+  lose.resolve()
+  await waitFor(() => expect(source.getSnapshot()).toMatchObject({ status: 'failed', value: { profile: { fields: { name: 'Child' } } }, failure: { code: 'student/unavailable' } }))
+  generation.set({ id: 2, host: { home: '/' } })
+  await waitFor(() => expect(source.getSnapshot()).toMatchObject({ status: 'live', value: { profile: { revision: 2 } } }))
+  await owner.dispose()
+  expect(closed).toBe(2)
+})

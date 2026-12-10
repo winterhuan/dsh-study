@@ -30,8 +30,8 @@ export declare const mistakeSchema: z.ZodObject<{
         partial: "partial";
     }>;
     grading: z.ZodEnum<{
-        teacher: "teacher";
         parent: "parent";
+        teacher: "teacher";
         self: "self";
     }>;
     confirmed: z.ZodBoolean;
@@ -163,8 +163,8 @@ export declare const mistakeCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject<
             partial: "partial";
         }>;
         grading: z.ZodEnum<{
-            teacher: "teacher";
             parent: "parent";
+            teacher: "teacher";
             self: "self";
         }>;
         confirmed: z.ZodBoolean;

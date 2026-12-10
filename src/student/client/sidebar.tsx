@@ -123,7 +123,7 @@ export async function apply(context: Context): Promise<void> {
     id: '@winterhuan/dsh-study', kind: 'student', keepMounted: true, title: () => t('title'),
     guide: [{ id: 'student', order: 24, title: () => t('title'), description: () => t('description'), icon: IconPlayOutlineRegular }],
   }), 'student: sidebar')
-  context.inject(['remote.student', 'remote.studentOpenmaicPlayback'], scope => {
+  context.inject(['remote.student', 'remote.studentOpenmaicPlayback', 'remote.studentProfile'], scope => {
     registerTeachingAids(scope)
     registerTutoringAudio(scope)
     const mistakeNotice = createSnapshotStore<{ id: number; message: string; success: boolean } | undefined>(undefined)
@@ -173,7 +173,14 @@ export async function apply(context: Context): Promise<void> {
       open: openSession,
       async read(sessionId: StudentSessionId, signal: AbortSignal) { const result = await scope.remote.student.recentLearning(sessionId, signal); if (!result.ok) throw new Error(result.error.message); return result.value },
     }
-    scope.slots.inject('student.desk', () => scope.slots.register({ name: 'student.desk', locale: NS, inject: () => ({ recentActions, startTutoring, openLesson, openKnowledge, draftTutoring, readResult: async (sessionId: StudentSessionId, id: string) => { const result = await scope.remote.student.course(sessionId, { action: 'results', id }, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value }, prepareLesson: async (sessionId: StudentSessionId, id: string, retry?: boolean) => { const result = await scope.remote.student.course(sessionId, { action: retry ? 'retry' : 'continue', id }, new AbortController().signal); if (!result.ok) throw new Error(result.error.message) } }) }, LearningSidebar))
+    scope.slots.inject('student.desk', () => scope.slots.register({ name: 'student.desk', locale: NS, inject: () => ({ recentActions, submitCourse: generation.submit, notify: notifyMistake, profileActions: {
+      openSession,
+      async update(sessionId: StudentSessionId, command: import('../profile/schema.ts').ProfileCommand) {
+        const result = await scope.remote.studentProfile.update(sessionId, command, new AbortController().signal)
+        if (!result.ok) throw new Error(result.error.message)
+        return result.value
+      },
+    }, startTutoring, openLesson, openKnowledge, draftTutoring, readResult: async (sessionId: StudentSessionId, id: string) => { const result = await scope.remote.student.course(sessionId, { action: 'results', id }, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value }, prepareLesson: async (sessionId: StudentSessionId, id: string, retry?: boolean) => { const result = await scope.remote.student.course(sessionId, { action: retry ? 'retry' : 'continue', id }, new AbortController().signal); if (!result.ok) throw new Error(result.error.message) } }) }, LearningSidebar))
     scope.slots.inject('sidebar.panellist', () => scope.slots.register({ name: 'sidebar.panellist', id: knowledgePanel, order: 24, label: () => t('menuLibrary'), locale: knowledgeNS }, KnowledgeIcon))
     scope.slots.inject('student.knowledge.tools', () => scope.slots.register({ name: 'student.knowledge.tools', locale: NS, inject: () => ({ textbookActions }) }, KnowledgeTools))
     scope.slots.inject('sidebar.right.pane.tab', () => scope.slots.register({ name: 'sidebar.right.pane.tab', key: '@winterhuan/dsh-study', children: { 'student.desk': { kind: 'single', scope: 'root' } } }, Sidebar))

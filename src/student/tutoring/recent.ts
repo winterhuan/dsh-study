@@ -3,15 +3,16 @@ import { Service, type Context } from '@deepseek-ai/cordis'
 import type { Session } from '@deepseek-ai/dsh-session'
 import type { ProjectionDefinition, ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import { z } from 'zod'
+import { attemptMaterialSchema } from '../profile/schema.ts'
 
-const entry = z.object({ id: z.string(), seq: z.number(), at: z.number(), title: z.string(), question: z.string(), answer: z.string(), feedback: z.string(), recording: z.boolean() })
+const entry = z.object({ id: z.string(), seq: z.number(), at: z.number(), title: z.string(), question: z.string(), answer: z.string(), feedback: z.string(), recording: z.boolean(), attempt: z.boolean().optional(), material: attemptMaterialSchema.optional() })
 /** A detached excerpt with a stable native message identity. */
 export type RecentEntry = z.infer<typeof entry>
-const stateSchema = z.object({ entries: z.array(entry), active: z.string().nullable(), title: z.string(), receipts: z.array(z.string()) })
+const stateSchema = z.object({ entries: z.array(entry), active: z.string().nullable(), title: z.string(), receipts: z.array(z.string()), material: attemptMaterialSchema.nullable(), sources: z.record(z.string(), attemptMaterialSchema) })
 type State = z.infer<typeof stateSchema>
-const sourceSchema = z.object({ rpcId: z.string(), studentLearning: z.object({ title: z.string() }).optional(), studentAttempt: z.object({ question: z.string(), answer: z.string(), recording: z.boolean() }).optional(), studentAudio: z.object({ audioId: z.string() }).optional() })
+const sourceSchema = z.object({ rpcId: z.string(), studentLearning: z.object({ title: z.string(), material: attemptMaterialSchema.optional() }).optional(), studentAttempt: z.object({ question: z.string(), answer: z.string(), recording: z.boolean(), material: attemptMaterialSchema.optional() }).optional(), studentAudio: z.object({ audioId: z.string() }).optional() })
 const definition: ProjectionDefinition<'studentRecent', State> = {
-  key: 'studentRecent', stateVersion: 1, stateSchema, init: () => ({ entries: [], active: null, title: '', receipts: [] }),
+  key: 'studentRecent', stateVersion: 2, stateSchema, init: () => ({ entries: [], active: null, title: '', receipts: [], material: null, sources: {} }),
   apply(state, event) {
     if (event.type === 'agent/inbox/spliced') {
       let next = state
@@ -19,17 +20,20 @@ const definition: ProjectionDefinition<'studentRecent', State> = {
         if (message.source.kind === 'user' && 'studentRequestHash' in message.source && 'rpcId' in message.source) { const id = message.source.rpcId; next = { ...next, receipts: [...next.receipts.filter(prior => prior !== id), id].slice(-1000) } }
         const source = sourceSchema.safeParse(message.source).data
         if (!source || (!source.studentLearning && !source.studentAttempt && !source.studentAudio) || next.entries.some(row => row.id === source.rpcId)) continue
-        const title = source.studentLearning?.title ?? next.title
         const attempt = source.studentAttempt
-        next = { ...next, title, entries: [...next.entries, { id: source.rpcId, seq: event.seq, at: event.time, title, question: attempt?.question ?? '', answer: attempt?.answer ?? '', recording: attempt?.recording ?? false, feedback: '' }].slice(-20) }
+        const title = source.studentLearning?.title ?? attempt?.material?.title ?? next.title
+        next = { ...next, title, entries: [...next.entries, { id: source.rpcId, seq: event.seq, at: event.time, title, question: attempt?.question ?? '', answer: attempt?.answer ?? '', recording: attempt?.recording ?? false, feedback: '', ...(attempt ? { attempt: true, material: attempt.material } : {}), ...(source.studentLearning?.material ? { material: source.studentLearning.material } : {}) }] }
       }
       return next
     }
     if (event.type === 'user/message') {
       const source = sourceSchema.safeParse(event.data.source).data
-      if (source && state.entries.some(row => row.id === source.rpcId)) return { ...state, active: source.rpcId }
+      if (source && state.entries.some(row => row.id === source.rpcId)) return { ...state, active: source.rpcId, ...(source.studentLearning ? { material: source.studentLearning.material ?? null } : source.studentAttempt?.material ? { material: source.studentAttempt.material } : {}) }
       // Synthetic context does not end the learner's turn; ordinary chat does.
-      if (event.data.source.kind === 'user') return { ...state, active: null }
+      if (event.data.source.kind === 'user') return { ...state, active: null, material: null }
+    }
+    if (event.type === 'tool/call' && ['openmaic_render', 'openmaic_widget', 'openmaic_slide'].includes(event.data.name) && state.material) {
+      return { ...state, sources: { ...state.sources, [event.data.callId]: state.material } }
     }
     if (event.type === 'assistant/message' && state.active) {
       const text = event.data.message.content.flatMap(part => part.type === 'text' ? [part.text] : []).join('\n')
@@ -52,5 +56,12 @@ export class StudentRecent extends Service {
    * @param session - Live or query-prepared session.
    * @returns At most twenty native learning messages.
    */
-  entries(session: Session): RecentEntry[] { return structuredClone(this.handle.stateOf(session).entries) }
+  entries(session: Session): RecentEntry[] { return structuredClone(this.handle.stateOf(session).entries.slice(-20)) }
+  /** All actual attempts are required for longitudinal judgments; text is bounded per submission. */
+  attempts(session: Session): RecentEntry[] { return structuredClone(this.handle.stateOf(session).entries.filter(row => row.attempt)) }
+  /** Resolve material from the original rendered aid or audio request, never from the latest inbox. */
+  materialFor(session: Session, source: { kind: 'aid'; callId: string } | { kind: 'listening'; requestId: string }) {
+    const state = this.handle.stateOf(session)
+    return structuredClone(source.kind === 'aid' ? state.sources[source.callId] : state.entries.find(row => row.id === source.requestId)?.material)
+  }
 }

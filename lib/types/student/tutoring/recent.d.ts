@@ -11,6 +11,45 @@ declare const entry: z.ZodObject<{
     answer: z.ZodString;
     feedback: z.ZodString;
     recording: z.ZodBoolean;
+    attempt: z.ZodOptional<z.ZodBoolean>;
+    material: z.ZodOptional<z.ZodObject<{
+        owner: z.ZodObject<{
+            learnerId: z.ZodString;
+            termId: z.ZodString;
+        }, z.core.$strip>;
+        title: z.ZodOptional<z.ZodString>;
+        selection: z.ZodDiscriminatedUnion<[z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"passage">;
+            practice: z.ZodOptional<z.ZodObject<{
+                conceptId: z.ZodOptional<z.ZodString>;
+            }, z.core.$strict>>;
+        }, z.core.$strict>, z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"audio">;
+            audioId: z.ZodString;
+            sha256: z.ZodString;
+        }, z.core.$strict>, z.ZodObject<{
+            kind: z.ZodLiteral<"mistakes">;
+            questions: z.ZodArray<z.ZodObject<{
+                mistakeId: z.ZodString;
+                revision: z.ZodNumber;
+            }, z.core.$strict>>;
+            group: z.ZodObject<{
+                bookId: z.ZodString;
+                lessonId: z.ZodString;
+                conceptId: z.ZodOptional<z.ZodString>;
+            }, z.core.$strict>;
+        }, z.core.$strict>, z.ZodObject<{
+            kind: z.ZodLiteral<"mistake">;
+            mistakeId: z.ZodString;
+            revision: z.ZodNumber;
+        }, z.core.$strict>], "kind">;
+    }, z.core.$strip>>;
 }, z.core.$strip>;
 /** A detached excerpt with a stable native message identity. */
 export type RecentEntry = z.infer<typeof entry>;
@@ -32,6 +71,53 @@ export declare class StudentRecent extends Service {
      * @returns At most twenty native learning messages.
      */
     entries(session: Session): RecentEntry[];
+    /** All actual attempts are required for longitudinal judgments; text is bounded per submission. */
+    attempts(session: Session): RecentEntry[];
+    /** Resolve material from the original rendered aid or audio request, never from the latest inbox. */
+    materialFor(session: Session, source: {
+        kind: 'aid';
+        callId: string;
+    } | {
+        kind: 'listening';
+        requestId: string;
+    }): {
+        owner: {
+            learnerId: string;
+            termId: string;
+        };
+        selection: {
+            bookId: string;
+            lessonId: string;
+            indexSha256: string;
+            kind: "passage";
+            practice?: {
+                conceptId?: string | undefined;
+            } | undefined;
+        } | {
+            bookId: string;
+            lessonId: string;
+            indexSha256: string;
+            kind: "audio";
+            audioId: string;
+            sha256: string;
+        } | {
+            kind: "mistakes";
+            questions: {
+                mistakeId: string;
+                revision: number;
+            }[];
+            group: {
+                bookId: string;
+                lessonId: string;
+                conceptId?: string | undefined;
+            };
+        } | {
+            kind: "mistake";
+            mistakeId: string;
+            revision: number;
+        };
+        title?: string | undefined;
+    } | undefined;
 }
 export {};
 //# sourceMappingURL=recent.d.ts.map

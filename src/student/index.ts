@@ -1,3 +1,5 @@
+import { StudentProfile } from './profile/service.ts'
+export { StudentProfile } from './profile/service.ts'
 import { speechConfig } from './knowledge/speech-config.ts'
 import { StudentRecent } from './tutoring/recent.ts'
 import type { Context } from '@deepseek-ai/cordis'
@@ -34,4 +36,5 @@ export async function apply(context: Context, config: StudentHostConfig): Promis
   await context.plugin(StudentTextbooks, config.textbooks)
   await context.plugin(StudentRecent)
   context.plugin(StudentRemote, config)
+  context.plugin(StudentProfile, config)
 }

@@ -109,6 +109,11 @@ export async function tutoringMaterial(
     }
   }
   const body = `# ${book.title} · ${lesson.title}\n\n${excerpt(markdown.join('\n\n'))}`
+  if (selection.kind === 'passage' && selection.practice) {
+    const concept = books.find(item => item.book.id === book.id)!.index!.concepts.find(item => item.id === selection.practice!.conceptId && item.sources.some(source => source.lessonId === lesson.id))
+    if (selection.practice.conceptId && !concept) throw new Error('知识点已变化，请刷新学习档案')
+    return [text('请根据以下材料给我一道新的独立练习，先不提示答案，等我实际作答后再反馈。不要把阅读或讲解当成掌握。' + (concept ? '\n本次目标：' + concept.name + '（' + concept.id + '）' : '') + '\n\n' + body), ...images]
+  }
   if (selection.kind === 'passage') return [text(`请带我学这篇课文。首轮用 openmaic_render 给出一个基于原文的小问题和可提交的作答控件，等我回答后再继续，不先讲完全文。\n\n${body}`), ...images]
 
   const audio = store.audio.list(book.id).find(item => item.id === selection.audioId && item.sha256 === selection.sha256 && audioBelongsToLesson(item, lesson))

@@ -1,0 +1,130 @@
+import { Context } from '@deepseek-ai/cordis'
+import SessionStore, { SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
+import SessionProjections from '@deepseek-ai/dsh-session-projection'
+import SessionQuery from '@deepseek-ai/dsh-session-query'
+import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
+import RemoteAccessService from '@deepseek-ai/dsh-api-remote-access'
+import { createUserMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
+import { mkdtemp, mkdir, rm } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { expect, it, onTestFinished, vi } from 'vitest'
+import type { Agent } from '@deepseek-ai/dsh-agent'
+import { StudentRecent } from '../../src/student/tutoring/recent.ts'
+import { StudentRecords } from '../../src/student/records/service.ts'
+import { StudentProfile } from '../../src/student/profile/service.ts'
+import type { KnowledgeBook } from '../../src/student/knowledge/schema.ts'
+
+async function fixture() {
+  const root = await mkdtemp(join(homedir(), '.study-profile-test-')), cwd = join(root, 'workspace')
+  await mkdir(cwd)
+  const ctx = new Context()
+  onTestFinished(async () => { await ctx.fiber.dispose(); await rm(root, { recursive: true, force: true }) })
+  await ctx.plugin(SessionStore); await ctx.plugin(SessionProjections); await ctx.plugin(SessionQuery)
+  await ctx.plugin(TypertRegistry); await ctx.plugin(RemoteAccessService)
+  await ctx.plugin(StudentRecords, { root: join(root, 'private') }); await ctx.plugin(StudentRecent)
+  ctx.provide('sandboxPolicy', { resolve: () => ({ mode: 'workspace-write', workspaceRoot: cwd }) } as Context['sandboxPolicy'])
+  const session = ctx.sessions.create(SessionId('main'), { meta: { cwd } })
+  const agent = { session, ctx } as Agent
+  ctx.provide('agents', { get: id => id === session.id ? agent : undefined } as Context['agents'])
+  const books: KnowledgeBook[] = []
+  ctx.provide('student', { knowledge: vi.fn(async () => ({ kind: 'catalog', books })) } as Context['student'])
+  await ctx.plugin(StudentProfile, { refreshIntervalMs: 3000, maxWireBytes: 1_048_576 })
+  return { ctx, cwd, session, books, signal: new AbortController().signal }
+}
+it('aggregates only authorized same-workspace attempts, retains unknown hints and paginates without losing totals', async () => {
+  const { ctx, cwd, session, signal } = await fixture()
+  const owner = ctx.studentRecords.current(cwd).courseOwner(), key = JSON.stringify(owner)
+  const denied = ctx.sessions.create(SessionId('denied'), { meta: { cwd } })
+  const foreign = ctx.sessions.create(SessionId('foreign'), { meta: { cwd: '/not-this-workspace' } })
+  vi.spyOn(ctx.remoteAccess, 'allows').mockImplementation(resource => resource.kind !== 'session' || resource.id !== denied.id)
+  const material = { owner, selection: { kind: 'passage' as const, bookId: 'book', lessonId: 'lesson', indexSha256: 'a'.repeat(64) } }
+  const append = (target: typeof session, id: string, assigned = material) => {
+    const message = createUserMessage({ source: { kind: 'user', rpcId: id, studentRequestHash: id, studentAttempt: { question: id, answer: 'answer', recording: false, material: assigned } }, content: [{ type: 'text', text: 'answer' }] })
+    target.append('agent/inbox/spliced', { target: 'next-turn', start: 0, inserted: [message] })
+  }
+  for (let i = 0; i < 35; i++) append(session, 'answer-' + i)
+  append(denied, 'private-answer'); append(foreign, 'foreign-answer')
+  append(session, 'other-learner', { ...material, owner: { ...owner, learnerId: 'someone-else' } })
+  ctx.studentRecords.current(cwd).learningProfile.assess(key, session.id, { attemptId: 'answer-2', outcome: 'incorrect', hint: 'unknown', reason: 'Tutor explanation' })
+  const first = await ctx.studentProfile.read(session.id, {}, signal), second = await ctx.studentProfile.read(session.id, { offset: 30 }, signal)
+  expect(first.total).toBe(35); expect(first.evidence).toHaveLength(30); expect(second.evidence).toHaveLength(5)
+  const all = [...first.evidence, ...second.evidence]
+  expect(new Set(all.map(row => row.id)).size).toBe(35)
+  expect(all.some(row => /private|foreign|other-learner/.test(row.id))).toBe(false)
+  expect(all.find(row => row.id.endsWith('/answer-2'))).toMatchObject({ outcome: 'incorrect', hint: 'unknown', feedback: 'Tutor explanation' })
+  expect(all.find(row => row.id.endsWith('/answer-3'))).toMatchObject({ outcome: 'unknown', hint: 'unknown' })
+  expect(first.topics.every(row => row.selection === null)).toBe(true)
+  expect(ctx.student.knowledge).toHaveBeenCalledTimes(2)
+})
+it('saves user edits, rejects stale saves and stops an active watch on cancellation', async () => {
+  const { ctx, session, signal } = await fixture()
+  const profile = await ctx.studentProfile.update(session.id, { action: 'save', revision: 0, fields: { name: 'Student', grade: '2', progress: 'Subtraction', goal: 'Explain borrowing' } }, signal)
+  expect(profile.revision).toBe(1)
+  await expect(ctx.studentProfile.update(session.id, { action: 'save', revision: 0, fields: profile.fields }, signal)).rejects.toThrow('已更新')
+  expect((await ctx.studentProfile.read(session.id, {}, signal)).profile.fields).toEqual(profile.fields)
+  const controller = new AbortController(), iterator = ctx.studentProfile.watch(session.id, {}, controller.signal)
+  expect((await iterator.next()).done).toBe(false)
+  controller.abort()
+  expect((await iterator.next()).done).toBe(true)
+})
+it('restores original aid material after a different selection enters the inbox', async () => {
+  const { ctx, session, cwd } = await fixture()
+  const material = { owner: ctx.studentRecords.current(cwd).courseOwner(), selection: { kind: 'passage' as const, bookId: 'book', lessonId: 'original', indexSha256: 'a'.repeat(64) } }
+  const message = createUserMessage({ source: { kind: 'user', rpcId: 'learn', studentRequestHash: 'hash', studentLearning: { title: 'Original', selection: material.selection, material } }, content: [{ type: 'text', text: 'Learn' }] })
+  session.append('agent/inbox/spliced', { target: 'next-turn', start: 0, inserted: [message] })
+  session.append('user/message', message, { surfaceOp: 'append' })
+  session.append('tool/call', { callId: ToolCallId('aid'), name: 'openmaic_render', arguments: '{}', turn: 1, step: 0 })
+  const checkpoint = ctx.sessionProjections.checkpoint(session)
+  const later = createUserMessage({ source: { kind: 'user', rpcId: 'later', studentRequestHash: 'hash2', studentLearning: { title: 'Other', selection: { ...material.selection, lessonId: 'other' }, material: { ...material, selection: { ...material.selection, lessonId: 'other' } } } }, content: [{ type: 'text', text: 'Other' }] })
+  session.append('agent/inbox/spliced', { target: 'next-turn', start: 0, inserted: [later] })
+  expect(ctx.studentRecent.materialFor(session, { kind: 'aid', callId: 'aid' })).toEqual(material)
+  const events = session.snapshotEvents()
+  const replay = ctx.sessionProjections.restore(checkpoint, events, SessionLogOffset(0), session.header, SessionLogOffset(0))
+  expect(replay.checkpoint).toEqual(ctx.sessionProjections.checkpoint(session))
+})
+
+it('keeps older course evidence beyond the card limit and filters one course without a latest-page lookup', async () => {
+  const { ctx, cwd, session, signal } = await fixture()
+  const store = ctx.studentRecords.current(cwd), owner = store.courseOwner()
+  for (let i = 0; i < 82; i++) {
+    const id = 'course-' + i
+    store.admitInteractive(id, { id, requestId: id, hash: id, sessionId: session.id, ...owner, selection: { bookId: 'book', indexSha256: 'a'.repeat(64), mode: 'course', target: { lessonId: 'lesson' } }, title: id, subject: 'math', sourcePath: 'source', sourceHash: 'hash', createdAt: i }, '', {})
+    store.saveInteractive(id, 'result', [{ id: 'answer', question: '1 + 1?', answer: '2', grade: null, feedback: '', correct: true }])
+  }
+  const value = await ctx.studentProfile.read(session.id, { courseId: 'course-0' }, signal)
+  expect(value.total).toBe(1)
+  expect(value.evidence[0]).toMatchObject({ courseId: 'course-0', at: null, hint: 'unknown' })
+  expect(value.topics.reduce((sum, topic) => sum + topic.evidenceCount, 0)).toBe(82)
+})
+
+it('records feedback only for actual source-bound attempts and rejects fabricated attempts and concept assignment', async () => {
+  const { ctx, cwd, session, signal } = await fixture()
+  const { default: ToolRuntime } = await import('@deepseek-ai/dsh-tools')
+  const { apply, inject } = await import('@deepseek-ai/dsh-tool-executor-native')
+  const { registerLearningFeedback } = await import('../../src/student/profile/tool.ts')
+  const { default: SystemPrompt } = await import('@deepseek-ai/dsh-system-prompt')
+  await ctx.plugin(SystemPrompt)
+  await ctx.plugin(ToolRuntime)
+  await ctx.plugin({ apply, inject })
+  registerLearningFeedback(ctx)
+  const agent = ctx.agents.get(session.id)!
+  await ctx.plugin({ inject: ['tools'], apply(scope: Context) { Object.assign(agent, { ctx: scope }) } })
+  const material = { owner: ctx.studentRecords.current(cwd).courseOwner(), selection: { kind: 'mistake' as const, mistakeId: 'q', revision: 1 } }
+  const message = createUserMessage({ source: { kind: 'user', rpcId: 'attempt', studentRequestHash: 'attempt', studentAttempt: { question: '27 + 8?', answer: '34', recording: false, material } }, content: [{ type: 'text', text: '34' }] })
+  session.append('agent/inbox/spliced', { target: 'next-turn', start: 0, inserted: [message] })
+  const run = async (args: object) => {
+    const batch = await ctx.tools.execute({ agent, signal, calls: [{ type: 'tool-call', id: ToolCallId(crypto.randomUUID()), name: 'study_learning_feedback', arguments: JSON.stringify(args) }] })
+    return JSON.stringify(batch)
+  }
+  expect(await run({ attemptId: 'forged', outcome: 'correct', hint: 'independent', reason: 'Invented' })).toContain('No source-bound')
+  expect(await run({ attemptId: 'attempt' })).toContain('27 + 8?')
+  expect(await run({ attemptId: 'attempt', outcome: 'incorrect', hint: 'unknown', reason: 'Check ones', conceptId: 'invented' })).toContain('Choose a concept')
+  const assessment = { attemptId: 'attempt', outcome: 'incorrect', hint: 'unknown', reason: 'Check ones' }
+  expect(await run(assessment)).toContain('recorded')
+  expect(await run(assessment)).toContain('recorded')
+  expect(await run({ ...assessment, outcome: 'correct' })).toContain('already has an assessment')
+  const result = await ctx.studentProfile.read(session.id, {}, signal)
+  expect(result.evidence).toHaveLength(1)
+  expect(result.evidence[0]).toMatchObject({ question: '27 + 8?', answer: '34', outcome: 'incorrect', hint: 'unknown' })
+})
