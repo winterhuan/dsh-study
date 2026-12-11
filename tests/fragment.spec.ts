@@ -2,6 +2,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { byteLength, openmaicMetaFrom, validateFragment, OPENMAIC_RENDER_TOOL_NAME } from '../src/fragment.ts'
+import { buildFrameDoc } from '../src/client/shell.ts'
 
 describe('validateFragment', () => {
   it('accepts a plain inline fragment and returns its UTF-8 byte size', () => {
@@ -47,4 +48,19 @@ describe('byteLength', () => {
 
 it('exposes the wire tool name', () => {
   expect(OPENMAIC_RENDER_TOOL_NAME).toBe('openmaic_render')
+})
+
+it('injects the answer bridge and sandbox form-submit dispatcher ahead of the fragment body', () => {
+  const doc = buildFrameDoc({
+    fragment: '<form id="q"><textarea required></textarea><button type="submit">Submit</button></form>',
+    title: 'Quiz',
+    themeVars: {},
+    colorScheme: 'light',
+    reportToken: 'call-1',
+  })
+  const bridgePos = doc.indexOf('window.openmaicSubmitAnswer')
+  const fragmentPos = doc.indexOf('<form id="q">')
+  expect(bridgePos).toBeGreaterThan(-1)
+  expect(bridgePos).toBeLessThan(fragmentPos)
+  expect(doc).toContain("new Event('submit'")
 })

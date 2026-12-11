@@ -7,6 +7,7 @@
 .search, .panel select, .editor textarea { box-sizing: border-box; max-width: 100%; width: 100%; min-width: 0; font: inherit; color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-base); border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); padding: 8px; }
 .editor textarea { resize: vertical; min-height: 90px; }
 .editor { display: grid; gap: 10px; margin-top: 12px; }
+.editorReady { padding: 12px 14px; border: 1px solid var(--dsw-alias-state-business-primary); border-radius: var(--dsw-radius-lg); background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 6%, var(--dsw-alias-bg-layer-2)); }
 .tutoringAudio { display: block; width: min(100%, 360px); }
 
 .listeningHeader { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding-bottom: 8px; border-bottom: 1px solid var(--dsw-alias-border-l2); }

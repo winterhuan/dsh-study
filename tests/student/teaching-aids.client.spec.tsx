@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 import type { ComponentProps } from 'react'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { TeachingAids } from '../../src/student/client/teaching-aids.tsx'
 import { TeachingAidToolView } from '../../src/client/TeachingAid.tsx'
 import { en } from '../../src/student/client/locales.ts'
 
 const t = (key: keyof typeof en) => en[key]
-afterEach(cleanup)
+afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 const aid = { kind: 'tool-result', callId: 'original-widget', name: 'openmaic_widget', call: { name: 'openmaic_widget' }, isError: false, subCalls: [], content: [], meta: { kind: 'openmaic-widget', title: 'Explore snow', widgetType: 'simulation', html: '<button>Try it</button>' } }
 const snapshot = { locations: { getTurn: () => ['original-node'] }, nodes: new Map([['original-node', { kind: 'tool-call', data: { root: { kind: 'tool-result', callId: 'parent', name: 'delegate', call: { name: 'delegate' }, isError: false, subCalls: [aid] } } }]]) }
 const props = { turn: { turn: 1 }, sessionId: 'student-session', useSessions: () => 'student', useChat: () => snapshot, t } as ComponentProps<typeof TeachingAids>
@@ -55,4 +55,34 @@ it('collapses the answer box by default beneath slide teaching aids until opened
   expect(screen.queryByLabelText(en.tutoringAnswer)).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: en.tutoringOpenAnswer }))
   expect(screen.getByLabelText(en.tutoringAnswer)).toBeTruthy()
+})
+
+it('hides the duplicate answer box under form-based openmaic_render cards and submits directly when the card form sends an answer', async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
+  const submit = vi.fn(async () => {})
+  const renderBlock = {
+    kind: 'tool-result',
+    callId: 'banana-card',
+    name: 'openmaic_render',
+    call: { name: 'openmaic_render' },
+    isError: false,
+    subCalls: [],
+    content: [],
+    meta: {
+      kind: 'openmaic-render',
+      title: 'Two bananas',
+      fragment: '<div class="card"><form><textarea required></textarea><button type="submit">Submit</button></form></div>',
+    },
+  }
+  const renderSnapshot = { locations: { getTurn: () => ['render-node'] }, nodes: new Map([['render-node', { kind: 'tool-call', data: { root: renderBlock } }]]) }
+  render(<TeachingAids {...props} useChat={() => renderSnapshot as never} submit={submit} />)
+  expect(screen.queryByLabelText(en.tutoringAnswer)).toBeNull()
+  const frame = screen.getByTitle('Two bananas') as HTMLIFrameElement
+  fireEvent(window, new MessageEvent('message', {
+    data: { type: 'dsh-openmaic:answer', token: 'banana-card', question: 'Ask politely for two bananas', answer: 'Two bananas, please.' },
+    source: frame.contentWindow!,
+  }))
+  await screen.findByText(en.tutoringSaved)
+  expect(submit).toHaveBeenCalledWith('student-session', { source: { kind: 'aid', callId: 'banana-card', question: 'Ask politely for two bananas' }, answer: 'Two bananas, please.' }, expect.any(String))
+  expect(screen.queryByLabelText(en.tutoringAnswer)).toBeNull()
 })

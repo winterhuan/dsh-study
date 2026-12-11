@@ -7,12 +7,24 @@ import type { ChatNode, ToolCallBlock, ToolResultNode } from '@deepseek-ai/dsh-c
 import { reportAssistantReply, reportCompanionSignal } from './companion/companion-bus.ts'
 import { NS } from './locales.ts'
 import { TeachingAid } from '../../client/TeachingAid.tsx'
+import { openmaicMetaFrom } from '../../fragment.ts'
 
 type Props = PropsRuntime<'conversation.chat.turnTail'> & PropsLocale<typeof NS> & { submit?: (sessionId: PropsRuntime<'conversation.chat.turnTail'>['sessionId'], ...args: Parameters<SubmitTutoringAnswer>) => Promise<void> }
 const aidNames = new Set(['openmaic_widget', 'openmaic_slide', 'openmaic_render'])
 function results(block: ToolCallBlock): ToolResultNode[] {
   const own = 'kind' in block && !block.isError && aidNames.has(block.call?.name ?? block.name) ? [block] : []
   return [...own, ...block.subCalls.flatMap(results)]
+}
+function hasBuiltInInteraction(toolName: string, block: ToolResultNode): boolean {
+  if (toolName === 'openmaic_slide' || toolName === 'openmaic_widget') return true
+  if (toolName !== 'openmaic_render') return false
+  const meta = openmaicMetaFrom(block.meta)
+  return !!meta && /openmaicSubmitAnswer|<form\b|<textarea\b|<input\b/iu.test(meta.fragment)
+}
+function hasBuiltInSubmitForm(toolName: string, block: ToolResultNode): boolean {
+  if (toolName !== 'openmaic_render') return false
+  const meta = openmaicMetaFrom(block.meta)
+  return !!meta && /<form\b/iu.test(meta.fragment)
 }
 
 /**
@@ -43,7 +55,7 @@ export function TeachingAids({ turn, useSessions, sessionId, useChat, t, submit 
     <h3>{t('teachingAids')}</h3><p>{t('teachingAidsHelp')}</p>
     {aids.map(block => {
       const toolName = block.call?.name ?? block.name
-      return <TutoringAnswerForm key={block.callId} callId={block.callId} t={t} defaultCollapsed={toolName === 'openmaic_slide'} {...(submit ? { submit: async (answer, requestId) => { await submit(sessionId, answer, requestId); reportCompanionSignal(sessionId, 'encouraging') } } : {})}><TeachingAid callId={block.callId} block={block} toolName={toolName} t={t} /></TutoringAnswerForm>
+      return <TutoringAnswerForm key={block.callId} callId={block.callId} t={t} defaultCollapsed={hasBuiltInInteraction(toolName, block)} autoSubmitFromFrame={hasBuiltInSubmitForm(toolName, block)} {...(submit ? { submit: async (answer, requestId) => { await submit(sessionId, answer, requestId); reportCompanionSignal(sessionId, 'encouraging') } } : {})}><TeachingAid callId={block.callId} block={block} toolName={toolName} t={t} /></TutoringAnswerForm>
     })}
   </section>
 }

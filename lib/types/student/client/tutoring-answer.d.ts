@@ -7,11 +7,12 @@ export type SubmitTutoringAnswer = (answer: TutoringAnswer, requestId: string) =
  * @param props - Teaching source, localized labels and native admission callback.
  * @returns An answer form beside its teaching aid.
  */
-export declare function TutoringAnswerForm({ callId, children, submit, t, defaultCollapsed }: {
+export declare function TutoringAnswerForm({ callId, children, submit, t, defaultCollapsed, autoSubmitFromFrame }: {
     callId: string;
     children: ReactNode;
     submit?: SubmitTutoringAnswer;
     t: Translate;
     defaultCollapsed?: boolean;
+    autoSubmitFromFrame?: boolean;
 }): import("react").JSX.Element;
 //# sourceMappingURL=tutoring-answer.d.ts.map

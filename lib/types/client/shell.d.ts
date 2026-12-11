@@ -37,11 +37,11 @@ export interface FrameDocOptions {
  */
 export declare function buildFrameDoc(options: FrameDocOptions): string;
 /**
- * Mount a complete widget document for the sandboxed frame: inject the height
- * reporter before `</body>` (or append at the end when the model omitted it)
- * so the card can size the iframe to the widget's full document height.
+ * Mount a complete widget document for the sandboxed frame: inject the answer
+ * bridge early and the height reporter before `</body>` so the card can capture
+ * answers and size the iframe to the widget's full document height.
  * @param html - the complete HTML document produced by @openmaic/generation.
- * @param reportToken - correlation token echoed in each height report.
+ * @param reportToken - correlation token echoed in each message.
  * @returns the document string for the iframe's `srcDoc`.
  */
 export declare function buildWidgetDoc(html: string, reportToken: string): string;
