@@ -104,3 +104,11 @@ it('reopens the album from home while retaining a family draft', () => {
   click(en.rwFamily)
   expect(screen.getByRole('textbox').value).toBe('Explore the park')
 })
+
+it('returns to the adventure album from a collectible card detail view via the primary button', () => {
+  const f = show()
+  fireEvent.click(screen.getByRole('button', { name: new RegExp(en.rwShell) }))
+  click(en.rwAlbum)
+  expect(screen.getByRole('tab', { name: en.rwCollection })).toBeTruthy()
+  expect(f.home).not.toHaveBeenCalled()
+})

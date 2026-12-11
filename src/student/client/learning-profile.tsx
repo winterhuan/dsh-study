@@ -40,6 +40,7 @@ export function LearningProfile({ sessionId, data, available, actions, topicId, 
     {error && <p role="alert">{error}</p>}
     {tab === 'weekly' && !topicId && !courseId && !evidenceId && data.weekly && <WeeklyReview review={data.weekly} partial={data.partial} available={available && !busy} t={t} practice={topic => { void run(() => practice(topic)) }} open={row => row.courseId ? openCourse(row.courseId) : void run(() => actions.openSession(row.sessionId))} />}
     {tab === 'basic' && !topicId && !courseId && !evidenceId ? <>
+      <p className={css.notice}>{t('wbParentNotice')}</p>
       <form className={css.form} onSubmit={event => { event.preventDefault(); void run(async () => {
         const result = await actions.update(sessionId, { action: 'save', revision: draft?.revision ?? profile.revision, fields })
         setSaved(result); setDraft(undefined); notify(t('wbSaved'), true)
@@ -68,7 +69,7 @@ export function LearningProfile({ sessionId, data, available, actions, topicId, 
         {!data.topics.length && <p>{t('wbNoEvidence')}</p>}<p className={css.muted}>{t('wbTopicScope')}</p>
       </>}
       {(topicId || courseId || evidenceId || tab === 'records') && <>
-        {topicId && <><Button variant="ghost" size="sm" onClick={() => { selectTopic(''); setPage(0) }}>{t('wbBack')}</Button><h3>{topic?.title}</h3>{topic && <p>{statusLabel(topic.status, t)} · {t('wbCount').replace('{n}', String(topic.evidenceCount))}</p>}
+        {topicId && <><h3>{topic?.title}</h3>{topic && <p>{statusLabel(topic.status, t)} · {t('wbCount').replace('{n}', String(topic.evidenceCount))}</p>}
           {topic?.selection ? <Button disabled={!available || busy} onClick={() => void run(() => practice(topic))}>{t('wbPractice')}</Button> : <p>{t('wbSourceChanged')}</p>}</>}
         {!data.evidence.length && <p>{t(evidenceId ? 'rwMissing' : 'wbNoEvidence')}</p>}
         {data.evidence.map(row => <article className={css.evidence} key={row.id}>

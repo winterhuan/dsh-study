@@ -146,6 +146,20 @@ export declare const examZh: {
     readonly ruleIgnorePunctuation: "忽略标点";
     readonly ruleIgnoreHyphen: "忽略连字符";
     readonly ruleIgnoreContractions: "忽略缩写形式";
+    readonly trueOption: "对";
+    readonly falseOption: "错";
+    readonly timeLimitHint: "建议限时 {n} 分钟";
+    readonly elapsedTime: "已用时 {time}";
+    readonly answeredProgress: "已答 {done} / {total} 题";
+    readonly unansweredWarn: "还有 {n} 题未作答，确定现在交卷吗？";
+    readonly submitConfirm: "确定交卷";
+    readonly continueAnswering: "继续作答";
+    readonly savedDraftNotice: "试卷草稿已保存";
+    readonly sealedNotice: "试卷版本已固定，可以开始作答";
+    readonly reviewSavedNotice: "核验进度已保存";
+    readonly focusExitHint: "离开会自动保存当前已填答案";
+    readonly studentSection: "学生作答与成绩";
+    readonly parentSection: "家长出卷与管理";
 };
 export declare const examEn: Record<keyof typeof examZh, string>;
 declare module '@deepseek-ai/dsh-client-ui-slots' {

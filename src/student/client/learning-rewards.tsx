@@ -25,7 +25,7 @@ export function RewardEntry({ data, open, t }: { data: RewardView; open(): void;
   const theme = data.settings.theme
   return <button className={css.entry} onClick={open} aria-label={t('rwTitle')}>
     <span><small>{t('rwTitle')}</small><strong>{t(theme ? themes[theme].name : 'rwChoose')}</strong><small>{t(!theme ? 'rwWelcome' : data.count >= 15 ? 'rwComplete' : 'rwNext').replace('{n}', String(5 - data.count % 5))}</small>
-      {data.pendingTotal > 0 && <small>{t('rwPending').replace('{n}', String(data.pendingTotal))}</small>}
+      {data.pendingTotal > 0 && <small className={css.entryBadge}>{t('rwPending').replace('{n}', String(data.pendingTotal))}</small>}
     </span><Art theme={theme ?? 'ocean'} scene={false} />
   </button>
 }
@@ -79,7 +79,7 @@ export function LearningRewards({ entry = 0, data, available, command, evidence,
       <div className={wb.section}><Button variant="ghost" size="sm" onClick={() => chooseView('guide')}>{t('rwGuide')}</Button><Button variant="ghost" size="sm" onClick={() => chooseView('family')}>{t('rwFamily')}</Button></div>
     </>}
     {activeView === 'guide' && <><p>{t('rwRules')}</p>{(['try', 'progress', 'remember'] as const).map(kind => <article className={wb.card} key={kind}>{encouragement(kind)}</article>)}<p className={wb.muted}>{t('rwNoLoss')}</p></>}
-    {activeView === 'card' && <div className={css.celebration}><Art theme={theme} character={cards[cardIndex]![0]} /><h2>{t(cards[cardIndex]![1])}</h2><p>{cardIndex <= current ? t(cards[cardIndex]![2]) : t('rwLocked').replace('{n}', String(cardIndex * 5 - data.count))}</p><Button variant="primary" onClick={home}>{t('wbHome')}</Button></div>}
+    {activeView === 'card' && <div className={css.celebration}><Art theme={theme} character={cards[cardIndex]![0]} /><h2>{t(cards[cardIndex]![1])}</h2><p>{cardIndex <= current ? t(cards[cardIndex]![2]) : t('rwLocked').replace('{n}', String(cardIndex * 5 - data.count))}</p><Button variant="primary" onClick={() => chooseView('album')}>{t('rwAlbum')}</Button><Button variant="ghost" onClick={home}>{t('wbHome')}</Button></div>}
     {activeView === 'answer' && answer && <section className={wb.stack}>
       <small>{t(answer.source === 'classroom' ? 'wbOfficial' : 'wbInteractive')}</small><h3>{answer.question}</h3><p>{t('contentAnswer')}: {answer.answer}</p>{answer.recording && <small>{t('recentRecording')}</small>}
       <small>{t(answer.hint === 'independent' ? 'wbIndependent' : answer.hint === 'assisted' ? 'wbHelped' : 'wbHintUnknown')}</small>

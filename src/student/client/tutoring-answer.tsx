@@ -11,9 +11,10 @@ export type SubmitTutoringAnswer = (answer: TutoringAnswer, requestId: string) =
  * @param props - Teaching source, localized labels and native admission callback.
  * @returns An answer form beside its teaching aid.
  */
-export function TutoringAnswerForm({ callId, children, submit, t }: { callId: string; children: ReactNode; submit?: SubmitTutoringAnswer; t: Translate }) {
+export function TutoringAnswerForm({ callId, children, submit, t, defaultCollapsed = false }: { callId: string; children: ReactNode; submit?: SubmitTutoringAnswer; t: Translate; defaultCollapsed?: boolean }) {
   const container = useRef<HTMLDivElement>(null)
   const [answer, setAnswer] = useState(''), [question, setQuestion] = useState('')
+  const [open, setOpen] = useState(!defaultCollapsed)
   const [pending, setPending] = useState(false), [error, setError] = useState(''), [sent, setSent] = useState(false)
   const request = useRef<{ payload: string; id: string } | undefined>(undefined), busy = useRef(false)
   useEffect(() => {
@@ -21,12 +22,12 @@ export function TutoringAnswerForm({ callId, children, submit, t }: { callId: st
       if (busy.current || !Array.from(document.querySelectorAll('iframe')).some(frame => frame.dataset.openmaicCall === callId && frame.contentWindow === event.source)) return
       const data: unknown = event.data
       if (!data || typeof data !== 'object' || !('type' in data) || data.type !== 'dsh-openmaic:answer' || !('token' in data) || data.token !== callId || !('answer' in data) || typeof data.answer !== 'string' || !data.answer.trim() || data.answer.length > 8000 || !('question' in data) || typeof data.question !== 'string' || data.question.length > 2000) return
-      setAnswer(data.answer); setQuestion(data.question); setSent(false); setError('')
+      setAnswer(data.answer); setQuestion(data.question); setOpen(true); setSent(false); setError('')
     }
     addEventListener('message', receive)
     return () => removeEventListener('message', receive)
   }, [callId])
-  return <div ref={container}>{children}{submit && <form className={css.editor} onSubmit={event => {
+  return <div ref={container}>{children}{submit && (open ? <form className={css.editor} onSubmit={event => {
     event.preventDefault()
     if (busy.current || !answer.trim()) return
     const input: TutoringAnswer = { source: { kind: 'aid', callId, question }, answer: answer.trim() }
@@ -37,7 +38,7 @@ export function TutoringAnswerForm({ callId, children, submit, t }: { callId: st
   }}>
     {question && <p>{question}</p>}
     <label>{t('tutoringAnswer')}<textarea maxLength={8000} value={answer} disabled={pending} onChange={event => { setAnswer(event.target.value); setSent(false) }} /></label>
-    <div className={css.actions}><Button type="submit" size="sm" disabled={pending || sent || !answer.trim()}>{t(pending ? 'tutoringSending' : sent ? 'tutoringSent' : 'tutoringSend')}</Button></div>
+    <div className={css.actions}><Button type="submit" size="sm" disabled={pending || sent || !answer.trim()}>{t(pending ? 'tutoringSending' : sent ? 'tutoringSent' : 'tutoringSend')}</Button>{defaultCollapsed && !answer.trim() && <Button type="button" size="sm" variant="ghost" disabled={pending} onClick={() => setOpen(false)}>{t('tutoringHideAnswer')}</Button>}</div>
     {sent && <p role="status">{t('tutoringSaved')}</p>}{error && <p role="alert">{error}</p>}
-  </form>}</div>
+  </form> : <div className={css.actions} style={{ marginTop: 8 }}><Button type="button" size="sm" variant="outline" onClick={() => setOpen(true)}>{t('tutoringOpenAnswer')}</Button></div>)}</div>
 }

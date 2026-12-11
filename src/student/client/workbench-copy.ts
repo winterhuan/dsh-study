@@ -51,6 +51,7 @@ export const workbenchZh = {
   wbReasonWeak: '最近一次作答有困难，可以用新题再练习', wbReasonAssisted: '提示后能完成，下一次试着独立回答',
   wbReasonUncertain: '评价或提示情况还不完整，需要一次独立练习确认', wbReasonReview: '隔一段时间再用新题确认理解',
   wbSourceChanged: '历史依据仍可查看；当前材料不可用于练习', wbAllRecords: '全部记录', wbLoaded: '显示 {n} 条记录',
+  wbParentNotice: '家长填写区域：补充学习背景与观察，不计为成绩', wbExploreSection: '更多工具',
 }
 export const workbenchEn: Record<keyof typeof workbenchZh, string> = {
   wkTab: 'Review',
@@ -104,4 +105,5 @@ export const workbenchEn: Record<keyof typeof workbenchZh, string> = {
   wbReasonWeak: 'The latest answer showed difficulty. Try a new question', wbReasonAssisted: 'The answer followed help. Try independently next time',
   wbReasonUncertain: 'Assessment or help information is incomplete. Try an independent question', wbReasonReview: 'Try a fresh question after a break to check understanding',
   wbSourceChanged: 'Past evidence is retained; the material is unavailable for practice', wbAllRecords: 'All records', wbLoaded: 'Showing {n} records',
+  wbParentNotice: 'Parent section: add background and observations; observations are not grades', wbExploreSection: 'More tools',
 }

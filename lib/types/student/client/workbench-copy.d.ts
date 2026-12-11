@@ -110,6 +110,8 @@ export declare const workbenchZh: {
     wbSourceChanged: string;
     wbAllRecords: string;
     wbLoaded: string;
+    wbParentNotice: string;
+    wbExploreSection: string;
 };
 export declare const workbenchEn: Record<keyof typeof workbenchZh, string>;
 //# sourceMappingURL=workbench-copy.d.ts.map

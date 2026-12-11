@@ -34,8 +34,12 @@ export declare const zh: {
     audioFailed: string;
     audioSize: string;
     audioRemove: string;
+    audioRemoveConfirm: string;
+    audioRemoveCancel: string;
     audioRemoved: string;
     audioPlaybackFailed: string;
+    audioManage: string;
+    audioManageDone: string;
     audioStale: string;
     audioSelection: string;
     audioTranscriptMissing: string;
@@ -46,6 +50,7 @@ export declare const zh: {
     wordAdd: string;
     wordAdded: string;
     wordFailed: string;
+    wordCaptureClose: string;
     mistakes: string;
     existingCourses: string;
     title: string;

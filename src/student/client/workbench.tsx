@@ -1,5 +1,5 @@
 /** One right sidebar composes course continuation, evidence-backed practice and material selection. */
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button, IconLayersOutlineRegular, IconPlayOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { StudentJsonValue } from '../types.ts'
@@ -14,6 +14,7 @@ import { LearningRewards, RewardEntry } from './learning-rewards.tsx'
 import { LearningProfile, statusLabel } from './learning-profile.tsx'
 import { VocabularyPanel } from './vocabulary-panel.tsx'
 import { readListeningResume } from './listening-resume.ts'
+import { clearWorkbenchRouteIntent, readWorkbenchRouteIntent, subscribeWorkbenchRouteIntent } from './workbench-intent.ts'
 import type { Translate } from './locales.ts'
 import css from './workbench.module.css'
 
@@ -55,7 +56,27 @@ function Workbench(props: Props) {
     if (next === 'words') setWordsOpened(true)
     setRoute(next)
   }
-  function back() { setError(''); setRoute(history.at(-1) ?? 'home'); setHistory(previous => previous.slice(0, -1)) }
+  useEffect(() => {
+    const sync = () => {
+      const intent = readWorkbenchRouteIntent()
+      if (!intent) return
+      clearWorkbenchRouteIntent(intent)
+      if (intent.route === 'profile') { setEvidenceId(''); setTopicId(''); setEvidenceCourseId(''); setPage(0) }
+      if (intent.route === 'rewards') setRewardEntry(value => value + 1)
+      navigate(intent.route)
+    }
+    sync()
+    return subscribeWorkbenchRouteIntent(sync)
+  }, [])
+  function back() {
+    setError('')
+    if (route === 'profile' && (topicId || evidenceCourseId || evidenceId)) {
+      setTopicId(''); setEvidenceCourseId(''); setEvidenceId(''); setPage(0)
+      return
+    }
+    setRoute(history.at(-1) ?? 'home')
+    setHistory(previous => previous.slice(0, -1))
+  }
   function showCourse(id: string) {
     if (lessons.some(row => row.id === id)) { setCourseId(id); navigate('courses'); return }
     // Older classroom evidence remains usable beyond the recent-course card limit.
@@ -113,8 +134,10 @@ function Workbench(props: Props) {
         })}><strong>{t('listeningResume').replace('{n}', String(resumeListening.index + 1))}</strong>{resumeListening.title && <small>{resumeListening.title}</small>}</Button>}
         <Button variant="outline" className={css.choice} onClick={() => navigate('library')}><span><IconLayersOutlineRegular /> {t('wbLibrary')}</span><small>{t('wbMaterials')}</small></Button>
       </section>
-      {props.vocabulary && <section className={css.section}><h3>{t('wbWords')}</h3><Button variant="outline" className={css.choice} onClick={() => navigate('words')}><strong>{t('wordsTitle')}</strong><small>{t('wbWords')}</small></Button></section>}
-      <section className={css.section}><h3>{t('wbExams')}</h3><Button variant="outline" className={css.choice} onClick={() => props.openExams?.()}><strong>{t('wbExams')}</strong><small>{t('wbExamsHelp')}</small></Button></section>
+      <section className={css.section}><h3>{t('wbExploreSection')}</h3>
+        {props.vocabulary && <Button variant="outline" className={css.choice} onClick={() => navigate('words')}><strong>{t('wordsTitle')}</strong><small>{profile?.english?.vocabulary ? t('wordsCount').replace('{n}', String(profile.english.vocabulary)) : t('wordsHomeHelp')}</small></Button>}
+        <Button variant="outline" className={css.choice} onClick={() => props.openExams?.()}><strong>{t('wbExams')}</strong><small>{t('wbExamsHelp')}</small></Button>
+      </section>
     </div>}
     {route === 'courses' && <><h2>{t('wbCourses')}</h2><LearningContentView {...props} data={data && courseId ? { ...data, catalog: { ...data.catalog, lessons: lessons.filter(row => row.id === courseId) } } : data} available={available} working={working} showEvidence={id => {
       setEvidenceId(''); setTopicId(''); setEvidenceCourseId(id); setPage(0); navigate('profile')

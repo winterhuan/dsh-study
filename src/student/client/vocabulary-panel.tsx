@@ -118,7 +118,7 @@ export function VocabularyPanel({ useResource, sessionId, visible, active, actio
         {editing === entry.id ? <form className={css.form} onSubmit={event => { event.preventDefault(); void save(entry) }}>
           <label>{t('wordsMeaning')}<textarea rows={3} maxLength={1000} value={meaning} disabled={busy} onChange={event => setMeaning(event.target.value)} /></label>
           <label>{t('wordsReading')}<input maxLength={120} value={reading} disabled={busy} onChange={event => setReading(event.target.value)} /></label>
-          <div className={css.between}><Button size="sm" type="submit" disabled={busy}>{t('wordsSave')}</Button><Button size="sm" variant="ghost" disabled={busy} onClick={() => setEditing(undefined)}>{t('wbBack')}</Button></div>
+          <div className={css.between}><Button size="sm" type="submit" disabled={busy}>{t('wordsSave')}</Button><Button size="sm" variant="ghost" disabled={busy} onClick={() => setEditing(undefined)}>{t('wordsCancel')}</Button></div>
         </form> : <>
           <p>{entry.meaning || t('wordsMeaningEmpty')}</p>
           {source.source.sentence && <small>{t('wordsSentence')}: {source.source.sentence}</small>}
@@ -127,12 +127,19 @@ export function VocabularyPanel({ useResource, sessionId, visible, active, actio
           {!source.current && <p role="status" className={css.notice}>{t('wordsStale')}</p>}
           <div className={css.filters}><Button size="sm" variant="outline" disabled={busy} onClick={() => { setEditing(entry.id); setMeaning(entry.meaning); setReading(entry.reading) }}>{t('wordsEdit')}</Button>
             {openKnowledgeLesson && <Button size="sm" variant="ghost" onClick={() => openKnowledgeLesson(sessionId, source.source.bookId, source.source.lessonId)}>{t('wordsSource')}</Button>}
-            {removing === entry.id ? <><Button size="sm" variant="outline" disabled={busy} onClick={() => void remove(entry)}>{t('wordsRemove')}</Button><Button size="sm" variant="ghost" disabled={busy} onClick={() => setRemoving(undefined)}>{t('wbBack')}</Button></> : <Button size="sm" variant="ghost" disabled={busy} onClick={() => setRemoving(entry.id)}>{t('wordsRemove')}</Button>}
+            {removing === entry.id ? <><Button size="sm" variant="outline" disabled={busy} onClick={() => void remove(entry)}>{t('wordsRemove')}</Button><Button size="sm" variant="ghost" disabled={busy} onClick={() => setRemoving(undefined)}>{t('wordsCancel')}</Button></> : <Button size="sm" variant="ghost" disabled={busy} onClick={() => setRemoving(entry.id)}>{t('wordsRemove')}</Button>}
           </div>
         </>}
       </article>
     })}
-    {chosen.length > 0 && <section className={css.card}><p>{t('wordsPracticeHelp')}</p>{!sameGroup || !group?.current || !group.source.indexSha256 ? <p role="status">{t('wordsMixed')}</p> : null}
-      <Button disabled={busy || !startTutoring || !sameGroup || !group?.current || !group.source.indexSha256} onClick={() => void practiceWords()}>{t('wordsPractice')} · {selected.length}</Button></section>}
+    {chosen.length > 0 && <section className={css.card}>
+      <p>{t('wordsPracticeHelp')}</p>
+      {group && sameGroup && <small className={css.muted}>{t('wordsSameLessonOnly').replace('{lesson}', group.label)}</small>}
+      {!sameGroup || !group?.current || !group.source.indexSha256 ? <p role="status">{t('wordsMixed')}</p> : null}
+      <div className={css.between}>
+        <Button disabled={busy || !startTutoring || !sameGroup || !group?.current || !group.source.indexSha256} onClick={() => void practiceWords()}>{t('wordsPractice')} · {selected.length}</Button>
+        <Button size="sm" variant="ghost" disabled={busy} onClick={() => setSelected([])}>{t('wordsClearSelection')}</Button>
+      </div>
+    </section>}
   </div>
 }

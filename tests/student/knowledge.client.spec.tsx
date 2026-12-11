@@ -6,6 +6,7 @@ import type { KnowledgeBook } from '../../src/student/knowledge/schema.ts'
 import type { KnowledgeResource } from '../../src/student/client/resource.ts'
 import type { ResourceSnapshot } from '@deepseek-ai/dsh-client-resources/client'
 import { KnowledgeContent, KnowledgeLibrary, readingText } from '../../src/student/client/knowledge/library.tsx'
+import { requestKnowledgeLesson } from '../../src/student/client/knowledge-intent.ts'
 import { en } from '../../src/student/client/knowledge/copy.ts'
 import { KnowledgeHome } from '../../src/student/client/learning-content.tsx'
 import { en as deskEn } from '../../src/student/client/locales.ts'
@@ -225,6 +226,38 @@ it('suspends stale relationships while keeping original pages accessible', () =>
   expect(screen.getByText('Text from book0 page2')).toBeTruthy()
   fireEvent.click(screen.getByRole('tab', { name: en.original }))
   expect(screen.getByRole('img', { name: 'Source pages · 2' })).toBeTruthy()
+})
+
+it('navigates an already-mounted KnowledgeLibrary when a lesson intent arrives and protects audio removal behind parent management and confirmation', async () => {
+  const sessionId = SessionId('reactive-library')
+  const recording: LessonAudio = { id: 'audio-one', bookId: 'book0', lessonId: 'second', pageIds: ['page3'], title: 'Teacher reading', description: '', filename: 'r.m4a', path: 'r.m4a', sha256: 'b'.repeat(64), mediaType: 'audio/mp4', duration: 60, byteLength: 500, createdAt: 1 }
+  const catalog = structuredClone(books)
+  catalog[0]!.audio = [recording]
+  const remove = vi.fn(async () => {})
+  const audioActions = { upload: vi.fn(async () => {}), remove, notify: vi.fn() }
+  render(<KnowledgeLibrary t={key => en[key]} audioActions={audioActions} useSessions={() => [{ id: sessionId, cwd: '/books' }]} useResource={address => {
+    if (!address) return { status: 'idle', value: undefined }
+    const query = JSON.parse(new URL(address).searchParams.get('query')!)
+    if (query.kind === 'catalog') return { status: 'live', value: { kind: 'catalog', books: catalog } }
+    return { status: 'live', value: { kind: 'page', markdown: 'Lesson body' } }
+  }} renderSlot={() => null} />)
+
+  // Reactive lesson jump works even after the library is already mounted
+  requestKnowledgeLesson(sessionId, 'book0', 'second')
+  await waitFor(() => expect(screen.getByRole('navigation', { name: en.currentLocation }).textContent).toContain('Chinese second lesson'))
+
+  // Audio management controls stay hidden until parent toggles management, and removal requires confirmation
+  const region = within(screen.getByRole('region', { name: en.audioTitle }))
+  expect(region.queryByRole('button', { name: en.audioRemove })).toBeNull()
+  expect(region.queryByRole('button', { name: en.audioAdd })).toBeNull()
+  fireEvent.click(region.getByRole('button', { name: en.audioManage }))
+  fireEvent.click(region.getByRole('button', { name: en.audioRemove }))
+  expect(remove).not.toHaveBeenCalled()
+  fireEvent.click(region.getByRole('button', { name: en.audioRemoveCancel }))
+  expect(remove).not.toHaveBeenCalled()
+  fireEvent.click(region.getByRole('button', { name: en.audioRemove }))
+  fireEvent.click(region.getByRole('button', { name: en.audioRemoveConfirm }))
+  await waitFor(() => expect(remove).toHaveBeenCalledWith(sessionId, 'book0', 'audio-one'))
 })
 
 it('preserves text and subheadings while folding only importer pronunciation metadata', () => {

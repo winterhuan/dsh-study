@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, within, waitFor } from '@testing-li
 import { afterEach, expect, it, vi } from 'vitest'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { LearningSidebar } from '../../src/student/client/workbench.tsx'
+import { requestWorkbenchRoute } from '../../src/student/client/workbench-intent.ts'
 import { LearningProfile } from '../../src/student/client/learning-profile.tsx'
 import { en } from '../../src/student/client/locales.ts'
 import type { LearningProfileView } from '../../src/student/profile/schema.ts'
@@ -93,4 +94,15 @@ it('retains drafts while evidence reloads and rejects overwriting a newer profil
   expect(screen.getByRole('button', { name: en.wbSave }).disabled).toBe(true)
   click(en.wbRebase); click(en.wbSave)
   await waitFor(() => expect(actions.update).toHaveBeenCalledWith(sessionId, expect.objectContaining({ action: 'save', revision: 2, fields: expect.objectContaining({ goal: 'Explain tens' }) })))
+})
+
+it('opens profile reactively from external route intents and steps back from topic evidence before leaving profile', async () => {
+  show()
+  requestWorkbenchRoute('profile')
+  await waitFor(() => expect(screen.getByRole('tab', { name: en.wbTopics })).toBeTruthy())
+  fireEvent.click(screen.getByRole('button', { name: /Borrowing/ }))
+  expect(screen.getAllByRole('button', { name: en.wbBack })).toHaveLength(1)
+  click(en.wbBack)
+  expect(screen.getByRole('button', { name: /Borrowing/ })).toBeTruthy()
+  expect(screen.getByRole('tab', { name: en.wbTopics })).toBeTruthy()
 })

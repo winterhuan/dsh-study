@@ -25,10 +25,10 @@ const HEIGHT_CAP = 800
 
 const headerStyle: CSSProperties = {
   display: 'flex',
-  alignItems: 'baseline',
+  alignItems: 'center',
   gap: 8,
   fontSize: 12,
-  opacity: 0.65,
+  color: 'var(--dsw-alias-label-secondary)',
   margin: '2px 0 6px',
   overflow: 'hidden',
   whiteSpace: 'nowrap',

@@ -21,7 +21,7 @@ const wrapStyle: CSSProperties = { margin: '6px auto 2px', maxWidth: 760, width:
 
 const labelStyle: CSSProperties = {
   fontSize: 12,
-  opacity: 0.65,
+  color: 'var(--dsw-alias-label-secondary)',
   margin: '0 0 4px',
 }
 

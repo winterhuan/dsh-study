@@ -39,17 +39,29 @@ export function ListeningPractice({ src, transcript, requestId, submit, t, stora
   const [whole, setWhole] = useState(segments.length === 0)
   const [completed, setCompleted] = useState<string[]>(!staleDraft ? restored.draft?.completed ?? [] : [])
   const [time, setTime] = useState(0)
+  const [pendingSwitch, setPendingSwitch] = useState<{ kind: 'whole'; next: boolean } | { kind: 'sentence'; next: number } | undefined>(undefined)
   const segment = whole ? undefined : segments[index]
   const currentKey = whole ? 'whole' : segment?.id ?? ''
   const reference = segment?.text ?? (segments.length ? segments.map(item => item.text).join(' ') : '')
-  function chooseWhole(next: boolean) {
+  function applyWhole(next: boolean) {
+    setPendingSwitch(undefined)
     if (next === whole) return
     setWhole(next); setAnswer(''); replaceRecording(undefined); setSent(false); setHidden(true); receipt.current = undefined
     if (player.current) { player.current.pause(); player.current.currentTime = next ? 0 : segments[index]?.start ?? 0 }
   }
-  function chooseSentence(next: number) {
+  function applySentence(next: number) {
+    setPendingSwitch(undefined)
     setWhole(false); setIndex(next); setAnswer(''); replaceRecording(undefined); setSent(false); setHidden(true); receipt.current = undefined
     if (player.current) { player.current.pause(); player.current.currentTime = segments[next]?.start ?? 0 }
+  }
+  function chooseWhole(next: boolean) {
+    if (next === whole) return
+    if ((!!answer.trim() || !!recording) && !sent) { setPendingSwitch({ kind: 'whole', next }); return }
+    applyWhole(next)
+  }
+  function chooseSentence(next: number) {
+    if ((!!answer.trim() || !!recording) && !sent) { setPendingSwitch({ kind: 'sentence', next }); return }
+    applySentence(next)
   }
   const [checking, setChecking] = useState(false)
   const [autoCheck, setAutoCheck] = useState(false)
@@ -131,9 +143,9 @@ export function ListeningPractice({ src, transcript, requestId, submit, t, stora
   }
   const locked = checking || pending || asking || recordingNow || !hydrated || stale
   return <section className={css.card} aria-label={t('listeningPractice')}>
-    <p>{t('listeningHelp')}</p>
     <div className={css.listeningHeader}><strong>{segments.length ? t('listeningProgress').replace('{n}', String(index + 1)).replace('{total}', String(segments.length)) : t('listeningWholeMode')}</strong>{title && <small>{title}</small>}<small>{t('listeningCompleted').replace('{n}', String(completed.length))}</small></div>
-    {storageKey && <p>{t('listeningDraftLocal')}</p>}
+    <p className={css.listeningMeta}>{t('listeningHelp')}</p>
+    {storageKey && <p className={css.listeningMeta}>{t('listeningDraftLocal')}</p>}
     {draftError && <p role="alert">{t('listeningDraftFailed')}</p>}
     {lostRecording && !sent && <p role="status">{t('listeningRecordingLost')}</p>}
     {stale && <div role="alert"><p>{t('listeningDraftStale')}</p>{!!segments.length && <select aria-label={t('learningChoose')} value={index} onChange={event => { setIndex(Number(event.target.value)); setWhole(false) }}>{segments.map((item, number) => <option key={item.id} value={number}>{number + 1} · {item.text}</option>)}</select>}<Button size="sm" onClick={() => { setStale(false); request.current = undefined; receipt.current = undefined; setSent(false) }}>{t('listeningChooseAgain')}</Button></div>}
@@ -148,27 +160,35 @@ export function ListeningPractice({ src, transcript, requestId, submit, t, stora
       if (!loop) event.currentTarget.pause()
       event.currentTarget.currentTime = segment.start
     }} />
-    <div className={css.actions}>
+    <div className={css.actions + ' ' + css.listeningControls}>
       <label>{t('listeningSpeed')}<select defaultValue="1" onChange={event => { if (player.current) player.current.playbackRate = Number(event.target.value) }}>{[0.5, 0.75, 1, 1.25, 1.5, 2].map(rate => <option key={rate} value={rate}>{rate}×</option>)}</select></label>
       <label><input type="checkbox" checked={loop} onChange={event => setLoop(event.target.checked)} />{t('listeningLoop')}</label>
       {!!segments.length && !whole && <><Button size="sm" variant="outline" disabled={locked || index === 0} onClick={() => chooseSentence(index - 1)}>{t('listeningPrevious')}</Button><label>{t('listeningSentence')}<select value={index} disabled={locked || (!!answer || !!recording) && !sent} onChange={event => chooseSentence(Number(event.target.value))}>{segments.map((item, number) => <option key={item.id} value={number}>{number + 1} · {item.start}–{item.end}s{completed.includes(item.id) ? ' ✓' : ''}</option>)}</select></label><Button size="sm" variant="outline" onClick={() => setHidden(value => !value)}>{t(hidden ? 'listeningShow' : 'listeningHide')}</Button></>}
     </div>
+    {pendingSwitch && <div className={css.switchNotice} role="alert"><p>{t('listeningSwitchWarn')}</p><div className={css.actions}><Button size="sm" variant="outline" onClick={() => pendingSwitch.kind === 'whole' ? applyWhole(pendingSwitch.next) : applySentence(pendingSwitch.next)}>{t('listeningSwitchConfirm')}</Button><Button size="sm" variant="ghost" onClick={() => setPendingSwitch(undefined)}>{t('listeningSwitchStay')}</Button></div></div>}
     {segment && !hidden && <p>{segment.text}</p>}
     {segment?.words?.length && !hidden ? <p className={css.words} aria-label={t('listeningReference')}>{segment.words.map((word, number) => <button key={number} type="button" className={time >= word.start && time < word.end ? css.wordActive : css.word} onClick={() => { if (player.current) { player.current.currentTime = word.start; void player.current.play().catch(() => {}) } }}>{word.text}</button>)}</p> : null}
-    <label className={css.editor}>{t('listeningHeard')}<textarea maxLength={8000} disabled={pending || !hydrated} value={answer} onChange={event => { setAnswer(event.target.value); setSent(false); receipt.current = undefined }} /></label>
-    <div className={css.actions}>
-      <Button size="sm" variant="outline" disabled={checking || pending || asking || !hydrated || stale} onClick={() => { void record() }}>{t(recordingNow ? 'listeningStop' : asking ? 'listeningRequesting' : 'listeningRecord')}</Button>
-      <label>{t('listeningUpload')}<input type="file" accept="audio/webm,audio/ogg,audio/mp4,audio/wav,audio/mpeg,.m4a" disabled={locked} onChange={event => {
-        const file = event.target.files?.[0]
-        if (!file) return
-        setError(''); setAsking(true)
-        void readRecording(file).then(value => { if (alive.current) { replaceRecording(value); setLostRecording(false); setSent(false); receipt.current = undefined } }).catch(() => { if (alive.current) setError(t('listeningFileFailed')) }).finally(() => { if (alive.current) setAsking(false) })
-      }} /></label>
-      {segment && checkReading && <label><input type="checkbox" checked={autoCheck} onChange={event => setAutoCheck(event.target.checked)} />{t('listeningAutoCheck')}</label>}
+    <div className={css.listeningGroup}>
+      <h3>{t('listeningStepListen')}</h3>
+      <label className={css.editor}>{t('listeningHeard')}<textarea maxLength={8000} disabled={pending || !hydrated} value={answer} onChange={event => { setPendingSwitch(undefined); setAnswer(event.target.value); setSent(false); receipt.current = undefined }} /></label>
     </div>
-    {recording && <><audio className={css.tutoringAudio} controls src={`data:${recording.mediaType};base64,${recording.data}`} aria-label={t('listeningReplay')} /><Button size="sm" variant="ghost" disabled={locked} onClick={() => { replaceRecording(undefined); setSent(false); receipt.current = undefined }}>{t('listeningDiscard')}</Button></>}
-    {previous && <audio className={css.tutoringAudio} controls src={`data:${previous.mediaType};base64,${previous.data}`} aria-label={t('rrPrevious')} />}
-    {recording && segment && checkReading && <ReadingReview key={recordingVersion} input={{ source: { kind: 'listening', requestId, segmentId: segment.id, transcriptRevision: transcript!.revision }, answer: '', recording }} check={checkReading} checking={setChecking} auto={autoCheck} confirm={value => { setReview(value); setSent(false); receipt.current = undefined }} disabled={locked || sent} t={t} />}
+    <div className={css.listeningGroup}>
+      <h3>{t('listeningStepRead')}</h3>
+      <div className={css.actions + ' ' + css.listeningControls}>
+        <Button size="sm" variant="outline" disabled={checking || pending || asking || !hydrated || stale} onClick={() => { void record() }}>{t(recordingNow ? 'listeningStop' : asking ? 'listeningRequesting' : 'listeningRecord')}</Button>
+        <label>{t('listeningUpload')}<input type="file" accept="audio/webm,audio/ogg,audio/mp4,audio/wav,audio/mpeg,.m4a" disabled={locked} onChange={event => {
+          const file = event.target.files?.[0]
+          event.target.value = ''
+          if (!file) return
+          setError(''); setAsking(true); setPendingSwitch(undefined)
+          void readRecording(file).then(value => { if (alive.current) { replaceRecording(value); setLostRecording(false); setSent(false); receipt.current = undefined } }).catch(() => { if (alive.current) setError(t('listeningFileFailed')) }).finally(() => { if (alive.current) setAsking(false) })
+        }} /></label>
+        {segment && checkReading && <label><input type="checkbox" checked={autoCheck} onChange={event => setAutoCheck(event.target.checked)} />{t('listeningAutoCheck')}</label>}
+      </div>
+      {recording && <><audio className={css.tutoringAudio} controls src={`data:${recording.mediaType};base64,${recording.data}`} aria-label={t('listeningReplay')} /><Button size="sm" variant="ghost" disabled={locked} onClick={() => { replaceRecording(undefined); setSent(false); receipt.current = undefined }}>{t('listeningDiscard')}</Button></>}
+      {previous && <audio className={css.tutoringAudio} controls src={`data:${previous.mediaType};base64,${previous.data}`} aria-label={t('rrPrevious')} />}
+      {recording && segment && checkReading && <ReadingReview key={recordingVersion} input={{ source: { kind: 'listening', requestId, segmentId: segment.id, transcriptRevision: transcript!.revision }, answer: '', recording }} check={checkReading} checking={setChecking} auto={autoCheck} confirm={value => { setReview(value); setSent(false); receipt.current = undefined }} disabled={locked || sent} t={t} />}
+    </div>
     <div className={css.actions}><Button size="sm" disabled={locked || sent || (!answer.trim() && !recording)} onClick={() => {
       if (busy.current) return
       const input: TutoringAnswer = { source: { kind: 'listening', requestId, segmentId: segment?.id ?? '', transcriptRevision: transcript?.revision ?? 0 }, answer: answer.trim(), ...(recording ? { recording } : {}), ...(review ? { readingReview: review } : {}) }

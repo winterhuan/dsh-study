@@ -164,3 +164,25 @@ it('toggles English spacious layout and collapses Vocabulary / IPA annotations o
   expect(toggle.getAttribute('aria-pressed')).toBe('true')
   expect(screen.getByText(new RegExp(knowledgeEn.pronunciation))).toBeTruthy()
 })
+
+it('guards unsubmitted listening drafts on sentence/mode switches and uses clear cancel/clear labels in VocabularyPanel', async () => {
+  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
+  const twoSentenceTranscript = {
+    audioId: 'aud1', sha256: 'a'.repeat(64), revision: 1, duration: 8, state: 'reviewed' as const, reviewedAt: 1,
+    segments: [
+      { id: 's1', start: 0, end: 4, text: 'First sentence.' },
+      { id: 's2', start: 4, end: 8, text: 'Second sentence.' },
+    ],
+  }
+  render(<ListeningPractice src="audio" transcript={twoSentenceTranscript} requestId="req-guard" submit={vi.fn(async () => {})} t={t} />)
+  fireEvent.change(screen.getByLabelText(en.listeningSentence), { target: { value: '1' } })
+  fireEvent.change(screen.getByLabelText(en.listeningHeard), { target: { value: 'Draft text' } })
+  fireEvent.click(screen.getByRole('button', { name: en.listeningPrevious }))
+  expect(screen.getByText(en.listeningSwitchWarn)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: en.listeningSwitchStay }))
+  expect((screen.getByLabelText(en.listeningHeard) as HTMLTextAreaElement).value).toBe('Draft text')
+  fireEvent.click(screen.getByRole('button', { name: en.listeningWholeMode }))
+  expect(screen.getByText(en.listeningSwitchWarn)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: en.listeningSwitchConfirm }))
+  expect((screen.getByLabelText(en.listeningHeard) as HTMLTextAreaElement).value).toBe('')
+})

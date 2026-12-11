@@ -4,7 +4,7 @@ import type { KnowledgeGeneration } from '../knowledge/schema.ts'
 import type { TutoringSelection } from '../tutoring/schema.ts'
 /** Interactive courses generated from the knowledge library, with no daily-plan state. */
 import { z } from 'zod'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { TermSettings } from '../files/schema.ts'
@@ -14,6 +14,7 @@ import type { OpenmaicPlaybackResult } from '../openmaic/playback.ts'
 import type { Translate } from './locales.ts'
 import { type UseStudentResource } from './workspace.ts'
 import { studentResourceAddress } from './resource.ts'
+import { clearKnowledgeSectionIntent, readKnowledgeSectionIntent, subscribeKnowledgeIntent } from './knowledge-intent.ts'
 import { useLibraryWorkspace } from './knowledge/library.tsx'
 import css from './learning-content.module.css'
 import { tutoringPrompt } from './prompts.ts'
@@ -102,8 +103,19 @@ export function KnowledgeHome({ t, useSessions, useResource, renderSlot }: { t: 
 }
 
 function LibrarySections({ sessionId, t, useResource, renderSlot }: { sessionId: StudentSessionId; t: Translate; useResource: UseStudentResource } & PropsRenderSlots<'student.knowledge.textbooks' | 'student.knowledge.mistakes'>) {
-  const [section, setSection] = useState<'shelf' | 'mistakes' | 'manage'>('shelf')
-  const [mistakesOpened, setMistakesOpened] = useState(false)
+  const [section, setSection] = useState<'shelf' | 'mistakes' | 'manage'>(() => readKnowledgeSectionIntent()?.section ?? 'shelf')
+  const [mistakesOpened, setMistakesOpened] = useState(() => readKnowledgeSectionIntent()?.section === 'mistakes')
+  useEffect(() => {
+    const sync = () => {
+      const intent = readKnowledgeSectionIntent()
+      if (!intent) return
+      setSection(intent.section)
+      if (intent.section === 'mistakes') setMistakesOpened(true)
+      clearKnowledgeSectionIntent(intent)
+    }
+    sync()
+    return subscribeKnowledgeIntent(sync)
+  }, [])
   const view = useResource(studentResourceAddress(sessionId, { kind: 'settings' }))
   const data = view.value?.data
   const profile = settingsValue(data) ? data.profile : undefined
@@ -112,7 +124,6 @@ function LibrarySections({ sessionId, t, useResource, renderSlot }: { sessionId:
     {profile && grade && <p className={css.profile}>{[profile.region, t(profile.schoolSystem), t('menuVolume').replace('{grade}', grade).replace('{term}', t(profile.term))].join(' · ')}</p>}
     <div className={css.libraryNavigation}><SegmentedControl id="knowledge-sections" className={css.libraryMenu} label={t('menuLibrary')} value={section} onChange={next => { setSection(next); if (next === 'mistakes') setMistakesOpened(true) }}
       options={[{ value: 'shelf', label: t('menuShelf') }, { value: 'mistakes', label: t('menuMistakeShelf') }, { value: 'manage', label: t('menuManageBooks') }]} />
-      {section !== 'manage' && <Button size="sm" onClick={() => setSection('manage')}>{t('menuManageBooks')}</Button>}
     </div>
     <div hidden={section === 'mistakes'} role="tabpanel" id={`knowledge-sections-${section === 'manage' ? 'manage' : 'shelf'}-panel`} aria-labelledby={`knowledge-sections-${section === 'manage' ? 'manage' : 'shelf'}`}>
       {renderSlot('student.knowledge.textbooks', { maintenance: section === 'manage', workspaceSessionId: sessionId })}

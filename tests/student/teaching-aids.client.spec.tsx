@@ -47,3 +47,12 @@ it('shows malformed successful content as a readable fallback beneath the reply'
   expect(screen.getByText('Widget unavailable')).toBeTruthy()
   expect(screen.queryByTitle('Explore snow')).toBeNull()
 })
+
+it('collapses the answer box by default beneath slide teaching aids until opened', () => {
+  const slideBlock = { kind: 'tool-result', callId: 'slide-1', name: 'openmaic_slide', call: { name: 'openmaic_slide' }, isError: false, subCalls: [], content: [], meta: { kind: 'openmaic-slide', title: 'Cloud cycle', slide: { id: 's1', elements: [] } } }
+  const slideSnapshot = { locations: { getTurn: () => ['slide-node'] }, nodes: new Map([['slide-node', { kind: 'tool-call', data: { root: slideBlock } }]]) }
+  render(<TeachingAids {...props} useChat={() => slideSnapshot as never} submit={async () => {}} />)
+  expect(screen.queryByLabelText(en.tutoringAnswer)).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: en.tutoringOpenAnswer }))
+  expect(screen.getByLabelText(en.tutoringAnswer)).toBeTruthy()
+})

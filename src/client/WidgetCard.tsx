@@ -13,7 +13,7 @@
  */
 
 import { useEffect, useState, type CSSProperties } from 'react'
-import { Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import css from './teaching-card.module.css'
 import type { ToolCallViewProps } from '@deepseek-ai/dsh-client-ui-tool/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
@@ -21,12 +21,12 @@ import type { NS, Translate } from '../student/client/locales.ts'
 import { widgetMetaFrom, type WidgetMeta } from '../widget-meta.ts'
 import { buildWidgetDoc, HEIGHT_EVENT_TYPE } from './shell.ts'
 
-const MIN_HEIGHT = 480
+const MIN_HEIGHT = 280
 const HEIGHT_CAP = 1600
 
 const headerStyle: CSSProperties = {
   display: 'flex',
-  alignItems: 'baseline',
+  alignItems: 'center',
   gap: 8,
   fontSize: 12,
   color: 'var(--dsw-alias-label-secondary)',
@@ -41,18 +41,6 @@ const frameStyle: CSSProperties = {
   border: 0,
   background: 'transparent',
   colorScheme: 'normal',
-}
-
-const expandBtnStyle: CSSProperties = {
-  appearance: 'none',
-  marginLeft: 'auto',
-  border: '1px solid var(--dsw-alias-border-l2, rgba(0 0 0 / 15%))',
-  borderRadius: 6,
-  padding: '1px 8px',
-  background: 'transparent',
-  color: 'inherit',
-  fontSize: 12,
-  cursor: 'pointer',
 }
 
 /** First text line of the durable result content, for the error row. */
@@ -102,7 +90,7 @@ function Frame({ meta, callId, t }: { t: Translate; meta: WidgetMeta; callId: st
       <div style={headerStyle}>
         <span style={{ fontWeight: 500 }}>{meta.title}</span>
         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{t('openmaicBrand')} · {meta.widgetType}</span>
-        <button type="button" style={expandBtnStyle} onClick={() => setExpanded(true)}>{t('openmaicExpand')}</button>
+        <Button type="button" size="sm" variant="outline" style={{ marginLeft: 'auto' }} onClick={() => setExpanded(true)}>{t('openmaicExpand')}</Button>
       </div>
       <WidgetFrame meta={meta} callId={callId} height={height} />
       <Modal open={expanded} onClose={() => setExpanded(false)} title={meta.title} closeLabel={t('openmaicClose')} className={css.modal}>

@@ -7,7 +7,8 @@
 .layout { display: grid; grid-template-columns: 180px minmax(0, 1fr) 230px; gap: 12px; align-items: start; }
 .books, .detail { border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-xl); background: var(--dsw-alias-bg-layer-2); padding: 14px; min-width: 0; }
 .books { display: grid; gap: 8px; }
-.root .books button { display: flex; justify-content: start; text-align: left; gap: 8px; padding: 9px; border: 0; background: transparent; }
+.root .books button { display: flex; justify-content: start; align-items: center; text-align: left; gap: 8px; padding: 9px; border: 0; border-radius: var(--dsw-radius-md); background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.root .books button:hover { background: var(--dsw-alias-interactive-bg-hover); }
 .books button > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 .root .books button[aria-pressed='true'] { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-state-business-primary); }
 .books small { display: block; color: var(--dsw-alias-label-secondary); margin-top: 5px; }

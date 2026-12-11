@@ -26,9 +26,9 @@ interface Props {
   actions?: AudioActions | undefined; refresh: number; retry(): void;
 }
 
-function Recording({ recording, summary, ...props }: Props & { recording: LessonAudio; summary?: TranscriptSummary | undefined }) {
+function Recording({ recording, summary, managing, ...props }: Props & { recording: LessonAudio; summary?: TranscriptSummary | undefined; managing: boolean }) {
   const { t, sessionId, actions, lesson } = props
-  const [opened, setOpened] = useState(false), [attempt, setAttempt] = useState(0), [removing, setRemoving] = useState(false)
+  const [opened, setOpened] = useState(false), [attempt, setAttempt] = useState(0), [removing, setRemoving] = useState(false), [confirmRemove, setConfirmRemove] = useState(false)
   const player = useRef<HTMLAudioElement>(null)
   const startRequest = useRef<string | undefined>(undefined), starting = useRef(false)
   const [pending, setPending] = useState(false)
@@ -52,20 +52,24 @@ function Recording({ recording, summary, ...props }: Props & { recording: Lesson
   const summaryLabel = !summary || summary.state === 'none' ? t('audioTranscriptMissing') : summary.state === 'draft' ? t('audioTranscriptDraft') : summary.state === 'stale' ? t('audioTranscriptStale') : t('audioTranscriptReady').replace('{n}', String(summary.segments))
   return <div className={css.audioItem}>
     <div className={css.audioControls}><strong>{recording.title}</strong><small className={css.note}>{summaryLabel}</small><span className={css.note}>{Math.floor(recording.duration / 60)}:{String(Math.floor(recording.duration % 60)).padStart(2, '0')}</span>
-      {actions && <Button size="sm" variant="ghost" disabled={removing} onClick={() => {
+      {actions && managing && (confirmRemove ? <><Button size="sm" variant="outline" disabled={removing} onClick={() => {
         setRemoving(true)
-        void actions.remove(sessionId, recording.bookId, recording.id).then(() => { actions.notify(t('audioRemoved'), true); props.retry() }).catch(error => actions.notify(error instanceof Error ? error.message : t('audioFailed'), false)).finally(() => setRemoving(false))
-      }}>{t('audioRemove')}</Button>}
+        void actions.remove(sessionId, recording.bookId, recording.id).then(() => { actions.notify(t('audioRemoved'), true); props.retry() }).catch(error => actions.notify(error instanceof Error ? error.message : t('audioFailed'), false)).finally(() => { setRemoving(false); setConfirmRemove(false) })
+      }}>{t('audioRemoveConfirm')}</Button><Button size="sm" variant="ghost" disabled={removing} onClick={() => setConfirmRemove(false)}>{t('audioRemoveCancel')}</Button></>
+        : <Button size="sm" variant="ghost" disabled={removing} onClick={() => setConfirmRemove(true)}>{t('audioRemove')}</Button>)}
     </div>
     {recording.description && <p className={css.audioDescription}>{recording.description}</p>}
     {!current && <p className={css.notice}>{t('audioStale')}</p>}
-    {actions?.start && current && <Button size="sm" variant="outline" disabled={pending} onClick={() => {
-      if (starting.current) return
-      starting.current = true; startRequest.current ??= crypto.randomUUID(); setStartError(''); setPending(true)
-      void actions.start!(sessionId, { kind: 'audio', bookId: recording.bookId, lessonId: lesson.id, indexSha256: props.book.index!.review.candidateSha256, audioId: recording.id, sha256: recording.sha256 }, startRequest.current).then(() => { startRequest.current = undefined }).catch(error => setStartError(error instanceof Error ? error.message : t('audioFailed'))).finally(() => { starting.current = false; setPending(false) })
-    }}>{t('audioStart')}</Button>}
+    <div className={css.audioControls}>
+      {actions?.start && current && <Button size="sm" variant="outline" disabled={pending} onClick={() => {
+        if (starting.current) return
+        starting.current = true; startRequest.current ??= crypto.randomUUID(); setStartError(''); setPending(true)
+        void actions.start!(sessionId, { kind: 'audio', bookId: recording.bookId, lessonId: lesson.id, indexSha256: props.book.index!.review.candidateSha256, audioId: recording.id, sha256: recording.sha256 }, startRequest.current).then(() => { startRequest.current = undefined }).catch(error => setStartError(error instanceof Error ? error.message : t('audioFailed'))).finally(() => { starting.current = false; setPending(false) })
+      }}>{t('audioStart')}</Button>}
+      {!opened && <Button size="sm" variant="outline" onClick={() => setOpened(true)}>{t('audioListen')}</Button>}
+    </div>
     {startError && <p role="alert">{startError}</p>}
-    {!opened ? <Button size="sm" variant="outline" onClick={() => setOpened(true)}>{t('audioListen')}</Button> : <>
+    {opened && <>
       {src && <><audio ref={player} controls preload="metadata" src={src} loop={loop && !selected} aria-label={recording.title} onError={() => actions?.notify(t('audioPlaybackFailed'), false)} onTimeUpdate={event => {
         const audio = event.currentTarget
         if (!selected || audio.currentTime < selected.end) return
@@ -86,7 +90,7 @@ function Recording({ recording, summary, ...props }: Props & { recording: Lesson
       </>}
       {resource.status === 'failed' ? <p role="alert">{resource.failure?.message ?? t('audioFailed')} <Button size="sm" variant="outline" onClick={() => setAttempt(value => value + 1)}>{t('retry')}</Button></p> : !src && <div className={css.loading} aria-label={t('audioLoading')} aria-busy="true"><span className={css.spinner} /></div>}
     </>}
-    {opened && readTranscript && <TranscriptEditor src={src} recording={recording} sessionId={sessionId} transcript={readTranscript} onChange={value => { setTranscript(value); setSegmentId('') }} t={t} />}
+    {opened && managing && readTranscript && <TranscriptEditor src={src} recording={recording} sessionId={sessionId} transcript={readTranscript} onChange={value => { setTranscript(value); setSegmentId('') }} t={t} />}
   </div>
 }
 
@@ -94,6 +98,7 @@ function Recording({ recording, summary, ...props }: Props & { recording: Lesson
 export function LessonAudioPanel(props: Props) {
   const { book, lesson, t, actions, sessionId } = props
   const recordings = book.audio?.filter(item => item.lessonId === lesson.id) ?? []
+  const [managing, setManaging] = useState(false)
   const [editing, setEditing] = useState(false), [file, setFile] = useState<File | undefined>(undefined), [title, setTitle] = useState(''), [description, setDescription] = useState(''), [pending, setPending] = useState(false), [error, setError] = useState('')
   async function upload() {
     if (!actions || !file || !book.index || pending) return
@@ -112,10 +117,13 @@ export function LessonAudioPanel(props: Props) {
     finally { setPending(false) }
   }
   return <section className={css.audioPanel} aria-label={t('audioTitle')}>
-    <div className={css.audioControls}><h3>{t('audioTitle')}</h3>{actions && <Button size="sm" variant="outline" onClick={() => setEditing(value => !value)} disabled={pending}>{t(editing ? 'audioCancel' : 'audioAdd')}</Button>}</div>
+    <div className={css.audioControls}><h3>{t('audioTitle')}</h3>
+      {actions && <Button size="sm" variant="ghost" aria-pressed={managing} onClick={() => { setManaging(value => { const next = !value; if (!next) setEditing(false); return next }) }} disabled={pending}>{t(managing ? 'audioManageDone' : 'audioManage')}</Button>}
+      {actions && managing && <Button size="sm" variant="outline" onClick={() => setEditing(value => !value)} disabled={pending}>{t(editing ? 'audioCancel' : 'audioAdd')}</Button>}
+    </div>
     <p className={css.note}>{t('audioHelp')}</p>
-    {recordings.map(recording => <Recording key={recording.id} {...props} recording={recording} summary={book.transcripts?.[recording.id]} />)}
-    {editing && <form className={css.audioForm} onSubmit={event => { event.preventDefault(); void upload() }}>
+    {recordings.map(recording => <Recording key={recording.id} {...props} recording={recording} summary={book.transcripts?.[recording.id]} managing={managing} />)}
+    {managing && editing && <form className={css.audioForm} onSubmit={event => { event.preventDefault(); void upload() }}>
       <label>{t('audioFile')}<input type="file" accept=".m4a,.mp3,.wav" disabled={pending} onChange={event => { const selected = event.target.files?.[0]; setFile(selected); setTitle(selected?.name.replace(/\.[^.]+$/u, '') ?? ''); setError('') }} /></label>
       <label>{t('audioName')}<input maxLength={160} required value={title} disabled={pending} onChange={event => setTitle(event.target.value)} /></label>
       <label>{t('audioDescription')}<textarea maxLength={4000} value={description} disabled={pending} onChange={event => setDescription(event.target.value)} /></label>

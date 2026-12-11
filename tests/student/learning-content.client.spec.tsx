@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { SessionId } from '@deepseek-ai/dsh-session/types'
+import { requestKnowledgeSection } from '../../src/student/client/knowledge-intent.ts'
 import { KnowledgeHome, LearningSidebar, LearningContentView } from '../../src/student/client/learning-content.tsx'
 import { interactiveLessonsView } from '../../src/student/openmaic.ts'
 import { tutoringPrompt } from '../../src/student/client/prompts.ts'
@@ -119,14 +120,17 @@ it('shows course guidance when only retained problem activities exist', () => {
   expect(screen.queryByRole('article')).toBeNull()
 })
 
-it('opens textbook management from the bookshelf action', () => {
+it('opens textbook management from the single navigation tab without duplicating the action', () => {
   const session = SessionId('subject-filter')
-  const renderSlot = vi.fn((slot: string) => slot === 'student.knowledge.textbooks' ? <div>Textbook shelf</div> : null)
+  const renderSlot = vi.fn((slot: string) => slot === 'student.knowledge.textbooks' ? <div>Textbook shelf</div> : <div>Mistake shelf</div>)
   const textbookOwner = () => renderSlot.mock.calls.filter(([slot]) => slot === 'student.knowledge.textbooks').at(-1)?.[1]
   render(<KnowledgeHome t={t} useSessions={() => [{ id: session, cwd: '/books' }]} useResource={() => ({ status: 'live' })} renderSlot={renderSlot as never} />)
   expect(textbookOwner()).toMatchObject({ maintenance: false, workspaceSessionId: session })
-  fireEvent.click(screen.getByRole('button', { name: en.menuManageBooks }))
+  expect(screen.queryByRole('button', { name: en.menuManageBooks })).toBeNull()
+  fireEvent.click(screen.getByRole('tab', { name: en.menuManageBooks }))
   expect(textbookOwner()).toMatchObject({ maintenance: true, workspaceSessionId: session })
+  requestKnowledgeSection('mistakes')
+  return waitFor(() => expect(screen.getByRole('tab', { name: en.menuMistakeShelf }).getAttribute('aria-selected')).toBe('true'))
 })
 
 

@@ -1,6 +1,6 @@
 /** Workspace textbook library with durable remote saves and retained local proofreading drafts. */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { MarkdownText } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, MarkdownText } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { Textbook, TextbookPage, TextbookCommand, TextbookReply, TextbookDevice, TextbookProcessing } from '../types.ts'
 import type { Translate } from './locales.ts'
 import css from './textbooks.module.css'
@@ -119,7 +119,7 @@ export function TextbookLibrary({ api, t, scope, pairing, hiddenBookIds = noHidd
   const percent = total ? Math.floor(activePages.filter(item => item.status === 'confirmed' && item.content).length / total * 100) : 0
 
   return <section className={css.root} aria-labelledby="student-textbook-import">
-    <header className={css.heading}><div><h2 id="student-textbook-import">{t('menuManageBooks')}</h2><p>{t('tbManageHint')}</p></div><button type="button" disabled={busy} onClick={() => { void run(async () => { await refresh(); await refreshDevices() }) }}>{t('tbRefresh')}</button></header>
+    <header className={css.heading}><div><h2 id="student-textbook-import">{t('menuManageBooks')}</h2><p>{t('tbManageHint')}</p></div><Button size="sm" variant="outline" disabled={busy} onClick={() => { void run(async () => { await refresh(); await refreshDevices() }) }}>{t('tbRefresh')}</Button></header>
     {error && <p role="alert">{error}</p>}
     <details className={css.import}><summary>{t('tbCreate')}</summary><p>{t('tbHelp')}</p>
     <form onSubmit={event => {
@@ -129,7 +129,7 @@ export function TextbookLibrary({ api, t, scope, pairing, hiddenBookIds = noHidd
       <label>{t('tbBookName')}<input name="title" required maxLength={200} /></label>
       <label>{t('tbSubject')}<select name="subject" defaultValue="other">{(['math', 'chinese', 'english', 'other'] as const).map(subject => <option key={subject} value={subject}>{t(subject)}</option>)}</select></label>
       <label>{t('tbPageCount')}<input name="count" type="number" min={1} max={2000} /></label>
-      <button disabled={busy}>{t('tbCreate')}</button>
+      <Button variant="primary" type="submit" disabled={busy}>{t('tbCreate')}</Button>
     </form>
     </details>
     <div className={css.layout}>
@@ -145,12 +145,12 @@ export function TextbookLibrary({ api, t, scope, pairing, hiddenBookIds = noHidd
       <p>{t('tbSessionHelp')}</p>
       {book.organization && <p role="status">{book.organization.message}</p>}
       {processing && <p role="status">{t(processingKeys[processing.state])} · {processing.completedPages} / {processing.totalPages}{processing.message && ` · ${processing.message}`}</p>}
-      {processing?.sessionId && <button type="button" onClick={() => { void run(() => api.openSession(processing.sessionId!)) }}>{t('tbKnowledgeSession')} · {t('tbPage')} {processing.pagePosition}</button>}
-      </details><div className={css.actions}><button type="button" disabled={busy || !!processing && ['queued', 'reviewing', 'generating', 'checking'].includes(processing.state)} onClick={() => { void run(async () => { await api.command({ action: 'process', bookId: book.id, requestId: crypto.randomUUID(), retryUncertain: processing?.state === 'uncertain' }); await refresh() }) }}>{t(processing?.state === 'uncertain' ? 'tbRetryUncertain' : 'tbProcess')}</button>
+      {processing?.sessionId && <Button size="sm" variant="outline" onClick={() => { void run(() => api.openSession(processing.sessionId!)) }}>{t('tbKnowledgeSession')} · {t('tbPage')} {processing.pagePosition}</Button>}
+      </details><div className={css.actions}><Button variant="primary" disabled={busy || !!processing && ['queued', 'reviewing', 'generating', 'checking'].includes(processing.state)} onClick={() => { void run(async () => { await api.command({ action: 'process', bookId: book.id, requestId: crypto.randomUUID(), retryUncertain: processing?.state === 'uncertain' }); await refresh() }) }}>{t(processing?.state === 'uncertain' ? 'tbRetryUncertain' : 'tbProcess')}</Button>
       </div><details><summary>{t('tbConfigure')}</summary><p>{pages.filter(item => !item.excluded).length} / {book.expectedPages ?? '—'} · {book.confirmedAt ? t('tbComplete') : t('tbIncomplete')}</p>
       <form key={`${book.id}:${book.revision}`} onSubmit={event => { event.preventDefault(); const data = new FormData(event.currentTarget), count = data.get('count'); void run(async () => { await api.command({ action: 'configure', bookId: book.id, revision: book.revision, title: book.title, subject: String(data.get('subject')) as Textbook['subject'], expectedPages: count ? Number(count) : null }); await refresh() }) }}>
         <label>{t('tbSubject')}<select name="subject" defaultValue={book.subject}>{(['math', 'chinese', 'english', 'other'] as const).map(subject => <option key={subject} value={subject}>{t(subject)}</option>)}</select></label>
-        <label>{t('tbPageCount')}<input name="count" type="number" min={1} max={2000} defaultValue={book.expectedPages ?? ''} /></label><button disabled={busy}>{t('tbSave')}</button>
+        <label>{t('tbPageCount')}<input name="count" type="number" min={1} max={2000} defaultValue={book.expectedPages ?? ''} /></label><Button size="sm" type="submit" disabled={busy}>{t('tbSave')}</Button>
       </form>
       </details><div className={css.actions}><label>{t('tbUpload')}<input type="file" accept="image/jpeg,image/png,image/webp" multiple disabled={busy} onChange={event => {
         const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ''
@@ -164,11 +164,11 @@ export function TextbookLibrary({ api, t, scope, pairing, hiddenBookIds = noHidd
           await refresh()
         })
       }} /></label>
-      <button type="button" disabled={busy || !pages.some(item => !item.excluded && (item.status === 'received' || item.status === 'failed'))} onClick={() => { void run(async () => { for (const item of pages.filter(item => !item.excluded && (item.status === 'received' || item.status === 'failed'))) await api.command({ action: 'queue', bookId: book.id, pageId: item.id, revision: item.revision, requestId: crypto.randomUUID() }); await refresh() }) }}>{t('tbParsePending')}</button>
+      <Button size="sm" variant="outline" disabled={busy || !pages.some(item => !item.excluded && (item.status === 'received' || item.status === 'failed'))} onClick={() => { void run(async () => { for (const item of pages.filter(item => !item.excluded && (item.status === 'received' || item.status === 'failed'))) await api.command({ action: 'queue', bookId: book.id, pageId: item.id, revision: item.revision, requestId: crypto.randomUUID() }); await refresh() }) }}>{t('tbParsePending')}</Button>
       </div><details><summary>{t('tbConfirmBook')}</summary><p>{t('tbCompleteHelp')}</p>
-      <button type="button" disabled={busy} onClick={() => { void run(async () => { await api.command({ action: 'complete', bookId: book.id, revision: book.revision }); await refresh() }) }}>{t('tbConfirmBook')}</button>
+      <Button size="sm" variant="primary" disabled={busy} onClick={() => { void run(async () => { await api.command({ action: 'complete', bookId: book.id, revision: book.revision }); await refresh() }) }}>{t('tbConfirmBook')}</Button>
       </details><h3>{t('tbPages')}</h3>{pages.some(item => item.excluded) && <label><input type="checkbox" checked={showExcluded} onChange={event => setShowExcluded(event.currentTarget.checked)} />{t('tbShowExcluded')} ({pages.filter(item => item.excluded).length})</label>}
-      <ol className={css.pages}>{pages.filter(item => showExcluded || !item.excluded).map(item => <li key={item.id}><button type="button" disabled={busy} onClick={() => { void run(() => choose(item)) }}>{item.position} · {item.printedPage || t('tbUnnumbered')} · {t(item.excluded ? 'tbExcluded' : statusKeys[item.status])}</button><button type="button" disabled={busy} onClick={() => { void run(async () => { await api.command({ action: 'exclude', bookId: item.bookId, pageId: item.id, revision: item.revision, excluded: !item.excluded }); await refresh() }) }}>{t(item.excluded ? 'tbRestore' : 'tbExclude')}</button>{item.job?.sessionId ? <button type="button" onClick={() => { void run(() => api.openSession(item.job!.sessionId!)) }}>{t('tbOpenSession')}</button> : item.job && !['queued', 'received'].includes(item.status) && <span>{t('tbLegacySession')}</span>}{item.job && <small> · {item.job.model.provider} / {item.job.model.model}{item.job.startedAt && <> · {t('tbStarted')} <time dateTime={new Date(item.job.startedAt).toISOString()}>{new Date(item.job.startedAt).toLocaleTimeString()}</time></>}</small>}{item.error && <p role="alert">{item.error}</p>}</li>)}</ol>
+      <ol className={css.pages}>{pages.filter(item => showExcluded || !item.excluded).map(item => <li key={item.id}><Button size="sm" variant="outline" disabled={busy} onClick={() => { void run(() => choose(item)) }}>{item.position} · {item.printedPage || t('tbUnnumbered')} · {t(item.excluded ? 'tbExcluded' : statusKeys[item.status])}</Button><Button size="sm" variant="ghost" disabled={busy} onClick={() => { void run(async () => { await api.command({ action: 'exclude', bookId: item.bookId, pageId: item.id, revision: item.revision, excluded: !item.excluded }); await refresh() }) }}>{t(item.excluded ? 'tbRestore' : 'tbExclude')}</Button>{item.job?.sessionId ? <Button size="sm" variant="ghost" onClick={() => { void run(() => api.openSession(item.job!.sessionId!)) }}>{t('tbOpenSession')}</Button> : item.job && !['queued', 'received'].includes(item.status) && <span>{t('tbLegacySession')}</span>}{item.job && <small> · {item.job.model.provider} / {item.job.model.model}{item.job.startedAt && <> · {t('tbStarted')} <time dateTime={new Date(item.job.startedAt).toISOString()}>{new Date(item.job.startedAt).toLocaleTimeString()}</time></>}</small>}{item.error && <p role="alert">{item.error}</p>}</li>)}</ol>
     </section>}
     {page && <section>
       <h3>{t('tbPage')} {page.position}</h3>
@@ -179,8 +179,8 @@ export function TextbookLibrary({ api, t, scope, pairing, hiddenBookIds = noHidd
       </select></label>
       <p>{t('tbDuplicateHelp')}</p>
       {image && <details><summary>{t('tbOriginal')}</summary><img src={image} alt={t('tbOriginal')} style={{ maxWidth: '100%' }} /></details>}
-      <button type="button" disabled={busy} onClick={() => { void run(async () => { await api.command({ action: 'queue', bookId: page.bookId, pageId: page.id, revision: page.revision }); await choose(page); await refresh() }) }}>{t('tbReparse')}</button>
-      {page.candidate && <details><summary>{t('tbCandidate')}</summary><MarkdownText text={selected?.candidateMarkdown ?? ''} omitHtml labels={{ code: { copyLabel: t('tbCopy'), copiedLabel: t('tbCopied') }, footnotes: t('tbFootnotes') }} pathImages={{ resolve: value => assets[value] }} /><button type="button" disabled={busy} onClick={() => { const value = selected?.candidateMarkdown ?? ''; setCandidate(true); setDraft(value); setBaseRevision(page.revision); retain(value, position, printed, true, page.revision) }}>{t('tbUseCandidate')}</button></details>}
+      <div className={css.actions}><Button size="sm" variant="outline" disabled={busy} onClick={() => { void run(async () => { await api.command({ action: 'queue', bookId: page.bookId, pageId: page.id, revision: page.revision }); await choose(page); await refresh() }) }}>{t('tbReparse')}</Button></div>
+      {page.candidate && <details><summary>{t('tbCandidate')}</summary><MarkdownText text={selected?.candidateMarkdown ?? ''} omitHtml labels={{ code: { copyLabel: t('tbCopy'), copiedLabel: t('tbCopied') }, footnotes: t('tbFootnotes') }} pathImages={{ resolve: value => assets[value] }} /><Button size="sm" variant="outline" disabled={busy} onClick={() => { const value = selected?.candidateMarkdown ?? ''; setCandidate(true); setDraft(value); setBaseRevision(page.revision); retain(value, position, printed, true, page.revision) }}>{t('tbUseCandidate')}</Button></details>}
       {(candidate ? page.candidate : page.content)?.issues.map((issue, index) => <p key={index} role="status">{issue}</p>)}
       {page.content && <>
         {draft !== selected?.markdown && <details><summary>{t('tbSavedVersion')}</summary><MarkdownText text={selected?.markdown ?? ''} omitHtml labels={{ code: { copyLabel: t('tbCopy'), copiedLabel: t('tbCopied') }, footnotes: t('tbFootnotes') }} pathImages={{ resolve: value => assets[value] }} /></details>}
@@ -188,15 +188,17 @@ export function TextbookLibrary({ api, t, scope, pairing, hiddenBookIds = noHidd
         <label>{t('tbPosition')}<input disabled={busy} type="number" min={1} max={2000} value={position} onChange={event => { const value = Number(event.currentTarget.value); setPosition(value); retain(draft, value) }} /></label>
         <label>{t('tbPrinted')}<input disabled={busy} maxLength={40} value={printed} onChange={event => { const value = event.currentTarget.value; setPrinted(value); retain(draft, position, value) }} /></label>
         <label>{t('tbMarkdown')}<textarea disabled={busy} rows={16} value={draft} onChange={event => edit(event.currentTarget.value)} /></label>
-        <button type="button" disabled={busy || !draft.trim()} onClick={() => { void run(() => save(false)) }}>{t('tbSave')}</button>
-        <button type="button" disabled={busy || !draft.trim()} onClick={() => { void run(() => save(true)) }}>{t('tbConfirmPage')}</button>
+        <div className={css.actions}>
+          <Button size="sm" variant="outline" disabled={busy || !draft.trim()} onClick={() => { void run(() => save(false)) }}>{t('tbSave')}</Button>
+          <Button size="sm" variant="primary" disabled={busy || !draft.trim()} onClick={() => { void run(() => save(true)) }}>{t('tbConfirmPage')}</Button>
+        </div>
         <p>{t('tbConflictHelp')}</p>
-        {baseRevision !== page.revision && <button type="button" disabled={busy} onClick={() => { setBaseRevision(page.revision); retain(draft, position, printed, candidate, page.revision) }}>{t('tbMerge')}</button>}
+        {baseRevision !== page.revision && <Button size="sm" variant="outline" disabled={busy} onClick={() => { setBaseRevision(page.revision); retain(draft, position, printed, candidate, page.revision) }}>{t('tbMerge')}</Button>}
       </>}
     </section>}
     </div><aside className={css.pairing}>{pairing}
     <details className={css.devices}><summary>{t('tbDevices')} ({devices.length})</summary>
-      {devices.length ? devices.map(device => <p key={device.id}>{device.name}<time dateTime={new Date(device.createdAt).toISOString()}>{new Date(device.createdAt).toLocaleString()}</time><button type="button" disabled={busy} onClick={() => { void run(() => refreshDevices(device.id)) }}>{t('tbRevoke')}</button></p>) : <p>{t('tbNoDevices')}</p>}
+      {devices.length ? devices.map(device => <p key={device.id}>{device.name}<time dateTime={new Date(device.createdAt).toISOString()}>{new Date(device.createdAt).toLocaleString()}</time><Button size="sm" variant="outline" disabled={busy} onClick={() => { void run(() => refreshDevices(device.id)) }}>{t('tbRevoke')}</Button></p>) : <p>{t('tbNoDevices')}</p>}
     </details></aside></div>
   </section>
 }

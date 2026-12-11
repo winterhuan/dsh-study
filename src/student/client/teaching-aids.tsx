@@ -28,7 +28,10 @@ export function TeachingAids({ turn, useSessions, sessionId, useChat, t, submit 
   if (preset !== 'student' || !aids.length) return null
   return <section className="student-teaching-aids" aria-label={t('teachingAids')}>
     <h3>{t('teachingAids')}</h3><p>{t('teachingAidsHelp')}</p>
-    {aids.map(block => <TutoringAnswerForm key={block.callId} callId={block.callId} t={t} {...(submit ? { submit: (answer, requestId) => submit(sessionId, answer, requestId) } : {})}><TeachingAid callId={block.callId} block={block} toolName={block.call?.name ?? block.name} t={t} /></TutoringAnswerForm>)}
+    {aids.map(block => {
+      const toolName = block.call?.name ?? block.name
+      return <TutoringAnswerForm key={block.callId} callId={block.callId} t={t} defaultCollapsed={toolName === 'openmaic_slide'} {...(submit ? { submit: (answer, requestId) => submit(sessionId, answer, requestId) } : {})}><TeachingAid callId={block.callId} block={block} toolName={toolName} t={t} /></TutoringAnswerForm>
+    })}
   </section>
 }
 

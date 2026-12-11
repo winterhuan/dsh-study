@@ -1,6 +1,9 @@
-.entry { display: grid; grid-template-columns: 1fr 84px; gap: 8px; width: 100%; padding: 14px; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-xl); background: var(--dsw-alias-bg-layer-2); color: inherit; text-align: left; font: inherit; cursor: pointer; }
+.entry { display: grid; grid-template-columns: 1fr 84px; gap: 8px; width: 100%; padding: 14px; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-xl); background: var(--dsw-alias-bg-layer-2); color: inherit; text-align: left; font: inherit; cursor: pointer; transition: border-color .15s; }
+.entry:hover { border-color: var(--dsw-alias-state-business-primary); }
 .entry strong { font-size: 14px; font-weight: 500; }
 .entry span { display: grid; gap: 4px; }
+.entryBadge { justify-self: start; display: inline-flex; align-items: center; gap: 5px; margin-top: 2px; padding: 2px 8px; border-radius: var(--dsw-radius-xl); font-size: 11px; font-weight: 500; color: var(--dsw-alias-state-business-primary); background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 12%, var(--dsw-alias-bg-base)); }
+.entryBadge::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--dsw-alias-state-business-primary); }
 .art { width: 100%; height: auto; display: block; border-radius: var(--dsw-radius-lg); }
 .scene { background: var(--dsw-alias-bg-layer-2); border-radius: var(--dsw-radius-xl); overflow: hidden; }
 .scene .art { max-height: 180px; object-fit: contain; }

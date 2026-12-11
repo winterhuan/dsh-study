@@ -64,6 +64,11 @@ export declare const zh: {
     listeningTranscriptDraft: string;
     listeningTranscriptReady: string;
     listeningTranscriptStale: string;
+    listeningSwitchWarn: string;
+    listeningSwitchConfirm: string;
+    listeningSwitchStay: string;
+    listeningStepListen: string;
+    listeningStepRead: string;
     wbWords: string;
     wordsTitle: string;
     wordsEmpty: string;
@@ -77,6 +82,10 @@ export declare const zh: {
     wordsEdit: string;
     wordsSave: string;
     wordsRemove: string;
+    wordsCancel: string;
+    wordsClearSelection: string;
+    wordsHomeHelp: string;
+    wordsSameLessonOnly: string;
     wordsStale: string;
     wordsSource: string;
     wordsMixed: string;
@@ -99,6 +108,8 @@ export declare const zh: {
     tutoringSent: string;
     tutoringSaved: string;
     tutoringFailed: string;
+    tutoringOpenAnswer: string;
+    tutoringHideAnswer: string;
     learningRecording: string;
     learningLoadRecording: string;
     learningLoadingRecording: string;
@@ -469,6 +480,8 @@ export declare const zh: {
     wbSourceChanged: string;
     wbAllRecords: string;
     wbLoaded: string;
+    wbParentNotice: string;
+    wbExploreSection: string;
 };
 export declare const en: Record<keyof typeof zh, string>;
 declare module '@deepseek-ai/dsh-client-ui-slots' {

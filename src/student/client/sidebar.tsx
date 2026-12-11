@@ -17,7 +17,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { PropsLocale, PropsRuntime, PropsRenderSlots, InjectFace } from '@deepseek-ai/dsh-client-ui-slots'
-import { IconPlayOutlineRegular, IconLayersOutlineRegular, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { IconChecklistOutlineRegular, IconPlayOutlineRegular, IconLayersOutlineRegular, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { useEffect } from 'react'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -31,7 +31,8 @@ import { registerTeachingAids } from './teaching-aids.tsx'
 import { registerTutoringAudio } from './tutoring-audio.tsx'
 import { mountStudentResource } from './resource.ts'
 import { markAudioAutoOpen } from './auto-open.ts'
-import { requestKnowledgeLesson } from './knowledge-intent.ts'
+import { requestKnowledgeLesson, requestKnowledgeSection } from './knowledge-intent.ts'
+import { requestWorkbenchRoute } from './workbench-intent.ts'
 import type { VocabularyActions } from './vocabulary-actions.ts'
 import type { StudentSessionId } from '../types.ts'
 import type { KnowledgeGeneration } from '../knowledge/schema.ts'
@@ -102,6 +103,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
 }
 
 function KnowledgeIcon({ size }: PropsRuntime<'sidebar.panellist'>) { return <IconLayersOutlineRegular size={size} /> }
+function ExamIcon({ size }: PropsRuntime<'sidebar.panellist'>) { return <IconChecklistOutlineRegular size={size} /> }
 function TaskReadOnly({ t }: PropsLocale<typeof NS>) { return <div className="student-task-readonly" role="status"><p>{t('taskReadOnly')}</p></div> }
 function KnowledgeTools({ sessionId, t, textbookActions, pairing, hiddenBookIds }: PropsRuntime<'student.knowledge.tools'> & PropsLocale<typeof NS> & Pick<ReturnType<typeof studentCallbacks>, 'textbookActions'>) {
   return <div className="student-desk student-knowledge-tools"><TextbookLibrary api={textbookActions(sessionId)} t={t} scope={sessionId} pairing={pairing} hiddenBookIds={hiddenBookIds} /></div>
@@ -157,7 +159,7 @@ export async function apply(context: Context): Promise<void> {
       async image(sessionId, attemptId, photoId) { const result = await scope.remote.student.examImage(sessionId, attemptId, photoId, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value },
       async recognize(sessionId, attemptId, requestId, revision, allowRetry) { const result = await scope.remote.student.recognizeExam(sessionId, attemptId, requestId, revision, allowRetry, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value },
     }
-    scope.slots.inject('main', () => scope.slots.register({ name: 'main', key: examPanel, locale: EXAM_NS, inject: () => ({ examActions, hooks: { navigation: examNavigation }, onProfile: () => scope.sidebarRight.openTab('student'), onMistakes: () => scope.layout.selectPanel(knowledgePanel) }) }, ExamsPage))
+    scope.slots.inject('main', () => scope.slots.register({ name: 'main', key: examPanel, locale: EXAM_NS, inject: () => ({ examActions, notify: notifyMistake, hooks: { navigation: examNavigation }, onProfile: () => { requestWorkbenchRoute('profile'); scope.sidebarRight.openTab('student') }, onMistakes: () => { requestKnowledgeSection('mistakes'); scope.layout.selectPanel(knowledgePanel) } }) }, ExamsPage))
     const generation = {
       async openCourse(sessionId: StudentSessionId, id: string) {
         const result = await openLesson(sessionId, id)
@@ -212,6 +214,7 @@ export async function apply(context: Context): Promise<void> {
       },
     }, startTutoring, openLesson, openKnowledge, openKnowledgeLesson, vocabulary, draftTutoring, readResult: async (sessionId: StudentSessionId, id: string) => { const result = await scope.remote.student.course(sessionId, { action: 'results', id }, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value }, prepareLesson: async (sessionId: StudentSessionId, id: string, retry?: boolean) => { const result = await scope.remote.student.course(sessionId, { action: retry ? 'retry' : 'continue', id }, new AbortController().signal); if (!result.ok) throw new Error(result.error.message) } }) }, LearningSidebar))
     scope.slots.inject('sidebar.panellist', () => scope.slots.register({ name: 'sidebar.panellist', id: knowledgePanel, order: 24, label: () => t('menuLibrary'), locale: knowledgeNS }, KnowledgeIcon))
+    scope.slots.inject('sidebar.panellist', () => scope.slots.register({ name: 'sidebar.panellist', id: examPanel, order: 25, label: () => t('wbExams'), locale: EXAM_NS }, ExamIcon))
     scope.slots.inject('student.knowledge.tools', () => scope.slots.register({ name: 'student.knowledge.tools', locale: NS, inject: () => ({ textbookActions }) }, KnowledgeTools))
     scope.slots.inject('sidebar.right.pane.tab', () => scope.slots.register({ name: 'sidebar.right.pane.tab', key: '@winterhuan/dsh-study', children: { 'student.desk': { kind: 'single', scope: 'root' } } }, Sidebar))
   })

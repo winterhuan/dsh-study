@@ -26,6 +26,7 @@ type ExamNavigationFace = {
 type Props = PropsRuntime<'main'> & PropsLocale<typeof EXAM_NS> & InjectFace<ExamNavigationFace> & {
     examActions: ExamActions;
     initialAttemptId?: string;
+    notify?: (message: string, success: boolean) => void;
     onProfile(): void;
     onMistakes(): void;
 };

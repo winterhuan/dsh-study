@@ -24,7 +24,7 @@ export interface ExamActions {
 type Translate = ExamTranslate
 type ExamNavigation = { sequence: number; sessionId?: StudentSessionId; attemptId?: string }
 type ExamNavigationFace = { hooks: { navigation: SnapshotStore<ExamNavigation> } }
-type Props = PropsRuntime<'main'> & PropsLocale<typeof EXAM_NS> & InjectFace<ExamNavigationFace> & { examActions: ExamActions; initialAttemptId?: string; onProfile(): void; onMistakes(): void }
+type Props = PropsRuntime<'main'> & PropsLocale<typeof EXAM_NS> & InjectFace<ExamNavigationFace> & { examActions: ExamActions; initialAttemptId?: string; notify?: (message: string, success: boolean) => void; onProfile(): void; onMistakes(): void }
 type Model = { papers: ExamPaperCard[]; attempts: ExamAttemptView[]; workspaceId?: string }
 type View = 'list' | 'setup' | 'paper' | 'attempt' | 'review' | 'result' | 'print'
 
@@ -34,6 +34,18 @@ function emptyReview(version: ExamVersion): ReviewedAnswer[] { return version.qu
 function pendingCount(rows: ReviewedAnswer[]) { return rows.filter(row => row.score === null || row.status === 'pending' || row.status === 'unreadable').length }
 function resultPoints(rows: ReviewedAnswer[]) { return rows.reduce((sum, row) => sum + (row.score ?? 0), 0) }
 function subjectName(value: string, t: Translate) { return t(value as 'chinese' | 'math' | 'english' | 'other') }
+function trueFalseOptions(question: ExamQuestion, t: Translate): [string, string] {
+  const accepted = question.acceptedAnswers.map(item => item.trim().toLowerCase())
+  if (accepted.some(item => item === '正确' || item === '错误')) return ['正确', '错误']
+  if (accepted.some(item => item === '对' || item === '错')) return ['对', '错']
+  if (accepted.some(item => item === 'true' || item === 'false')) return ['True', 'False']
+  if (accepted.some(item => item === '√' || item === '×')) return ['√', '×']
+  return [t('trueOption'), t('falseOption')]
+}
+function formatElapsed(seconds: number): string {
+  const clamped = Math.max(0, Math.floor(seconds))
+  return `${String(Math.floor(clamped / 60)).padStart(2, '0')}:${String(clamped % 60).padStart(2, '0')}`
+}
 
 /** Select one workspace Session and keep it stable while exam records refresh. */
 export function ExamsPage(props: Props) {
@@ -42,7 +54,7 @@ export function ExamsPage(props: Props) {
   const source = navigation.sessionId ?? (props.initialAttemptId ? sessions[0]?.id : undefined)
   const { session, workspaces, selectWorkspace } = useLibraryWorkspace(sessions, source)
   const initialAttemptId = navigation.attemptId ?? props.initialAttemptId
-  return session ? <ExamsWorkspace key={session.id} props={props} session={session} workspaces={workspaces} selectWorkspace={selectWorkspace} {...(initialAttemptId ? { initialAttemptId } : {})} navigationSequence={navigation.sequence} /> : <main className={css.page}><h1>{props.t('title')}</h1><p>{props.t('empty')}</p></main>
+  return session ? <ExamsWorkspace key={session.id} props={props} session={session} workspaces={workspaces} selectWorkspace={selectWorkspace} {...(initialAttemptId ? { initialAttemptId } : {})} navigationSequence={navigation.sequence} /> : <main className={css.root}><div className={css.page}><h1>{props.t('title')}</h1><p>{props.t('empty')}</p></div></main>
 }
 
 function ExamsWorkspace({ props, session, workspaces, selectWorkspace, initialAttemptId, navigationSequence }: { props: Props; session: { id: StudentSessionId; cwd?: string }; workspaces: { id: StudentSessionId; cwd?: string }[]; selectWorkspace(cwd: string): void; initialAttemptId?: string; navigationSequence: number }) {
@@ -58,6 +70,8 @@ function ExamsWorkspace({ props, session, workspaces, selectWorkspace, initialAt
   const [answerDrafts, setAnswerDrafts] = useState<Record<string, string>>({}), [hints, setHints] = useState<Record<string, string>>({})
   const [dateDraft, setDateDraft] = useState(''), [durationDraft, setDurationDraft] = useState('')
   const [retryTranscription, setRetryTranscription] = useState(false)
+  const [confirmSubmit, setConfirmSubmit] = useState(false)
+  const [elapsedSeconds, setElapsedSeconds] = useState(0)
   const requestIds = useRef(new Map<string, string>())
   const transcriptionRequests = useRef(new Map<string, string>())
   const answerRequests = useRef(new Map<string, { requestId: string; answer: { questionId: string; response: string; hintCount: number; updatedAt: number } }>())
@@ -81,13 +95,14 @@ function ExamsWorkspace({ props, session, workspaces, selectWorkspace, initialAt
   function startSetup() {
     setVersion(undefined); setVersionId(''); setVersionRevision(0); setSealed(false); setAttempt(undefined); setReview([]); setAnswerDrafts({}); setTab('rubric'); setView('setup')
   }
-  async function saveDraft(): Promise<ExamVersionReceipt> {
+  async function saveDraft(announce = false): Promise<ExamVersionReceipt> {
     if (!session || !version) throw new Error(t('failed'))
     const key = `draft:${version.paperId}:${versionId}:${versionRevision}:${JSON.stringify(version)}`
     const result = await examActions.command(session.id, { action: 'save-draft', requestId: requestId(key), version, ...(versionId ? { versionId, revision: versionRevision } : {}) })
     if (!isVersion(result)) throw new Error(t('failed'))
     requestIds.current.delete(key)
     setVersion(result.version); setVersionId(result.versionId); setVersionRevision(result.revision); setSealed(false); setRefresh(value => value + 1)
+    if (announce) props.notify?.(t('savedDraftNotice'), true)
     return result
   }
   async function seal(revision: number): Promise<void> {
@@ -95,6 +110,7 @@ function ExamsWorkspace({ props, session, workspaces, selectWorkspace, initialAt
     const result = await examActions.command(session.id, { action: 'seal', requestId: requestId(`seal:${versionId}:${revision}`), paperId: version.paperId, versionId, revision })
     if (!isVersion(result)) throw new Error(t('failed'))
     setVersion(result.version); setVersionRevision(result.revision); setSealed(true); setRefresh(value => value + 1)
+    props.notify?.(t('sealedNotice'), true)
   }
   async function begin(paperId: string, selectedVersionId: string, selectedMode: 'online' | 'paper') {
     if (!session) return
@@ -102,14 +118,14 @@ function ExamsWorkspace({ props, session, workspaces, selectWorkspace, initialAt
     const result = await examActions.command(session.id, { action: 'start', requestId: requestId(key), paperId, versionId: selectedVersionId, mode: selectedMode })
     if (!isAttempt(result)) throw new Error(t('failed'))
     requestIds.current.delete(key)
-    setAttempt(result); setAnswerDrafts(Object.fromEntries(result.answers.map(answer => [answer.questionId, answer.response]))); setReview(result.review.length ? result.review : version ? emptyReview(version) : []); setView(selectedMode === 'online' ? 'attempt' : 'print'); setRefresh(value => value + 1)
+    setAttempt(result); setConfirmSubmit(false); setAnswerDrafts(Object.fromEntries(result.answers.map(answer => [answer.questionId, answer.response]))); setReview(result.review.length ? result.review : version ? emptyReview(version) : []); setView(selectedMode === 'online' ? 'attempt' : 'print'); setRefresh(value => value + 1)
     setDateDraft(result.actualDate ?? ''); setDurationDraft(result.durationMinutes?.toString() ?? '')
   }
   async function loadVersion(card: ExamPaperCard) {
     if (!session) return
     const result = await examActions.command(session.id, { action: 'get-version', versionId: card.versionId })
     if (!isVersion(result)) throw new Error(t('failed'))
-    setVersion(result.version); setVersionId(result.versionId); setVersionRevision(result.revision); setSealed(result.sealed); setView('paper')
+    setVersion(result.version); setVersionId(result.versionId); setVersionRevision(result.revision); setSealed(result.sealed); setTab(result.sealed ? 'student' : 'rubric'); setView('paper')
   }
   async function loadAttempt(id: string, known?: ExamAttemptView) {
     if (!session) return
@@ -157,7 +173,7 @@ function ExamsWorkspace({ props, session, workspaces, selectWorkspace, initialAt
     requestIds.current.delete(key)
     setAttempt(result); setReview(result.review); setView('review')
   }
-  async function saveReview(): Promise<ExamAttemptView> {
+  async function saveReview(announce = false): Promise<ExamAttemptView> {
     if (!session || !attempt) throw new Error(t('failed'))
     const duration = durationDraft === '' ? null : Number(durationDraft)
     const key = `review:${attempt.id}:${attempt.rowRevision}:${JSON.stringify(review)}:${dateDraft}:${durationDraft}`
@@ -165,6 +181,7 @@ function ExamsWorkspace({ props, session, workspaces, selectWorkspace, initialAt
     if (!isAttempt(result)) throw new Error(t('failed'))
     requestIds.current.delete(key)
     setAttempt(result); setReview(result.review); setDateDraft(result.actualDate ?? ''); setDurationDraft(result.durationMinutes?.toString() ?? '')
+    if (announce) props.notify?.(t('reviewSavedNotice'), true)
     return result
   }
   async function confirmResult() {
@@ -178,6 +195,7 @@ function ExamsWorkspace({ props, session, workspaces, selectWorkspace, initialAt
     if (!isAttempt(result)) throw new Error(t('failed'))
     requestIds.current.delete(confirmKey)
     setAttempt(result); setReview(result.review); setView('result'); setRefresh(value => value + 1)
+    props.notify?.(t('resultSaved'), true)
   }
   async function transcribeAttempt() {
     if (!attempt) return
@@ -216,7 +234,16 @@ function ExamsWorkspace({ props, session, workspaces, selectWorkspace, initialAt
     if (view === 'attempt') setAnswerDrafts(Object.fromEntries(latest.answers.map(answer => [answer.questionId, answer.response])))
     if (latest.state === 'confirmed') setView('result')
   }, [records.value?.attempts, attempt?.id])
+  useEffect(() => {
+    if (view !== 'attempt' || !attempt) { setElapsedSeconds(0); return }
+    const startAt = attempt.startedAt || Date.now()
+    const sync = () => setElapsedSeconds(Math.max(0, Math.floor((Date.now() - startAt) / 1000)))
+    sync()
+    const timer = window.setInterval(sync, 1000)
+    return () => window.clearInterval(timer)
+  }, [view, attempt?.id, attempt?.startedAt])
   async function backToList() {
+    setConfirmSubmit(false)
     if (view === 'attempt' && version && attempt) {
       for (const timer of answerTimers.current.values()) clearTimeout(timer)
       answerTimers.current.clear()
@@ -226,18 +253,20 @@ function ExamsWorkspace({ props, session, workspaces, selectWorkspace, initialAt
     else if (view === 'paper' && version && !sealed) await saveDraft()
     setView('list')
   }
-  const titleBar = <header className={css.header}><div><h1>{t('title')}</h1><p>{t('intro')}</p></div><div className={css.actions}>{view !== 'list' && <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(backToList)}>{t('back')}</Button>}<Button size="sm" variant="ghost" disabled={busy} onClick={() => setRefresh(value => value + 1)}>{t('refresh')}</Button>{view === 'list' && <Button onClick={startSetup}>{t('create')}</Button>}</div></header>
+  const answeredCount = version ? version.questions.filter(question => (answerDrafts[question.id] ?? answers.get(question.id) ?? '').trim().length > 0).length : 0
+  const unansweredCount = version ? version.questions.length - answeredCount : 0
+  const titleBar = <header className={css.header}><div><h1>{t('title')}</h1><p>{view === 'attempt' ? t('focusExitHint') : t('intro')}</p></div><div className={css.actions}>{view !== 'list' && <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(backToList)}>{t('back')}</Button>}{view !== 'attempt' && <Button size="sm" variant="ghost" disabled={busy} onClick={() => setRefresh(value => value + 1)}>{t('refresh')}</Button>}{view === 'list' && <Button variant="primary" onClick={startSetup}>{t('create')}</Button>}</div></header>
 
-  return <main className={css.page}>
+  return <main className={css.root}><div className={css.page}>
     {titleBar}
-    {workspaces.length > 1 && <label className={css.workspace}>{t('workspace')}<select value={session.cwd} onChange={event => selectWorkspace(event.target.value)}>{workspaces.map(item => <option key={item.id} value={item.cwd}>{item.cwd}</option>)}</select></label>}
+    {workspaces.length > 1 && view !== 'attempt' && <label className={css.workspace}>{t('workspace')}<select value={session.cwd} onChange={event => selectWorkspace(event.target.value)}>{workspaces.map(item => <option key={item.id} value={item.cwd}>{item.cwd}</option>)}</select></label>}
     {error && <p className={css.error} role="alert">{error}</p>}
     {view === 'list' && <section className={css.stack}>
-      <section><h2>{t('papers')}</h2>{!model.papers.length && <p className={css.note}>{t('empty')}</p>}
-        {model.papers.map(card => <article key={card.id} className={css.row}><div><strong>{card.title}</strong><small>{subjectName(card.subject, t)} · v{card.versionNumber} · {card.questionCount} 题 · {card.totalPoints} 分</small></div><span className={css.state}>{t(card.sealed ? 'sealed' : 'draft')}</span><div className={css.actions}>{card.latestAttemptId && <Button size="sm" variant="ghost" onClick={() => void run(() => loadAttempt(card.latestAttemptId!))}>{t('attempts')}</Button>}<Button size="sm" variant="outline" onClick={() => void run(() => loadVersion(card))}>{t(card.sealed ? 'preview' : 'edit')}</Button></div></article>)}
-      </section>
-      <section><h2>{t('attempts')}</h2>{!model.attempts.length && <p className={css.note}>{t('none')}</p>}
+      <section><span className={css.roleTag}>{t('studentSection')}</span><h2>{t('attempts')}</h2>{!model.attempts.length && <p className={css.note}>{t('none')}</p>}
         {model.attempts.map(item => <article className={css.row} key={item.id}><div><strong>{item.title}</strong><small>{item.code} · v{item.versionNumber} · {t(item.mode)}</small></div><span className={css.state}>{t(({ 'in-progress': 'inProgress', 'awaiting-pages': 'awaitingPages', review: 'review', confirmed: 'confirmed', submitted: 'submitted' } as const)[item.state])}</span>{item.result && <b>{item.result.score} / {item.result.totalPoints}</b>}<Button size="sm" variant="outline" onClick={() => void run(() => loadAttempt(item.id, item))}>{t(item.state === 'confirmed' ? 'result' : 'start')}</Button>{item.mode === 'paper' && <Button size="sm" variant="ghost" onClick={() => void run(async () => { await loadAttempt(item.id, item); setView('print') })}>{t('reprint')}</Button>}</article>)}
+      </section>
+      <section><span className={css.roleTag}>{t('parentSection')}</span><h2>{t('papers')}</h2>{!model.papers.length && <p className={css.note}>{t('empty')}</p>}
+        {model.papers.map(card => <article key={card.id} className={css.row}><div><strong>{card.title}</strong><small>{subjectName(card.subject, t)} · v{card.versionNumber} · {card.questionCount} 题 · {card.totalPoints} 分</small></div><span className={css.state}>{t(card.sealed ? 'sealed' : 'draft')}</span><div className={css.actions}>{card.latestAttemptId && <Button size="sm" variant="ghost" onClick={() => void run(() => loadAttempt(card.latestAttemptId!))}>{t('attempts')}</Button>}<Button size="sm" variant="outline" onClick={() => void run(() => loadVersion(card))}>{t(card.sealed ? 'preview' : 'edit')}</Button></div></article>)}
       </section>
     </section>}
 
@@ -247,17 +276,25 @@ function ExamsWorkspace({ props, session, workspaces, selectWorkspace, initialAt
       <div className={css.between}><div><h2>{version.title}</h2><p>{version.scopeTitle} · {version.questions.length} 题 · {version.totalPoints} 分 · v{versionRevision ? model.papers.find(card => card.id === version.paperId)?.versionNumber ?? '' : ''}</p></div><SegmentedControl id="exam-preview" label={t('preview')} value={tab} onChange={setTab} options={[{ value: 'student', label: t('studentPaper') }, { value: 'rubric', label: t('answerGuide') }]} /></div>
       {tab === 'student' ? <><div className={css.paperPreview}><h2>{version.title}</h2><p>{version.scopeTitle} · {version.questions.length} 题 · {version.totalPoints} 分</p>{version.questions.map((question, index) => <article className={css.question} key={question.id}><h3>{index + 1}. {question.prompt}</h3><small>{question.maxPoints} {t('points')}</small>{question.options.map((option, optionIndex) => <p key={optionIndex}>{String.fromCharCode(65 + optionIndex)}. {option}</p>)}<div className={css.answerLines} /></article>)}</div><p className={css.note}>{t('studentPrint')}</p></>
         : <ExamDraftEditor version={version} disabled={sealed} {...(books.find(book => book.book.id === version.bookId) ? { book: books.find(book => book.book.id === version.bookId)! } : {})} change={setVersion} t={t} />}
-      <div className={css.actions}>{sealed ? <><Button disabled={busy} onClick={() => void run(() => begin(version.paperId, versionId, version.firstMode))}>{t(version.firstMode === 'online' ? 'startOnline' : 'startPaper')}</Button><Button variant="outline" disabled={busy} onClick={() => void run(() => begin(version.paperId, versionId, version.firstMode === 'online' ? 'paper' : 'online'))}>{t(version.firstMode === 'online' ? 'startPaper' : 'startOnline')}</Button><Button variant="ghost" disabled={busy} onClick={() => void run(async () => { const key = `new-version:${version.paperId}:${versionId}`; const next = await examActions.command(session.id, { action: 'new-version', requestId: requestId(key), paperId: version.paperId, versionId }); if (!isVersion(next)) throw new Error(t('failed')); requestIds.current.delete(key); setVersion(next.version); setVersionId(next.versionId); setVersionRevision(next.revision); setSealed(false) })}>{t('newVersion')}</Button></> : <><Button variant="outline" disabled={busy} onClick={() => void run(saveDraft)}>{t('save')}</Button><Button disabled={busy || tab !== 'rubric'} onClick={() => void run(async () => { const saved = await saveDraft(); await seal(saved.revision) })}>{t('seal')}</Button></>}</div>
+      <div className={css.actions}>{sealed ? <><Button variant="primary" disabled={busy} onClick={() => void run(() => begin(version.paperId, versionId, version.firstMode))}>{t(version.firstMode === 'online' ? 'startOnline' : 'startPaper')}</Button><Button variant="outline" disabled={busy} onClick={() => void run(() => begin(version.paperId, versionId, version.firstMode === 'online' ? 'paper' : 'online'))}>{t(version.firstMode === 'online' ? 'startPaper' : 'startOnline')}</Button><Button variant="ghost" disabled={busy} onClick={() => void run(async () => { const key = `new-version:${version.paperId}:${versionId}`; const next = await examActions.command(session.id, { action: 'new-version', requestId: requestId(key), paperId: version.paperId, versionId }); if (!isVersion(next)) throw new Error(t('failed')); requestIds.current.delete(key); setVersion(next.version); setVersionId(next.versionId); setVersionRevision(next.revision); setSealed(false); setTab('rubric') })}>{t('newVersion')}</Button></> : <><Button variant="outline" disabled={busy} onClick={() => void run(() => saveDraft(true))}>{t('save')}</Button><Button variant="primary" disabled={busy || tab !== 'rubric'} onClick={() => void run(async () => { const saved = await saveDraft(); await seal(saved.revision) })}>{t('seal')}</Button></>}</div>
     </section>}
 
-    {view === 'attempt' && version && attempt && <section className={css.stack}><div><h2>{version.title}</h2><p>{attempt.code} · v{attempt.versionNumber} · {t('online')}</p></div>
+    {view === 'attempt' && version && attempt && <section className={css.stack}>
+      <div className={css.attemptBar}>
+        <div><h2>{version.title}</h2><p>{attempt.code} · v{attempt.versionNumber} · {t('online')}</p></div>
+        <div className={css.actions}>
+          <span className={css.state}>{t('answeredProgress').replace('{done}', String(answeredCount)).replace('{total}', String(version.questions.length))}</span>
+          <span className={css.state}>{t('elapsedTime').replace('{time}', formatElapsed(elapsedSeconds))}</span>
+          {version.rules.timeLimitMinutes !== null && version.rules.timeLimitMinutes > 0 && <span className={css.state}>{t('timeLimitHint').replace('{n}', String(version.rules.timeLimitMinutes))}</span>}
+        </div>
+        <div className={css.progressTrack} role="progressbar" aria-label={t('answeredProgress').replace('{done}', String(answeredCount)).replace('{total}', String(version.questions.length))} aria-valuemin={0} aria-valuemax={version.questions.length} aria-valuenow={answeredCount}><span style={{ width: `${version.questions.length ? Math.round(answeredCount / version.questions.length * 100) : 0}%` }} /></div>
+      </div>
       {version.questions.map((question, index) => <article className={css.question} key={question.id}><div className={css.between}><h3>{index + 1}. {question.prompt}</h3><small>{question.maxPoints} {t('points')}</small></div>
-        {question.kind === 'single-choice' ? <div className={css.choice}>{question.options.map(option => <label key={option}><input type="radio" name={question.id} checked={(answerDrafts[question.id] ?? answers.get(question.id) ?? '') === option} onChange={() => setAnswerDrafts(value => ({ ...value, [question.id]: option }))} />{option}</label>)}</div> : <label>{t('answerInput')}<input value={answerDrafts[question.id] ?? answers.get(question.id) ?? ''} onChange={event => setAnswerDrafts(value => ({ ...value, [question.id]: event.target.value }))} onBlur={() => { const response = answerDrafts[question.id] ?? ''; answerQueue.current = answerQueue.current.then(() => submitAnswer(question, response)).catch(reason => setError(reason instanceof Error ? reason.message : t('failed'))) }} /></label>}
+        {question.kind === 'single-choice' || question.kind === 'true-false' ? <div className={css.choice}>{(question.kind === 'single-choice' ? question.options : trueFalseOptions(question, t)).map(option => <label key={option}><input type="radio" name={question.id} checked={(answerDrafts[question.id] ?? answers.get(question.id) ?? '') === option} onChange={() => { setConfirmSubmit(false); setAnswerDrafts(value => ({ ...value, [question.id]: option })) }} />{option}</label>)}</div> : <label>{t('answerInput')}<input value={answerDrafts[question.id] ?? answers.get(question.id) ?? ''} onChange={event => { setConfirmSubmit(false); setAnswerDrafts(value => ({ ...value, [question.id]: event.target.value })) }} onBlur={() => { const response = answerDrafts[question.id] ?? ''; answerQueue.current = answerQueue.current.then(() => submitAnswer(question, response)).catch(reason => setError(reason instanceof Error ? reason.message : t('failed'))) }} /></label>}
         {version.rules.hintsAllowed && <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(async () => { const key = `hint:${attempt.id}:${question.id}:${attempt.rowRevision}`; const result = await examActions.command(session.id, { action: 'hint', requestId: requestId(key), attemptId: attempt.id, questionId: question.id }); if (!('hint' in result)) throw new Error(t('failed')); requestIds.current.delete(key); setHints(value => ({ ...value, [question.id]: result.hint })); setRefresh(value => value + 1) })}>{t('useHint')}</Button>}{hints[question.id] && <p className={css.note}>{hints[question.id]}</p>}
         {attempt.feedback?.find(item => item.questionId === question.id) && <p className={css.note}>{t(attempt.feedback.find(item => item.questionId === question.id)!.status)} · {attempt.feedback.find(item => item.questionId === question.id)!.reason}</p>}
       </article>)}
-      {version.rules.timeLimitMinutes !== null && version.rules.timeLimitMinutes > 0 && <p className={css.note}>{version.rules.timeLimitMinutes} {t('minutes')}</p>}
-      <Button disabled={busy} onClick={() => void run(submitAttempt)}>{t('submit')}</Button>
+      {confirmSubmit && unansweredCount > 0 ? <div className={css.confirmBox} role="alert"><p>{t('unansweredWarn').replace('{n}', String(unansweredCount))}</p><div className={css.actions}><Button variant="primary" disabled={busy} onClick={() => { setConfirmSubmit(false); void run(submitAttempt) }}>{t('submitConfirm')}</Button><Button variant="outline" disabled={busy} onClick={() => setConfirmSubmit(false)}>{t('continueAnswering')}</Button></div></div> : <Button variant="primary" disabled={busy} onClick={() => { if (unansweredCount > 0) setConfirmSubmit(true); else void run(submitAttempt) }}>{t('submit')}</Button>}
     </section>}
 
     {view === 'print' && version && attempt && <section className={css.stack}>
@@ -274,14 +311,14 @@ function ExamsWorkspace({ props, session, workspaces, selectWorkspace, initialAt
       </section>}
       <div className={css.fields}><label>{t('date')}<input type="date" value={dateDraft} onChange={event => setDateDraft(event.target.value)} /></label>{attempt.mode === 'paper' && <label>{t('duration')}<input type="number" min={0} max={600} value={durationDraft} onChange={event => setDurationDraft(event.target.value)} /></label>}</div>
       {version.questions.map((question, index) => { const answer = review.find(row => row.questionId === question.id) ?? { questionId: question.id, response: '', status: 'pending' as const, score: null, reason: '' }; return <article className={css.question} key={question.id}><div className={css.between}><h3>{index + 1}. {question.prompt}</h3><small>{question.maxPoints} {t('points')}</small></div><ConceptLine question={question} t={t} /><AnswerRulesLine question={question} t={t} />{attempt.mode === 'paper' && photoByPage.get(Math.floor(index / 3) + 1) && <ExamImage actions={examActions} sessionId={session.id} attemptId={attempt.id} photoId={photoByPage.get(Math.floor(index / 3) + 1)!.id} t={t} />}
-        <div className={css.fields}><label>{t('response')}<textarea rows={2} value={answer.response} onChange={event => setReview(value => value.map(row => row.questionId === question.id ? { ...row, response: event.target.value, status: event.target.value.trim() ? 'pending' : 'pending', score: null } : row))} /></label><label>{t('status')}<select value={answer.status} onChange={event => { const status = event.target.value as ReviewedAnswer['status']; setReview(value => value.map(row => row.questionId === question.id ? { ...row, status, score: status === 'correct' ? question.maxPoints : status === 'incorrect' || status === 'blank' ? 0 : null, response: status === 'blank' ? '' : row.response } : row)) }}>{(['pending', 'unreadable', 'correct', 'incorrect', 'partial', 'blank'] as const).map(status => <option key={status} value={status}>{t(status)}</option>)}</select></label><label>{t('score')}<input type="number" min={0} max={question.maxPoints} step={0.5} value={answer.score ?? ''} onChange={event => setReview(value => value.map(row => row.questionId === question.id ? { ...row, score: event.target.value === '' ? null : Number(event.target.value) } : row))} /></label></div>
+        <div className={css.fields}><label>{t('response')}<textarea rows={2} value={answer.response} onChange={event => setReview(value => value.map(row => row.questionId === question.id ? { ...row, response: event.target.value, status: 'pending', score: null } : row))} /></label><label>{t('status')}<select value={answer.status} onChange={event => { const status = event.target.value as ReviewedAnswer['status']; setReview(value => value.map(row => row.questionId === question.id ? { ...row, status, score: status === 'correct' ? question.maxPoints : status === 'incorrect' || status === 'blank' ? 0 : null, response: status === 'blank' ? '' : row.response } : row)) }}>{(['pending', 'unreadable', 'correct', 'incorrect', 'partial', 'blank'] as const).map(status => <option key={status} value={status}>{t(status)}</option>)}</select></label><label>{t('score')}<input type="number" min={0} max={question.maxPoints} step={0.5} value={answer.score ?? ''} onChange={event => setReview(value => value.map(row => row.questionId === question.id ? { ...row, score: event.target.value === '' ? null : Number(event.target.value) } : row))} /></label></div>
         <label>{t('reason')}<textarea rows={2} value={answer.reason} onChange={event => setReview(value => value.map(row => row.questionId === question.id ? { ...row, reason: event.target.value } : row))} /></label>
       </article>})}
-      <div className={css.footer}><strong>{t('verifiedScore')}: {resultPoints(review)} / {version.totalPoints}</strong><span>{pendingCount(review) ? t('unresolved').replace('{n}', String(pendingCount(review))) : ''}</span><div className={css.actions}>{attempt.mode === 'paper' && <Button variant="ghost" disabled={busy || !model.workspaceId} onClick={() => setView('print')}>{t('reprint')}</Button>}<Button variant="outline" disabled={busy} onClick={() => void run(saveReview)}>{t('save')}</Button><Button disabled={busy || pendingCount(review) > 0} onClick={() => void run(confirmResult)}>{t('confirm')}</Button></div></div>
+      <div className={css.footer}><strong>{t('verifiedScore')}: {resultPoints(review)} / {version.totalPoints}</strong><span>{pendingCount(review) ? t('unresolved').replace('{n}', String(pendingCount(review))) : ''}</span><div className={css.actions}>{attempt.mode === 'paper' && <Button variant="ghost" disabled={busy || !model.workspaceId} onClick={() => setView('print')}>{t('reprint')}</Button>}<Button variant="outline" disabled={busy} onClick={() => void run(() => saveReview(true))}>{t('save')}</Button><Button variant="primary" disabled={busy || pendingCount(review) > 0} onClick={() => void run(confirmResult)}>{t('confirm')}</Button></div></div>
     </section>}
 
-    {attempt && view === 'result' && <section className={css.stack}><h2>{t('finalScore')}: {attempt.result?.score} / {attempt.result?.totalPoints}</h2><p>{attempt.title} · {attempt.code} · v{attempt.versionNumber}</p>{attempt.review.map((answer, index) => <article className={css.row} key={answer.questionId}><span>{index + 1}. {t(answer.status)}</span><span>{answer.score} {t('points')}</span><small>{answer.reason}</small>{corrections && <CorrectionEditor answer={answer} question={version?.questions.find(question => question.id === answer.questionId)} t={t} save={async value => { const key = `correct:${attempt.id}:${attempt.rowRevision}:${JSON.stringify(value)}`; const result = await examActions.command(session.id, { action: 'correct', requestId: requestId(key), attemptId: attempt.id, question: value, revision: attempt.rowRevision }); if (!isAttempt(result)) throw new Error(t('failed')); requestIds.current.delete(key); setAttempt(result); setReview(result.review); setRefresh(n => n + 1) }} />}</article>)}<div className={css.actions}><Button variant="outline" onClick={() => setCorrections(!corrections)}>{t(corrections ? 'close' : 'correction')}</Button><Button onClick={props.onMistakes}>{t('openMistakes')}</Button><Button variant="outline" onClick={props.onProfile}>{t('openProfile')}</Button>{attempt.mode === 'paper' && <Button variant="ghost" disabled={!model.workspaceId} onClick={() => setView('print')}>{t('reprint')}</Button>}{version && <Button variant="ghost" onClick={() => void run(() => begin(attempt.paperId, attempt.versionId, attempt.mode))}>{t('retake')}</Button>}<Button variant="ghost" onClick={() => void run(backToList)}>{t('back')}</Button></div></section>}
-  </main>
+    {attempt && view === 'result' && <section className={css.stack}><h2>{t('finalScore')}: {attempt.result?.score} / {attempt.result?.totalPoints}</h2><p>{attempt.title} · {attempt.code} · v{attempt.versionNumber}</p>{attempt.review.map((answer, index) => <article className={css.row} key={answer.questionId}><span>{index + 1}. {t(answer.status)}</span><span>{answer.score} {t('points')}</span><small>{answer.reason}</small>{corrections && <CorrectionEditor answer={answer} question={version?.questions.find(question => question.id === answer.questionId)} t={t} save={async value => { const key = `correct:${attempt.id}:${attempt.rowRevision}:${JSON.stringify(value)}`; const result = await examActions.command(session.id, { action: 'correct', requestId: requestId(key), attemptId: attempt.id, question: value, revision: attempt.rowRevision }); if (!isAttempt(result)) throw new Error(t('failed')); requestIds.current.delete(key); setAttempt(result); setReview(result.review); setRefresh(n => n + 1); props.notify?.(t('corrected'), true) }} />}</article>)}<div className={css.actions}><Button variant="outline" onClick={() => setCorrections(!corrections)}>{t(corrections ? 'close' : 'correction')}</Button><Button variant="primary" onClick={props.onMistakes}>{t('openMistakes')}</Button><Button variant="outline" onClick={props.onProfile}>{t('openProfile')}</Button>{attempt.mode === 'paper' && <Button variant="ghost" disabled={!model.workspaceId} onClick={() => setView('print')}>{t('reprint')}</Button>}{version && <Button variant="ghost" onClick={() => void run(() => begin(attempt.paperId, attempt.versionId, attempt.mode))}>{t('retake')}</Button>}<Button variant="ghost" onClick={() => void run(backToList)}>{t('back')}</Button></div></section>}
+  </div></main>
 }
 
 function ConceptLine({ question, t }: { question: ExamQuestion; t: Translate }) { return <small className={css.note}>{t('concept')}: {question.concepts.map(item => item.conceptTitle).join(' · ')}</small> }

@@ -47,6 +47,7 @@ export declare function KnowledgeContent(props: ReadProps & {
     focus?: {
         bookId: string;
         lessonId: string;
+        sequence?: number;
     } | undefined;
     navigation?: {
         value: Selection | undefined;
