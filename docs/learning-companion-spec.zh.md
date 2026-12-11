@@ -48,14 +48,14 @@ description: "伴学数字人舞台、角色切换、情境学习引导及分级
 - `auto`（默认）：优先尝试 Host 本机离线合成，不可用时无缝回退浏览器 `speechSynthesis`；
 - `browser`：仅使用浏览器内置语音；
 - `local`：仅使用 Host 本机离线合成（macOS 使用系统 `say` + `afconvert` / `ffmpeg` 输出 WAV 字节并立即清理临时文件）；
-- `external`：显式配置 HTTPS 或本机回环地址的 OpenAI 兼容 `/audio/speech` 接口，使用 DSH 凭据（默认 `STUDY_TTS_API_KEY`）或设置页隐藏密钥。
+- `external`：显式配置 HTTPS 或本机回环地址的外部语音接口，自动适配标准 OpenAI `/audio/speech` 二进制音频流与小米 MiMo `mimo-v2.5-tts`（`/chat/completions` `assistant` 消息与 `audio.data` base64 WAV），使用 DSH 凭据（默认 `STUDY_TTS_API_KEY`）或设置页隐藏密钥。
 
 Host 侧对口播文本剥离代码块、HTML 与 Markdown 标记，限长 600 字符，并维护有界 LRU 内存缓存（最多 48 条），重听直接复用缓存。客户端收到 Host 音频字节时，通过浏览器 `AudioContext` 与 `AnalyserNode` 实时采样音频 RMS 振幅驱动平滑口型开合；使用浏览器语音兜底时通过词边界与节拍驱动口型。所有动画均尊重 `prefers-reduced-motion`。
 
 <a id="settings-privacy"></a>
 ## 设置与隐私边界
 
-「插件 → 内置插件配置 → Study → 伴学数字人语音（TTS）」提供模式切换、默认音色，以及外部模式下的接口地址、模型与写只读 API Key。密钥不回显到界面或对话。非 `external` 模式下文本绝不上传外部语音服务。Host Remote `student.synthesizeSpeech` 校验主会话权限并支持请求取消。
+「插件 → 内置插件配置 → Study → 伴学数字人语音（TTS）」提供模式切换、默认音色，以及外部模式下的接口地址、模型与写只读 API Key。所有可编辑语音配置项均声明为热生效字段（`volatile`），保存后立即生效无需重启服务。密钥不回显到界面或对话。非 `external` 模式下文本绝不上传外部语音服务。Host Remote `student.synthesizeSpeech` 校验主会话权限并支持请求取消。
 
 <a id="acceptance"></a>
 ## 验收

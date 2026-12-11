@@ -1,4 +1,5 @@
 export { StudentProfile } from './profile/service.ts';
+import { type TtsConfig } from './tts/config.ts';
 import type { Context } from '@deepseek-ai/cordis';
 import type { StudentTransportConfig } from './types.ts';
 import type { StudentOpenmaicConfig } from './openmaic/service.ts';
@@ -14,6 +15,7 @@ export declare const inject: string[];
 export interface StudentHostConfig extends StudentTransportConfig {
     openmaic: StudentOpenmaicConfig;
     textbooks: TextbookConfig;
+    tts?: TtsConfig;
 }
 export declare const Config: z<Schemastery.ObjectS<NoInfer<{
     refreshIntervalMs: z<number, number, "defined">;
@@ -35,21 +37,21 @@ export declare const Config: z<Schemastery.ObjectS<NoInfer<{
         model: z<string, string, "defined">;
     }>>, "defined">;
     tts: z<Schemastery.ObjectS<NoInfer<{
-        mode: z<"external" | "auto" | "browser" | "local", "external" | "auto" | "browser" | "local", "defined">;
-        voice: z<string, string, "defined">;
-        baseUrl: z<string, string, "defined">;
-        apiKeyRef: z<string, string, "defined">;
-        apiKey: z<string, string, "defined">;
-        model: z<string, string, "defined">;
-        rate: z<number, number, "defined">;
+        mode: z<"external" | "auto" | "browser" | "local", "external" | "auto" | "browser" | "local", "volatile-defined">;
+        voice: z<string, string, "volatile-defined">;
+        baseUrl: z<string, string, "volatile-defined">;
+        apiKeyRef: z<string, string, "volatile-defined">;
+        apiKey: z<string, string, "volatile-defined">;
+        model: z<string, string, "volatile-defined">;
+        rate: z<number, number, "volatile-defined">;
     }>>, Schemastery.ObjectT<NoInfer<{
-        mode: z<"external" | "auto" | "browser" | "local", "external" | "auto" | "browser" | "local", "defined">;
-        voice: z<string, string, "defined">;
-        baseUrl: z<string, string, "defined">;
-        apiKeyRef: z<string, string, "defined">;
-        apiKey: z<string, string, "defined">;
-        model: z<string, string, "defined">;
-        rate: z<number, number, "defined">;
+        mode: z<"external" | "auto" | "browser" | "local", "external" | "auto" | "browser" | "local", "volatile-defined">;
+        voice: z<string, string, "volatile-defined">;
+        baseUrl: z<string, string, "volatile-defined">;
+        apiKeyRef: z<string, string, "volatile-defined">;
+        apiKey: z<string, string, "volatile-defined">;
+        model: z<string, string, "volatile-defined">;
+        rate: z<number, number, "volatile-defined">;
     }>>, "defined">;
     assistanceTimeoutMs: z<number, number, "defined">;
     maxWireBytes: z<number, number, "defined">;
@@ -97,21 +99,21 @@ export declare const Config: z<Schemastery.ObjectS<NoInfer<{
         model: z<string, string, "defined">;
     }>>, "defined">;
     tts: z<Schemastery.ObjectS<NoInfer<{
-        mode: z<"external" | "auto" | "browser" | "local", "external" | "auto" | "browser" | "local", "defined">;
-        voice: z<string, string, "defined">;
-        baseUrl: z<string, string, "defined">;
-        apiKeyRef: z<string, string, "defined">;
-        apiKey: z<string, string, "defined">;
-        model: z<string, string, "defined">;
-        rate: z<number, number, "defined">;
+        mode: z<"external" | "auto" | "browser" | "local", "external" | "auto" | "browser" | "local", "volatile-defined">;
+        voice: z<string, string, "volatile-defined">;
+        baseUrl: z<string, string, "volatile-defined">;
+        apiKeyRef: z<string, string, "volatile-defined">;
+        apiKey: z<string, string, "volatile-defined">;
+        model: z<string, string, "volatile-defined">;
+        rate: z<number, number, "volatile-defined">;
     }>>, Schemastery.ObjectT<NoInfer<{
-        mode: z<"external" | "auto" | "browser" | "local", "external" | "auto" | "browser" | "local", "defined">;
-        voice: z<string, string, "defined">;
-        baseUrl: z<string, string, "defined">;
-        apiKeyRef: z<string, string, "defined">;
-        apiKey: z<string, string, "defined">;
-        model: z<string, string, "defined">;
-        rate: z<number, number, "defined">;
+        mode: z<"external" | "auto" | "browser" | "local", "external" | "auto" | "browser" | "local", "volatile-defined">;
+        voice: z<string, string, "volatile-defined">;
+        baseUrl: z<string, string, "volatile-defined">;
+        apiKeyRef: z<string, string, "volatile-defined">;
+        apiKey: z<string, string, "volatile-defined">;
+        model: z<string, string, "volatile-defined">;
+        rate: z<number, number, "volatile-defined">;
     }>>, "defined">;
     assistanceTimeoutMs: z<number, number, "defined">;
     maxWireBytes: z<number, number, "defined">;

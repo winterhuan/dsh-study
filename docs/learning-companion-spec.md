@@ -48,14 +48,14 @@ Speech synthesis follows Study's local-first and explicit-external policy across
 - `auto` (default): tries Host local offline synthesis first and falls back seamlessly to browser `speechSynthesis` when unavailable;
 - `browser`: uses browser speech synthesis exclusively;
 - `local`: uses Host local offline synthesis only (on macOS, system `say` plus `afconvert` or `ffmpeg` produces WAV bytes and deletes temporary files immediately);
-- `external`: posts to an explicitly configured HTTPS or localhost OpenAI-compatible `/audio/speech` endpoint using DSH credentials (`STUDY_TTS_API_KEY` by default) or a write-only settings key.
+- `external`: posts to an explicitly configured HTTPS or localhost external speech endpoint, automatically supporting both standard OpenAI `/audio/speech` binary responses and Xiaomi MiMo `mimo-v2.5-tts` (`/chat/completions` with `assistant` text and base64 `audio.data` WAV), using DSH credentials (`STUDY_TTS_API_KEY` by default) or a write-only settings key.
 
 The Host strips code blocks, HTML and markdown, bounds spoken text to 600 characters, and caches up to 48 recent results in an in-memory LRU cache so replays are immediate. When Host audio bytes arrive, the client drives smooth mouth openness from live `AudioContext` + `AnalyserNode` RMS amplitude; browser fallback drives mouth movement via word boundaries and beats. All animations respect `prefers-reduced-motion`.
 
 <a id="settings-privacy"></a>
 ## Settings and privacy boundaries
 
-The Study built-in plugin configuration page exposes a Companion voice (TTS) section for synthesis mode, optional voice, and external endpoint, model and write-only API key. Secrets never echo back into UI or chat. Non-`external` modes never send text to an external speech provider. The `student.synthesizeSpeech` Host Remote enforces main-session authorization and supports request cancellation.
+The Study built-in plugin configuration page exposes a Companion voice (TTS) section for synthesis mode, optional voice, and external endpoint, model and write-only API key. Every editable voice field is declared `volatile` so saved changes take effect live without restarting the service. Secrets never echo back into UI or chat. Non-`external` modes never send text to an external speech provider. The `student.synthesizeSpeech` Host Remote enforces main-session authorization and supports request cancellation.
 
 <a id="acceptance"></a>
 ## Acceptance

@@ -14,7 +14,6 @@ export type StudentSessionId = SessionId;
 /** Host refresh and complete serialized-response caps. */
 export interface StudentTransportConfig {
     speech?: import('./knowledge/speech-config.ts').SpeechConfig;
-    tts?: import('./tts/config.ts').TtsConfig;
     assistanceTimeoutMs?: number;
     refreshIntervalMs: number;
     maxWireBytes: number;

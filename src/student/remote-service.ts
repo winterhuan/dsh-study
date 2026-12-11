@@ -1,7 +1,7 @@
 import type { z as Zod } from 'zod'
 import type { attemptMaterialSchema } from './profile/schema.ts'
 import { speechConfig, speechLanguage } from './knowledge/speech-config.ts'
-import { ttsConfig, type TtsReply, type TtsRequest } from './tts/config.ts'
+import type { TtsReply, TtsRequest } from './tts/config.ts'
 import { synthesizeCompanionSpeech } from './tts/service.ts'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import { readingText } from './tutoring/reading.ts'
@@ -79,7 +79,7 @@ export class StudentRemote extends TypertRemoteService {
   private readonly shutdown = new AbortController()
   private readonly jobs = new Set<Promise<unknown>>()
   static inject = ['typert', 'sessionQuery', 'agents', 'remoteAccess', 'studentTextbooks', 'studentMistakes', 'sessions', 'fs', 'studentRecent', 'studentRecords', 'sessionTitle', 'credentials', 'attachments']
-  static Config: z<StudentTransportConfig> = z.object({ refreshIntervalMs: z.number().step(1).min(1).max(2_147_483_647).default(3000), maxWireBytes: z.number().step(1).min(1024).default(1_048_576), speech: speechConfig.default({}), tts: ttsConfig.default({}), assistanceTimeoutMs: z.number().step(1).min(1000).max(600000).default(120000) })
+  static Config: z<StudentTransportConfig> = z.object({ refreshIntervalMs: z.number().step(1).min(1).max(2_147_483_647).default(3000), maxWireBytes: z.number().step(1).min(1024).default(1_048_576), speech: speechConfig.default({}), assistanceTimeoutMs: z.number().step(1).min(1000).max(600000).default(120000) })
   /**
    * @param ctx - Host services containing authorized native Agent lookups.
    * @param config - validated refresh interval and complete wire-response limit.
@@ -101,8 +101,9 @@ export class StudentRemote extends TypertRemoteService {
     const header = live ?? (await this.ctx.get('sessionPersistence')?.stat(sessionId))?.header
     if (!header || header.parentSession || header.origin === 'subagent') throw new RemoteError('student/main-session-required', '请选择一个学习会话', {})
     const lifetime = AbortSignal.any([signal, this.shutdown.signal])
+    const liveConfig = this.ctx.get('studentTts')?.config
     return synthesizeCompanionSpeech({
-      config: this.config.tts ?? ttsConfig({}),
+      ...(liveConfig ? { config: liveConfig } : {}),
       request,
       signal: lifetime,
       ffmpegPath: this.config.speech?.ffmpegPath ?? 'ffmpeg',

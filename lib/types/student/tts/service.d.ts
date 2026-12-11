@@ -1,4 +1,16 @@
+import { Service, type Context } from '@deepseek-ai/cordis';
 import { type TtsConfig, type TtsReply, type TtsRequest } from './config.ts';
+declare module '@deepseek-ai/cordis' {
+    interface Context {
+        /** Live volatile TTS configuration holder owned by the Student Host plugin. */
+        studentTts?: StudentTts;
+    }
+}
+/** Holds the live volatile TTS config passed from the root Student plugin without re-validating Volatile wrappers. */
+export declare class StudentTts extends Service {
+    readonly config: TtsConfig;
+    constructor(ctx: Context, config: TtsConfig);
+}
 /** Strip markdown, code blocks and URLs so spoken guidance stays concise and natural.
  * @param raw - Assistant or prompt text that may contain markdown formatting.
  * @returns Plain spoken text bounded to MAX_SPEECH_CHARS.
@@ -16,7 +28,7 @@ export declare function clearTtsCache(): void;
  * @returns Either synthesized audio data or explicit delegation to browser speechSynthesis.
  */
 export declare function synthesizeCompanionSpeech(options: {
-    config: TtsConfig;
+    config?: TtsConfig;
     request: TtsRequest;
     signal: AbortSignal;
     ffmpegPath?: string;

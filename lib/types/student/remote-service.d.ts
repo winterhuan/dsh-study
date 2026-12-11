@@ -1,6 +1,6 @@
 import type { z as Zod } from 'zod';
 import type { attemptMaterialSchema } from './profile/schema.ts';
-import { type TtsReply, type TtsRequest } from './tts/config.ts';
+import type { TtsReply, TtsRequest } from './tts/config.ts';
 import { type LinkSuggestion } from './mistakes/suggestions.ts';
 import { type Mistake } from './mistakes/schema.ts';
 import type { RecentEntry } from './tutoring/recent.ts';

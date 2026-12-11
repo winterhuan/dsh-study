@@ -3,7 +3,7 @@ import type { ConfigPageForm } from '@deepseek-ai/dsh-client-ui-plugin-manager/c
 import { SegmentedControl, SettingsForm, SettingsSecretField, SettingsValueField } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import { useRef, useState } from 'react'
-import type { TtsConfig } from '../tts/config.ts'
+import type { ResolvedTtsConfig } from '../tts/config.ts'
 import type { NS } from './openmaic-settings-copy.ts'
 import css from './openmaic-settings.module.css'
 
@@ -13,7 +13,7 @@ function readString(source: unknown, key: string, fallback: string): string {
   return typeof entry?.[1] === 'string' ? entry[1] : fallback
 }
 
-function readMode(source: unknown): TtsConfig['mode'] {
+function readMode(source: unknown): ResolvedTtsConfig['mode'] {
   const value = readString(source, 'mode', 'auto')
   return value === 'browser' || value === 'local' || value === 'external' ? value : 'auto'
 }
@@ -29,7 +29,7 @@ export function TtsSettings({ form, t, notify }: PropsLocale<typeof NS> & { form
   const storedModel = readString(tts, 'model', 'tts-1')
   const storedVoice = readString(tts, 'voice', '')
 
-  const [modeDraft, setModeDraft] = useState<TtsConfig['mode'] | undefined>(undefined)
+  const [modeDraft, setModeDraft] = useState<ResolvedTtsConfig['mode'] | undefined>(undefined)
   const [urlDraft, setUrlDraft] = useState<string | undefined>(undefined)
   const [modelDraft, setModelDraft] = useState<string | undefined>(undefined)
   const [voiceDraft, setVoiceDraft] = useState<string | undefined>(undefined)
