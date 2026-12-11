@@ -1,5 +1,5 @@
-/** Interactive learning companion stage with persona switcher, real-time lip-sync and contextual guidance. */
-import { useEffect, useMemo, useRef, useState } from 'react'
+/** Interactive learning companion stage supporting bottom-right/bottom-left floating dock, drag repositioning, and sidebar embedding. */
+import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { TtsReply, TtsRequest } from '../../tts/config.ts'
 import type { RewardTheme } from '../../rewards/schema.ts'
@@ -7,47 +7,32 @@ import type { Translate } from '../locales.ts'
 import type { AvatarRenderer, CompanionCharacter, CompanionMood } from './avatar-renderer.ts'
 import { ThreeCompanionAvatar } from './avatar-3d.tsx'
 import { SvgCompanionAvatar } from './avatar-svg.tsx'
-import { readCompanionBus, subscribeCompanionBus, type CompanionBusState } from './companion-bus.ts'
+import {
+  readCompanionBus,
+  readCompanionPrefs,
+  subscribeCompanionBus,
+  updateCompanionPrefs,
+  type CompanionBusState,
+  type CompanionPlacement,
+  type CompanionPrefs,
+} from './companion-bus.ts'
 import { deriveCompanionGuide, type CompanionActionKind } from './companion-guide.ts'
 import { createCompanionSpeechPlayer, type CompanionSpeechPlayer, type SpeechEngineKind } from './speech-player.ts'
 import css from './companion.module.css'
 
-const STORAGE_KEY = 'study-companion-prefs:v1'
 const CHARACTERS: readonly CompanionCharacter[] = ['teacher', 'otter', 'fox', 'astronaut']
+const PLACEMENTS: readonly CompanionPlacement[] = ['bottom-right', 'bottom-left', 'sidebar']
 const CHARACTER_LABELS = {
   teacher: 'compCharTeacher',
   otter: 'compCharOtter',
   fox: 'compCharFox',
   astronaut: 'compCharAstronaut',
 } as const
-
-interface CompanionPrefs {
-  character?: CompanionCharacter
-  collapsed?: boolean
-  autoSpeak?: boolean
-  rate?: number
-  renderMode?: '3d' | '2d'
-}
-
-function readPrefs(): CompanionPrefs {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY)
-    if (!raw) return {}
-    const parsed: unknown = JSON.parse(raw)
-    if (!parsed || typeof parsed !== 'object') return {}
-    const entries = Object.fromEntries(Object.entries(parsed))
-    const character = entries.character === 'teacher' || entries.character === 'otter' || entries.character === 'fox' || entries.character === 'astronaut' ? entries.character : undefined
-    const collapsed = typeof entries.collapsed === 'boolean' ? entries.collapsed : undefined
-    const autoSpeak = typeof entries.autoSpeak === 'boolean' ? entries.autoSpeak : undefined
-    const rate = typeof entries.rate === 'number' && entries.rate >= 0.5 && entries.rate <= 2 ? entries.rate : undefined
-    const renderMode = entries.renderMode === '2d' || entries.renderMode === '3d' ? entries.renderMode : undefined
-    return { ...(character ? { character } : {}), ...(collapsed !== undefined ? { collapsed } : {}), ...(autoSpeak !== undefined ? { autoSpeak } : {}), ...(rate !== undefined ? { rate } : {}), ...(renderMode ? { renderMode } : {}) }
-  } catch { return {} }
-}
-
-function savePrefs(next: CompanionPrefs): void {
-  try { window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next)) } catch {}
-}
+const PLACEMENT_LABELS = {
+  'bottom-right': 'compPlaceRight',
+  'bottom-left': 'compPlaceLeft',
+  sidebar: 'compPlaceSidebar',
+} as const
 
 function defaultCharacterForTheme(theme: RewardTheme | null | undefined): CompanionCharacter {
   if (theme === 'ocean') return 'otter'
@@ -60,6 +45,7 @@ export interface CompanionStageProps {
   sessionId: string
   visible: boolean
   working: boolean
+  floating?: boolean | undefined
   rewardTheme?: RewardTheme | null | undefined
   pendingRewards: number
   showOnboarding: boolean
@@ -72,7 +58,7 @@ export interface CompanionStageProps {
   t: Translate
 }
 
-/** Persistent, collapsible companion stage driving animated feedback, speech synthesis and next-step actions.
+/** Persistent, collapsible companion stage driving 3D/2D avatars, lip-sync, drag positioning and next-step actions.
  * @param props - Session signals, workbench context, optional host TTS callback and localized copy.
  * @returns Companion stage or compact collapsed bar.
  */
@@ -80,6 +66,7 @@ export function CompanionStage({
   sessionId,
   visible,
   working,
+  floating = false,
   rewardTheme,
   pendingRewards,
   showOnboarding,
@@ -91,27 +78,31 @@ export function CompanionStage({
   onAction,
   t,
 }: CompanionStageProps) {
-  const initial = useMemo(() => readPrefs(), [])
-  const [character, setCharacter] = useState<CompanionCharacter>(() => initial.character ?? defaultCharacterForTheme(rewardTheme))
-  const [collapsed, setCollapsed] = useState<boolean>(() => initial.collapsed ?? false)
-  const [autoSpeak, setAutoSpeak] = useState<boolean>(() => initial.autoSpeak ?? false)
-  const [rate, setRate] = useState<number>(() => initial.rate ?? 1)
-  const [renderMode, setRenderMode] = useState<'3d' | '2d'>(() => initial.renderMode ?? '3d')
+  const [prefs, setPrefs] = useState<CompanionPrefs>(() => readCompanionPrefs())
   const [mouthOpen, setMouthOpen] = useState(0)
   const [speaking, setSpeaking] = useState(false)
   const [engine, setEngine] = useState<SpeechEngineKind | undefined>(undefined)
   const [speechError, setSpeechError] = useState('')
   const [bus, setBus] = useState<CompanionBusState>(() => readCompanionBus(sessionId))
   const [pulseMood, setPulseMood] = useState<Extract<CompanionMood, 'encouraging' | 'celebrating'> | undefined>(undefined)
+  const [dragOffset, setDragOffset] = useState<{ x: number; y: number } | undefined>(undefined)
 
+  const stageRef = useRef<HTMLElement>(null)
+  const dragAnchor = useRef<{ pointerId: number; startX: number; startY: number; baseX: number; baseY: number } | undefined>(undefined)
   const playerRef = useRef<CompanionSpeechPlayer | undefined>(undefined)
   const lastSpokenTurn = useRef<number>(-1)
   const lastSignalSeq = useRef<number>(0)
   const synthesizeRef = useRef(synthesize)
   synthesizeRef.current = synthesize
 
+  const character = prefs.character ?? defaultCharacterForTheme(rewardTheme)
+  const { collapsed, autoSpeak, rate, renderMode, placement } = prefs
+
   useEffect(() => {
-    const sync = () => setBus(readCompanionBus(sessionId))
+    const sync = () => {
+      setBus(readCompanionBus(sessionId))
+      setPrefs(readCompanionPrefs())
+    }
     sync()
     return subscribeCompanionBus(sync)
   }, [sessionId])
@@ -162,25 +153,19 @@ export function CompanionStage({
     void playerRef.current?.play(bus.reply.text, rate)
   }, [visible, collapsed, autoSpeak, working, bus.reply?.turn, bus.reply?.text, rate])
 
-  function updatePrefs(patch: CompanionPrefs): void {
-    const next: CompanionPrefs = {
-      character: patch.character ?? character,
-      collapsed: patch.collapsed ?? collapsed,
-      autoSpeak: patch.autoSpeak ?? autoSpeak,
-      rate: patch.rate ?? rate,
-      renderMode: patch.renderMode ?? renderMode,
-    }
-    savePrefs(next)
-  }
-
   function chooseCharacter(next: CompanionCharacter): void {
-    setCharacter(next)
-    updatePrefs({ character: next })
+    updateCompanionPrefs({ character: next })
   }
 
   function cycleCharacter(): void {
     const next = CHARACTERS[(CHARACTERS.indexOf(character) + 1) % CHARACTERS.length]!
     chooseCharacter(next)
+  }
+
+  function cyclePlacement(): void {
+    const next = PLACEMENTS[(PLACEMENTS.indexOf(placement) + 1) % PLACEMENTS.length]!
+    setDragOffset(undefined)
+    updateCompanionPrefs({ placement: next, offsetX: 0, offsetY: 0 })
   }
 
   function toggleSpeak(): void {
@@ -189,31 +174,102 @@ export function CompanionStage({
     void playerRef.current?.play(guide.spokenText, rate)
   }
 
+  function clampOffset(x: number, y: number): { x: number; y: number } {
+    if (typeof window === 'undefined') return { x, y }
+    const rect = stageRef.current?.getBoundingClientRect()
+    const w = rect?.width ?? 320
+    const h = rect?.height ?? 220
+    const maxShiftX = Math.max(0, window.innerWidth - w - 32)
+    const maxShiftY = Math.max(0, window.innerHeight - h - 48)
+    const clampedX = placement === 'bottom-right'
+      ? Math.max(-maxShiftX, Math.min(0, x))
+      : Math.max(0, Math.min(maxShiftX, x))
+    const clampedY = Math.max(-maxShiftY, Math.min(0, y))
+    return { x: Math.round(clampedX), y: Math.round(clampedY) }
+  }
+
+  function onDragStart(event: PointerEvent<HTMLDivElement>): void {
+    if (!floating) return
+    if ((event.target as HTMLElement | null)?.closest('button, select, input, label')) return
+    dragAnchor.current = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, baseX: prefs.offsetX, baseY: prefs.offsetY }
+    event.currentTarget.setPointerCapture?.(event.pointerId)
+  }
+
+  function onDragMove(event: PointerEvent<HTMLDivElement>): void {
+    const anchor = dragAnchor.current
+    if (!anchor || anchor.pointerId !== event.pointerId) return
+    const next = clampOffset(anchor.baseX + (event.clientX - anchor.startX), anchor.baseY + (event.clientY - anchor.startY))
+    setDragOffset(next)
+  }
+
+  function onDragEnd(event: PointerEvent<HTMLDivElement>): void {
+    const anchor = dragAnchor.current
+    if (!anchor || anchor.pointerId !== event.pointerId) return
+    dragAnchor.current = undefined
+    if (dragOffset) {
+      updateCompanionPrefs({ offsetX: dragOffset.x, offsetY: dragOffset.y })
+      setDragOffset(undefined)
+    }
+  }
+
   const personaLabel = t(CHARACTER_LABELS[character])
+  const placementLabel = t(PLACEMENT_LABELS[placement])
   const ActiveAvatar = renderer ?? (renderMode === '3d' ? ThreeCompanionAvatar : SvgCompanionAvatar)
+  const effectiveOffset = dragOffset ?? { x: prefs.offsetX, y: prefs.offsetY }
+  const floatingStyle = floating && (effectiveOffset.x !== 0 || effectiveOffset.y !== 0)
+    ? { transform: `translate3d(${effectiveOffset.x}px, ${effectiveOffset.y}px, 0)` }
+    : undefined
 
   if (collapsed) {
-    return <section className={css.collapsed} aria-label={t('compTitle')}>
-      <div className={css.collapsedInfo}>
+    return <section
+      ref={stageRef}
+      className={css.collapsed + (floating ? ' ' + css.floatingCard : '')}
+      style={floatingStyle}
+      aria-label={t('compTitle')}
+      data-companion-placement={placement}
+    >
+      <div
+        className={css.collapsedInfo + (floating ? ' ' + css.dragHandle : '')}
+        title={floating ? t('compDragHint') : undefined}
+        onPointerDown={onDragStart}
+        onPointerMove={onDragMove}
+        onPointerUp={onDragEnd}
+        onPointerCancel={onDragEnd}
+      >
         <div className={css.avatarWrap}><SvgCompanionAvatar character={character} mood={guide.mood} mouthOpen={mouthOpen} speaking={speaking} label={personaLabel} /></div>
-        <span>{personaLabel} · {t('compTitle')}</span>
+        <span>{personaLabel}</span>
       </div>
       <div className={css.controls}>
         <Button size="sm" variant="ghost" onClick={toggleSpeak}>{t(speaking ? 'compStop' : 'compSpeak')}</Button>
-        <Button size="sm" variant="outline" onClick={() => { setCollapsed(false); updatePrefs({ collapsed: false }) }}>{t('compExpand')}</Button>
+        <Button size="sm" variant="ghost" aria-label={t('compSwitchPlacement')} onClick={cyclePlacement}>{placementLabel}</Button>
+        <Button size="sm" variant="outline" onClick={() => updateCompanionPrefs({ collapsed: false })}>{t('compExpand')}</Button>
       </div>
     </section>
   }
 
-  return <section className={css.stage} aria-label={t('compTitle')}>
-    <div className={css.topRow}>
+  return <section
+    ref={stageRef}
+    className={css.stage + (floating ? ' ' + css.floatingCard : '')}
+    style={floatingStyle}
+    aria-label={t('compTitle')}
+    data-companion-placement={placement}
+  >
+    <div
+      className={css.topRow + (floating ? ' ' + css.dragHandle : '')}
+      title={floating ? t('compDragHint') : undefined}
+      onPointerDown={onDragStart}
+      onPointerMove={onDragMove}
+      onPointerUp={onDragEnd}
+      onPointerCancel={onDragEnd}
+    >
       <div className={css.titleGroup}>
         <strong>{personaLabel}</strong>
         {engine && <span className={css.engineBadge}>{t(engine === 'host' ? 'compEngineHost' : 'compEngineBrowser')}</span>}
       </div>
       <div className={css.controls}>
-        {!renderer && <Button size="sm" variant="outline" aria-label={t('compToggle3d')} onClick={() => { const next = renderMode === '3d' ? '2d' : '3d'; setRenderMode(next); updatePrefs({ renderMode: next }) }}>{t(renderMode === '3d' ? 'compRender3d' : 'compRender2d')}</Button>}
-        <Button size="sm" variant="ghost" onClick={() => { playerRef.current?.stop(); setCollapsed(true); updatePrefs({ collapsed: true }) }}>{t('compCollapse')}</Button>
+        <Button size="sm" variant="ghost" aria-label={t('compSwitchPlacement')} onClick={cyclePlacement}>{placementLabel}</Button>
+        {!renderer && <Button size="sm" variant="outline" aria-label={t('compToggle3d')} onClick={() => updateCompanionPrefs({ renderMode: renderMode === '3d' ? '2d' : '3d' })}>{t(renderMode === '3d' ? 'compRender3d' : 'compRender2d')}</Button>}
+        <Button size="sm" variant="ghost" onClick={() => { playerRef.current?.stop(); updateCompanionPrefs({ collapsed: true }) }}>{t('compCollapse')}</Button>
       </div>
     </div>
 
@@ -230,10 +286,10 @@ export function CompanionStage({
     <div className={css.controls}>
       <Button size="sm" variant={speaking ? 'primary' : 'outline'} onClick={toggleSpeak}>{t(speaking ? 'compStop' : 'compSpeak')}</Button>
       <label className={css.autoToggle}>
-        <input type="checkbox" checked={autoSpeak} onChange={event => { const next = event.target.checked; setAutoSpeak(next); updatePrefs({ autoSpeak: next }) }} />
+        <input type="checkbox" checked={autoSpeak} onChange={event => updateCompanionPrefs({ autoSpeak: event.target.checked })} />
         {t('compAutoSpeak')}
       </label>
-      <select className={css.rateSelect} aria-label={t('compSpeed')} value={String(rate)} onChange={event => { const next = Number(event.target.value); setRate(next); updatePrefs({ rate: next }) }}>
+      <select className={css.rateSelect} aria-label={t('compSpeed')} value={String(rate)} onChange={event => updateCompanionPrefs({ rate: Number(event.target.value) })}>
         {[0.8, 1, 1.2].map(value => <option key={value} value={value}>{value}×</option>)}
       </select>
     </div>

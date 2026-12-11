@@ -138,6 +138,11 @@ export declare const workbenchZh: {
     compRender3d: string;
     compRender2d: string;
     compToggle3d: string;
+    compPlaceRight: string;
+    compPlaceLeft: string;
+    compPlaceSidebar: string;
+    compSwitchPlacement: string;
+    compDragHint: string;
     compEngineHost: string;
     compEngineBrowser: string;
     compSpeechUnavailable: string;

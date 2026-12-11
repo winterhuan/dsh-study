@@ -1,5 +1,11 @@
 .stage { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-xl); background: linear-gradient(180deg, color-mix(in srgb, var(--dsw-alias-state-business-primary) 6%, var(--dsw-alias-bg-layer-2)), var(--dsw-alias-bg-layer-2)); }
 .collapsed { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-xl); background: var(--dsw-alias-bg-layer-2); }
+.floatingDock { position: fixed; bottom: 20px; z-index: 40; pointer-events: none; max-width: min(352px, calc(100vw - 32px)); }
+.dockBottomRight { right: 20px; }
+.dockBottomLeft { left: 20px; }
+.floatingCard { pointer-events: auto; box-shadow: var(--dsw-elevation-prominent); backdrop-filter: blur(18px) saturate(140%); background: color-mix(in srgb, var(--dsw-alias-bg-layer-2) 92%, transparent); }
+.dragHandle { cursor: grab; user-select: none; touch-action: none; }
+.dragHandle:active { cursor: grabbing; }
 .collapsedInfo { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .collapsedInfo .avatarWrap { width: 34px; height: 34px; flex: none; }
 .collapsedInfo span { font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

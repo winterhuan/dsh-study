@@ -2,8 +2,9 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { CompanionStage } from '../../src/student/client/companion/CompanionStage.tsx'
+import { CompanionOverlay } from '../../src/student/client/companion/CompanionOverlay.tsx'
 import { createCompanionRig } from '../../src/student/client/companion/avatar-3d-rig.ts'
-import { clearCompanionBus, reportAssistantReply, reportCompanionListening, reportCompanionSignal } from '../../src/student/client/companion/companion-bus.ts'
+import { clearCompanionBus, publishCompanionContext, reportAssistantReply, reportCompanionListening, reportCompanionSignal, setCompanionExamQuiet } from '../../src/student/client/companion/companion-bus.ts'
 import { TtsSettings } from '../../src/student/client/tts-settings.tsx'
 import { en } from '../../src/student/client/locales.ts'
 import { en as settingsEn } from '../../src/student/client/openmaic-settings-copy.ts'
@@ -109,4 +110,31 @@ it('builds, animates and cleanly disposes all four 3D companion rigs and toggles
   expect(toggle.textContent).toBe(en.compRender3d)
   fireEvent.click(toggle)
   expect(toggle.textContent).toBe(en.compRender2d)
+})
+
+it('docks floating CompanionOverlay at bottom-right by default, cycles to bottom-left and sidebar, and hides during formal exams', async () => {
+  publishCompanionContext({
+    sessionId: 'dock-s1',
+    visible: true,
+    working: false,
+    pendingRewards: 0,
+    showOnboarding: false,
+    onAction: vi.fn(),
+  })
+  render(<CompanionOverlay t={t} useSessions={(() => ({})) as never} useResource={(() => ({ status: 'idle' })) as never} />)
+  expect(document.querySelector('[data-companion-dock="bottom-right"]')).toBeTruthy()
+
+  // Cycle bottom-right -> bottom-left -> sidebar
+  fireEvent.click(screen.getByRole('button', { name: en.compSwitchPlacement }))
+  await waitFor(() => expect(document.querySelector('[data-companion-dock="bottom-left"]')).toBeTruthy())
+
+  // Formal exam attempt silences and hides the floating overlay
+  setCompanionExamQuiet(true)
+  await waitFor(() => expect(document.querySelector('[data-companion-dock]')).toBeNull())
+  setCompanionExamQuiet(false)
+  await waitFor(() => expect(document.querySelector('[data-companion-dock="bottom-left"]')).toBeTruthy())
+
+  // Switching to sidebar unmounts the floating overlay so only the sidebar copy renders
+  fireEvent.click(screen.getByRole('button', { name: en.compSwitchPlacement }))
+  await waitFor(() => expect(document.querySelector('[data-companion-dock]')).toBeNull())
 })

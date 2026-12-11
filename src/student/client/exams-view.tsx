@@ -12,6 +12,7 @@ import { ExamDraftEditor, ExamSetup, questionAnswerRules } from './exams-setup.t
 import { ExamPaper, printExam } from './exams-paper.tsx'
 import type { ExamCommand, ExamCommandResult, ExamGenerationRequest, ExamAttemptView, ExamPaperCard, ExamVersion, ExamVersionReceipt, ExamQuestion, ReviewedAnswer, TextbookPairing } from '../types.ts'
 import { EXAM_NS, type ExamTranslate } from './exams-copy.ts'
+import { setCompanionExamQuiet } from './companion/companion-bus.ts'
 import css from './exams.module.css'
 
 export interface ExamActions {
@@ -234,6 +235,10 @@ function ExamsWorkspace({ props, session, workspaces, selectWorkspace, initialAt
     if (view === 'attempt') setAnswerDrafts(Object.fromEntries(latest.answers.map(answer => [answer.questionId, answer.response])))
     if (latest.state === 'confirmed') setView('result')
   }, [records.value?.attempts, attempt?.id])
+  useEffect(() => {
+    setCompanionExamQuiet(view === 'attempt' && version?.rules.kind === 'exam')
+    return () => setCompanionExamQuiet(false)
+  }, [view, version?.rules.kind])
   useEffect(() => {
     if (view !== 'attempt' || !attempt) { setElapsedSeconds(0); return }
     const startAt = attempt.startedAt || Date.now()

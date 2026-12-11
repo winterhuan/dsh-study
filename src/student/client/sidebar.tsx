@@ -33,6 +33,7 @@ import { mountStudentResource } from './resource.ts'
 import { markAudioAutoOpen } from './auto-open.ts'
 import { requestKnowledgeLesson, requestKnowledgeSection } from './knowledge-intent.ts'
 import { requestWorkbenchRoute } from './workbench-intent.ts'
+import { CompanionOverlay } from './companion/CompanionOverlay.tsx'
 import type { VocabularyActions } from './vocabulary-actions.ts'
 import type { StudentSessionId } from '../types.ts'
 import type { KnowledgeGeneration } from '../knowledge/schema.ts'
@@ -146,6 +147,7 @@ export async function apply(context: Context): Promise<void> {
     let noticeId = 0
     const notifyMistake: MistakeActions['notify'] = (message, success) => mistakeNotice.set({ id: ++noticeId, message, success })
     scope.slots.inject('shell.overlay', () => scope.slots.register({ name: 'shell.overlay', id: 'student-mistakes-toast', inject: () => ({ hooks: { notice: mistakeNotice }, dismiss: () => mistakeNotice.set(undefined) }) }, MistakeToast))
+    scope.slots.inject('shell.overlay', () => scope.slots.register({ name: 'shell.overlay', id: 'student-companion-overlay', locale: NS }, CompanionOverlay))
     const openExamAttempt = (sessionId: StudentSessionId, attemptId: string) => {
       const current = examNavigation.getSnapshot()
       examNavigation.set({ sequence: current.sequence + 1, sessionId, attemptId })

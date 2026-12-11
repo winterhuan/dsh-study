@@ -7,6 +7,7 @@ export interface CompanionStageProps {
     sessionId: string;
     visible: boolean;
     working: boolean;
+    floating?: boolean | undefined;
     rewardTheme?: RewardTheme | null | undefined;
     pendingRewards: number;
     showOnboarding: boolean;
@@ -18,9 +19,9 @@ export interface CompanionStageProps {
     onAction(kind: CompanionActionKind): void;
     t: Translate;
 }
-/** Persistent, collapsible companion stage driving animated feedback, speech synthesis and next-step actions.
+/** Persistent, collapsible companion stage driving 3D/2D avatars, lip-sync, drag positioning and next-step actions.
  * @param props - Session signals, workbench context, optional host TTS callback and localized copy.
  * @returns Companion stage or compact collapsed bar.
  */
-export declare function CompanionStage({ sessionId, visible, working, rewardTheme, pendingRewards, showOnboarding, resumeListeningSentence, recommendedTopicTitle, readyCourseTitle, synthesize, renderer, onAction, t, }: CompanionStageProps): import("react").JSX.Element;
+export declare function CompanionStage({ sessionId, visible, working, floating, rewardTheme, pendingRewards, showOnboarding, resumeListeningSentence, recommendedTopicTitle, readyCourseTitle, synthesize, renderer, onAction, t, }: CompanionStageProps): import("react").JSX.Element;
 //# sourceMappingURL=CompanionStage.d.ts.map

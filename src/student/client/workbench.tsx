@@ -18,7 +18,14 @@ import { readListeningResume } from './listening-resume.ts'
 import { requestKnowledgeSection } from './knowledge-intent.ts'
 import { clearWorkbenchRouteIntent, readWorkbenchRouteIntent, subscribeWorkbenchRouteIntent } from './workbench-intent.ts'
 import { CompanionStage } from './companion/CompanionStage.tsx'
-import { reportCompanionSignal } from './companion/companion-bus.ts'
+import {
+  clearCompanionContext,
+  publishCompanionContext,
+  readCompanionPrefs,
+  reportCompanionSignal,
+  subscribeCompanionBus,
+  type CompanionPlacement,
+} from './companion/companion-bus.ts'
 import { tutoringPrompt } from './prompts.ts'
 import type { TtsReply, TtsRequest } from '../tts/config.ts'
 import type { Translate } from './locales.ts'
@@ -42,7 +49,7 @@ function Workbench(props: Props) {
   const [rewardOpened, setRewardOpened] = useState(false), [rewardPage, setRewardPage] = useState(0), [evidenceId, setEvidenceId] = useState('')
   const [libraryOpened, setLibraryOpened] = useState(false), [profileOpened, setProfileOpened] = useState(false), [wordsOpened, setWordsOpened] = useState(false)
   const [courseId, setCourseId] = useState(''), [evidenceCourseId, setEvidenceCourseId] = useState(''), [topicId, setTopicId] = useState(''), [page, setPage] = useState(0), [refresh, setRefresh] = useState(0)
-  const [busy, setBusy] = useState(false), [error, setError] = useState(''), [courseMessage, setCourseMessage] = useState(''), [homeResults, setHomeResults] = useState<Record<string, HomeClassroomAnswers>>({}), lock = useRef(false), request = useRef<{ key: string; id: string } | undefined>(undefined)
+  const [busy, setBusy] = useState(false), [error, setError] = useState(''), [courseMessage, setCourseMessage] = useState(''), [homeResults, setHomeResults] = useState<Record<string, HomeClassroomAnswers>>({}), [companionPlacement, setCompanionPlacement] = useState<CompanionPlacement>(() => readCompanionPrefs().placement), lock = useRef(false), request = useRef<{ key: string; id: string } | undefined>(undefined)
   const courseResource = useResource<'student'>(visible ? studentResourceAddress(sessionId, { kind: 'learning-content' }) : '')
   const raw = courseResource.value?.data
   const data: LearningContent | undefined = contentValue(raw) ? raw : undefined
@@ -137,12 +144,41 @@ function Workbench(props: Props) {
     if (kind === 'course' && course) { void run(openPrimaryCourse); return }
     navigate('library')
   }
+  const companionActionRef = useRef(handleCompanionAction)
+  companionActionRef.current = handleCompanionAction
+  const companionSynthRef = useRef(props.synthesizeSpeech)
+  companionSynthRef.current = props.synthesizeSpeech
+
+  useEffect(() => {
+    const sync = () => setCompanionPlacement(readCompanionPrefs().placement)
+    sync()
+    return subscribeCompanionBus(sync)
+  }, [])
+
+  useEffect(() => {
+    publishCompanionContext({
+      sessionId,
+      visible,
+      working,
+      rewardTheme: profile?.rewards.settings.theme,
+      pendingRewards: profile?.rewards.pendingTotal ?? 0,
+      showOnboarding,
+      resumeListeningSentence: resumeListening?.indexSha256 ? resumeListening.index + 1 : undefined,
+      recommendedTopicTitle: topic?.title,
+      readyCourseTitle: course?.status === 'ready' ? course.title : undefined,
+      synthesize: companionSynthRef.current ? (req, signal) => companionSynthRef.current!(sessionId, req, signal) : undefined,
+      onAction: kind => companionActionRef.current(kind),
+    })
+  }, [sessionId, visible, working, profile?.rewards.settings.theme, profile?.rewards.pendingTotal, showOnboarding, resumeListening?.indexSha256, resumeListening?.index, topic?.title, course?.status, course?.title])
+
+  useEffect(() => () => clearCompanionContext(sessionId), [sessionId])
+
   return <section className={css.sidebar} aria-label={t('wbTitle')}>
     {route !== 'home' && <header className={css.header}><Button size="sm" variant="ghost" onClick={() => navigate('home')}>{t('wbHome')}</Button>{route !== 'library' && route !== 'rewards' && <Button size="sm" variant="ghost" onClick={back}>{t('wbBack')}</Button>}</header>}
     {error && <p className={css.notice} role="alert">{error}</p>}
     {route === 'home' && <div className={css.stack}>
       <div className={css.between}><div><h2>{profile?.profile.fields.name || t('wbLearner')}</h2><small>{profile?.profile.fields.grade}</small></div><Button size="sm" variant="ghost" onClick={() => { setEvidenceId(''); setTopicId(''); setEvidenceCourseId(''); setPage(0); navigate('profile') }}>{t('wbProfile')}</Button></div>
-      <CompanionStage
+      {companionPlacement === 'sidebar' && <CompanionStage
         sessionId={sessionId}
         visible={visible && route === 'home'}
         working={working}
@@ -155,7 +191,7 @@ function Workbench(props: Props) {
         synthesize={props.synthesizeSpeech ? (req, signal) => props.synthesizeSpeech!(sessionId, req, signal) : undefined}
         onAction={handleCompanionAction}
         t={t}
-      />
+      />}
       {showOnboarding && <article className={css.onboardingCard} aria-label={t('wbStartTitle')}>
         <h3>{t('wbStartTitle')}</h3>
         <p>{t('wbStartHelp')}</p>
