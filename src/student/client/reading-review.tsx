@@ -11,10 +11,10 @@ import workbench from './workbench.module.css'
 export type CheckReading = (answer: TutoringAnswer, signal: AbortSignal) => Promise<{ reference: string; text: string }>
 
 /** Keep recognition local to this recording; unmount cancels work and discards its draft. */
-export function ReadingReview({ input, check, confirm, checking, disabled, t }: { input: TutoringAnswer; check: CheckReading; confirm(value: TutoringAnswer['readingReview']): void; checking(value: boolean): void; disabled: boolean; t: Translate }) {
+export function ReadingReview({ input, check, confirm, checking, disabled, auto = false, t }: { input: TutoringAnswer; check: CheckReading; confirm(value: TutoringAnswer['readingReview']): void; checking(value: boolean): void; disabled: boolean; auto?: boolean; t: Translate }) {
   const [draft, setDraft] = useState<{ reference: string; text: string } | undefined>(undefined), [text, setText] = useState(''), [confirmed, setConfirmed] = useState(false)
   const [busy, setBusy] = useState(false), [error, setError] = useState('')
-  const request = useRef<AbortController | undefined>(undefined)
+  const request = useRef<AbortController | undefined>(undefined), started = useRef(false)
   useEffect(() => () => { request.current?.abort() }, [])
   async function start() {
     if (request.current) return
@@ -27,6 +27,11 @@ export function ReadingReview({ input, check, confirm, checking, disabled, t }: 
     } catch (reason) { if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : t('rrFailed')) }
     finally { if (request.current === controller) { request.current = undefined; setBusy(false); checking(false) } }
   }
+  useEffect(() => {
+    if (!auto || started.current || disabled) return
+    started.current = true
+    void start()
+  }, [auto, disabled])
   return <section className={css.card} aria-label={t('rrTitle')}>
     <p>{t('rrHelp')}</p>
     <div className={css.actions}><Button size="sm" variant="outline" disabled={disabled || busy} onClick={() => { void start() }}>{t('rrCheck')}</Button>

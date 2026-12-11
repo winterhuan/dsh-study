@@ -63,6 +63,7 @@ export function LearningProfile({ sessionId, data, available, actions, topicId, 
     </> : <>
       {tab === 'knowledge' && !topicId && !courseId && !evidenceId && <>
         <div className={css.filters} role="group" aria-label={t('wbFilters')}>{(['all', 'chinese', 'math', 'english'] as const).map(value => <Button key={value} size="sm" variant={subject === value ? 'primary' : 'ghost'} aria-pressed={subject === value} onClick={() => setSubject(value)}>{t(value === 'all' ? 'wbAll' : value)}</Button>)}</div>
+        {data.english && (subject === 'all' || subject === 'english') && <article className={css.card} aria-label={t('wbEnglish')}><strong>{t('wbEnglish')}</strong><small>{t('wbEnglishListening').replace('{n}', String(data.english.listeningAttempts)).replace('{m}', String(data.english.listeningLessons))}</small><small>{t('wbEnglishWords').replace('{n}', String(data.english.vocabulary))}</small></article>}
         {data.topics.filter(row => subject === 'all' || row.subject === subject).map(row => <Button key={row.id} variant="outline" className={css.choice} onClick={() => { selectTopic(row.id); setPage(0) }}><strong>{row.title}</strong><small>{row.lessonTitle} · {statusLabel(row.status, t)}</small><small>{t('wbCount').replace('{n}', String(row.evidenceCount))}</small></Button>)}
         {!data.topics.length && <p>{t('wbNoEvidence')}</p>}<p className={css.muted}>{t('wbTopicScope')}</p>
       </>}

@@ -18,8 +18,8 @@ export type Playback = {
     prepareLesson: (sessionId: StudentSessionId, id: string, retry?: boolean) => Promise<void>;
     readResult?: (sessionId: StudentSessionId, id: string) => Promise<StudentJsonValue>;
     openKnowledge: () => void;
-    openKnowledgeLesson: (sessionId: StudentSessionId, bookId: string, lessonId: string) => void;
-    vocabulary: VocabularyActions;
+    openKnowledgeLesson?: (sessionId: StudentSessionId, bookId: string, lessonId: string) => void;
+    vocabulary?: VocabularyActions;
     draftTutoring: (sessionId: StudentSessionId, prompt: string) => void;
 };
 export declare function LearningContentView({ sessionId, data, available, working, t, openLesson, prepareLesson, readResult, draftTutoring, notify, showEvidence }: Playback & {

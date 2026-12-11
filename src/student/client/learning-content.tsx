@@ -29,16 +29,19 @@ export type Playback = {
   prepareLesson: (sessionId: StudentSessionId, id: string, retry?: boolean) => Promise<void>
   readResult?: (sessionId: StudentSessionId, id: string) => Promise<StudentJsonValue>
   openKnowledge: () => void
-  openKnowledgeLesson: (sessionId: StudentSessionId, bookId: string, lessonId: string) => void
-  vocabulary: VocabularyActions
+  openKnowledgeLesson?: (sessionId: StudentSessionId, bookId: string, lessonId: string) => void
+  vocabulary?: VocabularyActions
   draftTutoring: (sessionId: StudentSessionId, prompt: string) => void
 }
 const statusKeys = { planned: 'courseDraft', unknown: 'openmaicUnknown', generating: 'openmaicGenerating', ready: 'openmaicReady', failed: 'openmaicFailed' } as const
 export function LearningContentView({ sessionId, data, available, working, t, openLesson, prepareLesson, readResult, draftTutoring, notify, showEvidence }: Playback & { sessionId: StudentSessionId; data: LearningContent | undefined; available: boolean; working: boolean; t: Translate; showEvidence?: (courseId: string) => void }) {
   const [busy, setBusy] = useState(false), [message, setMessage] = useState(''), [error, setError] = useState('')
+  const [subject, setSubject] = useState<'all' | 'chinese' | 'math' | 'english'>('all')
   const lock = useRef(false)
   const [results, setResults] = useState<Record<string, ClassroomAnswers>>({})
   const lessons = data?.catalog.lessons.filter(lesson => lesson.learnerId === data.learnerId && lesson.termId === data.termId) ?? []
+  const subjects = [...new Set(lessons.flatMap(lesson => lesson.subject ? [lesson.subject] : []))]
+  const visible = lessons.filter(lesson => subject === 'all' || lesson.subject === subject)
   async function run(action: () => Promise<void>) {
     if (lock.current) return
     lock.current = true; setBusy(true); setError(''); setMessage('')
@@ -52,11 +55,11 @@ export function LearningContentView({ sessionId, data, available, working, t, op
     {error && <p role="alert">{error}</p>}
     {message && <p role="status">{message}</p>}
     {!lessons.length && data && !working && <p>{t('contentEmpty')}</p>}
-    {!!lessons.length && <section><h3>{t('contentCourses')}</h3><div className={css.catalog}>{lessons.map(lesson => {
+    {!!lessons.length && <section><h3>{t('contentCourses')}</h3>{subjects.length > 1 && <div className={css.actions} role="group" aria-label={t('wbFilters')}>{(['all', 'chinese', 'math', 'english'] as const).filter(value => value === 'all' || subjects.includes(value)).map(value => <Button key={value} size="sm" variant={subject === value ? 'primary' : 'outline'} aria-pressed={subject === value} onClick={() => setSubject(value)}>{t(value === 'all' ? 'wbAll' : value)}</Button>)}</div>}<div className={css.catalog}>{visible.map(lesson => {
       const ready = lesson.status === 'ready'
       return <article key={lesson.id}>
         <h3>{lesson.title}</h3>
-        <p>{t(statusKeys[lesson.status])}</p>
+        <p>{[t(statusKeys[lesson.status]), lesson.subject ? t(lesson.subject) : '', lesson.audioTitles?.length ? t('wbCourseAudio').replace('{n}', String(lesson.audioTitles.length)) : ''].filter(Boolean).join(' · ')}</p>
         {lesson.warning && <p role="status">{lesson.warning}</p>}
         {lesson.error && <p role="alert">{lesson.error}</p>}
         <div className={css.actions}><Button disabled={!available || busy || (lesson.status === 'failed' && lesson.retryable === false)} onClick={() => void run(async () => {
@@ -77,6 +80,7 @@ export function LearningContentView({ sessionId, data, available, working, t, op
         {results[lesson.id]?.map(answer => <div key={answer.id}><p>{answer.question}</p><p>{t('contentAnswer')}: {Array.isArray(answer.answer) ? answer.answer.join(', ') : answer.answer}</p><p>{t('contentScore')}: {answer.grade ?? t('contentPending')}{answer.feedback && ' · ' + answer.feedback}</p><Button variant="outline" size="sm" disabled={!available || busy} onClick={() => draftTutoring(sessionId, tutoringPrompt(t, lesson, answer))}>{t('tutorQuestionAction')}</Button></div>)}
       </article>
     })}</div></section>}
+    {!!lessons.length && !visible.length && <p>{t('contentEmpty')}</p>}
   </div>
 }
 

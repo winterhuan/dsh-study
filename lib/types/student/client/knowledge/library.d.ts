@@ -44,6 +44,10 @@ export declare function readingText(markdown: string, first: boolean, english?: 
 /** Tested independently of DSH's shell; all reads still use the native resource seat. */
 export declare function KnowledgeContent(props: ReadProps & {
     books: KnowledgeBook[];
+    focus?: {
+        bookId: string;
+        lessonId: string;
+    } | undefined;
     navigation?: {
         value: Selection | undefined;
         select(value: Selection): void;

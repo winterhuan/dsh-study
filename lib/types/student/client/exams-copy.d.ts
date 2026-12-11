@@ -139,6 +139,13 @@ export declare const examZh: {
     readonly mode: "方式";
     readonly date: "实际作答日期（可留空）";
     readonly duration: "实际用时分钟（可留空）";
+    readonly answerRules: "答案匹配规则";
+    readonly answerRulesHelp: "仅比较规范化后的文字，不解释同义词或语法；随固定版本保存。";
+    readonly ruleIgnoreCase: "忽略大小写";
+    readonly ruleIgnoreSpaces: "忽略空格";
+    readonly ruleIgnorePunctuation: "忽略标点";
+    readonly ruleIgnoreHyphen: "忽略连字符";
+    readonly ruleIgnoreContractions: "忽略缩写形式";
 };
 export declare const examEn: Record<keyof typeof examZh, string>;
 declare module '@deepseek-ai/dsh-client-ui-slots' {

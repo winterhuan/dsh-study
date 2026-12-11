@@ -4,6 +4,7 @@ const schema = z.object({
   revision: z.number().int().nonnegative(), index: z.number().int().nonnegative(), answer: z.string().max(8000),
   request: z.object({ id: z.string().max(160), payload: z.string().max(12000) }).optional(),
   receipt: z.string().max(160).optional(), hadRecording: z.boolean(),
+  completed: z.array(z.string().max(160)).max(600).default([]),
 })
 export type ListeningDraft = z.infer<typeof schema>
 /** Read a validated draft without allowing unavailable storage to prevent practice.

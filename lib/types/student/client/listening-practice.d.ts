@@ -6,10 +6,14 @@ import type { Translate } from './locales.ts';
  * @param props - Original recording, reviewed timing, native message identity and admission.
  * @returns Sequential listening controls with explicit microphone use and upload fallback.
  */
-export declare function ListeningPractice({ src, transcript, requestId, submit, t, storageKey, confirmReceipt, checkReading }: {
+export declare function ListeningPractice({ src, transcript, requestId, submit, t, storageKey, confirmReceipt, checkReading, resumeIndex, onResume, title, openReview }: {
+    title?: string | undefined;
+    openReview?: (() => void) | undefined;
     checkReading?: CheckReading;
     storageKey?: string;
     confirmReceipt?(id: string): Promise<boolean>;
+    resumeIndex?: number | undefined;
+    onResume?(index: number): void;
     src: string;
     transcript: AudioTranscript | null;
     requestId: string;

@@ -110,7 +110,8 @@ export class StudentProfile extends TypertRemoteService {
     const selected = input.topicId ? topics.find(topic => topic.id === input.topicId) : undefined
     const evidence = input.evidenceId ? authorized.filter(row => row.id === input.evidenceId) : input.courseId ? authorized.filter(row => row.courseId === input.courseId) : input.topicId ? selected ? evidenceForTopic(selected, authorized) : [] : authorized
     const offset = input.offset ?? 0
-    const listening = authorized.filter(row => row.selection?.kind === 'audio')
+    const englishBooks = new Set(catalog.kind === 'catalog' ? catalog.books.filter(book => book.book.subject === 'english').map(book => book.book.id) : [])
+    const listening = authorized.filter(row => row.selection?.kind === 'audio' && englishBooks.has(row.selection.bookId))
     const english = { listeningAttempts: listening.length, listeningLessons: new Set(listening.flatMap(row => row.selection && 'lessonId' in row.selection ? [row.selection.lessonId] : [])).size, vocabulary: store.vocabulary.count(ownerKey) }
     const value = { ...(input.weekly ? { weekly: weeklyReview(topics, authorized, Date.now()) } : {}), profile: store.learningProfile.read(ownerKey), topics, evidence: evidence.slice(offset, offset + 30), total: evidence.length, offset, partial, rewards: store.learningRewards.view(ownerKey, authorized, id => this.ctx.remoteAccess.allows({ kind: 'session', id }), Date.now(), input.rewardOffset), english }
     if (Buffer.byteLength(JSON.stringify(value)) > this.config.maxWireBytes) throw new Error('档案内容较多，请缩小学习材料范围')

@@ -10,6 +10,7 @@ declare const schema: z.ZodObject<{
     }, z.core.$strip>>;
     receipt: z.ZodOptional<z.ZodString>;
     hadRecording: z.ZodBoolean;
+    completed: z.ZodDefault<z.ZodArray<z.ZodString>>;
 }, z.core.$strip>;
 export type ListeningDraft = z.infer<typeof schema>;
 /** Read a validated draft without allowing unavailable storage to prevent practice.

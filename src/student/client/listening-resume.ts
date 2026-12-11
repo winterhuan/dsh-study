@@ -5,8 +5,10 @@ export interface ListeningResume {
   sessionId: StudentSessionId
   bookId: string
   lessonId: string
+  indexSha256?: string | undefined
   audioId: string
   sha256: string
+  title?: string | undefined
   revision: number
   index: number
   updatedAt: number

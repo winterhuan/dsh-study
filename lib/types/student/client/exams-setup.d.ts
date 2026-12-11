@@ -1,5 +1,5 @@
 import type { KnowledgeBook } from '../types.ts';
-import type { ExamGenerationRequest, ExamVersion } from '../types.ts';
+import type { ExamGenerationRequest, ExamQuestion, ExamVersion } from '../types.ts';
 import type { ExamTranslate } from './exams-copy.ts';
 export declare const examKindKeys: {
     readonly 'single-choice': "singleChoice";
@@ -15,6 +15,13 @@ export declare function ExamSetup({ books, busy, generate, retryGeneration, t }:
     retryGeneration?: boolean;
     t: ExamTranslate;
 }): import("react").JSX.Element;
+export declare function questionAnswerRules(question: ExamQuestion): {
+    caseSensitive: boolean;
+    ignoreSpaces: boolean;
+    ignorePunctuation: boolean;
+    ignoreHyphen: boolean;
+    contractionInsensitive: boolean;
+};
 /** All answer and rule edits appear exclusively in the scoring-guide tab. */
 export declare function ExamDraftEditor({ version, book, change, t, disabled }: {
     version: ExamVersion;

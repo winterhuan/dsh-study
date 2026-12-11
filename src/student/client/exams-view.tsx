@@ -8,7 +8,7 @@ import type { StudentSessionId } from '../types.ts'
 import { knowledgeAddress } from './resource.ts'
 import { examAddress } from './exams-resource.ts'
 import { useLibraryWorkspace } from './knowledge/library.tsx'
-import { ExamDraftEditor, ExamSetup } from './exams-setup.tsx'
+import { ExamDraftEditor, ExamSetup, questionAnswerRules } from './exams-setup.tsx'
 import { ExamPaper, printExam } from './exams-paper.tsx'
 import type { ExamCommand, ExamCommandResult, ExamGenerationRequest, ExamAttemptView, ExamPaperCard, ExamVersion, ExamVersionReceipt, ExamQuestion, ReviewedAnswer, TextbookPairing } from '../types.ts'
 import { EXAM_NS, type ExamTranslate } from './exams-copy.ts'
@@ -273,7 +273,7 @@ function ExamsWorkspace({ props, session, workspaces, selectWorkspace, initialAt
         {attempt.photos.filter(photo => photo.state === 'selected').length < attempt.expectedPageCount && <p className={css.note}>{t('missingPages').replace('{n}', String(attempt.expectedPageCount - new Set(attempt.photos.filter(photo => photo.state === 'selected').map(photo => photo.pageNumber)).size))}</p>}
       </section>}
       <div className={css.fields}><label>{t('date')}<input type="date" value={dateDraft} onChange={event => setDateDraft(event.target.value)} /></label>{attempt.mode === 'paper' && <label>{t('duration')}<input type="number" min={0} max={600} value={durationDraft} onChange={event => setDurationDraft(event.target.value)} /></label>}</div>
-      {version.questions.map((question, index) => { const answer = review.find(row => row.questionId === question.id) ?? { questionId: question.id, response: '', status: 'pending' as const, score: null, reason: '' }; return <article className={css.question} key={question.id}><div className={css.between}><h3>{index + 1}. {question.prompt}</h3><small>{question.maxPoints} {t('points')}</small></div><ConceptLine question={question} t={t} />{attempt.mode === 'paper' && photoByPage.get(Math.floor(index / 3) + 1) && <ExamImage actions={examActions} sessionId={session.id} attemptId={attempt.id} photoId={photoByPage.get(Math.floor(index / 3) + 1)!.id} t={t} />}
+      {version.questions.map((question, index) => { const answer = review.find(row => row.questionId === question.id) ?? { questionId: question.id, response: '', status: 'pending' as const, score: null, reason: '' }; return <article className={css.question} key={question.id}><div className={css.between}><h3>{index + 1}. {question.prompt}</h3><small>{question.maxPoints} {t('points')}</small></div><ConceptLine question={question} t={t} /><AnswerRulesLine question={question} t={t} />{attempt.mode === 'paper' && photoByPage.get(Math.floor(index / 3) + 1) && <ExamImage actions={examActions} sessionId={session.id} attemptId={attempt.id} photoId={photoByPage.get(Math.floor(index / 3) + 1)!.id} t={t} />}
         <div className={css.fields}><label>{t('response')}<textarea rows={2} value={answer.response} onChange={event => setReview(value => value.map(row => row.questionId === question.id ? { ...row, response: event.target.value, status: event.target.value.trim() ? 'pending' : 'pending', score: null } : row))} /></label><label>{t('status')}<select value={answer.status} onChange={event => { const status = event.target.value as ReviewedAnswer['status']; setReview(value => value.map(row => row.questionId === question.id ? { ...row, status, score: status === 'correct' ? question.maxPoints : status === 'incorrect' || status === 'blank' ? 0 : null, response: status === 'blank' ? '' : row.response } : row)) }}>{(['pending', 'unreadable', 'correct', 'incorrect', 'partial', 'blank'] as const).map(status => <option key={status} value={status}>{t(status)}</option>)}</select></label><label>{t('score')}<input type="number" min={0} max={question.maxPoints} step={0.5} value={answer.score ?? ''} onChange={event => setReview(value => value.map(row => row.questionId === question.id ? { ...row, score: event.target.value === '' ? null : Number(event.target.value) } : row))} /></label></div>
         <label>{t('reason')}<textarea rows={2} value={answer.reason} onChange={event => setReview(value => value.map(row => row.questionId === question.id ? { ...row, reason: event.target.value } : row))} /></label>
       </article>})}
@@ -285,6 +285,17 @@ function ExamsWorkspace({ props, session, workspaces, selectWorkspace, initialAt
 }
 
 function ConceptLine({ question, t }: { question: ExamQuestion; t: Translate }) { return <small className={css.note}>{t('concept')}: {question.concepts.map(item => item.conceptTitle).join(' · ')}</small> }
+function AnswerRulesLine({ question, t }: { question: ExamQuestion; t: Translate }) {
+  const rules = questionAnswerRules(question)
+  const active = [
+    !rules.caseSensitive && t('ruleIgnoreCase'),
+    rules.ignoreSpaces && t('ruleIgnoreSpaces'),
+    rules.ignorePunctuation && t('ruleIgnorePunctuation'),
+    rules.ignoreHyphen && t('ruleIgnoreHyphen'),
+    rules.contractionInsensitive && t('ruleIgnoreContractions'),
+  ].filter(Boolean)
+  return <small className={css.note}>{t('answerRules')}: {active.length ? active.join(' · ') : t('none')}</small>
+}
 function ExamImage({ actions, sessionId, attemptId, photoId, t }: { actions: ExamActions; sessionId: StudentSessionId; attemptId: string; photoId: string; t: Translate }) {
   const [image, setImage] = useState<{ data: string; mediaType: string } | undefined>(undefined), [failure, setFailure] = useState('')
   useEffect(() => { let active = true; setImage(undefined); setFailure(''); void actions.image(sessionId, attemptId, photoId).then(value => { if (active) setImage(value) }).catch(reason => { if (active) setFailure(reason instanceof Error ? reason.message : t('failed')) }); return () => { active = false } }, [actions, sessionId, attemptId, photoId, t])

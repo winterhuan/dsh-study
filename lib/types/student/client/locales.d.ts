@@ -72,7 +72,9 @@ export declare const zh: {
     wordsSelect: string;
     wordsPractice: string;
     wordsMeaning: string;
+    wordsMeaningEmpty: string;
     wordsReading: string;
+    wordsEdit: string;
     wordsSave: string;
     wordsRemove: string;
     wordsStale: string;
@@ -81,6 +83,12 @@ export declare const zh: {
     wordsCount: string;
     wordsPracticeHelp: string;
     wordsNoSource: string;
+    wordsAllBooks: string;
+    wordsAllLessons: string;
+    wordsBookFilter: string;
+    wordsLessonFilter: string;
+    wordsSentence: string;
+    wordsCapturedAt: string;
     wbEnglish: string;
     wbEnglishListening: string;
     wbEnglishWords: string;
