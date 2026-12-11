@@ -159,7 +159,7 @@ export async function apply(context: Context): Promise<void> {
       async image(sessionId, attemptId, photoId) { const result = await scope.remote.student.examImage(sessionId, attemptId, photoId, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value },
       async recognize(sessionId, attemptId, requestId, revision, allowRetry) { const result = await scope.remote.student.recognizeExam(sessionId, attemptId, requestId, revision, allowRetry, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value },
     }
-    scope.slots.inject('main', () => scope.slots.register({ name: 'main', key: examPanel, locale: EXAM_NS, inject: () => ({ examActions, notify: notifyMistake, hooks: { navigation: examNavigation }, onProfile: () => { requestWorkbenchRoute('profile'); scope.sidebarRight.openTab('student') }, onMistakes: () => { requestKnowledgeSection('mistakes'); scope.layout.selectPanel(knowledgePanel) } }) }, ExamsPage))
+    scope.slots.inject('main', () => scope.slots.register({ name: 'main', key: examPanel, locale: EXAM_NS, inject: () => ({ examActions, notify: notifyMistake, hooks: { navigation: examNavigation }, onProfile: () => { requestWorkbenchRoute('profile'); scope.sidebarRight.openTab('student') }, onMistakes: () => { requestKnowledgeSection('mistakes'); scope.layout.selectPanel(knowledgePanel) }, onManageBooks: () => { requestKnowledgeSection('manage'); scope.layout.selectPanel(knowledgePanel) } }) }, ExamsPage))
     const generation = {
       async openCourse(sessionId: StudentSessionId, id: string) {
         const result = await openLesson(sessionId, id)

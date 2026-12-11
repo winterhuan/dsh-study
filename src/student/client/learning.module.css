@@ -25,6 +25,7 @@
 .compare ins, .diffText ins { text-decoration: underline; text-underline-offset: 3px; background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 16%, transparent); color: var(--dsw-alias-label-primary); padding: 0 2px; border-radius: 3px; }
 .compare del, .diffText del { text-decoration: line-through; background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 16%, transparent); color: var(--dsw-alias-label-secondary); padding: 0 2px; border-radius: 3px; }
 .switchNotice { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--dsw-alias-state-warn-primary); border-radius: var(--dsw-radius-md); background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 10%, var(--dsw-alias-bg-base)); font-size: 13px; }
+.recordingDot { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--dsw-alias-state-error-primary); }
 
 .modeActions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 5.5rem), 1fr)); gap: 6px; }
 .modeActions button { min-width: 0; height: auto; min-height: 32px; white-space: normal; }

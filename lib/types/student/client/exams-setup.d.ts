@@ -8,10 +8,11 @@ export declare const examKindKeys: {
     readonly calculation: "calculation";
 };
 /** Build a complete request from the confirmed index shown to the parent. */
-export declare function ExamSetup({ books, busy, generate, retryGeneration, t }: {
+export declare function ExamSetup({ books, busy, generate, onManageBooks, retryGeneration, t }: {
     books: KnowledgeBook[];
     busy: boolean;
     generate(request: ExamGenerationRequest): void;
+    onManageBooks?: () => void;
     retryGeneration?: boolean;
     t: ExamTranslate;
 }): import("react").JSX.Element;

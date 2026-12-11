@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, within, waitFor } from '@testing-li
 import { afterEach, expect, it, vi } from 'vitest'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { LearningSidebar } from '../../src/student/client/workbench.tsx'
+import { clearKnowledgeSectionIntent, readKnowledgeSectionIntent } from '../../src/student/client/knowledge-intent.ts'
 import { requestWorkbenchRoute } from '../../src/student/client/workbench-intent.ts'
 import { LearningProfile } from '../../src/student/client/learning-profile.tsx'
 import { en } from '../../src/student/client/locales.ts'
@@ -105,4 +106,45 @@ it('opens profile reactively from external route intents and steps back from top
   click(en.wbBack)
   expect(screen.getByRole('button', { name: /Borrowing/ })).toBeTruthy()
   expect(screen.getByRole('tab', { name: en.wbTopics })).toBeTruthy()
+})
+
+it('shows cold-start onboarding with direct textbook management jump when no confirmed book exists, and reads results directly from the home course card', async () => {
+  const openKnowledge = vi.fn()
+  const emptyDossier: LearningProfileView = { ...dossier, topics: [] }
+  const useEmptyResource = (address: string) => {
+    if (!address) return { status: 'pending' }
+    if (address.includes('student-profile')) return { status: 'live', value: emptyDossier }
+    if (address.includes('student-knowledge')) return { status: 'live', value: { kind: 'catalog', books: [] } }
+    return { status: 'live', value: { status: 'valid', data: { learnerId: 'student', termId: 'term', catalog: { lessons: [] } } } }
+  }
+  render(<LearningSidebar sessionId={sessionId} visible pending={false} running={false} t={t} useResource={useEmptyResource as never} rewardCommand={vi.fn()} startTutoring={vi.fn(async () => {})} submitCourse={vi.fn(async () => {})} notify={vi.fn()} openLesson={vi.fn(async () => ({ status: 'opened' }))} prepareLesson={vi.fn(async () => {})} openKnowledge={openKnowledge} draftTutoring={vi.fn()} profileActions={{ update: vi.fn(), openSession: vi.fn(async () => {}) }} />)
+  expect(screen.getByRole('article', { name: en.wbStartTitle })).toBeTruthy()
+  click(en.wbStartImport)
+  expect(openKnowledge).toHaveBeenCalledOnce()
+  const intent = readKnowledgeSectionIntent()
+  expect(intent?.section).toBe('manage')
+  if (intent) clearKnowledgeSectionIntent(intent)
+  cleanup()
+
+  // Ready course card reads official results in place without leaving Home
+  const readResult = vi.fn(async () => ({ cached: false, answers: [{ id: 'a1', question: '43 - 17 = ?', answer: '26', grade: 100, feedback: 'Great job' }] }))
+  const draftTutoring = vi.fn()
+  const useReadyResource = (address: string) => {
+    if (!address) return { status: 'pending' }
+    if (address.includes('student-profile')) return { status: 'live', value: dossier }
+    if (address.includes('student-knowledge')) return { status: 'live', value: catalog }
+    return { status: 'live', value: { status: 'valid', data: { learnerId: 'student', termId: 'term', catalog: { lessons: [lesson] } } } }
+  }
+  render(<LearningSidebar sessionId={sessionId} visible pending={false} running={false} t={t} useResource={useReadyResource as never} rewardCommand={vi.fn()} startTutoring={vi.fn(async () => {})} submitCourse={vi.fn(async () => {})} notify={vi.fn()} openLesson={vi.fn(async () => ({ status: 'opened' }))} prepareLesson={vi.fn(async () => {})} readResult={readResult} openKnowledge={vi.fn()} draftTutoring={draftTutoring} profileActions={{ update: vi.fn(), openSession: vi.fn(async () => {}) }} />)
+  expect(screen.queryByRole('article', { name: en.wbStartTitle })).toBeNull()
+  click(en.contentAnswers)
+  await screen.findByText('43 - 17 = ?')
+  click(en.tutorQuestionAction)
+  expect(draftTutoring).toHaveBeenCalledOnce()
+
+  // Sidebar learning mode lists Interactive learning first as recommended
+  fireEvent.click(screen.getByRole('button', { name: new RegExp(en.wbLibrary) }))
+  click('Math book'); click('Subtraction')
+  const modeButtons = screen.getAllByRole('button').map(b => b.textContent ?? '')
+  expect(modeButtons.findIndex(text => text.includes(en.wbInteractive))).toBeLessThan(modeButtons.findIndex(text => text.includes(en.wbGenerate)))
 })

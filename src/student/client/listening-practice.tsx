@@ -12,6 +12,10 @@ import css from './learning.module.css'
 type Recording = NonNullable<TutoringAnswer['recording']>
 const mediaTypes = ['audio/webm', 'audio/ogg', 'audio/mp4', 'audio/wav', 'audio/mpeg'] as const
 const maxBytes = 6 * 1024 * 1024
+function formatClock(seconds: number): string {
+  const clamped = Math.max(0, Math.floor(seconds))
+  return `${String(Math.floor(clamped / 60)).padStart(2, '0')}:${String(clamped % 60).padStart(2, '0')}`
+}
 async function readRecording(blob: Blob): Promise<Recording> {
   const mediaType = mediaTypes.find(type => blob.type.split(';')[0] === type)
   if (!mediaType || !blob.size || blob.size > maxBytes) throw new Error('recording')
@@ -67,7 +71,7 @@ export function ListeningPractice({ src, transcript, requestId, submit, t, stora
   const [autoCheck, setAutoCheck] = useState(false)
   const [review, setReview] = useState<TutoringAnswer['readingReview'] | undefined>(undefined), [recordingVersion, setRecordingVersion] = useState(0), [previous, setPrevious] = useState<Recording | undefined>(undefined)
   const [answer, setAnswer] = useState(restored.draft?.answer ?? ''), [recording, setRecording] = useState<Recording | undefined>(undefined)
-  const [recordingNow, setRecordingNow] = useState(false), [asking, setAsking] = useState(false), [pending, setPending] = useState(false), [sent, setSent] = useState(false), [error, setError] = useState('')
+  const [recordingNow, setRecordingNow] = useState(false), [recordingSeconds, setRecordingSeconds] = useState(0), [asking, setAsking] = useState(false), [pending, setPending] = useState(false), [sent, setSent] = useState(false), [error, setError] = useState('')
   const player = useRef<HTMLAudioElement | null>(null), recorder = useRef<MediaRecorder | undefined>(undefined), stream = useRef<MediaStream | undefined>(undefined)
   const alive = useRef(true), busy = useRef(false), acquiring = useRef(false), timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const request = useRef<{ payload: string; id: string } | undefined>(!staleDraft ? restored.draft?.request : undefined)
@@ -96,6 +100,13 @@ export function ListeningPractice({ src, transcript, requestId, submit, t, stora
     window.addEventListener('beforeunload', warn)
     return () => window.removeEventListener('beforeunload', warn)
   }, [recording, sent, recordingNow])
+  useEffect(() => {
+    if (!recordingNow) { setRecordingSeconds(0); return }
+    const startedAt = Date.now()
+    setRecordingSeconds(0)
+    const tick = window.setInterval(() => setRecordingSeconds(Math.min(120, Math.floor((Date.now() - startedAt) / 1000))), 1000)
+    return () => window.clearInterval(tick)
+  }, [recordingNow])
   useEffect(() => {
     alive.current = true
     return () => {
@@ -144,8 +155,7 @@ export function ListeningPractice({ src, transcript, requestId, submit, t, stora
   const locked = checking || pending || asking || recordingNow || !hydrated || stale
   return <section className={css.card} aria-label={t('listeningPractice')}>
     <div className={css.listeningHeader}><strong>{segments.length ? t('listeningProgress').replace('{n}', String(index + 1)).replace('{total}', String(segments.length)) : t('listeningWholeMode')}</strong>{title && <small>{title}</small>}<small>{t('listeningCompleted').replace('{n}', String(completed.length))}</small></div>
-    <p className={css.listeningMeta}>{t('listeningHelp')}</p>
-    {storageKey && <p className={css.listeningMeta}>{t('listeningDraftLocal')}</p>}
+    <p className={css.listeningMeta}>{t('listeningAnyMethod')}</p>
     {draftError && <p role="alert">{t('listeningDraftFailed')}</p>}
     {lostRecording && !sent && <p role="status">{t('listeningRecordingLost')}</p>}
     {stale && <div role="alert"><p>{t('listeningDraftStale')}</p>{!!segments.length && <select aria-label={t('learningChoose')} value={index} onChange={event => { setIndex(Number(event.target.value)); setWhole(false) }}>{segments.map((item, number) => <option key={item.id} value={number}>{number + 1} · {item.text}</option>)}</select>}<Button size="sm" onClick={() => { setStale(false); request.current = undefined; receipt.current = undefined; setSent(false) }}>{t('listeningChooseAgain')}</Button></div>}
@@ -175,7 +185,7 @@ export function ListeningPractice({ src, transcript, requestId, submit, t, stora
     <div className={css.listeningGroup}>
       <h3>{t('listeningStepRead')}</h3>
       <div className={css.actions + ' ' + css.listeningControls}>
-        <Button size="sm" variant="outline" disabled={checking || pending || asking || !hydrated || stale} onClick={() => { void record() }}>{t(recordingNow ? 'listeningStop' : asking ? 'listeningRequesting' : 'listeningRecord')}</Button>
+        <Button size="sm" variant={recordingNow ? 'primary' : 'outline'} disabled={checking || pending || asking || !hydrated || stale} onClick={() => { void record() }}>{recordingNow && <span className={css.recordingDot} aria-hidden="true" />}{recordingNow ? t('listeningRecordingActive').replace('{time}', formatClock(recordingSeconds)) : t(asking ? 'listeningRequesting' : 'listeningRecord')}</Button>
         <label>{t('listeningUpload')}<input type="file" accept="audio/webm,audio/ogg,audio/mp4,audio/wav,audio/mpeg,.m4a" disabled={locked} onChange={event => {
           const file = event.target.files?.[0]
           event.target.value = ''
@@ -189,7 +199,7 @@ export function ListeningPractice({ src, transcript, requestId, submit, t, stora
       {previous && <audio className={css.tutoringAudio} controls src={`data:${previous.mediaType};base64,${previous.data}`} aria-label={t('rrPrevious')} />}
       {recording && segment && checkReading && <ReadingReview key={recordingVersion} input={{ source: { kind: 'listening', requestId, segmentId: segment.id, transcriptRevision: transcript!.revision }, answer: '', recording }} check={checkReading} checking={setChecking} auto={autoCheck} confirm={value => { setReview(value); setSent(false); receipt.current = undefined }} disabled={locked || sent} t={t} />}
     </div>
-    <div className={css.actions}><Button size="sm" disabled={locked || sent || (!answer.trim() && !recording)} onClick={() => {
+    <div className={css.actions}><Button size="sm" variant={sent ? 'outline' : 'primary'} disabled={locked || sent || (!answer.trim() && !recording)} onClick={() => {
       if (busy.current) return
       const input: TutoringAnswer = { source: { kind: 'listening', requestId, segmentId: segment?.id ?? '', transcriptRevision: transcript?.revision ?? 0 }, answer: answer.trim(), ...(recording ? { recording } : {}), ...(review ? { readingReview: review } : {}) }
       const payload = JSON.stringify(input)
@@ -202,12 +212,13 @@ export function ListeningPractice({ src, transcript, requestId, submit, t, stora
       busy.current = true; setPending(true); setError('')
       void submit(input, request.current.id).then(() => { if (alive.current) { setSent(true); setCompleted(previous => previous.includes(currentKey) ? previous : [...previous, currentKey]) } }).catch(reason => { if (alive.current) setError(reason instanceof Error ? reason.message : t('tutoringFailed')) }).finally(() => { busy.current = false; if (alive.current) setPending(false) })
     }}>{t(pending ? 'tutoringSending' : sent ? 'tutoringSent' : 'tutoringSend')}</Button>
-      {segment && index < segments.length - 1 && <Button size="sm" variant="outline" disabled={!sent || locked} onClick={() => chooseSentence(index + 1)}>{t('listeningNext')}</Button>}
+      {segment && index < segments.length - 1 && <Button size="sm" variant={sent ? 'primary' : 'outline'} disabled={!sent || locked} onClick={() => chooseSentence(index + 1)}>{t('listeningNext')}</Button>}
     </div>
     {sent && <p role="status">{t('tutoringSaved')}</p>}
-    {sent && <section className={css.compare} aria-label={t('listeningCompare')}><h3>{t('listeningCompare')}</h3><p>{t('listeningCompareHelp')}</p>
+    {sent && <section className={css.compare} aria-label={t('listeningCompare')}><h3>{t('listeningCompareTitle')}</h3><p>{t('listeningCompareHelp')}</p>
       {reference ? <><label>{t('listeningReference')}<p>{reference}</p></label><label>{t('listeningMyAnswer')}<p>{answer || (recording ? t('recentRecording') : '')}</p></label><p aria-label={t('listeningCompare')}>{diffWords(reference, answer).map((part, number) => part.added ? <ins key={number}>{part.value}</ins> : part.removed ? <del key={number}>{part.value}</del> : <span key={number}>{part.value}</span>)}</p></> : <p>{t('listeningNoReference')}</p>}
     </section>}
+    {storageKey && <p className={css.listeningMeta}>{t('listeningDraftLocal')}</p>}
     {error && <p role="alert">{error}</p>}
   </section>
 }

@@ -8,6 +8,7 @@ import type { KnowledgeGeneration } from '../knowledge/schema.ts'
 import { audioBelongsToLesson } from '../knowledge/audio-schema.ts'
 import { knowledgeAddress } from './resource.ts'
 import { mistakeAddress } from './mistakes-resource.ts'
+import { requestKnowledgeSection } from './knowledge-intent.ts'
 import { readListeningResume } from './listening-resume.ts'
 import type { TranscriptSummary } from '../knowledge/schema.ts'
 import type { Translate } from './locales.ts'
@@ -85,7 +86,7 @@ export function LearningPanel({ sessionId, visible, useResource, startTutoring, 
           {openKnowledgeLesson && <Button size="sm" variant="ghost" onClick={() => openKnowledgeLesson(sessionId, item.book.id, row.id)}>{t('listeningReviewSentences')}</Button>}</div>
       </article>)}
       {kind === 'mistake' && questions.map(({ question, revision }) => <article className={css.card} key={question.id}><h3>{question.number}</h3><p>{question.stem}</p><Button size="sm" disabled={disabled} onClick={() => void start({ kind: 'mistake', mistakeId: question.id, revision })}>{t('learningMistake')}</Button></article>)}
-      {resource.status === 'live' && (kind === 'passage' ? !books.some(item => matches(item.book.title + ' ' + item.index?.lessons.map(row => row.title).join(' '), item.book.subject)) : kind === 'audio' ? !audio.some(item => matches(item.book.book.title + item.row.title + item.recording.title, item.book.book.subject)) : !questions.length) && <p>{t(search ? 'learningNoMatch' : 'learningEmpty')}</p>}
+      {resource.status === 'live' && (kind === 'passage' ? !books.some(item => matches(item.book.title + ' ' + item.index?.lessons.map(row => row.title).join(' '), item.book.subject)) : kind === 'audio' ? !audio.some(item => matches(item.book.book.title + item.row.title + item.recording.title, item.book.book.subject)) : !questions.length) && <div className={css.section}><p>{t(search ? 'learningNoMatch' : 'learningEmpty')}</p>{!search && <Button size="sm" variant="primary" onClick={() => { if (kind === 'passage') requestKnowledgeSection('manage'); else if (kind === 'mistake') requestKnowledgeSection('mistakes'); else requestKnowledgeSection('shelf'); openKnowledge() }}>{t(kind === 'passage' ? 'listeningOpenManage' : 'wbManage')}</Button>}</div>}
     </>}
     {bookId && !lessonId && <>
       <h3>{book?.book.title}</h3>
@@ -96,10 +97,10 @@ export function LearningPanel({ sessionId, visible, useResource, startTutoring, 
       {!valid && <p role="status">{t('wbStale')}</p>}
       {generation ? <form className={css.form} onSubmit={event => { event.preventDefault(); if (valid && selection) void start({ bookId, indexSha256: selection.indexSha256, target: { lessonId }, mode: 'course', ...(drafts[key]?.trim() ? { requirement: drafts[key].trim() } : {}) }) }}>
         <label>{t('teachingRequest')}<textarea maxLength={2000} value={drafts[key] ?? ''} onChange={event => setDrafts(previous => ({ ...previous, [key]: event.target.value }))} /></label>
-        <Button type="submit" disabled={disabled || !valid}>{t('wbSubmitCourse')}</Button>
+        <Button variant="primary" type="submit" disabled={disabled || !valid}>{t('wbSubmitCourse')}</Button>
       </form> : <div className={css.stack}>
-        <Button className={css.choice} variant="outline" disabled={disabled || !valid} onClick={() => setGeneration(true)}><strong>{t('wbGenerate')}</strong><small>{t('wbGenerateHelp')}</small></Button>
-        <Button className={css.choice} variant="outline" disabled={disabled || !valid} onClick={() => { if (selection) void start({ kind: 'passage', ...selection }) }}><strong>{t('wbInteractive')}</strong><small>{t('wbInteractiveHelp')}</small></Button>
+        <Button className={css.choice + ' ' + css.choiceRecommended} variant="outline" disabled={disabled || !valid} onClick={() => { if (selection) void start({ kind: 'passage', ...selection }) }}><span className={css.badge}>{t('wbRecommended')}</span><strong>{t('wbInteractive')}</strong><small>{t('wbInteractiveHelpDetail')}</small></Button>
+        <Button className={css.choice} variant="outline" disabled={disabled || !valid} onClick={() => setGeneration(true)}><strong>{t('wbGenerate')}</strong><small>{t('wbGenerateHelpDetail')}</small></Button>
       </div>}
       {!!book?.courses?.some(course => course.chapterId === lessonId) && <section className={css.stack}><h3>{t('wbExisting')}</h3>{book.courses.filter(course => course.chapterId === lessonId).map(course => <Button key={course.id} variant="ghost" onClick={() => openCourse(course.id)}>{course.title}</Button>)}</section>}
     </>}

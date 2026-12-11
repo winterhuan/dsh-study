@@ -1,0 +1,37 @@
+# Bilingual-pair consistency record for learning-flow-spec.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/learning-flow-spec.md
+/:
+  en: 109ff6436c268e66
+  zh: 7e1503d8d8d9e64e
+/learning-flow-onboarding-mode-hierarchy-and-lightweight-listening-specification:
+  en: a10223aa9fb2aa17
+  zh: 0950047b2e6b2cc0
+/learning-flow-onboarding-mode-hierarchy-and-lightweight-listening-specification/summary:
+  en: 1b00268994c620d1
+  zh: 01c488dc57ac49fb
+/learning-flow-onboarding-mode-hierarchy-and-lightweight-listening-specification/table-of-contents:
+  en: ff42ce555fe603a3
+  zh: 86a24b733e469695
+/learning-flow-onboarding-mode-hierarchy-and-lightweight-listening-specification/cold-start-onboarding-and-empty-state-recovery:
+  en: 5963bdf6edd3ea02
+  zh: bb20854fc0d2017f
+/learning-flow-onboarding-mode-hierarchy-and-lightweight-listening-specification/learning-mode-hierarchy-and-classroom-return:
+  en: f25fb3a19dbbedd3
+  zh: 356776db57256e35
+/learning-flow-onboarding-mode-hierarchy-and-lightweight-listening-specification/lightweight-sentence-listening:
+  en: a5b24335032a6750
+  zh: 8ba65b397f7d2a7c
+/learning-flow-onboarding-mode-hierarchy-and-lightweight-listening-specification/constraints-and-boundaries:
+  en: dddd876bb01b7be8
+  zh: 5719c232eb5d0558
+/learning-flow-onboarding-mode-hierarchy-and-lightweight-listening-specification/acceptance:
+  en: 736f33a94da10298
+  zh: d20783a0959b8c41
+/learning-flow-onboarding-mode-hierarchy-and-lightweight-listening-specification/further-exploration:
+  en: 8392a32ebe5afb3a
+  zh: 014ea51d03765b95
+/learning-flow-onboarding-mode-hierarchy-and-lightweight-listening-specification/dev-note:
+  en: ce0de82deb4168d5
+  zh: 7c215b66c65129f9

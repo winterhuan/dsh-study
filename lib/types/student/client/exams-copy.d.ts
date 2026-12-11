@@ -160,6 +160,7 @@ export declare const examZh: {
     readonly focusExitHint: "离开会自动保存当前已填答案";
     readonly studentSection: "学生作答与成绩";
     readonly parentSection: "家长出卷与管理";
+    readonly openManageBooks: "去知识库导入或确认教材";
 };
 export declare const examEn: Record<keyof typeof examZh, string>;
 declare module '@deepseek-ai/dsh-client-ui-slots' {

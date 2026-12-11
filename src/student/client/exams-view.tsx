@@ -24,7 +24,7 @@ export interface ExamActions {
 type Translate = ExamTranslate
 type ExamNavigation = { sequence: number; sessionId?: StudentSessionId; attemptId?: string }
 type ExamNavigationFace = { hooks: { navigation: SnapshotStore<ExamNavigation> } }
-type Props = PropsRuntime<'main'> & PropsLocale<typeof EXAM_NS> & InjectFace<ExamNavigationFace> & { examActions: ExamActions; initialAttemptId?: string; notify?: (message: string, success: boolean) => void; onProfile(): void; onMistakes(): void }
+type Props = PropsRuntime<'main'> & PropsLocale<typeof EXAM_NS> & InjectFace<ExamNavigationFace> & { examActions: ExamActions; initialAttemptId?: string; notify?: (message: string, success: boolean) => void; onProfile(): void; onMistakes(): void; onManageBooks?: () => void }
 type Model = { papers: ExamPaperCard[]; attempts: ExamAttemptView[]; workspaceId?: string }
 type View = 'list' | 'setup' | 'paper' | 'attempt' | 'review' | 'result' | 'print'
 
@@ -270,7 +270,7 @@ function ExamsWorkspace({ props, session, workspaces, selectWorkspace, initialAt
       </section>
     </section>}
 
-    {view === 'setup' && <ExamSetup books={books} busy={busy} retryGeneration={retryGeneration} t={t} generate={request => { setRetryGeneration(false); void run(async () => { const saved = await examActions.generate(session.id, request); setVersion(saved.version); setVersionId(saved.versionId); setVersionRevision(saved.revision); setSealed(false); setView('paper'); setRefresh(value => value + 1) }).then(success => { if (!success) setRetryGeneration(true) }) }} />}
+    {view === 'setup' && <ExamSetup books={books} busy={busy} retryGeneration={retryGeneration} {...(props.onManageBooks ? { onManageBooks: props.onManageBooks } : {})} t={t} generate={request => { setRetryGeneration(false); void run(async () => { const saved = await examActions.generate(session.id, request); setVersion(saved.version); setVersionId(saved.versionId); setVersionRevision(saved.revision); setSealed(false); setView('paper'); setRefresh(value => value + 1) }).then(success => { if (!success) setRetryGeneration(true) }) }} />}
 
     {version && view === 'paper' && <section className={css.stack}>
       <div className={css.between}><div><h2>{version.title}</h2><p>{version.scopeTitle} · {version.questions.length} 题 · {version.totalPoints} 分 · v{versionRevision ? model.papers.find(card => card.id === version.paperId)?.versionNumber ?? '' : ''}</p></div><SegmentedControl id="exam-preview" label={t('preview')} value={tab} onChange={setTab} options={[{ value: 'student', label: t('studentPaper') }, { value: 'rubric', label: t('answerGuide') }]} /></div>

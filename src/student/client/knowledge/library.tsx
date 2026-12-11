@@ -14,7 +14,7 @@ import { splitPageAnnotations } from './annotations.ts'
 import { audioBelongsToLesson } from '../../knowledge/audio-schema.ts'
 import { validVocabularyTerm } from '../../vocabulary/schema.ts'
 import type { VocabularyActions } from '../vocabulary-actions.ts'
-import { clearKnowledgeIntent, readKnowledgeIntent, subscribeKnowledgeIntent } from '../knowledge-intent.ts'
+import { clearKnowledgeIntent, readKnowledgeIntent, requestKnowledgeSection, subscribeKnowledgeIntent } from '../knowledge-intent.ts'
 import css from './library.module.css'
 
 type View = 'library' | 'catalog' | 'reading' | 'map'
@@ -242,8 +242,9 @@ function GenerateLearning({ book, target, label, sessionId, generation, t }: Rea
       setPending(undefined)
     }
   }
-  return <div className={css.generate} role="group" aria-label={label}>
-    <span>{'unit' in target ? t('thisUnit') : t('thisChapter')}</span>
+  return <div className={css.generate + ' ' + css.generateCard} role="group" aria-label={label}>
+    <strong>{t('generateCourseTitle')}</strong>
+    <small>{'unit' in target ? t('thisUnit') : t('thisChapter')} · {t('generateCourseHelp')}</small>
     <details><summary>{t('selectPages')}</summary>{pages.map(page => <label key={page.id}><input type="checkbox" checked={!excluded.includes(page.id)} onChange={event => setExcluded(previous => event.target.checked ? previous.filter(id => id !== page.id) : [...previous, page.id])} />{page.printedPage ?? page.position}</label>)}</details>
     {!!audio.length && <fieldset disabled={!!pending}><legend>{t('audioSelection')}</legend>{audio.map(item => <label key={item.id}><input type="checkbox" checked={audioIds.includes(item.id)} onChange={event => setExcludedAudio(previous => event.target.checked ? previous.filter(id => id !== item.id) : [...previous, item.id])} />{item.title}</label>)}</fieldset>}
     <input maxLength={2000} aria-label={t('teachingRequest')} placeholder={t('teachingRequest')} value={requirement} onChange={event => setRequirement(event.target.value)} />
@@ -267,7 +268,7 @@ function StartLesson({ book, lesson, sessionId, startLesson, t }: BookProps & { 
     finally { busy.current = false; setPending(false) }
   }
   return <div className={css.detailGroup}><Button variant="primary" disabled={!available || pending} onClick={() => { void start() }}>{t(pending ? 'starting' : 'startLesson')}</Button>
-    {!available && <p className={css.note}>{t(startLesson ? 'proofreadFirst' : 'learningSessionRequired')}</p>}
+    <p className={css.note}>{available ? t('startLessonHelp') : t(startLesson ? 'proofreadFirst' : 'learningSessionRequired')}</p>
     {error && <p role="alert">{error}</p>}
   </div>
 }
@@ -485,7 +486,7 @@ export function KnowledgeLibrary({ t, useSessions, useResource, renderSlot, star
     {(!embedded || !books?.length) && <div className={css.workspace}>{!workspaceSessionId && <label>{t('workspace')}<select value={session?.cwd ?? ''} onChange={event => selectWorkspace(event.target.value)}>{workspaces.map(item => <option key={item.id} value={item.cwd}>{item.cwd}</option>)}</select></label>}<Button variant="outline" size="sm" onClick={retry}>{t('refresh')}</Button></div>}
     {!session ? <p>{t('noWorkspace')}</p> : <>
       {catalog.status === 'failed' && <Failure t={t} retry={retry} message={catalog.failure?.message} />}
-      {!books || !activeBooks ? catalog.status !== 'failed' && <Loading t={t} /> : <><div hidden={!!shelf && maintenance}>{activeBooks.length ? <KnowledgeContent key={session.cwd} focus={focus ? { bookId: focus.bookId, lessonId: focus.lessonId, sequence: focus.sequence } : undefined} navigation={{ value: navigation && navigation.workspace === session.cwd ? navigation.value : undefined, select: value => setNavigation({ workspace: session.cwd!, value }) }} {...(embedded ? { embedded } : {})} books={activeBooks} renderMistakes={(bookId, pageIds) => renderSlot('student.mistakes', { sessionId: session.id, bookId, pageIds })} generation={generation} audioActions={audioActions} vocabulary={vocabulary} useResource={useResource<'student-knowledge'>} {...{ sessionId: session.id, t, refresh, retry }} startLesson={session.projectionValues?.agentPreset === 'student' ? startLesson : undefined} /> : <section aria-label={t('books')}><h2>{t('books')}</h2><p className={css.notice}>{t(books.length ? 'noneEnabled' : 'empty')}</p></section>}</div>
+      {!books || !activeBooks ? catalog.status !== 'failed' && <Loading t={t} /> : <><div hidden={!!shelf && maintenance}>{activeBooks.length ? <KnowledgeContent key={session.cwd} focus={focus ? { bookId: focus.bookId, lessonId: focus.lessonId, sequence: focus.sequence } : undefined} navigation={{ value: navigation && navigation.workspace === session.cwd ? navigation.value : undefined, select: value => setNavigation({ workspace: session.cwd!, value }) }} {...(embedded ? { embedded } : {})} books={activeBooks} renderMistakes={(bookId, pageIds) => renderSlot('student.mistakes', { sessionId: session.id, bookId, pageIds })} generation={generation} audioActions={audioActions} vocabulary={vocabulary} useResource={useResource<'student-knowledge'>} {...{ sessionId: session.id, t, refresh, retry }} startLesson={session.projectionValues?.agentPreset === 'student' ? startLesson : undefined} /> : <section aria-label={t('books')}><h2>{t('books')}</h2><div className={css.notice}><span>{t(books.length ? 'noneEnabled' : 'empty')}</span>{embedded && <Button size="sm" variant="primary" onClick={() => requestKnowledgeSection('manage')}>{t('openManageBooks')}</Button>}</div></section>}</div>
 </>}
       {maintenance && <div key={session.id}>{renderSlot('student.knowledge.tools', { sessionId: session.id, hiddenBookIds, pairing: shelf && books ? <ManageShelf key={session.cwd} books={books} shelf={shelf} t={t} retry={retry} /> : undefined })}</div>}
     </>}

@@ -8,7 +8,7 @@ import css from './exams.module.css'
 
 export const examKindKeys = { 'single-choice': 'singleChoice', 'true-false': 'trueFalse', fill: 'fill', calculation: 'calculation' } as const
 /** Build a complete request from the confirmed index shown to the parent. */
-export function ExamSetup({ books, busy, generate, retryGeneration = false, t }: { books: KnowledgeBook[]; busy: boolean; generate(request: ExamGenerationRequest): void; retryGeneration?: boolean; t: ExamTranslate }) {
+export function ExamSetup({ books, busy, generate, onManageBooks, retryGeneration = false, t }: { books: KnowledgeBook[]; busy: boolean; generate(request: ExamGenerationRequest): void; onManageBooks?: () => void; retryGeneration?: boolean; t: ExamTranslate }) {
   const [bookId, setBookId] = useState(''), [lessonId, setLessonId] = useState(''), [conceptIds, setConceptIds] = useState<string[] | undefined>(undefined)
   const [title, setTitle] = useState(''), [kind, setKind] = useState<'quiz' | 'exam'>('quiz'), [mode, setMode] = useState<'online' | 'paper'>('online')
   const [count, setCount] = useState(5), [points, setPoints] = useState(50), [minutes, setMinutes] = useState(0), [hints, setHints] = useState(true)
@@ -20,7 +20,7 @@ export function ExamSetup({ books, busy, generate, retryGeneration = false, t }:
   const lesson = lessons.find(item => item.id === lessonId) ?? lessons[0]
   const concepts = book?.index?.concepts.filter(concept => concept.sources.some(source => source.lessonId === lesson?.id)) ?? []
   const selected = (conceptIds ?? concepts.map(concept => concept.id)).filter(id => concepts.some(concept => concept.id === id))
-  if (!book) return <p className={css.note}>{t('noBook')}</p>
+  if (!book) return <div className={css.summary}><p className={css.note}>{t('noBook')}</p>{onManageBooks && <div className={css.actions}><Button size="sm" variant="primary" onClick={onManageBooks}>{t('openManageBooks')}</Button></div>}</div>
   return <form className={css.setup} onSubmit={event => {
     event.preventDefault()
     if (!lesson || !book.index) return

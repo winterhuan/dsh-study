@@ -29,6 +29,7 @@ type Props = PropsRuntime<'main'> & PropsLocale<typeof EXAM_NS> & InjectFace<Exa
     notify?: (message: string, success: boolean) => void;
     onProfile(): void;
     onMistakes(): void;
+    onManageBooks?: () => void;
 };
 /** Select one workspace Session and keep it stable while exam records refresh. */
 export declare function ExamsPage(props: Props): import("react").JSX.Element;

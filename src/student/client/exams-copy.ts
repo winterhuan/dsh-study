@@ -31,7 +31,7 @@ export const examZh = {
   trueOption: '对', falseOption: '错', timeLimitHint: '建议限时 {n} 分钟', elapsedTime: '已用时 {time}', answeredProgress: '已答 {done} / {total} 题',
   unansweredWarn: '还有 {n} 题未作答，确定现在交卷吗？', submitConfirm: '确定交卷', continueAnswering: '继续作答',
   savedDraftNotice: '试卷草稿已保存', sealedNotice: '试卷版本已固定，可以开始作答', reviewSavedNotice: '核验进度已保存',
-  focusExitHint: '离开会自动保存当前已填答案', studentSection: '学生作答与成绩', parentSection: '家长出卷与管理',
+  focusExitHint: '离开会自动保存当前已填答案', studentSection: '学生作答与成绩', parentSection: '家长出卷与管理', openManageBooks: '去知识库导入或确认教材',
 } as const
 export const examEn: Record<keyof typeof examZh, string> = {
   selectPhoto: 'Use this photo', manualReview: 'Review manually', transcribe: 'Transcribe answer draft', saved: 'Saved', choose: 'Choose', workspace: 'Learning workspace', close: 'Back to learning session', copy: 'Copy', copied: 'Copied', footnotes: 'Notes', result: 'View result', editDraft: 'Edit draft', restore: 'Discard edits and load saved version', unsaved: 'Save your changes first', paperName: 'Name: ____________　Date: ____________', printHelp: 'Open the system print dialog and choose A4. Opening the dialog does not mean pages were printed.', printLong: 'Questions overflow the paper. Create a new version with shorter prompts or options before printing.',
@@ -63,7 +63,7 @@ export const examEn: Record<keyof typeof examZh, string> = {
   trueOption: 'True', falseOption: 'False', timeLimitHint: 'Suggested time limit: {n} min', elapsedTime: 'Elapsed {time}', answeredProgress: 'Answered {done} / {total}',
   unansweredWarn: '{n} questions are still unanswered. Submit anyway?', submitConfirm: 'Submit now', continueAnswering: 'Keep answering',
   savedDraftNotice: 'Draft saved', sealedNotice: 'Version sealed and ready for attempts', reviewSavedNotice: 'Review progress saved',
-  focusExitHint: 'Leaving now saves your current answers', studentSection: 'Student attempts and results', parentSection: 'Parent authoring and management',
+  focusExitHint: 'Leaving now saves your current answers', studentSection: 'Student attempts and results', parentSection: 'Parent authoring and management', openManageBooks: 'Import or confirm textbooks in Library',
 }
 declare module '@deepseek-ai/dsh-client-ui-slots' { interface LocaleNamespaceMap { studentExams: keyof typeof examZh } }
 

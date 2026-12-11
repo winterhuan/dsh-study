@@ -62,6 +62,10 @@ export declare const zh: {
     course: string;
     widget: string;
     startLesson: string;
+    startLessonHelp: string;
+    generateCourseTitle: string;
+    generateCourseHelp: string;
+    openManageBooks: string;
     starting: string;
     startFailed: string;
     proofreadFirst: string;

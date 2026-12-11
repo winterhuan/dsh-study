@@ -112,6 +112,16 @@ export declare const workbenchZh: {
     wbLoaded: string;
     wbParentNotice: string;
     wbExploreSection: string;
+    wbStartTitle: string;
+    wbStartHelp: string;
+    wbStartImport: string;
+    wbStartStep1: string;
+    wbStartStep2: string;
+    wbStartStep3: string;
+    wbRecommended: string;
+    wbInteractiveHelpDetail: string;
+    wbGenerateHelpDetail: string;
+    wbCourseResultsHint: string;
 };
 export declare const workbenchEn: Record<keyof typeof workbenchZh, string>;
 //# sourceMappingURL=workbench-copy.d.ts.map

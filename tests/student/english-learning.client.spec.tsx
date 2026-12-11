@@ -175,6 +175,7 @@ it('guards unsubmitted listening drafts on sentence/mode switches and uses clear
     ],
   }
   render(<ListeningPractice src="audio" transcript={twoSentenceTranscript} requestId="req-guard" submit={vi.fn(async () => {})} t={t} />)
+  expect(screen.getByText(en.listeningAnyMethod)).toBeTruthy()
   fireEvent.change(screen.getByLabelText(en.listeningSentence), { target: { value: '1' } })
   fireEvent.change(screen.getByLabelText(en.listeningHeard), { target: { value: 'Draft text' } })
   fireEvent.click(screen.getByRole('button', { name: en.listeningPrevious }))

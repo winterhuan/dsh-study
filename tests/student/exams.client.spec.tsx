@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { SessionId } from '@deepseek-ai/dsh-session'
-import { ExamDraftEditor } from '../../src/student/client/exams-setup.tsx'
+import { ExamDraftEditor, ExamSetup } from '../../src/student/client/exams-setup.tsx'
 import { ExamsPage } from '../../src/student/client/exams-view.tsx'
 import { examEn } from '../../src/student/client/exams-copy.ts'
 import type { ExamAttemptView, ExamVersion } from '../../src/student/exams/schema.ts'
@@ -144,4 +144,12 @@ it('renders true-false choices as radios, tracks progress with unanswered submit
   await screen.findByText(examEn.reviewTitle)
   fireEvent.click(screen.getByRole('button', { name: examEn.save }))
   await waitFor(() => expect(notify).toHaveBeenCalledWith(examEn.reviewSavedNotice, true))
+})
+
+it('offers a direct textbook-management recovery action in ExamSetup when no confirmed textbook exists', () => {
+  const onManageBooks = vi.fn()
+  render(<ExamSetup books={[]} busy={false} generate={vi.fn()} onManageBooks={onManageBooks} t={t} />)
+  expect(screen.getByText(examEn.noBook)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: examEn.openManageBooks }))
+  expect(onManageBooks).toHaveBeenCalledOnce()
 })
