@@ -6,13 +6,17 @@ import type {
   TypertRemoteMethod,
 } from '@deepseek-ai/dsh-typert-protocol'
 import type { OpenmaicPlaybackResult } from '@winterhuan/dsh-study/openmaic'
-import type { AudioTranscript, AudioUpload, CourseCommand, KnowledgeReply, KnowledgeRequest, LearningProfileView, LessonAudio, LinkSuggestion, Mistake, MistakeCommand, MistakeReply, OpenmaicCredentialField, OpenmaicCredentialSettings, PersonalProfile, ProfileCommand, ProfileQuery, RecentEntry, RewardCommand, RewardResult, StudentJsonValue, StudentPanelReply, StudentPanelRequest, StudentQueryRequest, StudentQueryResult, StudentSessionId, StudentWatchFrame, TextbookCommand, TextbookDevice, TextbookPairing, TextbookReply, TranscriptCommand, TutoringAnswer, TutoringSelection } from '@winterhuan/dsh-study/types'
+import type { AudioTranscript, AudioUpload, CourseCommand, ExamAttemptView, ExamCommand, ExamCommandResult, ExamGenerationRequest, ExamVersionReceipt, KnowledgeReply, KnowledgeRequest, LearningProfileView, LessonAudio, LinkSuggestion, Mistake, MistakeCommand, MistakeReply, OpenmaicCredentialField, OpenmaicCredentialSettings, PersonalProfile, ProfileCommand, ProfileQuery, RecentEntry, RewardCommand, RewardResult, StudentJsonValue, StudentPanelReply, StudentPanelRequest, StudentQueryRequest, StudentQueryResult, StudentSessionId, StudentWatchFrame, TextbookCommand, TextbookDevice, TextbookPairing, TextbookReply, TranscriptCommand, TutoringAnswer, TutoringSelection, VocabularyCommand, VocabularyReply } from '@winterhuan/dsh-study/types'
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface TypertRemoteNamespace$73747564656e74 {
     answerTutoring: (sessionId: StudentSessionId, answer: TutoringAnswer, requestId: string, signal?: AbortSignal) => Promise<RemoteResult<StudentPanelReply>>
     checkReading: (sessionId: StudentSessionId, answer: TutoringAnswer, signal?: AbortSignal) => Promise<RemoteResult<{ reference: string; text: string; }>>
     course: (sessionId: StudentSessionId, command: CourseCommand, signal?: AbortSignal) => Promise<RemoteResult<import('./types.ts').StudentJsonValue>>
+    examImage: (sessionId: StudentSessionId, attemptId: string, photoId: string, signal?: AbortSignal) => Promise<RemoteResult<{ data: string; mediaType: string; }>>
+    examPair: (sessionId: StudentSessionId, signal?: AbortSignal) => Promise<RemoteResult<TextbookPairing>>
+    exams: (sessionId: StudentSessionId, request: ExamCommand, signal?: AbortSignal) => Promise<RemoteResult<ExamCommandResult>>
+    generateExam: (sessionId: StudentSessionId, request: ExamGenerationRequest, signal?: AbortSignal) => Promise<RemoteResult<ExamVersionReceipt>>
     knowledge: (sessionId: StudentSessionId, request: KnowledgeRequest, signal?: AbortSignal) => Promise<RemoteResult<KnowledgeReply>>
     learningTranscript: (sessionId: StudentSessionId, command: TranscriptCommand, signal?: AbortSignal) => Promise<RemoteResult<AudioTranscript | null>>
     mistakeImage: (sessionId: StudentSessionId, batchId: string, pageId: string, signal?: AbortSignal) => Promise<RemoteResult<{ data: string; mediaType: string; }>>
@@ -21,6 +25,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     mistakes: (sessionId: StudentSessionId, request: MistakeCommand, signal?: AbortSignal) => Promise<RemoteResult<MistakeReply>>
     query: (sessionId: StudentSessionId, request: StudentQueryRequest, signal?: AbortSignal) => Promise<RemoteResult<StudentQueryResult>>
     recentLearning: (sessionId: StudentSessionId, signal?: AbortSignal) => Promise<RemoteResult<{ rows: (RecentEntry & { sessionId: StudentSessionId; })[]; partial: boolean; }>>
+    recognizeExam: (sessionId: StudentSessionId, attemptId: string, requestId: string, revision: number, allowRetry: boolean, signal?: AbortSignal) => Promise<RemoteResult<import('./exams/schema.ts').ExamAttemptView>>
     startTutoring: (sessionId: StudentSessionId, selection: TutoringSelection, requestId: string, signal?: AbortSignal) => Promise<RemoteResult<StudentPanelReply>>
     submitIntent: (sessionId: StudentSessionId, request: StudentPanelRequest, signal?: AbortSignal) => Promise<RemoteResult<StudentPanelReply>>
     suggestMistakeLinks: (sessionId: StudentSessionId, question: Mistake, revision: number, signal?: AbortSignal) => Promise<RemoteResult<LinkSuggestion[]>>
@@ -32,6 +37,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     textbooks: (sessionId: StudentSessionId, request: TextbookCommand, signal?: AbortSignal) => Promise<RemoteResult<TextbookReply>>
     textbookUpload: (sessionId: StudentSessionId, request: { bookId: string; pageId: string; position: number; printedPage: string; requestId?: string; data: string; }, signal?: AbortSignal) => Promise<RemoteResult<TextbookReply>>
     tutoringReceipt: (sessionId: StudentSessionId, requestId: string, signal?: AbortSignal) => Promise<RemoteResult<boolean>>
+    vocabulary: (sessionId: StudentSessionId, request: VocabularyCommand, signal?: AbortSignal) => Promise<RemoteResult<VocabularyReply>>
     watch: (sessionId: StudentSessionId, request: StudentQueryRequest, signal?: AbortSignal) => RemoteStreamHandle<StudentWatchFrame, never>
   }
   interface TypertRemoteNamespace$73747564656e744f70656e6d616963506c61796261636b {
@@ -51,6 +57,10 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'student/answerTutoring': (sessionId: StudentSessionId, answer: TutoringAnswer, requestId: string, signal?: AbortSignal) => Promise<RemoteResult<StudentPanelReply>>
     'student/checkReading': (sessionId: StudentSessionId, answer: TutoringAnswer, signal?: AbortSignal) => Promise<RemoteResult<{ reference: string; text: string; }>>
     'student/course': (sessionId: StudentSessionId, command: CourseCommand, signal?: AbortSignal) => Promise<RemoteResult<import('./types.ts').StudentJsonValue>>
+    'student/examImage': (sessionId: StudentSessionId, attemptId: string, photoId: string, signal?: AbortSignal) => Promise<RemoteResult<{ data: string; mediaType: string; }>>
+    'student/examPair': (sessionId: StudentSessionId, signal?: AbortSignal) => Promise<RemoteResult<TextbookPairing>>
+    'student/exams': (sessionId: StudentSessionId, request: ExamCommand, signal?: AbortSignal) => Promise<RemoteResult<ExamCommandResult>>
+    'student/generateExam': (sessionId: StudentSessionId, request: ExamGenerationRequest, signal?: AbortSignal) => Promise<RemoteResult<ExamVersionReceipt>>
     'student/knowledge': (sessionId: StudentSessionId, request: KnowledgeRequest, signal?: AbortSignal) => Promise<RemoteResult<KnowledgeReply>>
     'student/learningTranscript': (sessionId: StudentSessionId, command: TranscriptCommand, signal?: AbortSignal) => Promise<RemoteResult<AudioTranscript | null>>
     'student/mistakeImage': (sessionId: StudentSessionId, batchId: string, pageId: string, signal?: AbortSignal) => Promise<RemoteResult<{ data: string; mediaType: string; }>>
@@ -59,6 +69,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'student/mistakes': (sessionId: StudentSessionId, request: MistakeCommand, signal?: AbortSignal) => Promise<RemoteResult<MistakeReply>>
     'student/query': (sessionId: StudentSessionId, request: StudentQueryRequest, signal?: AbortSignal) => Promise<RemoteResult<StudentQueryResult>>
     'student/recentLearning': (sessionId: StudentSessionId, signal?: AbortSignal) => Promise<RemoteResult<{ rows: (RecentEntry & { sessionId: StudentSessionId; })[]; partial: boolean; }>>
+    'student/recognizeExam': (sessionId: StudentSessionId, attemptId: string, requestId: string, revision: number, allowRetry: boolean, signal?: AbortSignal) => Promise<RemoteResult<import('./exams/schema.ts').ExamAttemptView>>
     'student/startTutoring': (sessionId: StudentSessionId, selection: TutoringSelection, requestId: string, signal?: AbortSignal) => Promise<RemoteResult<StudentPanelReply>>
     'student/submitIntent': (sessionId: StudentSessionId, request: StudentPanelRequest, signal?: AbortSignal) => Promise<RemoteResult<StudentPanelReply>>
     'student/suggestMistakeLinks': (sessionId: StudentSessionId, question: Mistake, revision: number, signal?: AbortSignal) => Promise<RemoteResult<LinkSuggestion[]>>
@@ -70,6 +81,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'student/textbooks': (sessionId: StudentSessionId, request: TextbookCommand, signal?: AbortSignal) => Promise<RemoteResult<TextbookReply>>
     'student/textbookUpload': (sessionId: StudentSessionId, request: { bookId: string; pageId: string; position: number; printedPage: string; requestId?: string; data: string; }, signal?: AbortSignal) => Promise<RemoteResult<TextbookReply>>
     'student/tutoringReceipt': (sessionId: StudentSessionId, requestId: string, signal?: AbortSignal) => Promise<RemoteResult<boolean>>
+    'student/vocabulary': (sessionId: StudentSessionId, request: VocabularyCommand, signal?: AbortSignal) => Promise<RemoteResult<VocabularyReply>>
     'student/watch': (sessionId: StudentSessionId, request: StudentQueryRequest, signal?: AbortSignal) => RemoteStreamHandle<StudentWatchFrame, never>
     'studentOpenmaicPlayback/open': (sessionId: StudentSessionId, lessonId: string, signal?: AbortSignal) => Promise<RemoteResult<OpenmaicPlaybackResult>>
     'studentOpenmaicSettings/describe': (signal?: AbortSignal) => Promise<RemoteResult<OpenmaicCredentialSettings>>
@@ -91,6 +103,10 @@ export declare const TYPERT_REMOTE: TypertRemoteInfo<{
   readonly 'student/answerTutoring': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'answer': TutoringAnswer; readonly 'requestId': string }, StudentPanelReply>
   readonly 'student/checkReading': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'answer': TutoringAnswer }, { reference: string; text: string; }>
   readonly 'student/course': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'command': CourseCommand }, import('./types.ts').StudentJsonValue>
+  readonly 'student/examImage': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'attemptId': string; readonly 'photoId': string }, { data: string; mediaType: string; }>
+  readonly 'student/examPair': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId }, TextbookPairing>
+  readonly 'student/exams': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': ExamCommand }, ExamCommandResult>
+  readonly 'student/generateExam': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': ExamGenerationRequest }, ExamVersionReceipt>
   readonly 'student/knowledge': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': KnowledgeRequest }, KnowledgeReply>
   readonly 'student/learningTranscript': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'command': TranscriptCommand }, AudioTranscript | null>
   readonly 'student/mistakeImage': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'batchId': string; readonly 'pageId': string }, { data: string; mediaType: string; }>
@@ -99,6 +115,7 @@ export declare const TYPERT_REMOTE: TypertRemoteInfo<{
   readonly 'student/mistakes': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': MistakeCommand }, MistakeReply>
   readonly 'student/query': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': StudentQueryRequest }, StudentQueryResult>
   readonly 'student/recentLearning': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId }, { rows: (RecentEntry & { sessionId: StudentSessionId; })[]; partial: boolean; }>
+  readonly 'student/recognizeExam': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'attemptId': string; readonly 'requestId': string; readonly 'revision': number; readonly 'allowRetry': boolean }, import('./exams/schema.ts').ExamAttemptView>
   readonly 'student/startTutoring': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'selection': TutoringSelection; readonly 'requestId': string }, StudentPanelReply>
   readonly 'student/submitIntent': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': StudentPanelRequest }, StudentPanelReply>
   readonly 'student/suggestMistakeLinks': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'question': Mistake; readonly 'revision': number }, LinkSuggestion[]>
@@ -110,6 +127,7 @@ export declare const TYPERT_REMOTE: TypertRemoteInfo<{
   readonly 'student/textbooks': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': TextbookCommand }, TextbookReply>
   readonly 'student/textbookUpload': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': { bookId: string; pageId: string; position: number; printedPage: string; requestId?: string; data: string; } }, TextbookReply>
   readonly 'student/tutoringReceipt': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'requestId': string }, boolean>
+  readonly 'student/vocabulary': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': VocabularyCommand }, VocabularyReply>
   readonly 'student/watch': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': StudentQueryRequest }, StudentWatchFrame, 'stream'>
   readonly 'studentOpenmaicPlayback/open': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'lessonId': string }, OpenmaicPlaybackResult>
   readonly 'studentOpenmaicSettings/describe': TypertRemoteMethod<{  }, OpenmaicCredentialSettings>

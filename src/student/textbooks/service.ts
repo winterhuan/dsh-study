@@ -22,6 +22,7 @@ import { createTextbookReviewer } from './reviewer.ts'
 import { generatePageCandidate } from './generator.ts'
 import { adjudicateTextbookPage } from './adjudicator.ts'
 import { processTextbook, textbookSnapshot } from './processing.ts'
+import { ExamError } from '../exams/store.ts'
 import { organizationKey } from './organization.ts'
 import { organizeTextbook } from './organizer.ts'
 
@@ -29,14 +30,14 @@ const scope = 'student-textbooks'
 const base = '/student/textbooks/v1'
 const digest = (secret: string) => createHash('sha256').update(secret).digest('hex')
 const ownerSchema = z.object({ sessionId: z.string(), workspace: z.string() }).strict()
-const deviceSchema = ownerSchema.extend({ id: textbookId, name: z.string().min(1).max(100), tokenHash: z.string().regex(/^[a-f0-9]{64}$/u), createdAt: z.number(), mistakes: z.boolean().default(false) }).strict()
+const deviceSchema = ownerSchema.extend({ id: textbookId, name: z.string().min(1).max(100), tokenHash: z.string().regex(/^[a-f0-9]{64}$/u), createdAt: z.number(), mistakes: z.boolean().default(false), exams: z.boolean().default(false) }).strict()
 type Owner = z.infer<typeof ownerSchema>
 type Device = z.infer<typeof deviceSchema>
 /** LAN configuration is disabled until an explicit local interface and TLS files are supplied. */
 export interface TextbookConfig { host: string; port: number; certFile: string; keyFile: string; parseTimeoutMs: number; pollIntervalMs: number; reviewBudgetUsd?: number; autoProcess?: boolean; jevBaseUrl?: Volatile<string>; jevApiKey?: Volatile<string> }
 export const textbookConfig = s.object({ host: s.string().default(''), port: s.number().step(1).min(1).max(65535).default(3082), certFile: s.string().default(''), keyFile: s.string().default(''), parseTimeoutMs: s.number().step(1).min(1000).max(3600000).default(600000), pollIntervalMs: s.number().step(1).min(1000).max(60000).default(15000), reviewBudgetUsd: s.number().min(0).max(100).default(1), autoProcess: s.boolean().default(true), jevBaseUrl: s.string().pattern(/^https?:\/\/[^/?#@\s]+(?:\/[^?#\s]*)?$/u).default('https://api.typesafe.ai').description('Jev Base URL（服务根地址，自动追加 /v1/systemone）').volatile(), jevApiKey: s.string().role('secret').default('').description('Jev API Key（留空使用服务端 TYPESAFE_API_KEY）').volatile() })
 /** One-time pairing information copied from the authenticated Mac UI. */
-export interface TextbookPairing { version: 1; url: string; pin: string; code: string; expiresAt: number; workspaceId?: string }
+export interface TextbookPairing { version: 1; url: string; pin: string; code: string; expiresAt: number; workspaceId?: string; mistakes?: boolean; exams?: boolean }
 /** Public device information; token hashes and Session identities stay on the Host. */
 export interface TextbookDevice { id: string; name: string; createdAt: number }
 declare module '@deepseek-ai/cordis' { interface Context { /** Workspace-scoped textbook transport and parsing. */ studentTextbooks: StudentTextbooks } }
@@ -45,7 +46,7 @@ declare module '@deepseek-ai/cordis' { interface Context { /** Workspace-scoped 
 export class StudentTextbooks extends Service {
   static inject = ['credentials', 'agents', 'attachments', 'llm', 'typert', 'studentMistakes', 'studentRecords', 'sessionTitle']
   private readonly shutdown = new AbortController()
-  private readonly pairings = new Map<string, Owner & { expiresAt: number; mistakes: boolean; device?: Device }>()
+  private readonly pairings = new Map<string, Owner & { expiresAt: number; mistakes: boolean; exams: boolean; device?: Device }>()
   private readonly jobs = new Map<string, Promise<void>>()
   private readonly processingJobs = new Map<string, Promise<void>>()
   private readonly pendingPages = new Set<string>()
@@ -157,15 +158,16 @@ export class StudentTextbooks extends Service {
   }
 
   /** Issue a short-lived pairing grant from an authorized desktop Session. */
-  pair(agent: Agent, mistakes = false): TextbookPairing {
+  pair(agent: Agent, grants: { mistakes?: boolean; exams?: boolean } = {}): TextbookPairing {
     if (!this.server || !this.certificate) throw new TextbookError('unavailable', '请先配置 Student 的局域网 HTTPS 入口。')
     const now = Date.now()
     for (const [key, value] of this.pairings) if (value.expiresAt <= now) this.pairings.delete(key)
     const code = randomBytes(24).toString('base64url')
     const expiresAt = now + 10 * 60000
-    this.pairings.set(digest(code), { ...this.owner(agent), expiresAt, mistakes })
+    const mistakes = grants.mistakes === true, exams = grants.exams === true
+    this.pairings.set(digest(code), { ...this.owner(agent), expiresAt, mistakes, exams })
     const host = isIP(this.config.host) === 6 ? `[${this.config.host}]` : this.config.host
-    return { version: 1, url: `https://${host}:${this.config.port}${base}`, pin: createHash('sha256').update(this.certificate.raw).digest('hex'), code, expiresAt, workspaceId: digest(this.owner(agent).workspace) }
+    return { version: 1, url: 'https://' + host + ':' + this.config.port + base, pin: createHash('sha256').update(this.certificate.raw).digest('hex'), code, expiresAt, workspaceId: digest(this.owner(agent).workspace), mistakes, exams }
   }
 
   /** List or revoke devices belonging to the authorized workspace. */
@@ -349,13 +351,13 @@ export class StudentTextbooks extends Service {
     return Buffer.concat(chunks)
   }
 
-  private async authenticate(request: IncomingMessage, mistakes = false) {
+  private async authenticate(request: IncomingMessage, grant?: 'mistakes' | 'exams') {
     const match = /^Bearer ([a-zA-Z0-9_-]{1,80})\.([a-zA-Z0-9_-]{43})$/u.exec(request.headers.authorization ?? '')
     if (!match) throw new TextbookError('unauthorized', '请先与 Mac 配对。')
     const record = await this.ctx.credentials.readRecord(credentialKey(scope, `device-${match[1]!}`))
     const device = record?.kind === 'grant' ? deviceSchema.parse(record.payload) : undefined
     if (!device || !timingSafeEqual(Buffer.from(device.tokenHash, 'hex'), Buffer.from(digest(match[2]!), 'hex'))) throw new TextbookError('unauthorized', '设备凭证无效或已撤销。')
-    if (mistakes && !device.mistakes) throw new TextbookError('unauthorized', '请在电脑“知识库 → 课本管理 → 配对 Phone”重新配对，授权错题同步')
+    if (grant && !device[grant]) throw new TextbookError('unauthorized', grant === 'exams' ? '请在电脑的考试与测验中为 Phone 授权交卷' : '请在电脑“知识库 → 课本管理 → 配对 Phone”重新配对，授权错题同步')
     return this.agent(device)
   }
 
@@ -370,21 +372,46 @@ export class StudentTextbooks extends Service {
         const input = z.object({ code: z.string().max(100), id: textbookId, name: z.string().min(1).max(100), token: z.string().regex(/^[a-zA-Z0-9_-]{43}$/u) }).strict().parse(JSON.parse((await this.body(request, 4096)).toString('utf8')))
         const pairing = this.pairings.get(digest(input.code))
         if (!pairing || pairing.expiresAt <= Date.now()) throw new TextbookError('unauthorized', '配对信息已失效，请在 Mac 重新生成。')
-        const device: Device = { id: input.id, name: input.name, tokenHash: digest(input.token), workspace: pairing.workspace, sessionId: pairing.sessionId, createdAt: pairing.device?.createdAt ?? Date.now(), mistakes: pairing.mistakes }
+        const device: Device = { id: input.id, name: input.name, tokenHash: digest(input.token), workspace: pairing.workspace, sessionId: pairing.sessionId, createdAt: pairing.device?.createdAt ?? Date.now(), mistakes: pairing.mistakes, exams: pairing.exams }
         if (pairing.device && (pairing.device.id !== device.id || pairing.device.tokenHash !== device.tokenHash)) throw new TextbookError('unauthorized', '配对信息已被使用。')
         pairing.device = device
         await this.ctx.credentials.modifyRecord(credentialKey(scope, `device-${device.id}`), async existing => {
-          if (existing) { const current = existing.kind === 'grant' ? deviceSchema.parse(existing.payload) : undefined; if (current?.tokenHash !== device.tokenHash || current.workspace !== device.workspace) throw new TextbookError('conflict', '设备标识已存在。'); device.createdAt = current.createdAt }
+          if (existing) { const current = existing.kind === 'grant' ? deviceSchema.parse(existing.payload) : undefined; if (current?.tokenHash !== device.tokenHash || current.workspace !== device.workspace) throw new TextbookError('conflict', '设备标识已存在。'); device.createdAt = current.createdAt; device.mistakes ||= current.mistakes; device.exams ||= current.exams }
           return { kind: 'grant', payload: device }
         })
-        json(200, { paired: true, workspaceId: digest(device.workspace), mistakes: device.mistakes }); return
+        json(200, { paired: true, workspaceId: digest(device.workspace), mistakes: device.mistakes, exams: device.exams }); return
       }
-      const agent = await this.authenticate(request, url.pathname.startsWith(`${base}/mistakes/`))
+      const grant = url.pathname.startsWith(base + '/mistakes/') ? 'mistakes' : url.pathname.startsWith(base + '/exams/') ? 'exams' : undefined
+      const agent = await this.authenticate(request, grant)
       if (url.pathname === `${base}/mistakes/command` && request.method === 'POST') { json(200, await this.ctx.studentMistakes.command(agent, JSON.parse((await this.body(request, 1024 * 1024)).toString('utf8')))); return }
       if (url.pathname === `${base}/mistakes/upload` && request.method === 'POST') { json(200, await this.ctx.studentMistakes.upload(agent, url.searchParams.get('batchId') ?? '', url.searchParams.get('pageId') ?? '', await this.body(request, 20 * 1024 * 1024))); return }
       if (url.pathname === `${base}/mistakes/image` && request.method === 'GET') {
         const result = this.ctx.studentMistakes.image(agent, url.searchParams.get('batchId') ?? '', url.searchParams.get('pageId') ?? '')
         response.writeHead(200, { 'content-type': result.mediaType, 'content-length': result.bytes.length }); response.end(result.bytes); return
+      }
+      if (url.pathname.startsWith(base + '/exams/')) {
+        const workspace = agent.session.header.cwd!, records = this.ctx.studentRecords
+        const store = records.ensure({ agent, signal: this.shutdown.signal }), owner = JSON.stringify(store.courseOwner()), workspaceId = digest(workspace)
+        const locator = () => textbookId.parse(url.searchParams.get('attemptId') ?? '')
+        if (url.pathname === base + '/exams/list' && request.method === 'GET') {
+          json(200, { workspaceId, attempts: store.exams.list(owner).attempts.filter(attempt => attempt.mode === 'paper').map(attempt => store.exams.getAttemptForPhone(attempt.id, owner)) }); return
+        }
+        if (url.pathname === base + '/exams/attempt' && request.method === 'GET') { json(200, { workspaceId, attempt: store.exams.getAttemptForPhone(locator(), owner) }); return }
+        if (url.pathname === base + '/exams/upload' && request.method === 'POST') {
+          const attempt = store.exams.getAttemptForPhone(locator(), owner)
+          const pageNumber = z.coerce.number().int().positive().max(100).parse(url.searchParams.get('pageNumber'))
+          const photoId = textbookId.parse(url.searchParams.get('photoId') ?? '')
+          const bytes = await this.body(request, 20 * 1024 * 1024)
+          const photos = await records.run(workspace, () => store.exams.uploadPhoto(attempt.attemptId, pageNumber, photoId, bytes))
+          json(200, { workspaceId, attemptId: attempt.attemptId, photoId, sha256: photos.find(photo => photo.id === photoId)!.sha256, photos }); return
+        }
+        if (url.pathname === base + '/exams/photos' && request.method === 'GET') { const attempt = store.exams.getAttemptForPhone(locator(), owner); json(200, { workspaceId, attemptId: attempt.attemptId, photos: attempt.pages }); return }
+        if (url.pathname === base + '/exams/image' && request.method === 'GET') {
+          const attempt = store.exams.getAttemptForPhone(locator(), owner), photoId = textbookId.parse(url.searchParams.get('photoId') ?? '')
+          if (!attempt.pages.some(photo => photo.id === photoId)) throw new TextbookError('missing', '试卷来源照片不存在。')
+          const result = store.exams.photo(attempt.attemptId, photoId)
+          response.writeHead(200, { 'content-type': result.mediaType, 'content-length': result.bytes.length }); response.end(result.bytes); return
+        }
       }
       if (url.pathname === `${base}/command` && request.method === 'POST') { json(200, await this.command(agent, textbookCommand.parse(JSON.parse((await this.body(request, 1024 * 1024)).toString('utf8'))))); return }
       if (url.pathname === `${base}/upload` && request.method === 'POST') { json(200, { page: await this.upload(agent, Object.fromEntries(url.searchParams), await this.body(request, 20 * 1024 * 1024)) }); return }
@@ -395,7 +422,7 @@ export class StudentTextbooks extends Service {
       json(404, { error: { code: 'missing', message: '接口不存在。' } })
     } catch (error) {
       if (response.headersSent) { response.destroy(); return }
-      const problem = error instanceof TextbookError ? error : error instanceof z.ZodError || error instanceof SyntaxError ? new TextbookError('invalid', '请求格式不正确。') : new TextbookError('unavailable', '操作失败，已保存的数据仍然保留，请刷新后重试。')
+      const problem = error instanceof TextbookError || error instanceof ExamError ? error : error instanceof z.ZodError || error instanceof SyntaxError ? new TextbookError('invalid', '请求格式不正确。') : new TextbookError('unavailable', '操作失败，已保存的数据仍然保留，请刷新后重试。')
       json(problem.code === 'unauthorized' ? 401 : problem.code === 'conflict' ? 409 : problem.code === 'missing' ? 404 : problem.code === 'invalid' ? 400 : 503, { error: { code: problem.code, message: problem.message } })
     }
   }

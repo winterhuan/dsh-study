@@ -37,7 +37,7 @@ export function learningTopics(books: KnowledgeBook[], evidence: LearningEvidenc
   const groups = new Map<string, LearningEvidence[]>()
   for (const row of evidence) {
     const source = row.selection
-    const id = source && 'bookId' in source ? key(source.bookId, source.indexSha256, source.lessonId, row.conceptId)
+    const id = row.exam ? key(row.exam.bookId, row.exam.indexSha256, row.exam.lessonId, row.exam.conceptId) : source && 'bookId' in source ? key(source.bookId, source.indexSha256, source.lessonId, row.conceptId)
       : JSON.stringify(['source', source?.kind === 'mistake' ? [source.mistakeId, source.revision] : row.courseId ?? row.id])
     let topic = topics.get(id)
     if (!topic) {
@@ -65,7 +65,7 @@ export function recommendedTopic(topics: LearningTopic[]): LearningTopic | undef
 export function evidenceForTopic(topic: LearningTopic, evidence: LearningEvidence[]): LearningEvidence[] {
   return evidence.filter(row => {
     const source = row.selection
-    const id = source && 'bookId' in source ? JSON.stringify([source.bookId, source.indexSha256, source.lessonId, row.conceptId ?? ''])
+    const id = row.exam ? JSON.stringify([row.exam.bookId, row.exam.indexSha256, row.exam.lessonId, row.exam.conceptId]) : source && 'bookId' in source ? JSON.stringify([source.bookId, source.indexSha256, source.lessonId, row.conceptId ?? ''])
       : JSON.stringify(['source', source?.kind === 'mistake' ? [source.mistakeId, source.revision] : row.courseId ?? row.id])
     return id === topic.id
   })

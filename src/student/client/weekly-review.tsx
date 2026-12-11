@@ -1,5 +1,5 @@
 /** Family review links each comparison to the original submitted answers. */
-import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { LearningEvidence, LearningTopic } from '../profile/schema.ts'
 import type { WeeklyReview as Review } from '../profile/review.ts'
 import type { Translate } from './locales.ts'

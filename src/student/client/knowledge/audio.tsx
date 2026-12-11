@@ -1,10 +1,10 @@
 import { TranscriptEditor } from '../learning-transcript.tsx'
 /** Lesson recordings load only on request and share the library's authorized resource lifecycle. */
 import { useEffect, useRef, useState } from 'react'
-import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ResourceSnapshot } from '@deepseek-ai/dsh-client-resources/client'
 import type { StudentSessionId } from '../../types.ts'
-import type { KnowledgeBook, KnowledgeLesson } from '../../knowledge/schema.ts'
+import type { KnowledgeBook, KnowledgeLesson, TranscriptSummary } from '../../knowledge/schema.ts'
 import type { AudioTranscript, TranscriptCommand } from '../../knowledge/transcript.ts'
 import type { TutoringSelection } from '../../tutoring/schema.ts'
 import { audioBelongsToLesson, MAX_AUDIO_BYTES, type AudioUpload, type LessonAudio } from '../../knowledge/audio-schema.ts'
@@ -26,7 +26,7 @@ interface Props {
   actions?: AudioActions | undefined; refresh: number; retry(): void;
 }
 
-function Recording({ recording, ...props }: Props & { recording: LessonAudio }) {
+function Recording({ recording, summary, ...props }: Props & { recording: LessonAudio; summary?: TranscriptSummary | undefined }) {
   const { t, sessionId, actions, lesson } = props
   const [opened, setOpened] = useState(false), [attempt, setAttempt] = useState(0), [removing, setRemoving] = useState(false)
   const player = useRef<HTMLAudioElement>(null)
@@ -49,8 +49,9 @@ function Recording({ recording, ...props }: Props & { recording: LessonAudio }) 
   }, [opened, readTranscript, sessionId, recording.bookId, recording.id, recording.sha256])
   const segments = transcript?.state === 'reviewed' ? transcript.segments : []
   const selected = segments.find(segment => segment.id === segmentId)
+  const summaryLabel = !summary || summary.state === 'none' ? t('audioTranscriptMissing') : summary.state === 'draft' ? t('audioTranscriptDraft') : summary.state === 'stale' ? t('audioTranscriptStale') : t('audioTranscriptReady').replace('{n}', String(summary.segments))
   return <div className={css.audioItem}>
-    <div className={css.audioControls}><strong>{recording.title}</strong><span className={css.note}>{Math.floor(recording.duration / 60)}:{String(Math.floor(recording.duration % 60)).padStart(2, '0')}</span>
+    <div className={css.audioControls}><strong>{recording.title}</strong><small className={css.note}>{summaryLabel}</small><span className={css.note}>{Math.floor(recording.duration / 60)}:{String(Math.floor(recording.duration % 60)).padStart(2, '0')}</span>
       {actions && <Button size="sm" variant="ghost" disabled={removing} onClick={() => {
         setRemoving(true)
         void actions.remove(sessionId, recording.bookId, recording.id).then(() => { actions.notify(t('audioRemoved'), true); props.retry() }).catch(error => actions.notify(error instanceof Error ? error.message : t('audioFailed'), false)).finally(() => setRemoving(false))
@@ -93,7 +94,7 @@ function Recording({ recording, ...props }: Props & { recording: LessonAudio }) 
 export function LessonAudioPanel(props: Props) {
   const { book, lesson, t, actions, sessionId } = props
   const recordings = book.audio?.filter(item => item.lessonId === lesson.id) ?? []
-  const [editing, setEditing] = useState(false), [file, setFile] = useState<File>(), [title, setTitle] = useState(''), [description, setDescription] = useState(''), [pending, setPending] = useState(false), [error, setError] = useState('')
+  const [editing, setEditing] = useState(false), [file, setFile] = useState<File | undefined>(undefined), [title, setTitle] = useState(''), [description, setDescription] = useState(''), [pending, setPending] = useState(false), [error, setError] = useState('')
   async function upload() {
     if (!actions || !file || !book.index || pending) return
     if (file.size > MAX_AUDIO_BYTES || !file.size) { setError(t('audioSize')); return }
@@ -113,7 +114,7 @@ export function LessonAudioPanel(props: Props) {
   return <section className={css.audioPanel} aria-label={t('audioTitle')}>
     <div className={css.audioControls}><h3>{t('audioTitle')}</h3>{actions && <Button size="sm" variant="outline" onClick={() => setEditing(value => !value)} disabled={pending}>{t(editing ? 'audioCancel' : 'audioAdd')}</Button>}</div>
     <p className={css.note}>{t('audioHelp')}</p>
-    {recordings.map(recording => <Recording key={recording.id} {...props} recording={recording} />)}
+    {recordings.map(recording => <Recording key={recording.id} {...props} recording={recording} summary={book.transcripts?.[recording.id]} />)}
     {editing && <form className={css.audioForm} onSubmit={event => { event.preventDefault(); void upload() }}>
       <label>{t('audioFile')}<input type="file" accept=".m4a,.mp3,.wav" disabled={pending} onChange={event => { const selected = event.target.files?.[0]; setFile(selected); setTitle(selected?.name.replace(/\.[^.]+$/u, '') ?? ''); setError('') }} /></label>
       <label>{t('audioName')}<input maxLength={160} required value={title} disabled={pending} onChange={event => setTitle(event.target.value)} /></label>

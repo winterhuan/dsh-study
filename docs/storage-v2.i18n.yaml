@@ -3,32 +3,32 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/storage-v2.md
 /:
-  en: a1d19c1559ad2f7d
-  zh: f62691080032f788
+  en: e3400a99f24e19d1
+  zh: 66fb9941e4600143
 /student-storage:
   en: 33811ddecb8d2ec1
   zh: df8dafc3e115a42e
 /student-storage/summary:
-  en: 068d3c2775661fcd
-  zh: 121faefee019bad7
+  en: 8fe02da0a0926383
+  zh: 1ca17a0223545142
 /student-storage/table-of-contents:
-  en: 45397ebd34578222
-  zh: 832f897f05c428ba
+  en: 38aa45a37e80a878
+  zh: 90e70ee7aa69c18f
 /student-storage/storage-ownership:
   en: 584bb22cca21035f
   zh: b24a14cdbe9a268a
 /student-storage/course-durability:
-  en: c6e485e23ecb5005
-  zh: 5267a0f409383bb2
-/student-storage/course-durability/conversational-tutoring-and-audio:
-  en: 1a63b8ea9004af53
-  zh: 12481b6921c7e7c3
+  en: e1fce4d66c610957
+  zh: e34783a8fbd5b598
+/student-storage/learning-records-and-exams:
+  en: de8a3ba8442eacad
+  zh: 8713131113aab6c8
 /student-storage/cutover:
   en: 1563a5e991e8a9f3
   zh: 1ebd4c5c2f2f5310
 /student-storage/further-exploration:
-  en: 3c8fc66c1e78ce41
-  zh: 4e934104770ef4db
+  en: 90d1e601b11d4093
+  zh: 37c15db27a97874a
 /student-storage/dev-note:
   en: b75c8458928b72b9
   zh: 003ba4e17b4b5269

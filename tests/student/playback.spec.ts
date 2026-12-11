@@ -1,5 +1,5 @@
 import { Context } from '@deepseek-ai/cordis'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import RemoteAccessService from '@deepseek-ai/dsh-api-remote-access'
 import type { Agent } from '@deepseek-ai/dsh-agent'
@@ -9,16 +9,17 @@ import { join } from 'node:path'
 import { expect, it, onTestFinished } from 'vitest'
 import { StudentRecords } from '../../src/student/records/service.ts'
 import { StudentOpenmaicPlayback } from '../../src/student/openmaic/playback.ts'
+import { createSessionFixture, mountSessionFixture } from './session-fixtures.ts'
 
 it('returns the saved classroom without an OpenMAIC connection or browser and retains local ownership checks', async () => {
   const root = await mkdtemp(join(homedir(), '.study-playback-test-')), cwd = join(root, 'workspace')
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose(); await rm(root, { recursive: true, force: true }) })
   await mkdir(cwd)
-  await ctx.plugin(SessionStore); await ctx.plugin(TypertRegistry); await ctx.plugin(RemoteAccessService)
+  await mountSessionFixture(ctx); await ctx.plugin(TypertRegistry); await ctx.plugin(RemoteAccessService)
   await ctx.plugin(StudentRecords, { root: join(root, 'private') })
   ctx.provide('sandboxPolicy', { resolve: () => ({ mode: 'workspace-write', workspaceRoot: cwd }) } as Context['sandboxPolicy'])
-  const session = ctx.sessions.create(SessionId('main'), { meta: { cwd } }), agent = { session, ctx } as Agent
+  const session = await createSessionFixture(ctx, 'main', { cwd }), agent = { session, ctx } as Agent
   ctx.provide('agents', { get: id => id === session.id ? agent : undefined } as Context['agents'])
   await ctx.plugin(StudentOpenmaicPlayback)
   const store = ctx.studentRecords.current(cwd), owner = store.courseOwner()

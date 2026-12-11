@@ -1,7 +1,7 @@
 import { ReadingReview, type CheckReading } from './reading-review.tsx'
 import { readListeningDraft, saveListeningDraft } from './listening-draft.ts'
 import { useEffect, useRef, useState } from 'react'
-import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { AudioTranscript } from '../knowledge/transcript.ts'
 import type { TutoringAnswer } from '../tutoring/answer.ts'
 import type { SubmitTutoringAnswer } from './tutoring-answer.tsx'
@@ -37,11 +37,11 @@ export function ListeningPractice({ src, transcript, requestId, submit, t, stora
   const [index, setIndex] = useState(!staleDraft ? Math.min(restored.draft?.index ?? 0, Math.max(0, segments.length - 1)) : 0), [hidden, setHidden] = useState(true), [loop, setLoop] = useState(false)
   const segment = segments[index]
   const [checking, setChecking] = useState(false)
-  const [review, setReview] = useState<TutoringAnswer['readingReview']>(), [recordingVersion, setRecordingVersion] = useState(0), [previous, setPrevious] = useState<Recording>()
-  const [answer, setAnswer] = useState(restored.draft?.answer ?? ''), [recording, setRecording] = useState<Recording>()
+  const [review, setReview] = useState<TutoringAnswer['readingReview'] | undefined>(undefined), [recordingVersion, setRecordingVersion] = useState(0), [previous, setPrevious] = useState<Recording | undefined>(undefined)
+  const [answer, setAnswer] = useState(restored.draft?.answer ?? ''), [recording, setRecording] = useState<Recording | undefined>(undefined)
   const [recordingNow, setRecordingNow] = useState(false), [asking, setAsking] = useState(false), [pending, setPending] = useState(false), [sent, setSent] = useState(false), [error, setError] = useState('')
-  const player = useRef<HTMLAudioElement>(null), recorder = useRef<MediaRecorder>(), stream = useRef<MediaStream>()
-  const alive = useRef(true), busy = useRef(false), acquiring = useRef(false), timer = useRef<ReturnType<typeof setTimeout>>()
+  const player = useRef<HTMLAudioElement | null>(null), recorder = useRef<MediaRecorder | undefined>(undefined), stream = useRef<MediaStream | undefined>(undefined)
+  const alive = useRef(true), busy = useRef(false), acquiring = useRef(false), timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const request = useRef<{ payload: string; id: string } | undefined>(!staleDraft ? restored.draft?.request : undefined)
   function replaceRecording(value: Recording | undefined) {
     setChecking(false); setPrevious(value ? recording : undefined); setRecording(value); setReview(undefined); setRecordingVersion(version => version + 1)

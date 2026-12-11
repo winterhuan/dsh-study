@@ -6,7 +6,7 @@ export interface ProfileActions {
     openSession(sessionId: StudentSessionId): Promise<void>;
 }
 export declare function statusLabel(status: LearningStatus, t: Translate): string;
-export declare function LearningProfile({ sessionId, data, available, actions, topicId, courseId, evidenceId, selectTopic, page, setPage, practice, openCourse, notify, t }: {
+export declare function LearningProfile({ sessionId, data, available, actions, topicId, courseId, evidenceId, selectTopic, page, setPage, practice, openCourse, openExamAttempt, notify, t }: {
     sessionId: StudentSessionId;
     data: LearningProfileView | undefined;
     available: boolean;
@@ -19,7 +19,8 @@ export declare function LearningProfile({ sessionId, data, available, actions, t
     setPage(page: number): void;
     practice(topic: LearningTopic): Promise<void>;
     openCourse(id: string): void;
+    openExamAttempt?(sessionId: StudentSessionId, attemptId: string): void;
     notify(message: string, success: boolean): void;
     t: Translate;
-}): import("react/jsx-runtime").JSX.Element;
+}): import("react").JSX.Element;
 //# sourceMappingURL=learning-profile.d.ts.map

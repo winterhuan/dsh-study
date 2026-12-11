@@ -25,6 +25,6 @@ interface Props {
     retry(): void;
 }
 /** Display recordings beside their lesson; importing does not create a course or assessment. */
-export declare function LessonAudioPanel(props: Props): import("react/jsx-runtime").JSX.Element;
+export declare function LessonAudioPanel(props: Props): import("react").JSX.Element;
 export {};
 //# sourceMappingURL=audio.d.ts.map

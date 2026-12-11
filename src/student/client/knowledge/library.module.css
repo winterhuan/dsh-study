@@ -31,6 +31,7 @@
 .audioForm textarea { resize: vertical; min-height: 80px; padding: 8px 12px; font: inherit; color: inherit; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); background: var(--dsw-alias-bg-layer-2); }
 .audioDescription { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.7; }
 .readerHead { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 14px; padding: 20px 24px 14px; }
+.readerActions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .readerHead > div:first-child { display: grid; gap: 6px; }
 .readerHead h2 { font-size: 24px; }
 .lessonNav { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px 24px; border-bottom: 1px solid var(--dsw-alias-border-l2); }
@@ -44,6 +45,9 @@
 .annotations section { margin-top: 20px; }
 .pageBody { padding: 28px 32px; min-width: 0; }
 .markdown { max-width: 740px; margin: 0 auto; font-size: 16px; line-height: 1.9; overflow-wrap: anywhere; }
+.englishText { line-height: 2; letter-spacing: .01em; word-spacing: .05em; }
+.englishText p { margin: 16px 0; }
+.wordCapture { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; max-width: 740px; margin: 14px auto; padding: 8px 12px; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); background: var(--dsw-alias-bg-layer-2); }
 .markdown img { display: block; max-width: 100%; max-height: none; height: auto; margin: 20px auto; }
 .markdown h1 { font-size: 26px; margin-bottom: 24px; }
 .markdown h2 { font-size: 20px; margin: 24px 0 14px; }

@@ -1,6 +1,6 @@
 /** One right sidebar composes course continuation, evidence-backed practice and material selection. */
 import { useRef, useState } from 'react'
-import { Button, IconLayersOutlineRegular, IconPlayOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, IconLayersOutlineRegular, IconPlayOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { StudentJsonValue } from '../types.ts'
 import type { LearningContent } from '../openmaic.ts'
@@ -18,7 +18,7 @@ import css from './workbench.module.css'
 function contentValue(value: StudentJsonValue | undefined): value is StudentJsonValue & LearningContent {
   return !!value && typeof value === 'object' && 'catalog' in value && 'learnerId' in value && 'termId' in value
 }
-type Props = { t: Translate; rewardCommand(sessionId: import('../types.ts').StudentSessionId, command: import('../rewards/schema.ts').RewardCommand): Promise<import('../rewards/schema.ts').RewardResult> } & Playback & PropsRuntime<'student.desk'>
+type Props = { t: Translate; openExams?: () => void; openExamAttempt?(sessionId: import('../types.ts').StudentSessionId, attemptId: string): void; rewardCommand(sessionId: import('../types.ts').StudentSessionId, command: import('../rewards/schema.ts').RewardCommand): Promise<import('../rewards/schema.ts').RewardResult> } & Playback & PropsRuntime<'student.desk'>
 type Route = 'home' | 'courses' | 'library' | 'profile' | 'rewards'
 const statuses = { planned: 'courseDraft', unknown: 'openmaicUnknown', generating: 'openmaicGenerating', ready: 'openmaicReady', failed: 'openmaicFailed' } as const
 /** Session identity resets local navigation and drafts before another learner is rendered. */
@@ -30,7 +30,7 @@ function Workbench(props: Props) {
   const [rewardOpened, setRewardOpened] = useState(false), [rewardPage, setRewardPage] = useState(0), [evidenceId, setEvidenceId] = useState('')
   const [libraryOpened, setLibraryOpened] = useState(false), [profileOpened, setProfileOpened] = useState(false)
   const [courseId, setCourseId] = useState(''), [evidenceCourseId, setEvidenceCourseId] = useState(''), [topicId, setTopicId] = useState(''), [page, setPage] = useState(0), [refresh, setRefresh] = useState(0)
-  const [busy, setBusy] = useState(false), [error, setError] = useState(''), lock = useRef(false), request = useRef<{ key: string; id: string }>()
+  const [busy, setBusy] = useState(false), [error, setError] = useState(''), lock = useRef(false), request = useRef<{ key: string; id: string } | undefined>(undefined)
   const courseResource = useResource<'student'>(visible ? studentResourceAddress(sessionId, { kind: 'learning-content' }) : '')
   const raw = courseResource.value?.data
   const data: LearningContent | undefined = contentValue(raw) ? raw : undefined
@@ -99,6 +99,7 @@ function Workbench(props: Props) {
         </article> : profile && <p className={css.notice}>{t('wbNoRecommendation')}</p>}
       </section>
       <section className={css.section}><h3>{t('wbSelf')}</h3><Button variant="outline" className={css.choice} onClick={() => navigate('library')}><span><IconLayersOutlineRegular /> {t('wbLibrary')}</span><small>{t('wbMaterials')}</small></Button></section>
+      <section className={css.section}><h3>{t('wbExams')}</h3><Button variant="outline" className={css.choice} onClick={() => props.openExams?.()}><strong>{t('wbExams')}</strong><small>{t('wbExamsHelp')}</small></Button></section>
     </div>}
     {route === 'courses' && <><h2>{t('wbCourses')}</h2><LearningContentView {...props} data={data && courseId ? { ...data, catalog: { ...data.catalog, lessons: lessons.filter(row => row.id === courseId) } } : data} available={available} working={working} showEvidence={id => {
       setEvidenceId(''); setTopicId(''); setEvidenceCourseId(id); setPage(0); navigate('profile')

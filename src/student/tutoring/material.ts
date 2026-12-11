@@ -90,7 +90,16 @@ export async function tutoringMaterial(
     }
     return [text(`请带我完成独立重做 → 最小提示 → 课页补讲 → 同类题尝试。首轮用 openmaic_render 展示核对后的题干和可提交的作答控件，需要时按附图重现题图；等我提交真实回答后再提示或解释。一次只问一题，不提前给解答。照片可能带有原作答和批改，请省略这些内容。补讲后出一道同类题，等我再次作答后再反馈；不能仅凭讲解宣称已掌握。\n\n来源：${batch.title} · ${question.number || '选中的题目'}\n\n${question.stem}\n\n补讲参考（等作答后使用）：\n${linked.length ? excerpt(linked.join('\n\n')) : '未关联课页。可说明通用解法，但不要声称来自课本。'}`), ...images]
   }
-  const { book, lesson, pages } = selectedKnowledgeLesson(books, selection)
+  if (selection.kind === 'vocabulary') {
+    const { book, lesson } = selectedKnowledgeLesson(books, selection, { allowSupplemental: true })
+    if (book.enabled === false) throw new Error('这本课本已停用，请选择当前课本')
+    const entries = store.vocabulary.byIds(JSON.stringify(store.courseOwner()), selection.entryIds)
+    if (entries.length !== selection.entryIds.length || new Set(selection.entryIds).size !== selection.entryIds.length) throw new Error('生词已更新，请刷新后重新选择')
+    if (entries.some(entry => !entry.sources.some(source => source.bookId === book.id && source.lessonId === lesson.id))) throw new Error('所选生词不属于当前课文')
+    const lines = entries.map(entry => `- ${entry.term}${entry.reading ? ` [${entry.reading}]` : ''}${entry.meaning ? `：${entry.meaning}` : '：释义待补充；请先让我回忆或猜测，不要直接给出答案'}`)
+    return [text(`请用以下生词带我复习。一次只问一个词，先听音或看义，等我实际回答后再给最小提示或讲解；最后换一个词检验。不要一次列出全部答案，不宣称已掌握。\n\n来源：${book.title} · ${lesson.title}\n\n${lines.join('\n')}`)]
+  }
+  const { book, lesson, pages } = selectedKnowledgeLesson(books, selection, { allowSupplemental: selection.kind !== 'passage' })
   if (book.enabled === false) throw new Error('这本课本已停用，请选择当前课本')
   if (pages.length > 20) throw new Error('一次学习最多使用 20 页，请选择更短的课文')
   const files = workspaceStudyFiles(exec)

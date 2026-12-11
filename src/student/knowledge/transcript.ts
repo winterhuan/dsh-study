@@ -1,7 +1,8 @@
 import { z } from 'zod'
 import { textbookId } from '../textbooks/schema.ts'
 
-const segment = z.object({ id: textbookId, start: z.number().nonnegative(), end: z.number().positive(), text: z.string().trim().min(1).max(2000), note: z.string().max(600).optional() }).strict()
+const word = z.object({ start: z.number().nonnegative(), end: z.number().positive(), text: z.string().trim().min(1).max(80) }).strict()
+const segment = z.object({ id: textbookId, start: z.number().nonnegative(), end: z.number().positive(), text: z.string().trim().min(1).max(2000), note: z.string().max(600).optional(), words: z.array(word).max(200).optional() }).strict()
 const digest = z.string().regex(/^[a-f0-9]{64}$/u)
 /** Stored sentence timing stays bound to the exact demonstration recording. */
 export const transcriptSchema = z.object({
@@ -10,6 +11,9 @@ export const transcriptSchema = z.object({
 }).strict().superRefine((value, ctx) => {
   if (new Set(value.segments.map(item => item.id)).size !== value.segments.length || value.segments.some((item, index) => item.start >= item.end || item.end > value.duration || (index > 0 && item.start < value.segments[index - 1]!.end))) {
     ctx.addIssue({ code: 'custom', message: '请按播放顺序填写互不重叠的片段，时间须在音频长度内' })
+  }
+  if (value.segments.some(item => item.words?.some((entry, index) => entry.start >= entry.end || entry.start < item.start || entry.end > item.end || (index > 0 && entry.start < item.words![index - 1]!.end)))) {
+    ctx.addIssue({ code: 'custom', message: '词级时间须在句内递增且不重叠' })
   }
 })
 /** The latest draft or reviewed transcript for one original audio digest. */

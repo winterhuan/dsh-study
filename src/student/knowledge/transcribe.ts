@@ -20,11 +20,19 @@ import { localSpeech } from './local-speech.ts'
  * @returns Ordered draft segments with a human-review reminder.
  */
 export function transcriptionSegments(value: unknown, audio: SpeechRecording): AudioTranscript['segments'] {
-  const parsed = z.object({ segments: z.array(z.object({ start: z.number(), end: z.number(), text: z.string() })).min(1).max(500) }).parse(value)
-  return transcriptSchema.parse({
-    audioId: audio.id, sha256: audio.sha256, duration: audio.duration, revision: 1, state: 'draft', reviewedAt: null,
-    segments: parsed.segments.map((segment, index) => ({ ...segment, text: segment.text.trim(), id: 'sentence-' + (index + 1), note: '自动转写，请对照原音核对文字和边界' })),
-  }).segments
+  const parsed = z.object({ segments: z.array(z.object({ start: z.number(), end: z.number(), text: z.string(), words: z.array(z.object({ start: z.number(), end: z.number(), text: z.string() })).max(200).optional() })).min(1).max(500) }).parse(value)
+  const segments = parsed.segments.map((segment, index) => ({
+    ...segment, text: segment.text.trim(), id: 'sentence-' + (index + 1), note: '自动转写，请对照原音核对文字和边界',
+    ...(segment.words ? { words: segment.words.filter(word => word.start >= segment.start && word.end <= segment.end && word.start < word.end && word.text.trim()).sort((left, right) => left.start - right.start).map(word => ({ ...word, text: word.text.trim() })) } : {}),
+  })).map(segment => segment.words?.length ? segment : { ...segment, words: undefined })
+  const build = (items: typeof segments) => transcriptSchema.safeParse({
+    audioId: audio.id, sha256: audio.sha256, duration: audio.duration, revision: 1, state: 'draft', reviewedAt: null, segments: items,
+  })
+  const withWords = build(segments)
+  if (withWords.success) return withWords.data.segments
+  const withoutWords = build(segments.map(segment => ({ ...segment, words: undefined })))
+  if (!withoutWords.success) throw withoutWords.error
+  return withoutWords.data.segments
 }
 /** Use local speech or an explicitly configured external endpoint and retain input/output in a read-only native task.
  * @param ctx - Credentials, native session and attachment owners.
@@ -72,7 +80,8 @@ async function externalSpeech(ctx: Context, audio: SpeechRecording, bytes: Buffe
   if (!credential) throw new Error('请配置语音转写服务凭据')
   const form = new FormData()
   form.append('file', new Blob([new Uint8Array(bytes)], { type: audio.mediaType }), audio.filename)
-  form.append('model', config.model); form.append('response_format', 'verbose_json'); form.append('timestamp_granularities[]', 'segment')
+  form.append('model', config.model); form.append('response_format', 'verbose_json'); form.append('timestamp_granularities[]', 'segment'); form.append('timestamp_granularities[]', 'word')
+  if (config.language && config.language !== 'auto') form.append('language', config.language)
   if (reference) form.append('prompt', reference.slice(0, 4000))
   const response = await fetch(url, { method: 'POST', headers: { Authorization: 'Bearer ' + credential }, body: form, signal, redirect: 'error' })
   if (!response.ok) throw new Error('语音服务请求失败（HTTP ' + response.status + '），请检查配置后重试')

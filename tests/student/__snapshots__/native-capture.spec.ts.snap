@@ -149,20 +149,30 @@ exports[`measures the added tool context against the same native first-turn requ
 exports[`measures the added tool context against the same native first-turn request 2`] = `
 [
   {
-    "text": "You are an AI agent powered by DeepSeek Harness.
-
-Load openmaic-teach for conversational tutoring, including selected passages, listening practice and retrying a question. Use the supplied material and continue with the learner’s reply. For a full selected classroom, load study and use openmaic_generate. The course list opens classrooms and reads official results.
-
-## Generate OpenMAIC classroom (openmaic_generate)
-For a selected textbook course, load the study skill. Share the classroom URL and any OpenMAIC warning.
-
-## Render OpenMAIC teaching card (openmaic_render)
-Use openmaic_render when a visual helps more than text: explaining a concept, giving a quiz, walking through an algorithm or a multi-step process, or showing a slide. Write the card as an inline HTML fragment (markup + style + optional script, no <!doctype>/<html>/<head>/<body>) and pass it in \`fragment\` with a short \`title\`. Load the openmaic-render skill for the fragment contract before the first call.
-
-## Render OpenMAIC interactive widget (openmaic_widget)
-Use openmaic_widget when the user wants an interactive teaching widget: a simulation, a quiz or puzzle game, or a runnable code challenge. Load the openmaic-widget skill, pick a \`widgetType\` (simulation, game, or code), write the complete HTML document per the template, then call openmaic_widget with it in \`html\`. The code streams as you write it; the tool renders the finished document inline. Prefer it over openmaic_render for anything that should be genuinely interactive.
-
-## Render OpenMAIC slide (openmaic_slide)
+    "text": "You are an AI agent powered by DeepSeek Harness.",
+    "type": "text",
+  },
+  {
+    "text": "Load openmaic-teach for conversational tutoring, including selected passages, listening practice and retrying a question. Use the supplied material and continue with the learner’s reply. For a full selected classroom, load study and use openmaic_generate. The course list opens classrooms and reads official results.",
+    "type": "text",
+  },
+  {
+    "text": "## Generate OpenMAIC classroom (openmaic_generate)
+For a selected textbook course, load the study skill. Share the classroom URL and any OpenMAIC warning.",
+    "type": "text",
+  },
+  {
+    "text": "## Render OpenMAIC teaching card (openmaic_render)
+Use openmaic_render when a visual helps more than text: explaining a concept, giving a quiz, walking through an algorithm or a multi-step process, or showing a slide. Write the card as an inline HTML fragment (markup + style + optional script, no <!doctype>/<html>/<head>/<body>) and pass it in \`fragment\` with a short \`title\`. Load the openmaic-render skill for the fragment contract before the first call.",
+    "type": "text",
+  },
+  {
+    "text": "## Render OpenMAIC interactive widget (openmaic_widget)
+Use openmaic_widget when the user wants an interactive teaching widget: a simulation, a quiz or puzzle game, or a runnable code challenge. Load the openmaic-widget skill, pick a \`widgetType\` (simulation, game, or code), write the complete HTML document per the template, then call openmaic_widget with it in \`html\`. The code streams as you write it; the tool renders the finished document inline. Prefer it over openmaic_render for anything that should be genuinely interactive.",
+    "type": "text",
+  },
+  {
+    "text": "## Render OpenMAIC slide (openmaic_slide)
 Use openmaic_slide when the user wants a structured slide (a single PPT-style page) rendered inline. Load the openmaic-slide skill, write the slide JSON (PPTist-style Slide: viewportSize, viewportRatio, and an elements array of text/image/shape/chart/code/latex/table elements), then call openmaic_slide with it in \`slide\` and a short \`title\`. The tool renders it with OpenMAIC's official renderer, so charts, formulas, and code all render.",
     "type": "text",
   },

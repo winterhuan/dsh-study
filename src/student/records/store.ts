@@ -12,6 +12,8 @@ import type { StudyFiles } from '../files/read.ts'
 import { StudentDocuments } from './documents.ts'
 import { MistakeStore } from '../mistakes/store.ts'
 import { LessonAudioStore } from '../knowledge/audio-store.ts'
+import { ExamStore } from '../exams/store.ts'
+import { VocabularyStore } from '../vocabulary/store.ts'
 
 /** Observed versions prevent stale operations from replacing newer entities. */
 export interface RecordChange { path: string; body: string; expected: string | null }
@@ -28,6 +30,8 @@ export class StudentRecordStore {
   readonly audio: LessonAudioStore
   readonly learningProfile: LearningProfileStore
   readonly learningRewards: LearningRewardStore
+  readonly exams: ExamStore
+  readonly vocabulary: VocabularyStore
   constructor(readonly path: string, readonly workspace = dirname(path)) {
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
     if (existsSync(path) && lstatSync(path).isSymbolicLink()) throw new Error('Student database must not be a symbolic link.')
@@ -49,6 +53,8 @@ export class StudentRecordStore {
     this.audio = new LessonAudioStore(this.db, workspace)
     this.learningProfile = new LearningProfileStore(this.db)
     this.learningRewards = new LearningRewardStore(this.db)
+    this.exams = new ExamStore(this.db, workspace)
+    this.vocabulary = new VocabularyStore(this.db)
   }
   /** Remove only the superseded learning data on first use by the new Host. */
   cutover(): void {

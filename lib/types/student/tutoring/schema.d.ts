@@ -27,6 +27,12 @@ export declare const tutoringSelectionSchema: z.ZodDiscriminatedUnion<[z.ZodObje
         conceptId: z.ZodOptional<z.ZodString>;
     }, z.core.$strict>;
 }, z.core.$strict>, z.ZodObject<{
+    kind: z.ZodLiteral<"vocabulary">;
+    bookId: z.ZodString;
+    lessonId: z.ZodString;
+    indexSha256: z.ZodString;
+    entryIds: z.ZodArray<z.ZodString>;
+}, z.core.$strict>, z.ZodObject<{
     kind: z.ZodLiteral<"mistake">;
     mistakeId: z.ZodString;
     revision: z.ZodNumber;

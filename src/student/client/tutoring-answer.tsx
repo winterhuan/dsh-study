@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { TutoringAnswer } from '../tutoring/answer.ts'
 import type { Translate } from './locales.ts'
 import css from './learning.module.css'
@@ -15,7 +15,7 @@ export function TutoringAnswerForm({ callId, children, submit, t }: { callId: st
   const container = useRef<HTMLDivElement>(null)
   const [answer, setAnswer] = useState(''), [question, setQuestion] = useState('')
   const [pending, setPending] = useState(false), [error, setError] = useState(''), [sent, setSent] = useState(false)
-  const request = useRef<{ payload: string; id: string }>(), busy = useRef(false)
+  const request = useRef<{ payload: string; id: string } | undefined>(undefined), busy = useRef(false)
   useEffect(() => {
     const receive = (event: MessageEvent) => {
       if (busy.current || !Array.from(document.querySelectorAll('iframe')).some(frame => frame.dataset.openmaicCall === callId && frame.contentWindow === event.source)) return

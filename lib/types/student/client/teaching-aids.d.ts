@@ -11,7 +11,7 @@ type Props = PropsRuntime<'conversation.chat.turnTail'> & PropsLocale<typeof NS>
  * @param props - native Session hooks, Turn identity and locale.
  * @returns no contribution for other presets or Turns without teaching aids.
  */
-export declare function TeachingAids({ turn, useSessions, sessionId, useChat, t, submit }: Props): import("react/jsx-runtime").JSX.Element | null;
+export declare function TeachingAids({ turn, useSessions, sessionId, useChat, t, submit }: Props): import("react").JSX.Element | null;
 /**
  * Register discovery in the existing completed-reply surface.
  * @param context - native conversation and slot services.

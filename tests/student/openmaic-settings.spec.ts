@@ -36,8 +36,9 @@ it('uses configured references and excludes values, previews and source details'
 
 it('allows owner configuration through the gateway and rejects an ungranted peer', async () => {
   const { ctx, set, describe } = await fixture()
-  const owner = new Peer(ctx.root, { principal: { kind: 'owner' } })
-  const guest = new Peer(ctx.root, { principal: { kind: 'student-settings-test-guest' } })
+  const owner = new Peer(ctx, { principal: { kind: 'owner' } })
+  const guest = new Peer(ctx, { principal: { kind: 'student-settings-test-guest' } })
+  onTestFinished(async () => { await Promise.all([owner.dispose(), guest.dispose()]) })
   const request = { namespace: 'studentOpenmaicSettings', method: 'set', args: { field: 'accessCode', ref: 'CUSTOM_CODE', value: 'code' } }
   await expect(ctx.typertGateway.invoke({ ...request, peer: guest })).rejects.toBeDefined()
   await expect(ctx.typertGateway.invoke({ peer: guest, namespace: 'studentOpenmaicSettings', method: 'describe', args: {} })).rejects.toBeDefined()

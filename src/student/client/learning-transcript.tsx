@@ -1,6 +1,6 @@
 /** Review a timestamp transcript next to its original audio; edits always create a new draft. */
 import { useEffect, useRef, useState } from 'react'
-import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { AudioTranscript, TranscriptCommand } from '../knowledge/transcript.ts'
 import type { LessonAudio, StudentSessionId } from '../types.ts'
 import type { Translate } from './knowledge/copy.ts'
@@ -15,9 +15,9 @@ export function TranscriptEditor({ recording, sessionId, transcript, onChange, t
   t: Translate
 }) {
   const [open, setOpen] = useState(false), [value, setValue] = useState<AudioTranscript | null>(null), [body, setBody] = useState(''), [saved, setSaved] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('')
-  const player = useRef<HTMLAudioElement>(null), boundary = useRef<number>(), controller = useRef<AbortController>()
+  const player = useRef<HTMLAudioElement | null>(null), boundary = useRef<number | undefined>(undefined), controller = useRef<AbortController | undefined>(undefined)
   useEffect(() => () => controller.current?.abort(), [])
-  const request = useRef<{ key: string; id: string }>(), lock = useRef(false)
+  const request = useRef<{ key: string; id: string } | undefined>(undefined), lock = useRef(false)
   const binding = { bookId: recording.bookId, audioId: recording.id, sha256: recording.sha256 }
   async function run(command: TranscriptCommand) {
     if (lock.current) return

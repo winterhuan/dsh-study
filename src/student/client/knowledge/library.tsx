@@ -4,7 +4,7 @@ import { QRCodeSVG } from 'qrcode.react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { PropsLocale, PropsRuntime, PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots'
 import type { ResourceSnapshot } from '@deepseek-ai/dsh-client-resources/client'
-import { Button, MarkdownText, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, MarkdownText, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { KnowledgeBook, KnowledgeGeneration, KnowledgeConcept, KnowledgeLesson, KnowledgePage, KnowledgeLessonSelection } from '../../knowledge/schema.ts'
 import type { StudentSessionId, TextbookPairing, Textbook } from '../../types.ts'
 import { knowledgeAddress, type KnowledgeResource } from '../resource.ts'
@@ -12,6 +12,8 @@ import { NS, type Translate } from './copy.ts'
 import { LessonAudioPanel, type AudioActions } from './audio.tsx'
 import { splitPageAnnotations } from './annotations.ts'
 import { audioBelongsToLesson } from '../../knowledge/audio-schema.ts'
+import { validVocabularyTerm } from '../../vocabulary/schema.ts'
+import type { VocabularyActions } from '../vocabulary-actions.ts'
 import css from './library.module.css'
 
 type View = 'library' | 'catalog' | 'reading' | 'map'
@@ -22,7 +24,7 @@ interface GenerationActions {
   submit(session: StudentSessionId, selection: KnowledgeGeneration, requestId: string): Promise<void>
   openCourse?(session: StudentSessionId, courseId: string): Promise<void>
 }
-interface ReadProps { audioActions?: AudioActions | undefined; renderMistakes?: ((bookId: string, pageIds: string[]) => ReactNode) | undefined; generation?: GenerationActions | undefined; embedded?: boolean; sessionId: StudentSessionId; useResource: UseKnowledge; t: Translate; refresh: number; retry: () => void; startLesson?: ((sessionId: StudentSessionId, selection: KnowledgeLessonSelection, requestId: string) => Promise<void>) | undefined }
+interface ReadProps { vocabulary?: VocabularyActions | undefined; audioActions?: AudioActions | undefined; renderMistakes?: ((bookId: string, pageIds: string[]) => ReactNode) | undefined; generation?: GenerationActions | undefined; embedded?: boolean; sessionId: StudentSessionId; useResource: UseKnowledge; t: Translate; refresh: number; retry: () => void; startLesson?: ((sessionId: StudentSessionId, selection: KnowledgeLessonSelection, requestId: string) => Promise<void>) | undefined }
 interface Selection { bookId: string; lessonId: string; conceptId?: string | undefined; pageId: string; mode: Mode; view: View }
 const reviewed = (book: KnowledgeBook) => book.indexState === 'current' ? book.index : null
 const conceptsFor = (book: KnowledgeBook, lessonId: string) => reviewed(book)?.concepts.filter(concept => concept.sources.some(source => source.lessonId === lessonId)) ?? []
@@ -38,24 +40,62 @@ function SourceImage({ bookId, page, cover = false, ...props }: ReadProps & { bo
 }
 
 /** Remove only importer metadata; retain later subheadings and all source text. */
-export function readingText(markdown: string, first: boolean) {
+export function readingText(markdown: string, first: boolean, english = false) {
   let text = markdown.replace(/\n---\s*\n+印刷页码：[^\n]*\s*$/u, '')
   const heading = /^# ([^\n]*)\n+/u.exec(text)
   if (heading && (first || heading[1]!.includes('（续）'))) text = text.slice(heading[0].length)
   else if (heading) text = text.replace(/^# /u, '## ')
-  return splitPageAnnotations(text)
+  return splitPageAnnotations(text, english)
 }
 
-function ReadingPage({ bookId, page, first, ...props }: ReadProps & { bookId: string; page: KnowledgePage; first: boolean }) {
+/** Expand a selected term to the sentence that contains it for source evidence. */
+function sentenceAround(text: string, term: string): string | undefined {
+  const normalized = text.normalize('NFKC').replace(/\s+/gu, ' ')
+  const at = normalized.toLocaleLowerCase().indexOf(term.toLocaleLowerCase())
+  if (at < 0) return
+  let start = at, end = at + term.length
+  while (start > 0 && !/[.!?。！？\n]/u.test(normalized[start - 1]!)) start--
+  while (end < normalized.length && !/[.!?。！？\n]/u.test(normalized[end]!)) end++
+  return normalized.slice(start, Math.min(end + 1, normalized.length)).trim().slice(0, 500)
+}
+
+function ReadingPage({ bookId, page, first, book, lesson, ...props }: ReadProps & { bookId: string; page: KnowledgePage; first: boolean; book: KnowledgeBook; lesson?: KnowledgeLesson | undefined }) {
   const resource = props.useResource(knowledgeAddress(props.sessionId, { kind: 'page', bookId, pageId: page.id, revision: page.revision }, props.refresh))
   const value = resource.value?.kind === 'page' ? resource.value : undefined
   const labels = { code: { copyLabel: props.t('copy'), copiedLabel: props.t('copied') }, footnotes: props.t('source') }
-  const body = readingText(value?.markdown ?? '', first)
+  const english = book.book.subject === 'english'
+  const body = readingText(value?.markdown ?? '', first, english)
   const images = { resolve: (path: string) => value?.images?.[path] }
-  return <section aria-label={`${props.t('page')} ${pageLabel(page)}`}>
+  const [captured, setCaptured] = useState<string | undefined>(undefined)
+  const [wordMessage, setWordMessage] = useState('')
+  const [wordBusy, setWordBusy] = useState(false)
+  const canCapture = !!props.vocabulary && english && !!lesson?.id && !!page.contentSha256 && !!value?.markdown
+  function selectWord() {
+    if (!canCapture) return
+    const selection = window.getSelection()?.toString().trim() ?? ''
+    setWordMessage('')
+    setCaptured(validVocabularyTerm(selection) ? selection : undefined)
+  }
+  async function addWord(term: string) {
+    if (!props.vocabulary || !lesson?.id || !page.contentSha256) return
+    setWordBusy(true); setWordMessage('')
+    try {
+      const sentence = sentenceAround(value?.markdown ?? '', term)
+      await props.vocabulary.command(props.sessionId, {
+        action: 'add', requestId: crypto.randomUUID(), term,
+        source: { bookId: book.book.id, pageId: page.id, lessonId: lesson.id, contentSha256: page.contentSha256, ...(book.indexState === 'current' && book.index ? { indexSha256: book.index.review.candidateSha256 } : {}), ...(sentence ? { sentence } : {}) },
+      })
+      setWordMessage(props.t('wordAdded')); setCaptured(undefined)
+      window.getSelection()?.removeAllRanges()
+    } catch (reason) { setWordMessage(reason instanceof Error ? reason.message : props.t('wordFailed')) }
+    finally { setWordBusy(false) }
+  }
+  return <section aria-label={`${props.t('page')} ${pageLabel(page)}`} onMouseUp={selectWord}>
     {resource.status === 'failed' && <Failure {...props} message={resource.failure?.message} />}
     {!value ? resource.status !== 'failed' && <Loading t={props.t} /> : !value.markdown ? <p className={css.notice}>{props.t('noText')}</p> : <>
       <MarkdownText text={body.text} omitHtml labels={labels} pathImages={images} />
+      {captured && <p className={css.wordCapture}><strong>{captured}</strong><Button size="sm" variant="outline" disabled={wordBusy} onClick={() => void addWord(captured)}>{props.t('wordAdd')}</Button></p>}
+      {wordMessage && <p role="status" className={css.note}>{wordMessage}</p>}
       {body.annotation && <details className={css.annotations}><summary>{props.t('pronunciation')} · {pageLabel(page)}</summary><MarkdownText text={body.annotation} omitHtml labels={labels} pathImages={images} /></details>}
     </>}
   </section>
@@ -90,6 +130,8 @@ function Outline(props: BookProps) {
 
 function Reader(props: BookProps) {
   const { book, lesson, selection, select, t } = props
+  const [spacious, setSpacious] = useState(false)
+  const english = book.book.subject === 'english'
   const pages = lesson ? lesson.pageIds.flatMap(id => book.pages.filter(page => page.id === id)) : book.pages
   const source = pages.find(page => page.id === selection.pageId) ?? pages[0]
   const lessons = reviewed(book)?.lessons.filter(item => item.supplemental === lesson?.supplemental) ?? []
@@ -99,10 +141,12 @@ function Reader(props: BookProps) {
   const readingPages = lesson ? pages : source ? [source] : []
   return <article className={css.reader} aria-label={lesson?.title ?? book.book.title}>
     <header className={css.readerHead}><div>{lesson && <p className={css.eyebrow}>{lesson.unit}</p>}<h2>{lesson?.title ?? book.book.title}</h2></div>
-      {canRead && <SegmentedControl id="knowledge-reader" label={t('mode')} value={mode} options={[{ value: 'read', label: t(lesson ? 'read' : 'pageText') }, { value: 'original', label: t('original') }]} onChange={mode => select({ ...selection, mode })} />}
+      <div className={css.readerActions}>{english && <Button size="sm" variant={spacious ? 'primary' : 'outline'} aria-pressed={spacious} onClick={() => setSpacious(value => !value)}>{t('englishLayout')}</Button>}
+        {canRead && <SegmentedControl id="knowledge-reader" label={t('mode')} value={mode} options={[{ value: 'read', label: t(lesson ? 'read' : 'pageText') }, { value: 'original', label: t('original') }]} onChange={mode => select({ ...selection, mode })} />}
+      </div>
     </header>
     {lesson && <div className={css.lessonNav}><Button variant="outline" size="sm" disabled={index <= 0} onClick={() => chooseLesson(props, lessons[index - 1]!)}>{t('previousLesson')}</Button><span className={css.note}>{index + 1} / {lessons.length} {t('lessons')}</span><Button variant="outline" size="sm" disabled={index >= lessons.length - 1} onClick={() => chooseLesson(props, lessons[index + 1]!)}>{t('nextLesson')}</Button></div>}
-    {lesson && !lesson.supplemental && <LessonAudioPanel key={`${book.book.id}:${lesson.id}`} {...props} lesson={lesson} actions={props.audioActions} />}
+    {lesson && <LessonAudioPanel key={`${book.book.id}:${lesson.id}`} {...props} lesson={lesson} actions={props.audioActions} />}
     <div className={css.pageBody} {...(canRead ? { role: 'tabpanel', id: `knowledge-reader-${mode}-panel`, 'aria-labelledby': `knowledge-reader-${mode}` } : {})}>
       {source && (!lesson || mode === 'original') && <label className={css.sourceSelect}>{t('sourcePages')}
         <select value={source.id} onChange={event => select({ ...selection, pageId: event.target.value })}>
@@ -112,7 +156,7 @@ function Reader(props: BookProps) {
       {!source && <p className={css.note}>{t('noPages')}</p>}
       {source && mode === 'original' && <SourceImage key={`${book.book.id}:${source.id}:${source.revision}`} {...props} bookId={book.book.id} page={source} />}
       {mode === 'read' && <>
-        <div className={css.markdown}>{readingPages.map((page, index) => <ReadingPage key={`${book.book.id}:${page.id}:${page.revision}`} {...props} bookId={book.book.id} page={page} first={!!lesson && index === 0} />)}</div>
+        <div className={css.markdown + (spacious ? ' ' + css.englishText : '')}>{readingPages.map((page, index) => <ReadingPage key={`${book.book.id}:${page.id}:${page.revision}`} {...props} book={book} {...(lesson ? { lesson } : {})} bookId={book.book.id} page={page} first={!!lesson && index === 0} />)}</div>
         {lesson && <div className={css.sourceFooter}><span>{t('sourcePages')}</span>{pages.map(page => <button key={page.id} onClick={() => select({ ...selection, pageId: page.id, mode: 'original' })}>{pageLabel(page)}</button>)}</div>}
       </>}
     </div>
@@ -155,7 +199,7 @@ function GenerateLearning({ book, target, label, sessionId, generation, t }: Rea
   const [excludedAudio, setExcludedAudio] = useState<string[]>([])
   const attempts = useRef<Partial<Record<KnowledgeGeneration['mode'], { id: string; session?: StudentSessionId }>>>({})
   const busy = useRef(false)
-  const [pending, setPending] = useState<KnowledgeGeneration['mode']>()
+  const [pending, setPending] = useState<KnowledgeGeneration['mode'] | undefined>(undefined)
   const [error, setError] = useState('')
   const index = reviewed(book)
   if (!generation || !index) return null
@@ -346,7 +390,7 @@ export function KnowledgeContent(props: ReadProps & { books: KnowledgeBook[]; na
 type ShelfOptions = { toggle: (book: Textbook) => Promise<void>; pair: () => Promise<TextbookPairing> }
 
 function ManageShelf({ books, shelf, t, retry }: { books: KnowledgeBook[]; shelf: ShelfOptions; t: Translate; retry: () => void }) {
-  const [pairing, setPairing] = useState<TextbookPairing>()
+  const [pairing, setPairing] = useState<TextbookPairing | undefined>(undefined)
   useEffect(() => {
     if (!pairing) return
     const timer = window.setTimeout(() => setPairing(undefined), Math.max(0, pairing.expiresAt - Date.now()))
@@ -384,12 +428,12 @@ export function useLibraryWorkspace<T extends { id: StudentSessionId; cwd?: stri
   return { session, workspaces, selectWorkspace: (cwd: string) => setId(sessions.find(item => item.cwd === cwd)?.id) }
 }
 
-type Props = PropsRuntime<'main'> & PropsLocale<typeof NS> & PropsRenderSlots<'student.knowledge.tools' | 'student.mistakes'> & Pick<ReadProps, 'startLesson' | 'embedded' | 'generation' | 'audioActions'> & { shelf?: ShelfOptions; maintenance?: boolean; workspaceSessionId?: StudentSessionId }
-export function KnowledgeLibrary({ t, useSessions, useResource, renderSlot, startLesson, generation, audioActions, embedded, maintenance, workspaceSessionId, shelf }: Props) {
+type Props = PropsRuntime<'main'> & PropsLocale<typeof NS> & PropsRenderSlots<'student.knowledge.tools' | 'student.mistakes'> & Pick<ReadProps, 'startLesson' | 'embedded' | 'generation' | 'audioActions' | 'vocabulary'> & { shelf?: ShelfOptions; maintenance?: boolean; workspaceSessionId?: StudentSessionId }
+export function KnowledgeLibrary({ t, useSessions, useResource, renderSlot, startLesson, generation, audioActions, vocabulary, embedded, maintenance, workspaceSessionId, shelf }: Props) {
   const sessions = useSessions(state => state.ids.map(id => state.byId[id]!).filter(item => item.cwd && !item.parentId && item.origin !== 'subagent' && (!item.projectionValues?.agentPreset || item.projectionValues.agentPreset === 'student')), (a, b) => a.length === b.length && a.every((item, index) => item === b[index]))
   const { session, workspaces, selectWorkspace } = useLibraryWorkspace(sessions, workspaceSessionId)
   const [refresh, setRefresh] = useState(0)
-  const [navigation, setNavigation] = useState<{ workspace: string; value: Selection }>()
+  const [navigation, setNavigation] = useState<{ workspace: string; value: Selection } | undefined>(undefined)
   const catalog = useResource<'student-knowledge'>(session ? knowledgeAddress(session.id, { kind: 'catalog' }, refresh) : '')
   const books = catalog.value?.kind === 'catalog' ? catalog.value.books : undefined
   const hiddenBookIds = useMemo(() => books?.filter(item => item.book.enabled === false).map(item => item.book.id) ?? [], [books])
@@ -400,7 +444,7 @@ export function KnowledgeLibrary({ t, useSessions, useResource, renderSlot, star
     {(!embedded || !books?.length) && <div className={css.workspace}>{!workspaceSessionId && <label>{t('workspace')}<select value={session?.cwd ?? ''} onChange={event => selectWorkspace(event.target.value)}>{workspaces.map(item => <option key={item.id} value={item.cwd}>{item.cwd}</option>)}</select></label>}<Button variant="outline" size="sm" onClick={retry}>{t('refresh')}</Button></div>}
     {!session ? <p>{t('noWorkspace')}</p> : <>
       {catalog.status === 'failed' && <Failure t={t} retry={retry} message={catalog.failure?.message} />}
-      {!books || !activeBooks ? catalog.status !== 'failed' && <Loading t={t} /> : <><div hidden={!!shelf && maintenance}>{activeBooks.length ? <KnowledgeContent key={session.cwd} navigation={{ value: navigation && navigation.workspace === session.cwd ? navigation.value : undefined, select: value => setNavigation({ workspace: session.cwd!, value }) }} {...(embedded ? { embedded } : {})} books={activeBooks} renderMistakes={(bookId, pageIds) => renderSlot('student.mistakes', { sessionId: session.id, bookId, pageIds })} generation={generation} audioActions={audioActions} useResource={useResource<'student-knowledge'>} {...{ sessionId: session.id, t, refresh, retry }} startLesson={session.projectionValues?.agentPreset === 'student' ? startLesson : undefined} /> : <section aria-label={t('books')}><h2>{t('books')}</h2><p className={css.notice}>{t(books.length ? 'noneEnabled' : 'empty')}</p></section>}</div>
+      {!books || !activeBooks ? catalog.status !== 'failed' && <Loading t={t} /> : <><div hidden={!!shelf && maintenance}>{activeBooks.length ? <KnowledgeContent key={session.cwd} navigation={{ value: navigation && navigation.workspace === session.cwd ? navigation.value : undefined, select: value => setNavigation({ workspace: session.cwd!, value }) }} {...(embedded ? { embedded } : {})} books={activeBooks} renderMistakes={(bookId, pageIds) => renderSlot('student.mistakes', { sessionId: session.id, bookId, pageIds })} generation={generation} audioActions={audioActions} vocabulary={vocabulary} useResource={useResource<'student-knowledge'>} {...{ sessionId: session.id, t, refresh, retry }} startLesson={session.projectionValues?.agentPreset === 'student' ? startLesson : undefined} /> : <section aria-label={t('books')}><h2>{t('books')}</h2><p className={css.notice}>{t(books.length ? 'noneEnabled' : 'empty')}</p></section>}</div>
 </>}
       {maintenance && <div key={session.id}>{renderSlot('student.knowledge.tools', { sessionId: session.id, hiddenBookIds, pairing: shelf && books ? <ManageShelf key={session.cwd} books={books} shelf={shelf} t={t} retry={retry} /> : undefined })}</div>}
     </>}

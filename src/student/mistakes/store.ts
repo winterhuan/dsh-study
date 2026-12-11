@@ -132,9 +132,11 @@ export class MistakeStore {
     try {
       if (batch) {
         for (const q of this.questions(batchId).filter(q => !q.confirmed)) this.replace('question/' + q.id, null)
-        const used = new Set(this.questions(batchId).flatMap(q => q.regions.map(r => r.pageId)))
+        const questions = this.questions(batchId)
+        const hasStructuredSource = questions.some(q => q.confirmed && q.examSource?.attemptId === batchId)
+        const used = new Set(questions.flatMap(q => q.regions.map(r => r.pageId)))
         const pages = batch.pages.filter(page => used.has(page.id)).map(page => ({ ...page, state: 'ready' as const, error: '', requestId: '' }))
-        if (JSON.stringify(pages) !== JSON.stringify(batch.pages) || !pages.length) this.replace(row.key, pages.length ? { ...batch, pages } : null)
+        if (JSON.stringify(pages) !== JSON.stringify(batch.pages) || !pages.length && !hasStructuredSource) this.replace(row.key, pages.length || hasStructuredSource ? { ...batch, pages } : null)
       }
       this.db.exec('COMMIT')
     } catch (error) { this.db.exec('ROLLBACK'); throw error }

@@ -1,6 +1,6 @@
 /** Suggestions remain editor choices until the existing human-confirmation save. */
 import { useEffect, useRef, useState } from 'react'
-import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { mistakeLinkKey, type Mistake, type MistakeLink } from '../mistakes/schema.ts'
 import type { LinkSuggestion } from '../mistakes/suggestions.ts'
 import type { Translate } from './mistakes-copy.ts'
@@ -16,8 +16,8 @@ export function MistakeSuggestions({ question, revision, suggest, choose, previe
   preview(link: MistakeLink): React.ReactNode
   t: Translate
 }) {
-  const [rows, setRows] = useState<LinkSuggestion[]>(), [busy, setBusy] = useState(false), [error, setError] = useState('')
-  const controller = useRef<AbortController>()
+  const [rows, setRows] = useState<LinkSuggestion[] | undefined>(undefined), [busy, setBusy] = useState(false), [error, setError] = useState('')
+  const controller = useRef<AbortController | undefined>(undefined)
   useEffect(() => () => controller.current?.abort(), [])
   return <section>
     <p>{t('suggestHelp')}</p>

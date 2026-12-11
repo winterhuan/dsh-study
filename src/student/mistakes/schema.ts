@@ -4,8 +4,13 @@ import { textbookId, modelSchema, TextbookError } from '../textbooks/schema.ts'
 const text = z.string().max(8000)
 export const regionSchema = z.object({ pageId: textbookId, x: z.number().min(0).max(1), y: z.number().min(0).max(1), width: z.number().positive().max(1), height: z.number().positive().max(1) }).strict().refine(r => r.x + r.width <= 1.001 && r.y + r.height <= 1.001, 'Region outside image')
 export const mistakeLinkSchema = z.object({ bookId: textbookId, pageId: textbookId, lessonId: textbookId.optional(), conceptId: textbookId.optional(), indexSha256: z.string().regex(/^[a-f0-9]{64}$/u).optional(), contentSha256: z.string().regex(/^[a-f0-9]{64}$/u), label: z.string().max(300) }).strict()
-export const mistakeSchema = z.object({ id: textbookId, batchId: textbookId, number: z.string().max(40), stem: text, answer: text, reference: text, note: text, judgment: z.enum(['unknown', 'wrong', 'partial']), grading: z.enum(['teacher', 'parent', 'self']), confirmed: z.boolean(), regions: z.array(regionSchema).min(1).max(20), links: z.array(mistakeLinkSchema).max(20) }).strict().superRefine((q, ctx) => {
+export const errorTagSchema = z.enum(['spelling', 'grammar', 'vocabulary', 'comprehension', 'listening'])
+/** Optional parent-confirmed English error categories; never inferred as a grade. */
+export type ErrorTag = z.infer<typeof errorTagSchema>
+export const mistakeSchema = z.object({ id: textbookId, batchId: textbookId, number: z.string().max(40), stem: text, answer: text, reference: text, note: text, judgment: z.enum(['unknown', 'wrong', 'partial']), grading: z.enum(['teacher', 'parent', 'self']), confirmed: z.boolean(), errorTags: z.array(errorTagSchema).max(5).default([]), regions: z.array(regionSchema).max(20).default([]), examSource: z.object({ paperId: textbookId, versionId: textbookId, attemptId: textbookId, questionId: textbookId, photos: z.array(textbookId).max(20).default([]) }).strict().optional(), links: z.array(mistakeLinkSchema).max(20) }).strict().superRefine((q, ctx) => {
+  if (q.examSource && q.examSource.attemptId !== q.batchId) ctx.addIssue({ code: 'custom', message: '试卷错题必须属于其来源作答' })
   if (q.confirmed && (!q.stem.trim() || q.judgment === 'unknown')) ctx.addIssue({ code: 'custom', message: '请核对题干并确认错题或半对' })
+  if (!q.regions.length && !q.examSource) ctx.addIssue({ code: 'custom', message: '没有照片区域的错题必须引用结构化试卷题目' })
 })
 /** Latest question content; only human-confirmed entries enter the notebook. */
 export type Mistake = z.infer<typeof mistakeSchema>

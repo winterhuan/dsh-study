@@ -1,0 +1,140 @@
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { expect, it, onTestFinished } from 'vitest'
+import sharp from 'sharp'
+import { StudentRecordStore } from '../../src/student/records/store.ts'
+import { examEvidence } from '../../src/student/exams/evidence.ts'
+import { learningTopics, evidenceForTopic } from '../../src/student/profile/derive.ts'
+import type { ExamVersion, ReviewedAnswer } from '../../src/student/exams/schema.ts'
+
+async function fixture() {
+  const root = await mkdtemp(join(tmpdir(), 'student-exams-'))
+  const record = new StudentRecordStore(join(root, 'records.sqlite'), root)
+  onTestFinished(async () => { record.close(); await rm(root, { recursive: true, force: true }) })
+  const owner = JSON.stringify(record.courseOwner())
+  const concept = { bookId: 'book', indexSha256: 'a'.repeat(64), conceptId: 'addition', conceptTitle: 'Addition', lessonId: 'lesson', pageId: 'page', contentSha256: 'b'.repeat(64) }
+  const version: ExamVersion = {
+    paperId: 'paper', title: 'Addition check', subject: 'math', bookId: 'book', firstMode: 'online', scopeTitle: 'Adding within 100',
+    rules: { kind: 'quiz', feedback: 'per-question', hintsAllowed: true, timeLimitMinutes: null }, totalPoints: 10,
+    questions: [
+      { id: 'q1', kind: 'single-choice', prompt: 'What is 27 + 8?', options: ['34', '35'], acceptedAnswers: ['35'], hint: 'Count on by eight.', maxPoints: 5, rubric: 'Must equal 35.', normalizeSpaces: true, caseSensitive: false, concepts: [concept] },
+      { id: 'q2', kind: 'fill', prompt: 'What is 9 + 6?', options: [], acceptedAnswers: ['15'], hint: 'Make ten first.', maxPoints: 5, rubric: 'Must equal 15.', normalizeSpaces: true, caseSensitive: false, concepts: [concept] },
+    ],
+  }
+  return { root, record, store: record.exams, owner, version, concept }
+}
+
+it('keeps a sealed version immutable, scores unanswered answers, and counts retries once', async () => {
+  const f = await fixture()
+  const draft = f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'save-draft', requestId: 'draft', version: f.version })
+  expect('version' in draft && draft.sealed).toBe(false)
+  const saved = draft as Extract<typeof draft, { version: ExamVersion }>
+  const sealed = f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'seal', requestId: 'seal', paperId: 'paper', versionId: saved.versionId, revision: saved.revision })
+  expect('version' in sealed && sealed.sealed).toBe(true)
+  expect(() => f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'save-draft', requestId: 'edit-sealed', version: { ...f.version, title: 'Changed' }, versionId: saved.versionId, revision: saved.revision })).toThrow()
+
+  const started = f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'start', requestId: 'start-online', paperId: 'paper', versionId: saved.versionId, mode: 'online' })
+  expect('id' in started).toBe(true)
+  const attempt = started as Extract<typeof started, { id: string }>
+  const answer = { questionId: 'q1', response: '35', hintCount: 0, updatedAt: 100 }
+  const first = f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'answer', requestId: 'answer-q1', attemptId: attempt.id, answer }) as typeof attempt
+  const retried = f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'answer', requestId: 'answer-q1', attemptId: attempt.id, answer }) as typeof attempt
+  expect(retried.rowRevision).toBe(first.rowRevision)
+  expect(retried.answers).toHaveLength(1)
+
+  const submitted = f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'submit', requestId: 'submit-online', attemptId: attempt.id }) as typeof attempt
+  expect(submitted.review.map(row => [row.status, row.score])).toEqual([['correct', 5], ['blank', 0]])
+  const confirmed = f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'confirm', requestId: 'confirm-online', attemptId: attempt.id, revision: submitted.rowRevision }) as typeof attempt
+  expect(confirmed.result?.score).toBe(5)
+  expect(f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'confirm', requestId: 'confirm-online', attemptId: attempt.id, revision: submitted.rowRevision })).toMatchObject({ id: attempt.id, rowRevision: confirmed.rowRevision })
+  expect(f.record.mistakes.questions().map(question => question.examSource)).toEqual([{ paperId: 'paper', versionId: saved.versionId, attemptId: attempt.id, questionId: 'q2', photos: [] }])
+  f.store.validateMistakeSource(f.owner, { paperId: 'paper', versionId: saved.versionId, attemptId: attempt.id, questionId: 'q2', photos: [] })
+  expect(() => f.store.validateMistakeSource(f.owner, { paperId: 'paper', versionId: saved.versionId, attemptId: attempt.id, questionId: 'q1', photos: [] })).toThrow('错题结果')
+  expect(() => f.store.getAttempt(attempt.id, JSON.stringify({ learnerId: 'other', termId: 'term' }))).toThrow('不存在')
+  expect(() => f.store.getVersion(saved.versionId, JSON.stringify({ learnerId: 'other', termId: 'term' }))).toThrow('不存在')
+  const priorEvidence = examEvidence(f.store, f.owner)
+  const corrected = f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'correct', requestId: 'correct-q2', attemptId: attempt.id, revision: confirmed.rowRevision, question: { questionId: 'q2', response: '15', status: 'correct', score: 5, reason: 'Rechecked.' } }) as typeof confirmed
+  expect(corrected.result?.score).toBe(10)
+  expect(f.record.mistakes.questions()).toHaveLength(0)
+  const updatedEvidence = examEvidence(f.store, f.owner)
+  expect(updatedEvidence.map(row => row.id)).toEqual(priorEvidence.map(row => row.id))
+  expect(updatedEvidence.find(row => row.exam?.questionId === 'q2')?.outcome).toBe('correct')
+  const retake = f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'start', requestId: 'retake', paperId: 'paper', versionId: saved.versionId, mode: 'online' }) as typeof confirmed
+  expect(retake.id).not.toBe(attempt.id)
+  expect(examEvidence(f.store, f.owner)).toHaveLength(2)
+})
+
+it('scores matching online and paper answers with one source-photo receipt and blocks unresolved confirmation', async () => {
+  const f = await fixture()
+  const draft = f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'save-draft', requestId: 'draft', version: f.version }) as { versionId: string; revision: number }
+  f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'seal', requestId: 'seal', paperId: 'paper', versionId: draft.versionId, revision: draft.revision })
+  const paper = f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'start', requestId: 'start-paper', paperId: 'paper', versionId: draft.versionId, mode: 'paper' }) as { id: string }
+  const image = await sharp({ create: { width: 64, height: 80, channels: 3, background: '#fff' } }).png().toBuffer()
+  const upload = await f.store.uploadPhoto(paper.id, 1, 'photo-one', image)
+  expect(upload).toHaveLength(1)
+  expect(await f.store.uploadPhoto(paper.id, 1, 'photo-one', image)).toHaveLength(1)
+  const prepared = f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'recognize', requestId: 'prepare-paper', attemptId: paper.id }) as { id: string; rowRevision: number; review: ReviewedAnswer[] }
+  const transcription = f.store.beginTranscription(f.owner, 'transcribe-paper', paper.id, prepared.rowRevision)
+  const answers: ReviewedAnswer[] = [
+    { questionId: 'q1', response: '35', status: 'correct', score: 5, reason: 'Checked against the page.' },
+    { questionId: 'q2', response: '', status: 'blank', score: 0, reason: 'The full answer area is empty.' },
+  ]
+  const reviewed = f.store.saveTranscription(f.owner, 'transcribe-paper', paper.id, prepared.rowRevision, answers)
+  expect(reviewed.review.map(row => [row.status, row.score])).toEqual([['correct', 5], ['blank', 0]])
+  const pending = { ...reviewed.review[1]!, status: 'unreadable' as const, score: null, reason: 'Cannot read.' }
+  const incomplete = [reviewed.review[0]!, pending]
+  const saved = f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'review', requestId: 'save-incomplete', attemptId: paper.id, revision: reviewed.rowRevision, answers: incomplete }) as typeof reviewed
+  expect(() => f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'confirm', requestId: 'confirm-incomplete', attemptId: paper.id, revision: saved.rowRevision })).toThrow()
+  expect(f.store.getAttempt(paper.id, f.owner).state).toBe('review')
+  const complete = f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'review', requestId: 'save-complete', attemptId: paper.id, revision: saved.rowRevision, actualDate: '2026-12-09', durationMinutes: 12, answers }) as typeof reviewed
+  const confirmed = f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'confirm', requestId: 'confirm-paper', attemptId: paper.id, revision: complete.rowRevision }) as typeof reviewed
+  expect(confirmed.result?.score).toBe(5)
+  expect(confirmed.actualDate).toBe('2026-12-09')
+  expect(f.record.mistakes.questions()[0]?.examSource?.photos).toEqual(['photo-one'])
+  expect(f.store.validateMistakeSource(f.owner, { paperId: 'paper', versionId: draft.versionId, attemptId: paper.id, questionId: 'q2', photos: ['photo-one'] }).answer.status).toBe('blank')
+  expect(() => f.store.validateMistakeSource(f.owner, { paperId: 'paper', versionId: draft.versionId, attemptId: paper.id, questionId: 'q2', photos: [] })).toThrow('照片')
+  const completedRetry = f.store.beginTranscription(f.owner, 'transcribe-paper-retry', paper.id, reviewed.rowRevision)
+  expect(completedRetry.cached?.review.map(row => [row.status, row.score])).toEqual([['correct', 5], ['blank', 0]])
+
+  const evidence = examEvidence(f.store, f.owner)
+  const topics = learningTopics([], evidence, Date.now())
+  expect(topics).toHaveLength(1)
+  expect(evidenceForTopic(topics[0]!, evidence)).toHaveLength(2)
+  expect(evidence.every(item => item.exam?.bookId === 'book' && item.exam.paperId === 'paper')).toBe(true)
+  const attempts = f.store.list(f.owner).attempts
+  expect(attempts.filter(item => item.paperId === 'paper')).toHaveLength(1)
+})
+
+it('rejects a transcription result after the selected page revision changes', async () => {
+  const f = await fixture()
+  const draft = f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'save-draft', requestId: 'draft', version: f.version }) as { versionId: string; revision: number }
+  f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'seal', requestId: 'seal', paperId: 'paper', versionId: draft.versionId, revision: draft.revision })
+  const paper = f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'start', requestId: 'start', paperId: 'paper', versionId: draft.versionId, mode: 'paper' }) as { id: string }
+  const image = await sharp({ create: { width: 32, height: 48, channels: 3, background: '#fff' } }).png().toBuffer()
+  await f.store.uploadPhoto(paper.id, 1, 'photo-one', image)
+  const prepared = f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'recognize', requestId: 'prepare', attemptId: paper.id }) as { rowRevision: number }
+  f.store.beginTranscription(f.owner, 'transcription', paper.id, prepared.rowRevision)
+  const duplicate = await f.store.uploadPhoto(paper.id, 1, 'photo-two', image)
+  expect(duplicate).toHaveLength(2)
+  expect(() => f.store.saveTranscription(f.owner, 'transcription', paper.id, prepared.rowRevision, [
+    { questionId: 'q1', response: '35', status: 'correct', score: 5, reason: '' },
+    { questionId: 'q2', response: '', status: 'blank', score: 0, reason: '' },
+  ])).toThrow('已变化')
+  f.store.failTranscription('transcription', paper.id)
+  expect(() => f.store.beginTranscription(f.owner, 'transcription', paper.id, f.store.getAttempt(paper.id).rowRevision)).toThrow('结果未知')
+  const refreshed = f.store.getAttempt(paper.id)
+  expect(() => f.store.beginTranscription(f.owner, 'transcription-retry', paper.id, refreshed.rowRevision)).toThrow('明确重试')
+  expect(() => f.store.beginTranscription(f.owner, 'transcription-retry', paper.id, refreshed.rowRevision, true)).not.toThrow()
+})
+
+it('reserves generation attempts across restart and commits one fixed draft', async () => {
+  const f = await fixture()
+  const inputHash = 'c'.repeat(64)
+  expect(f.store.reserveGeneration('generation', inputHash)).toBeUndefined()
+  expect(() => f.store.beginGeneration('generation', inputHash)).toThrow('结果未知')
+  const saved = f.store.commitGeneratedDraft(f.owner, 'generation', inputHash, f.version)
+  expect(saved.sealed).toBe(false)
+  expect(f.store.beginGeneration('generation', inputHash)).toEqual(saved)
+  expect(() => f.store.beginGeneration('generation', 'd'.repeat(64))).toThrow('不能用于不同试卷要求')
+})

@@ -1,5 +1,5 @@
 import { Context } from '@deepseek-ai/cordis'
-import SessionStore, { SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
+import { SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
 import SessionProjections from '@deepseek-ai/dsh-session-projection'
 import SessionQuery from '@deepseek-ai/dsh-session-query'
 import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
@@ -14,17 +14,18 @@ import { StudentRecent } from '../../src/student/tutoring/recent.ts'
 import { StudentRecords } from '../../src/student/records/service.ts'
 import { StudentProfile } from '../../src/student/profile/service.ts'
 import type { KnowledgeBook } from '../../src/student/knowledge/schema.ts'
+import { createSessionFixture, mountSessionFixture } from './session-fixtures.ts'
 
 async function fixture() {
   const root = await mkdtemp(join(homedir(), '.study-profile-test-')), cwd = join(root, 'workspace')
   await mkdir(cwd)
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose(); await rm(root, { recursive: true, force: true }) })
-  await ctx.plugin(SessionStore); await ctx.plugin(SessionProjections); await ctx.plugin(SessionQuery)
+  await mountSessionFixture(ctx); await ctx.plugin(SessionProjections); await ctx.plugin(SessionQuery)
   await ctx.plugin(TypertRegistry); await ctx.plugin(RemoteAccessService)
   await ctx.plugin(StudentRecords, { root: join(root, 'private') }); await ctx.plugin(StudentRecent)
   ctx.provide('sandboxPolicy', { resolve: () => ({ mode: 'workspace-write', workspaceRoot: cwd }) } as Context['sandboxPolicy'])
-  const session = ctx.sessions.create(SessionId('main'), { meta: { cwd } })
+  const session = await createSessionFixture(ctx, 'main', { cwd })
   const agent = { session, ctx } as Agent
   ctx.provide('agents', { get: id => id === session.id ? agent : undefined } as Context['agents'])
   const books: KnowledgeBook[] = []
@@ -35,8 +36,8 @@ async function fixture() {
 it('aggregates only authorized same-workspace attempts, retains unknown hints and paginates without losing totals', async () => {
   const { ctx, cwd, session, signal } = await fixture()
   const owner = ctx.studentRecords.current(cwd).courseOwner(), key = JSON.stringify(owner)
-  const denied = ctx.sessions.create(SessionId('denied'), { meta: { cwd } })
-  const foreign = ctx.sessions.create(SessionId('foreign'), { meta: { cwd: '/not-this-workspace' } })
+  const denied = await createSessionFixture(ctx, 'denied', { cwd })
+  const foreign = await createSessionFixture(ctx, 'foreign', { cwd: '/not-this-workspace' })
   vi.spyOn(ctx.remoteAccess, 'allows').mockImplementation(resource => resource.kind !== 'session' || resource.id !== denied.id)
   const material = { owner, selection: { kind: 'passage' as const, bookId: 'book', lessonId: 'lesson', indexSha256: 'a'.repeat(64) } }
   const append = (target: typeof session, id: string, assigned = material) => {
@@ -107,7 +108,7 @@ it('keeps older course evidence beyond the card limit and filters one course wit
 it('records feedback only for actual source-bound attempts and rejects fabricated attempts and concept assignment', async () => {
   const { ctx, cwd, session, signal } = await fixture()
   const { default: ToolRuntime } = await import('@deepseek-ai/dsh-tools')
-  const { apply, inject } = await import('@deepseek-ai/dsh-tool-executor-native')
+  const { apply, inject } = await import('@deepseek-ai/dsh-tool-registry-native')
   const { registerLearningFeedback } = await import('../../src/student/profile/tool.ts')
   const { default: SystemPrompt } = await import('@deepseek-ai/dsh-system-prompt')
   await ctx.plugin(SystemPrompt)

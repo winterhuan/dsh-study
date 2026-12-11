@@ -9,5 +9,5 @@ import type { NS } from './openmaic-settings-copy.ts';
 export declare function JevSettings({ form, t, notify }: PropsLocale<typeof NS> & {
     form: ConfigPageForm | undefined;
     notify: (saved: boolean) => void;
-}): import("react/jsx-runtime").JSX.Element;
+}): import("react").JSX.Element;
 //# sourceMappingURL=jev-settings.d.ts.map

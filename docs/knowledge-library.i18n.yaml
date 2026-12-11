@@ -2,18 +2,33 @@
 # section, a hash of its English and Chinese blocks outside code blocks and generated regions.
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/knowledge-library.md
+/:
+  en: 57b80f8d51e43b13
+  zh: 0d57e3d2780e24e3
 /integrated-knowledge-base:
-  en: 1949a8f985af35a9
-  zh: 0197bef8428b8166
+  en: fae51221a6fe1d7a
+  zh: 97a61b39c8e71257
+/integrated-knowledge-base/summary:
+  en: c1abc8039fecd05a
+  zh: c760ea229e254ad8
+/integrated-knowledge-base/table-of-contents:
+  en: 34948c6e07e30566
+  zh: eaabafa4363fef1a
 /integrated-knowledge-base/primary-library-navigation:
-  en: 16fc7031adc01afe
-  zh: d514c0d888027c8f
+  en: 4741adbacec85a34
+  zh: 567d46defd9b5417
 /integrated-knowledge-base/index-contract:
-  en: 0a4fb01cc6d03c49
-  zh: 39a7c7caba49dd48
+  en: 50c17bd37923ac83
+  zh: 1e994dd7136b3c47
 /integrated-knowledge-base/jev-integration:
-  en: 0ef47c4a52542d35
-  zh: 17d13b295d9a5ffd
-/integrated-knowledge-base/development-acceptance:
-  en: 26a4eb5ba134cf8c
-  zh: d876ab3a5b689673
+  en: 5c144fdd754518bb
+  zh: 9cc45d9045b23aa7
+/integrated-knowledge-base/acceptance:
+  en: 07b301921e9349a9
+  zh: b447f36569503177
+/integrated-knowledge-base/further-exploration:
+  en: a3627c67859e07c3
+  zh: 4eccf340daf0e826
+/integrated-knowledge-base/dev-note:
+  en: b75c8458928b72b9
+  zh: 003ba4e17b4b5269

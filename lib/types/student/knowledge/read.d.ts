@@ -4,9 +4,12 @@ import { type KnowledgeGeneration, type KnowledgeBook, type KnowledgeReply, type
 /** Resolve an explicit lesson against a current reviewed index and confirmed pages.
  * @param books - Independently read catalog.
  * @param selection - Observed book, lesson and index fingerprint.
+ * @param options - Allow a supplementary lesson for listening or vocabulary practice.
  * @returns Exact lesson sources; throws when the selection needs refreshing or proofreading.
  */
-export declare function selectedKnowledgeLesson(books: KnowledgeBook[], selection: KnowledgeLessonSelection): {
+export declare function selectedKnowledgeLesson(books: KnowledgeBook[], selection: KnowledgeLessonSelection, options?: {
+    allowSupplemental?: boolean;
+}): {
     book: {
         format: 1;
         id: string;
@@ -54,7 +57,9 @@ export declare function selectedKnowledgeLesson(books: KnowledgeBook[], selectio
     }[];
 };
 /** Resolve the selected chapter or unit against the exact directory shown by the library. */
-export declare function selectedGenerationScope(books: KnowledgeBook[], selection: Pick<KnowledgeGeneration, 'bookId' | 'target' | 'indexSha256' | 'pageIds'>): {
+export declare function selectedGenerationScope(books: KnowledgeBook[], selection: Pick<KnowledgeGeneration, 'bookId' | 'target' | 'indexSha256' | 'pageIds'>, options?: {
+    allowSupplemental?: boolean;
+}): {
     book: KnowledgeBook;
     lessons: {
         id: string;

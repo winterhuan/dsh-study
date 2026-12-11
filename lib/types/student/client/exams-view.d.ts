@@ -1,0 +1,35 @@
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots';
+import type { SnapshotStore } from '@deepseek-ai/dsh-client-store';
+import type { StudentSessionId } from '../types.ts';
+import type { ExamCommand, ExamCommandResult, ExamGenerationRequest, ExamAttemptView, ExamVersionReceipt, TextbookPairing } from '../types.ts';
+import { EXAM_NS } from './exams-copy.ts';
+export interface ExamActions {
+    command(sessionId: StudentSessionId, request: ExamCommand): Promise<ExamCommandResult>;
+    generate(sessionId: StudentSessionId, request: ExamGenerationRequest): Promise<ExamVersionReceipt>;
+    pair(sessionId: StudentSessionId): Promise<TextbookPairing>;
+    image(sessionId: StudentSessionId, attemptId: string, photoId: string): Promise<{
+        data: string;
+        mediaType: string;
+    }>;
+    recognize(sessionId: StudentSessionId, attemptId: string, requestId: string, revision: number, allowRetry: boolean): Promise<ExamAttemptView>;
+}
+type ExamNavigation = {
+    sequence: number;
+    sessionId?: StudentSessionId;
+    attemptId?: string;
+};
+type ExamNavigationFace = {
+    hooks: {
+        navigation: SnapshotStore<ExamNavigation>;
+    };
+};
+type Props = PropsRuntime<'main'> & PropsLocale<typeof EXAM_NS> & InjectFace<ExamNavigationFace> & {
+    examActions: ExamActions;
+    initialAttemptId?: string;
+    onProfile(): void;
+    onMistakes(): void;
+};
+/** Select one workspace Session and keep it stable while exam records refresh. */
+export declare function ExamsPage(props: Props): import("react").JSX.Element;
+export {};
+//# sourceMappingURL=exams-view.d.ts.map

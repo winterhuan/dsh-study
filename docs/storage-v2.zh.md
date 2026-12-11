@@ -1,5 +1,5 @@
 ---
-description: "教材保留、互动课程持久化与旧学习数据一次性清理。"
+description: "教材保留、受保护 SQLite 数据表、互动课程持久化与一次性数据切换。"
 ---
 
 # Student 存储
@@ -8,12 +8,13 @@ description: "教材保留、互动课程持久化与旧学习数据一次性清
 
 ## 概述
 
-Student 保留已导入教材的工作区文件和数据库位置。新互动课程保存所选材料、官方生成任务和原始结果。Host 只清理一次旧学习记录，不提供备份或恢复操作。
+Student 保留已导入教材的工作区文件和数据库位置，并在每个工作区的一个受保护 SQLite 数据库中保存互动课程、音频分句、错题、学习档案、奖励、生词与 Study 试卷。Host 只清理一次旧版 v1 学习记录，不提供备份或恢复操作。
 
 ## 目录
 
 - [存储归属](#ownership)
 - [课程持久化](#courses)
+- [学习记录与考试](#learning-data)
 - [流程切换](#cutover)
 - [延伸阅读](#further-exploration)
 
@@ -33,11 +34,16 @@ Student 保留已导入教材的工作区文件和数据库位置。新互动课
 
 结果保存每个提供方回答 ID、题干与选项、原回答、官方评分和反馈。重复读取按回答 ID 合并，拒绝原回答变化。后补官方反馈可补齐未评分回答，读取未返回该评价时不会抹去已有评分。Student 不独立判分、计算掌握度、标记完成或另建重学记录。
 
-### 对话辅导与音频
+<a id="learning-data"></a>
+## 学习记录与考试
 
-原生 DSH 会话保存辅导消息、材料附件和教学卡片。课堂结果与原错题分别归各自的记录库。
+原生 DSH 会话保存对话辅导消息、材料附件和教学卡片。受保护 SQLite 数据表保存由 Host 管理的结构化 Study 状态：
 
-逐句文本和时间的修订绑定对应音频摘要。已有数据库内的旧短活动记录保留。
+- **音频与分句**：`textbook_audio` 保存随课示范音频元数据；`learning_transcripts` 将逐句文本和时间修订绑定到原音摘要；`learning_receipts` 对辅助请求去重。
+- **错题**：`mistake_current` 与 `mistake_clock` 保存当前已确认错题、课本关联和单调修订号，不保留删除历史。
+- **学习档案与奖励**：`learning_profiles` 与 `learning_assessments` 保存基本资料、家长观察和辅导判断；`learning_rewards` 与 `learning_reward_receipts` 保存探险主题进度、亲子约定和去重后的成长收据。
+- **生词**：`vocabulary_entries` 按学习者和规范化词条保存词条、可选读音与释义、来源和修订；`vocabulary_receipts` 保存重复请求回执。课页变化不删除词条，删除不可恢复。
+- **Study 试卷**：`exam_papers`、`exam_versions`、`exam_attempts`、`exam_photos`、`exam_transcriptions`、`exam_generations`、`exam_corrections`、`exam_hints` 与 `exam_operations` 独立保存固定版本试卷、线上与纸面作答、上传照片、家长确认结果和更正历史，与 OpenMAIC 官方课堂成绩分开。
 
 <a id="cutover"></a>
 ## 流程切换
@@ -53,6 +59,8 @@ Student 保留已导入教材的工作区文件和数据库位置。新互动课
 
 - [包说明](../README.zh.md)——制课、授权和限制。
 - [教材记录](../src/student/records/textbooks.ts)——文件元数据和章节归属。
+- [学习工作台与个人档案](learning-profile-spec.zh.md)——证据派生与会话权限校验。
+- [考试与测验](exams-spec.zh.md)——固定试卷版本、确认事务与更正记录。
 
 ## 开发备注
 

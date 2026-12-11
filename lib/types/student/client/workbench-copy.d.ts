@@ -34,6 +34,8 @@ export declare const workbenchZh: {
     wbHome: string;
     wbBack: string;
     wbProfile: string;
+    wbExams: string;
+    wbExamsHelp: string;
     wbContinue: string;
     wbResume: string;
     wbCourses: string;
@@ -88,6 +90,8 @@ export declare const workbenchZh: {
     wbHintUnknown: string;
     wbTutor: string;
     wbOfficial: string;
+    wbExam: string;
+    wbExamScore: string;
     wbOriginal: string;
     wbPrevious: string;
     wbNext: string;

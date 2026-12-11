@@ -7,6 +7,7 @@ import type { LearningContent } from '../openmaic.ts';
 import type { StudentJsonValue, StudentSessionId } from '../types.ts';
 import type { OpenmaicPlaybackResult } from '../openmaic/playback.ts';
 import type { Translate } from './locales.ts';
+import type { VocabularyActions } from './vocabulary-actions.ts';
 export type Playback = {
     recentActions?: RecentActions;
     profileActions: ProfileActions;
@@ -17,6 +18,8 @@ export type Playback = {
     prepareLesson: (sessionId: StudentSessionId, id: string, retry?: boolean) => Promise<void>;
     readResult?: (sessionId: StudentSessionId, id: string) => Promise<StudentJsonValue>;
     openKnowledge: () => void;
+    openKnowledgeLesson: (sessionId: StudentSessionId, bookId: string, lessonId: string) => void;
+    vocabulary: VocabularyActions;
     draftTutoring: (sessionId: StudentSessionId, prompt: string) => void;
 };
 export declare function LearningContentView({ sessionId, data, available, working, t, openLesson, prepareLesson, readResult, draftTutoring, notify, showEvidence }: Playback & {
@@ -26,10 +29,10 @@ export declare function LearningContentView({ sessionId, data, available, workin
     working: boolean;
     t: Translate;
     showEvidence?: (courseId: string) => void;
-}): import("react/jsx-runtime").JSX.Element;
+}): import("react").JSX.Element;
 /** Browse textbooks, subject notebooks and textbook management in the knowledge library. */
 export declare function KnowledgeHome({ t, useSessions, useResource, renderSlot }: {
     t: Translate;
-} & PropsRuntime<'main'> & PropsRenderSlots<'student.knowledge.textbooks' | 'student.knowledge.mistakes'>): import("react/jsx-runtime").JSX.Element;
+} & PropsRuntime<'main'> & PropsRenderSlots<'student.knowledge.textbooks' | 'student.knowledge.mistakes'>): import("react").JSX.Element;
 export { LearningSidebar } from './workbench.tsx';
 //# sourceMappingURL=learning-content.d.ts.map

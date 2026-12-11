@@ -2,21 +2,39 @@
 # section, a hash of its English and Chinese blocks outside code blocks and generated regions.
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/tutoring-spec.md
-/conversational-tutoring-specification:
-  en: 1b01f6681501bdc2
-  zh: 287fc98f240affeb
-/conversational-tutoring-specification/summary:
-  en: df4be6803b4a8cba
-  zh: 982a71950027c472
-/conversational-tutoring-specification/contents:
-  en: 214902fb59ef07da
-  zh: 2c5c3c39466760d7
-/conversational-tutoring-specification/teaching-flow:
-  en: 022e6cf6ad2bebc8
-  zh: 01c357bdc27afae0
-/conversational-tutoring-specification/persistence-and-failures:
-  en: bea812aa340623ce
-  zh: 3bb232033320b6bc
-/conversational-tutoring-specification/acceptance:
-  en: 08bd7e987d404553
-  zh: 0cd51983c628395b
+/:
+  en: 32e0da376c1d7694
+  zh: 8ffccb4309d24228
+/conversational-tutoring-and-practice:
+  en: 302e6bd48db11aaf
+  zh: 7198d3c64328da6d
+/conversational-tutoring-and-practice/summary:
+  en: 74c0179b1b1b5323
+  zh: c3d2d1f113f927b8
+/conversational-tutoring-and-practice/table-of-contents:
+  en: 82288bf07f784d37
+  zh: 693a0125091b2b87
+/conversational-tutoring-and-practice/teaching-flow:
+  en: aabd9438e408a578
+  zh: b9d78d8a0231c7bf
+/conversational-tutoring-and-practice/recent-learning:
+  en: 60960232f30e8630
+  zh: 4924bd88710f423d
+/conversational-tutoring-and-practice/mistake-links-and-grouped-practice:
+  en: 7d9817d473bba913
+  zh: f91302f0324deea9
+/conversational-tutoring-and-practice/evidence-guided-practice:
+  en: f78085df153f9d11
+  zh: 6035e8e54b3c040f
+/conversational-tutoring-and-practice/persistence-authorization-and-failures:
+  en: 77ef7baefda0fe30
+  zh: 7d177879606946d7
+/conversational-tutoring-and-practice/acceptance:
+  en: 96c57f1875bdf1b1
+  zh: 62aa80b9feb10670
+/conversational-tutoring-and-practice/further-exploration:
+  en: b9b03cec6e330adc
+  zh: 826fd843b86feba1
+/conversational-tutoring-and-practice/dev-note:
+  en: b75c8458928b72b9
+  zh: 003ba4e17b4b5269

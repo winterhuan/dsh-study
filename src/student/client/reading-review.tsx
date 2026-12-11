@@ -1,7 +1,7 @@
 /** Explicit local recognition stays separate from the learner's listening answer. */
 import { useEffect, useRef, useState } from 'react'
 import { diffWords } from 'diff'
-import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { TutoringAnswer } from '../tutoring/answer.ts'
 import type { Translate } from './locales.ts'
 import css from './learning.module.css'
@@ -12,9 +12,9 @@ export type CheckReading = (answer: TutoringAnswer, signal: AbortSignal) => Prom
 
 /** Keep recognition local to this recording; unmount cancels work and discards its draft. */
 export function ReadingReview({ input, check, confirm, checking, disabled, t }: { input: TutoringAnswer; check: CheckReading; confirm(value: TutoringAnswer['readingReview']): void; checking(value: boolean): void; disabled: boolean; t: Translate }) {
-  const [draft, setDraft] = useState<{ reference: string; text: string }>(), [text, setText] = useState(''), [confirmed, setConfirmed] = useState(false)
+  const [draft, setDraft] = useState<{ reference: string; text: string } | undefined>(undefined), [text, setText] = useState(''), [confirmed, setConfirmed] = useState(false)
   const [busy, setBusy] = useState(false), [error, setError] = useState('')
-  const request = useRef<AbortController>()
+  const request = useRef<AbortController | undefined>(undefined)
   useEffect(() => () => { request.current?.abort() }, [])
   async function start() {
     if (request.current) return

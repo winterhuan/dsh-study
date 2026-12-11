@@ -1,6 +1,6 @@
 /** The existing sidebar owns the album; all awards come from the host's source-backed ledger. */
 import { useRef, useState } from 'react'
-import { Button, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { RewardCommand, RewardKind, RewardReceipt, RewardResult, RewardTheme, RewardView } from '../rewards/schema.ts'
 import type { LearningEvidence } from '../profile/schema.ts'
 import type { Translate } from './locales.ts'
@@ -37,9 +37,9 @@ export function LearningRewards({ entry = 0, data, available, command, evidence,
   notify(message: string, success: boolean): void; t: Translate
 }) {
   const [navigation, setNavigation] = useState<{ entry: number; view: View }>({ entry, view: 'album' }), [tab, setTab] = useState<'collection' | 'memories'>('collection')
-  const [cardIndex, setCardIndex] = useState(0), [answer, setAnswer] = useState<LearningEvidence>()
-  const [receipt, setReceipt] = useState<RewardReceipt>(), [busy, setBusy] = useState(false), lock = useRef(false)
-  const [draft, setDraft] = useState<{ title: string; revision: number }>()
+  const [cardIndex, setCardIndex] = useState(0), [answer, setAnswer] = useState<LearningEvidence | undefined>(undefined)
+  const [receipt, setReceipt] = useState<RewardReceipt | undefined>(undefined), [busy, setBusy] = useState(false), lock = useRef(false)
+  const [draft, setDraft] = useState<{ title: string; revision: number } | undefined>(undefined)
   if (!data) return <div className={wb.loading} aria-busy="true" aria-label={t('rwTitle')}><span /></div>
   const settings = data.settings, theme = settings.theme ?? 'ocean', cards = themes[theme].cards
   const current = Math.min(3, Math.floor(data.count / 5)), steps = data.count >= 15 ? 5 : data.count % 5

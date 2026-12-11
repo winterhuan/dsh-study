@@ -34,8 +34,8 @@ export type LearningAssessment = z.infer<typeof assessmentSchema>
 export interface LearningEvidence {
   id: string; at: number | null; sessionId: StudentSessionId; title: string
   question: string; answer: string; feedback: string; recording: boolean
-  source: 'conversation' | 'classroom'; outcome: LearningAssessment['outcome']; hint: LearningAssessment['hint']
-  selection?: TutoringSelection; conceptId?: string; courseMaterial?: { bookId: string; unit: string }; courseId?: string; grade?: number | null
+  source: 'conversation' | 'classroom' | 'exam'; outcome: LearningAssessment['outcome']; hint: LearningAssessment['hint']
+  selection?: TutoringSelection; conceptId?: string; courseMaterial?: { bookId: string; unit: string }; courseId?: string; grade?: number | null; exam?: { attemptId: string; questionId: string; versionId: string; paperId: string; bookId: string; pageId?: string; contentSha256?: string; code: string; maxPoints: number; conceptId: string; lessonId: string; indexSha256: string; conceptTitle: string }
 }
 /** Descriptive evidence state rather than a mastery percentage. */
 export type LearningStatus = 'unknown' | 'weak' | 'assisted' | 'uncertain' | 'progress' | 'stable' | 'review'
@@ -44,8 +44,11 @@ export interface LearningTopic {
   id: string; title: string; lessonTitle: string; subject: string; status: LearningStatus
   evidenceCount: number; latestAt: number | null; selection: TutoringSelection | null; conceptId?: string
 }
+/** Descriptive English totals; they never represent mastery or study time. */
+export interface EnglishLearningSummary { listeningAttempts: number; listeningLessons: number; vocabulary: number }
 /** Authorized topic summary and one page of original answer evidence. */
 export interface LearningProfileView {
   profile: PersonalProfile; topics: LearningTopic[]; evidence: LearningEvidence[]
   total: number; offset: number; partial: boolean; rewards: RewardView; weekly?: import('./review.ts').WeeklyReview
+  english?: EnglishLearningSummary
 }

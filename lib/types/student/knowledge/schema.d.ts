@@ -77,6 +77,12 @@ export type KnowledgePage = Pick<TextbookPage, 'id' | 'position' | 'printedPage'
     contentSha256?: string;
 };
 /** Source pages remain available when the index cannot be used; indexState explains why. */
+export interface TranscriptSummary {
+    state: 'none' | 'draft' | 'reviewed' | 'stale';
+    revision: number;
+    segments: number;
+}
+/** One catalog row with its readable pages, reviewed index state and available learning material. */
 export interface KnowledgeBook {
     book: Textbook;
     pages: KnowledgePage[];
@@ -84,6 +90,7 @@ export interface KnowledgeBook {
     indexState: 'current' | 'unreviewed' | 'stale' | 'missing' | 'invalid';
     error?: string;
     audio?: LessonAudio[];
+    transcripts?: Record<string, TranscriptSummary>;
     courses?: {
         id: string;
         chapterId: string;

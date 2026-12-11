@@ -1,0 +1,46 @@
+# Bilingual-pair consistency record for english-learning-spec.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/english-learning-spec.md
+/:
+  en: ceb34c03f6c17274
+  zh: 9c0ade72ca14160c
+/study-listening-and-english-learning:
+  en: 956f2645f64708e0
+  zh: e0f1dba6bccdb7b8
+/study-listening-and-english-learning/summary:
+  en: caae2fd23b8f73be
+  zh: b9fed58a0e8133f6
+/study-listening-and-english-learning/table-of-contents:
+  en: 9ec5679e266aad0f
+  zh: df84ab4fc84cb47f
+/study-listening-and-english-learning/entry-and-readiness:
+  en: ae0bcdac27f7c346
+  zh: 8f9b0e6100678437
+/study-listening-and-english-learning/sentence-practice-and-reading-self-review:
+  en: d0c56ac8774eea29
+  zh: adba9ab5bdaf4b6e
+/study-listening-and-english-learning/resume:
+  en: 5e88f0c93572fb0e
+  zh: 5584e44e611fc5a3
+/study-listening-and-english-learning/transcript-drafts-language-and-word-timing:
+  en: d46ab9aca70b167d
+  zh: c61789428582cd34
+/study-listening-and-english-learning/english-reading:
+  en: 5e2a6c0a0c57ce38
+  zh: c54985a662921f65
+/study-listening-and-english-learning/vocabulary-notebook:
+  en: fb6a3308954b4b47
+  zh: eeb32713c92e825d
+/study-listening-and-english-learning/courses-workbench-and-profile:
+  en: 2cc9d3fe6611ee00
+  zh: a80132c7ea5951be
+/study-listening-and-english-learning/acceptance:
+  en: eb8f87f5e83eac47
+  zh: 2e759403fea8df22
+/study-listening-and-english-learning/further-exploration:
+  en: e0bba4f23f6ff73d
+  zh: 687b1326b53c5747
+/study-listening-and-english-learning/dev-note:
+  en: ddc1469c98ceccdc
+  zh: d19a25f544b6b861

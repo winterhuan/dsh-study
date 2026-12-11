@@ -12,8 +12,10 @@ import type { StudentPanelRequest, StudentPanelReply } from './types.ts';
 import type { MistakeCommand, MistakeReply } from './mistakes/schema.ts';
 import type { TextbookCommand, TextbookReply } from './textbooks/schema.ts';
 import type { TextbookDevice, TextbookPairing } from './textbooks/service.ts';
+import { type ExamCommand, type ExamCommandResult, type ExamGenerationRequest, type ExamVersionReceipt } from './exams/schema.ts';
 import type { KnowledgeRequest, KnowledgeReply } from './knowledge/schema.ts';
 import { type AudioUpload, type LessonAudio } from './knowledge/audio-schema.ts';
+import { type VocabularyCommand, type VocabularyReply } from './vocabulary/schema.ts';
 import type { Context } from '@deepseek-ai/cordis';
 import z from '@deepseek-ai/schemastery';
 import { TypertRemoteService, type Principal } from '@deepseek-ai/dsh-typert-protocol';
@@ -151,6 +153,47 @@ export declare class StudentRemote extends TypertRemoteService {
      * @returns Expiring single-use pairing credentials for this workspace.
      */
     mistakePair(sessionId: StudentSessionId, signal: AbortSignal): Promise<TextbookPairing>;
+    /** Create a short-lived grant for paper-attempt uploads in this workspace.
+     * @param sessionId - Authorized main Session whose workspace owns the paper attempts.
+     * @param signal - Cancellation while resolving the Session.
+     * @returns Pairing credentials scoped to exam uploads in this workspace.
+     */
+    examPair(sessionId: StudentSessionId, signal: AbortSignal): Promise<TextbookPairing>;
+    /** Read or mutate Study papers and attempts in the authorized workspace.
+     * @param sessionId - Authorized main Session that owns the workspace records.
+     * @param request - Validated read or mutation, including request IDs and revisions for writes.
+     * @param signal - Cancellation while resolving the Session or before returning the result.
+     * @returns The requested paper data, attempt state, hint receipt or updated record.
+     */
+    exams(sessionId: StudentSessionId, request: ExamCommand, signal: AbortSignal): Promise<ExamCommandResult>;
+    /** Generate a reviewable draft from exact, currently confirmed textbook sources.
+     * @param sessionId - Authorized main Session whose selected model generates the questions.
+     * @param request - Idempotent request tied to the current textbook index and selected concepts.
+     * @param signal - Cancellation for source reads and model generation.
+     * @returns The persisted draft receipt, or the original receipt for a completed retry.
+     */
+    generateExam(sessionId: StudentSessionId, request: ExamGenerationRequest, signal: AbortSignal): Promise<ExamVersionReceipt>;
+    /** Transcribe selected paper photos; revision checks preserve concurrent parent edits.
+     * @param sessionId - Authorized main Session that owns the paper attempt.
+     * @param attemptId - Paper attempt whose selected page photos will be transcribed.
+     * @param requestId - Stable identity for this transcription; changed content needs a new identity.
+     * @param revision - Attempt revision observed before starting transcription.
+     * @param allowRetry - Explicitly starts a new transcription after an unknown prior outcome.
+     * @param signal - Cancellation for source reads and model recognition.
+     * @returns The current attempt with any saved transcription; changed attempts reject.
+     */
+    recognizeExam(sessionId: StudentSessionId, attemptId: string, requestId: string, revision: number, allowRetry: boolean, signal: AbortSignal): Promise<import('./exams/schema.ts').ExamAttemptView>;
+    /** Read one retained source photo after checking workspace and attempt ownership.
+     * @param sessionId - Authorized main Session that owns the paper attempt.
+     * @param attemptId - Attempt that references the requested photo.
+     * @param photoId - Retained photo identity.
+     * @param signal - Cancellation while resolving the Session or reading the image.
+     * @returns Base64-encoded original bytes and their media type; missing or foreign photos reject.
+     */
+    examImage(sessionId: StudentSessionId, attemptId: string, photoId: string, signal: AbortSignal): Promise<{
+        data: string;
+        mediaType: string;
+    }>;
     /** Read only original images referenced by the chosen intake.
      * @param sessionId - Authorized main Session.
      * @param batchId - Owning intake identity.
@@ -209,6 +252,14 @@ export declare class StudentRemote extends TypertRemoteService {
      */
     answerTutoring(sessionId: StudentSessionId, answer: TutoringAnswer, requestId: string, signal: AbortSignal): Promise<StudentPanelReply>;
     private submitPanel;
+    /** Read or mutate the learner's vocabulary notebook in the authorized workspace.
+     * @param sessionId - Authorized main Session that owns the workspace notebook.
+     * @param request - List, add, update or remove command; mutations carry a request ID and revision.
+     * @param signal - Cancellation while resolving the Session or validating a textbook source.
+     * @returns Matching entries, the saved entry or a removal receipt; stale sources and revisions reject.
+     */
+    vocabulary(sessionId: StudentSessionId, request: VocabularyCommand, signal: AbortSignal): Promise<VocabularyReply>;
+    private validateVocabularySource;
     /**
      * Read a shared validated Student projection without activating an absent Agent.
      * @param sessionId - native Session identity resolved through the registered main Agent lookup.

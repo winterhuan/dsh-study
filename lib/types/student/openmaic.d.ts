@@ -44,6 +44,7 @@ export declare const lessonSchema: z.ZodObject<{
         math: "math";
         english: "english";
     }>>;
+    audioTitles: z.ZodOptional<z.ZodArray<z.ZodString>>;
     objectiveId: z.ZodOptional<z.ZodString>;
     base: z.ZodString;
     learnerId: z.ZodOptional<z.ZodString>;

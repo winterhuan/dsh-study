@@ -3,7 +3,7 @@ import SessionProjections from '@deepseek-ai/dsh-session-projection'
 import { StudentRecent } from '../../src/student/tutoring/recent.ts'
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import SessionQuery from '@deepseek-ai/dsh-session-query'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
@@ -17,6 +17,7 @@ import { expect, it, onTestFinished, vi } from 'vitest'
 import StudentRemote from '../../src/student/remote-service.ts'
 import { StudentMistakes } from '../../src/student/mistakes/service.ts'
 import { NOW, setup } from './fixtures.ts'
+import { createSessionFixture, mountSessionFixture } from './session-fixtures.ts'
 
 async function fixture(maxWireBytes = 1_048_576, child = false, refreshIntervalMs = 3000, useRecords = false) {
   const cwd = await mkdtemp(join(tmpdir(), 'student-transport-'))
@@ -24,7 +25,7 @@ async function fixture(maxWireBytes = 1_048_576, child = false, refreshIntervalM
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   await ctx.plugin(LocalFileSystem, { cwd })
-  await ctx.plugin(SessionStore)
+  await mountSessionFixture(ctx)
   await ctx.plugin(SessionProjections)
   await ctx.plugin(StudentRecent)
   await ctx.plugin(SessionQuery)
@@ -34,7 +35,7 @@ async function fixture(maxWireBytes = 1_048_576, child = false, refreshIntervalM
   await mkdir(join(cwd, '.study'))
   await writeFile(join(cwd, '.study/settings.json'), JSON.stringify({ format: 2, kind: 'term-settings', termId: 'term-1', revision: 1, updatedAt: NOW, profile: setup.profile, materials: [], courses: [] }))
   const id = SessionId('student-main')
-  const session = ctx.sessions.create(id, { meta: { cwd, ...(child ? { origin: 'subagent' as const } : {}) } })
+  const session = await createSessionFixture(ctx, id, { cwd, ...(child ? { origin: 'subagent' as const } : {}) })
   // This registered lookup is the external native Agent seat; no model is driven by this fixture.
   const agent = { session, ctx: { root: ctx.root, get: (name: string) => name === 'sandboxPolicy' ? { resolve: () => undefined } : name === 'studentRecords' && !useRecords ? undefined : ctx.get(name) } } as Agent
   const get = vi.fn((wire: SessionId) => wire === id ? agent : undefined)
@@ -51,6 +52,12 @@ async function fixture(maxWireBytes = 1_048_576, child = false, refreshIntervalM
   return { cwd, ctx, id, agent, get, resolve, signal: new AbortController().signal }
 }
 
+function peerFor(ctx: Context): Peer {
+  const peer = new Peer(ctx, { principal: { kind: 'owner' } })
+  onTestFinished(() => peer.dispose())
+  return peer
+}
+
 it('rejects absent and child Agents without invoking the cold activation lookup', async () => {
   const { ctx, id, get, resolve, signal } = await fixture(1_048_576, true)
   for (const target of [SessionId('absent'), id]) await expect(ctx.student.query(target, { kind: 'settings' }, signal)).rejects.toMatchObject({ code: 'student/main-session-required' })
@@ -65,7 +72,7 @@ it('reads a cold main Session knowledge library without resolving or starting an
   expect(get).not.toHaveBeenCalled()
   expect(resolve).not.toHaveBeenCalled()
   await expect(ctx.student.knowledge(SessionId('absent'), { kind: 'catalog' }, signal)).rejects.toMatchObject({ code: 'student/main-session-required' })
-  const child = ctx.sessions.create(SessionId('library-child'), { meta: { cwd: '/tmp', origin: 'subagent' } })
+  const child = await createSessionFixture(ctx, 'library-child', { cwd: '/tmp', origin: 'subagent' })
   await expect(ctx.student.knowledge(child.id, { kind: 'catalog' }, signal)).rejects.toMatchObject({ code: 'student/main-session-required' })
 })
 
@@ -76,7 +83,7 @@ it('restores authorized cold textbook sessions while rejecting absent or child s
   expect(await ctx.student.textbooks(id, { action: 'list' }, signal)).toEqual({ books: [] })
   expect(resolve).toHaveBeenCalledExactlyOnceWith(id)
   get.mockReturnValue(undefined)
-  const child = ctx.sessions.create(SessionId('textbook-child'), { meta: { cwd: agent.session.header.cwd!, origin: 'subagent' } })
+  const child = await createSessionFixture(ctx, 'textbook-child', { cwd: agent.session.header.cwd!, origin: 'subagent' })
   for (const target of [child.id, SessionId('missing')]) await expect(ctx.student.textbooks(target, { action: 'list' }, signal)).rejects.toMatchObject({ code: 'student/main-session-required' })
   expect(resolve).toHaveBeenCalledTimes(1)
 })
@@ -89,6 +96,7 @@ it('keeps a cold main Session watch alive until native admission registers its A
   onTestFinished(async () => { abort.abort(); await iterator.return?.() })
   expect((await iterator.next()).value).toMatchObject({ kind: 'failure', reason: 'main-session-required' })
   expect(resolve).not.toHaveBeenCalled()
+  expect(get).toHaveBeenCalledOnce()
   get.mockReturnValue(agent)
   expect((await iterator.next()).value).toMatchObject({ kind: 'snapshot', value: { status: 'valid', data: { profile: setup.profile } } })
   abort.abort()
@@ -97,13 +105,13 @@ it('keeps a cold main Session watch alive until native admission registers its A
 
 it('independently reads valid files through the real Remote invocation context', async () => {
   const { ctx, id } = await fixture()
-  const peer = new Peer(ctx.root, { principal: { kind: 'owner' } })
+  const peer = peerFor(ctx)
   await expect(ctx.typertGateway.invoke({ peer, namespace: 'student', method: 'query', args: { sessionId: id, request: { kind: 'settings' } } })).resolves.toMatchObject({ status: 'valid', data: { profile: setup.profile } })
 })
 
 it('invokes textbook commands through the authorized Remote service context', async () => {
   const { ctx, id, agent } = await fixture()
-  const peer = new Peer(ctx.root, { principal: { kind: 'owner' } })
+  const peer = peerFor(ctx)
   await expect(ctx.typertGateway.invoke({ peer, namespace: 'student', method: 'textbooks', args: { sessionId: id, request: { action: 'list' } } })).resolves.toEqual({ books: [] })
   expect(ctx.studentTextbooks.command).toHaveBeenCalledWith(agent, { action: 'list' })
 })
@@ -132,7 +140,7 @@ it('follows changed file versions, exposes invalid current reads and settles can
 
 it('does not register manual grading, completion or submission sync endpoints', async () => {
   const { ctx, id } = await fixture()
-  const peer = new Peer(ctx.root, { principal: { kind: 'owner' } })
+  const peer = peerFor(ctx)
   for (const method of ['saveManual', 'manualContext', 'inspectSubmission', 'syncFeedback']) {
     await expect(ctx.typertGateway.invoke({ peer, namespace: 'student', method, args: { sessionId: id } })).rejects.toThrow()
   }
@@ -172,11 +180,12 @@ it('filters recent history by workspace and per-session access without activatin
   const { ctx, id, cwd, resolve } = await fixture()
   const { createUserMessage } = await import('@deepseek-ai/dsh-llm')
   for (const [name, directory, origin] of [['visible', cwd, undefined], ['private', cwd, undefined], ['outside', cwd + '-other', undefined], ['child', cwd, 'subagent']] as const) {
-    const session = ctx.sessions.create(SessionId(name), { meta: { cwd: directory, ...(origin ? { origin } : {}) } })
+    const session = await createSessionFixture(ctx, name, { cwd: directory, ...(origin ? { origin } : {}) })
     session.append('agent/inbox/spliced', { target: 'next-turn', start: 0, inserted: [createUserMessage({ source: { kind: 'user', rpcId: name, studentRequestHash: name, studentAttempt: { question: name, answer: 'answer', recording: false } }, content: [{ type: 'text', text: name }] })] })
   }
   ctx.remoteAccess.registerPolicy('study-reader', { bindings: () => [id, SessionId('visible'), SessionId('outside'), SessionId('child')].map(id => ({ role: { name: 'study-reader', resource: 'session' as const, actions: ['student/recentLearning'] }, resource: { kind: 'session' as const, id } })) })
-  const peer = new Peer(ctx.root, { principal: { kind: 'study-reader' } })
+  const peer = new Peer(ctx, { principal: { kind: 'study-reader' } })
+  onTestFinished(() => peer.dispose())
   const result = await ctx.typertGateway.invoke({ peer, namespace: 'student', method: 'recentLearning', args: { sessionId: id } })
   expect(result).toMatchObject({ partial: false, rows: expect.arrayContaining([expect.objectContaining({ sessionId: 'visible', answer: 'answer' })]) })
   for (const hidden of ['private', 'outside', 'child']) expect(JSON.stringify(result)).not.toContain('"sessionId":"' + hidden + '"')
@@ -226,7 +235,7 @@ it('admits historical practice through the gateway without a circular required p
   ctx.provide('studentProfile', { practiceContext: context } as Context['studentProfile'])
   Object.assign(ctx.attachments, { imageLimits: { maxImagesPerMessage: 8, maxMessageImageBytes: 10_000_000, maxImageBytes: 5_000_000, maxImageDimension: 1600, maxImagePixels: 2_560_000 } })
   agent.followup = vi.fn(message => agent.session.append('agent/inbox/spliced', { target: 'next-turn', start: 0, inserted: [message] }))
-  const peer = new Peer(ctx.root, { principal: { kind: 'owner' } })
+  const peer = peerFor(ctx)
   const args = { sessionId: id, selection: { kind: 'mistake', mistakeId: 'q', revision: row.revision }, requestId: 'practice-history' }
   expect(await ctx.typertGateway.invoke({ peer, namespace: 'student', method: 'startTutoring', args })).toEqual({ accepted: true })
   expect(context).toHaveBeenCalledOnce()

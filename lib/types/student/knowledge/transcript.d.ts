@@ -16,6 +16,11 @@ export declare const transcriptSchema: z.ZodObject<{
         end: z.ZodNumber;
         text: z.ZodString;
         note: z.ZodOptional<z.ZodString>;
+        words: z.ZodOptional<z.ZodArray<z.ZodObject<{
+            start: z.ZodNumber;
+            end: z.ZodNumber;
+            text: z.ZodString;
+        }, z.core.$strict>>>;
     }, z.core.$strict>>;
     reviewedAt: z.ZodNullable<z.ZodNumber>;
 }, z.core.$strict>;
@@ -42,6 +47,11 @@ export declare const transcriptCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObje
         end: z.ZodNumber;
         text: z.ZodString;
         note: z.ZodOptional<z.ZodString>;
+        words: z.ZodOptional<z.ZodArray<z.ZodObject<{
+            start: z.ZodNumber;
+            end: z.ZodNumber;
+            text: z.ZodString;
+        }, z.core.$strict>>>;
     }, z.core.$strict>>;
     revision: z.ZodNumber;
     requestId: z.ZodString;

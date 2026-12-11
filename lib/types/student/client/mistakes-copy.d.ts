@@ -145,6 +145,8 @@ export declare const zh: {
     readonly loading: "正在读取";
     readonly correct: "请核对题干、孩子答案与批改结果";
     readonly regions: "原题所在照片（跨页题可选多张）";
+    readonly examQuestionSource: "Study 结构化试卷题目";
+    readonly openSourceAttempt: "打开原作答";
     readonly crop: "在原图上拖动框选题目，保留图形和孩子答案";
     readonly preciseCrop: "精确范围（左、上、宽、高，0 到 1）";
     readonly wholePhoto: "使用整张照片";

@@ -13,6 +13,6 @@ type StreamingWidgetPreviewProps = PropsRuntime<'conversation.input.dock'> & Pro
  * Dock entry: mounts exactly while the streaming partial carries an
  * `openmaic_widget` tool-call block, and shows the widget HTML as it streams.
  */
-export declare function StreamingWidgetPreview({ useConversation, t }: StreamingWidgetPreviewProps): import("react/jsx-runtime").JSX.Element | null;
+export declare function StreamingWidgetPreview({ useConversation, t }: StreamingWidgetPreviewProps): import("react").JSX.Element | null;
 export {};
 //# sourceMappingURL=StreamingWidgetPreview.d.ts.map

@@ -27,4 +27,6 @@ export interface SpeechConfig {
     apiKeyRef: string;
     model: string;
 }
+/** Use an explicit language first, then the textbook subject, then provider detection. */
+export declare function speechLanguage(config: SpeechConfig, subject: string | undefined): string;
 //# sourceMappingURL=speech-config.d.ts.map

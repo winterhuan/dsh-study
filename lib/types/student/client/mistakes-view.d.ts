@@ -6,6 +6,7 @@ import { NS } from './mistakes-copy.ts';
 /** Mutations retain Host revision checks; notices live outside the notebook panel. */
 export interface MistakeActions {
     suggest?(question: Mistake, revision: number, signal: AbortSignal): Promise<LinkSuggestion[]>;
+    openExamAttempt?(attemptId: string): void;
     practiceGroup?(selection: Extract<TutoringSelection, {
         kind: 'mistakes';
     }>, requestId: string): Promise<void>;
@@ -19,6 +20,6 @@ type Props = PropsRuntime<'student.mistakes'> & PropsLocale<typeof NS> & {
     mistakeActions: (session: StudentSessionId) => MistakeActions;
 };
 /** Subject browsing remains mounted behind intake and question dialogs. */
-export declare function MistakePanel(props: Props): import("react/jsx-runtime").JSX.Element;
+export declare function MistakePanel(props: Props): import("react").JSX.Element;
 export {};
 //# sourceMappingURL=mistakes-view.d.ts.map

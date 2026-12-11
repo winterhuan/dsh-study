@@ -17,7 +17,7 @@ type CardProps = PropsRuntime<'plugins.item'> & PropsLocale<typeof NS> & Actions
  * @param props - Plugin page, localized copy, resource reader and credential actions.
  * @returns The authorization form or its loading and retry state.
  */
-export declare function OpenmaicSettingsCard(props: CardProps): string | import("react/jsx-runtime").JSX.Element;
+export declare function OpenmaicSettingsCard(props: CardProps): string | import("react").JSX.Element;
 /** Mount Student's configuration and refresh presence after credential changes.
  * @param ctx - Student client context owning registrations and subscriptions.
  */

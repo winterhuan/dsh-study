@@ -5,7 +5,7 @@ export declare function RewardEntry({ data, open, t }: {
     data: RewardView;
     open(): void;
     t: Translate;
-}): import("react/jsx-runtime").JSX.Element;
+}): import("react").JSX.Element;
 /** Drafts survive navigation; failed mutations retain the reviewed answer and request identity. */
 export declare function LearningRewards({ entry, data, available, command, evidence, home, refresh, page, setPage, notify, t }: {
     entry?: number;
@@ -19,5 +19,5 @@ export declare function LearningRewards({ entry, data, available, command, evide
     setPage(value: number): void;
     notify(message: string, success: boolean): void;
     t: Translate;
-}): import("react/jsx-runtime").JSX.Element;
+}): import("react").JSX.Element;
 //# sourceMappingURL=learning-rewards.d.ts.map

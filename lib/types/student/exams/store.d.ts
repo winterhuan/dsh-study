@@ -1,0 +1,181 @@
+/** Protected SQLite owner for Study papers, attempts, source photos and corrections. */
+import type { DatabaseSync } from 'node:sqlite';
+import { type ExamAttemptView, type ExamCommand, type ExamCommandResult, type ExamPaperCard, type ExamPhoto, type ExamVersion, type ExamVersionReceipt, type ReviewedAnswer } from './schema.ts';
+export declare class ExamError extends Error {
+    readonly code: 'invalid' | 'missing' | 'conflict' | 'unavailable';
+    constructor(code: 'invalid' | 'missing' | 'conflict' | 'unavailable', message: string);
+}
+export declare class ExamStore {
+    private readonly db;
+    readonly workspace: string;
+    constructor(db: DatabaseSync, workspace: string);
+    private transaction;
+    private run;
+    private version;
+    private attemptRow;
+    private toAttempt;
+    list(owner: string): {
+        papers: ExamPaperCard[];
+        attempts: ExamAttemptView[];
+    };
+    getAttempt(id: string, owner?: string): ExamAttemptView;
+    getAttemptForPhone(locator: string, owner: string): {
+        attemptId: string;
+        code: string;
+        title: string;
+        paperId: string;
+        versionId: string;
+        versionNumber: number;
+        state: "review" | "confirmed" | "in-progress" | "awaiting-pages" | "submitted";
+        expectedPageCount: number;
+        pages: {
+            id: string;
+            attemptId: string;
+            pageNumber: number;
+            sha256: string;
+            mediaType: "image/jpeg" | "image/png" | "image/webp";
+            state: "received" | "rejected" | "selected";
+            createdAt: number;
+        }[];
+    };
+    getVersion(id: string, owner?: string): ExamVersionReceipt;
+    confirmed(owner: string): {
+        attempt: ExamAttemptView;
+        sourceSessionId: string;
+        version: {
+            paperId: string;
+            title: string;
+            subject: "other" | "chinese" | "math" | "english";
+            bookId: string;
+            firstMode: "online" | "paper";
+            scopeTitle: string;
+            rules: {
+                kind: "quiz" | "exam";
+                feedback: "per-question" | "after-submit";
+                timeLimitMinutes: number | null;
+                hintsAllowed: boolean;
+            };
+            questions: {
+                id: string;
+                kind: "fill" | "single-choice" | "true-false" | "calculation";
+                prompt: string;
+                options: string[];
+                maxPoints: number;
+                acceptedAnswers: string[];
+                hint: string;
+                normalizeSpaces: boolean;
+                caseSensitive: boolean;
+                rubric: string;
+                concepts: {
+                    bookId: string;
+                    indexSha256: string;
+                    lessonId: string;
+                    conceptId: string;
+                    conceptTitle: string;
+                    pageId?: string | undefined;
+                    contentSha256?: string | undefined;
+                }[];
+                answerRules?: {
+                    caseSensitive: boolean;
+                    ignoreSpaces: boolean;
+                    ignorePunctuation: boolean;
+                    ignoreHyphen: boolean;
+                    contractionInsensitive: boolean;
+                } | undefined;
+            }[];
+            totalPoints: number;
+        };
+    }[];
+    command(owner: string, learnerId: string, termId: string, sourceSessionId: string, reviewer: string, input: ExamCommand): ExamCommandResult;
+    private saveDraft;
+    private persistDraft;
+    beginGeneration(requestId: string, inputHash: string): ExamVersionReceipt | undefined;
+    reserveGeneration(requestId: string, inputHash: string): ExamVersionReceipt | undefined;
+    commitGeneratedDraft(owner: string, requestId: string, inputHash: string, input: ExamVersion): ExamVersionReceipt;
+    beginTranscription(owner: string, requestId: string, attemptId: string, revision: number, allowRetry?: boolean): {
+        cached?: ExamAttemptView;
+        version: ExamVersion;
+        photos: ExamPhoto[];
+    };
+    /** Keep a failed model result reserved until the parent explicitly starts a new request. */
+    failTranscription(requestId: string, attemptId: string): void;
+    private seal;
+    private newVersion;
+    private start;
+    private answer;
+    private hint;
+    private submit;
+    private prepareReview;
+    /** Commit one transcription only while the selected photos and answer revision still match. */
+    saveTranscription(owner: string, requestId: string, attemptId: string, revision: number, answers: ReviewedAnswer[]): ExamAttemptView;
+    /** Selected page coverage is required for both manual review and model transcription. */
+    assertPages(version: ExamVersion, photos: ExamPhoto[]): void;
+    private review;
+    private confirm;
+    private correct;
+    uploadPhoto(attemptId: string, pageNumber: number, photoId: string, bytes: Buffer): Promise<ExamPhoto[]>;
+    selectPhoto(owner: string, requestId: string, attemptId: string, page: number, photoId: string, revision: number): ExamAttemptView;
+    photo(attemptId: string, photoId: string): {
+        bytes: NonSharedBuffer;
+        sha256: string;
+        mediaType: string;
+    };
+    /** Validate a structured mistake source against the confirmed attempt's current paper record. */
+    validateMistakeSource(owner: string, source: {
+        paperId: string;
+        versionId: string;
+        attemptId: string;
+        questionId: string;
+        photos: string[];
+    }): {
+        attempt: ExamAttemptView;
+        question: {
+            id: string;
+            kind: "fill" | "single-choice" | "true-false" | "calculation";
+            prompt: string;
+            options: string[];
+            maxPoints: number;
+            acceptedAnswers: string[];
+            hint: string;
+            normalizeSpaces: boolean;
+            caseSensitive: boolean;
+            rubric: string;
+            concepts: {
+                bookId: string;
+                indexSha256: string;
+                lessonId: string;
+                conceptId: string;
+                conceptTitle: string;
+                pageId?: string | undefined;
+                contentSha256?: string | undefined;
+            }[];
+            answerRules?: {
+                caseSensitive: boolean;
+                ignoreSpaces: boolean;
+                ignorePunctuation: boolean;
+                ignoreHyphen: boolean;
+                contractionInsensitive: boolean;
+            } | undefined;
+        };
+        answer: {
+            questionId: string;
+            response: string;
+            status: "blank" | "pending" | "correct" | "incorrect" | "partial" | "unreadable";
+            score: number | null;
+            reason: string;
+        };
+        number: string;
+    };
+    photos(attemptId: string): ExamPhoto[];
+    pageCount(version: ExamVersion): number;
+    private assertReview;
+    private writeMistakeAssociations;
+    private photoPath;
+    private assertOwner;
+    private migrateAttemptCodes;
+    private migrateGenerationState;
+    private migrateTranscriptionState;
+    private attemptCode;
+    private recoverPhotoWrites;
+}
+//# sourceMappingURL=store.d.ts.map

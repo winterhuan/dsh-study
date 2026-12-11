@@ -15,5 +15,5 @@ import type { NS } from '../student/client/locales.ts';
  * or failed results stay quiet single lines; only a well-formed persisted meta
  * mounts the canvas.
  */
-export declare function SlideCard({ block, t }: Pick<ToolCallViewProps, 'block'> & PropsLocale<typeof NS>): import("react/jsx-runtime").JSX.Element;
+export declare function SlideCard({ block, t }: Pick<ToolCallViewProps, 'block'> & PropsLocale<typeof NS>): import("react").JSX.Element;
 //# sourceMappingURL=SlideCard.d.ts.map

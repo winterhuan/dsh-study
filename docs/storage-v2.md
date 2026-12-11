@@ -1,5 +1,5 @@
 ---
-description: "Textbook retention, interactive-course persistence and one-time learning-data cutover."
+description: "Textbook retention, protected SQLite tables, interactive-course persistence and one-time cutover."
 ---
 
 # Student storage
@@ -8,12 +8,13 @@ English | [中文](storage-v2.zh.md)
 
 ## Summary
 
-Student keeps imported textbooks in their existing workspace and database locations. New interactive courses retain the selected material, official generation job and original results. The Host removes superseded learning history once and does not offer backup or restore operations.
+Student keeps imported textbooks in their existing workspace and database locations, and stores interactive courses, audio transcripts, mistakes, learning profiles, rewards, vocabulary and Study exams in one protected SQLite database per workspace. The Host removes superseded v1 learning history once and does not offer backup or restore operations.
 
 ## Table of Contents
 
 - [Storage ownership](#ownership)
 - [Course durability](#courses)
+- [Learning records and exams](#learning-data)
 - [Cutover](#cutover)
 - [Further Exploration](#further-exploration)
 
@@ -33,11 +34,16 @@ The saved job binds the original Student owner, official account and service ori
 
 Results retain each provider response ID, question text and options, raw answer, official grade and feedback. Repeated reads merge by response ID and reject changed original answers. Later official feedback can fill an ungraded answer; a read without that review does not erase a saved grade. There is no independent Student grading, mastery calculation, completion marker or separate retake record.
 
-### Conversational tutoring and audio
+<a id="learning-data"></a>
+## Learning records and exams
 
-The native DSH session stores tutoring messages, attached materials and teaching aids. Classroom results and the retained source mistakes keep their existing owners.
+The native DSH session stores conversational tutoring messages, attached materials and teaching aids. Protected SQLite tables store the structured Study state owned by the Host:
 
-Reviewed transcripts retain their text and timing revisions against the corresponding audio digest. Existing databases retain their previous short-activity rows.
+- **Audio and transcripts**: `textbook_audio` stores lesson demonstration audio metadata; `learning_transcripts` binds sentence text and timing revisions to the audio digest; `learning_receipts` deduplicates assistance requests.
+- **Mistakes**: `mistake_current` and `mistake_clock` store current confirmed mistake records, textbook links and monotonic revisions without retaining deleted history.
+- **Profile and rewards**: `learning_profiles` and `learning_assessments` store learner details, parent observations and tutor judgments; `learning_rewards` and `learning_reward_receipts` store adventure theme progress, family agreements and deduplicated growth receipts.
+- **Vocabulary**: `vocabulary_entries` stores one entry per learner and normalized term with optional reading, meaning, sources and revision; `vocabulary_receipts` stores retry receipts. Changed source pages do not delete entries; deletion is permanent.
+- **Study exams**: `exam_papers`, `exam_versions`, `exam_attempts`, `exam_photos`, `exam_transcriptions`, `exam_generations`, `exam_corrections`, `exam_hints` and `exam_operations` store versioned papers, online and paper attempts, uploaded photos, parent confirmations and correction history separately from OpenMAIC classroom grades.
 
 <a id="cutover"></a>
 ## Cutover
@@ -53,6 +59,8 @@ The marker is committed only after cleanup and integrity checks complete. An int
 
 - [Package guide](../README.md) — course creation, authorization and limits.
 - [Textbook records](../src/student/records/textbooks.ts) — file metadata and chapter ownership.
+- [Learning workbench and personal profile](learning-profile-spec.md) — evidence derivation and session permission checks.
+- [Exams and quizzes](exams-spec.md) — sealed paper versions, confirmation transactions and corrections.
 
 ## Dev Note
 

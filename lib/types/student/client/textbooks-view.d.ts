@@ -27,5 +27,5 @@ export declare function TextbookLibrary({ api, t, scope, pairing, hiddenBookIds 
     scope: string;
     pairing?: ReactNode;
     hiddenBookIds?: readonly string[] | undefined;
-}): import("react/jsx-runtime").JSX.Element;
+}): import("react").JSX.Element;
 //# sourceMappingURL=textbooks-view.d.ts.map

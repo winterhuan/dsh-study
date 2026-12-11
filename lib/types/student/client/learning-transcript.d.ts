@@ -8,5 +8,5 @@ export declare function TranscriptEditor({ recording, sessionId, transcript, onC
     transcript(sessionId: StudentSessionId, command: TranscriptCommand, signal?: AbortSignal): Promise<AudioTranscript | null>;
     onChange(value: AudioTranscript | null): void;
     t: Translate;
-}): import("react/jsx-runtime").JSX.Element;
+}): import("react").JSX.Element;
 //# sourceMappingURL=learning-transcript.d.ts.map

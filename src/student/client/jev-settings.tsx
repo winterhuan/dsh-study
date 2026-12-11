@@ -1,6 +1,6 @@
 /** Jev review connection settings within the Study plugin page. */
 import type { ConfigPageForm } from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
-import { SettingsForm, SettingsSecretField, SettingsValueField } from '@deepseek-ai/dsh-client-ui-primitives'
+import { SettingsForm, SettingsSecretField, SettingsValueField } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import { useRef, useState } from 'react'
 import type { NS } from './openmaic-settings-copy.ts'
@@ -13,7 +13,7 @@ import css from './openmaic-settings.module.css'
 export function JevSettings({ form, t, notify }: PropsLocale<typeof NS> & { form: ConfigPageForm | undefined; notify: (saved: boolean) => void }) {
   const textbooks = form?.state.value?.textbooks
   const storedUrl = typeof textbooks === 'object' && textbooks !== null && 'jevBaseUrl' in textbooks && typeof textbooks.jevBaseUrl === 'string' ? textbooks.jevBaseUrl : 'https://api.typesafe.ai'
-  const [urlDraft, setUrlDraft] = useState<string>()
+  const [urlDraft, setUrlDraft] = useState<string | undefined>(undefined)
   const [key, setKey] = useState('')
   const [saving, setSaving] = useState(false)
   const [failed, setFailed] = useState(false)

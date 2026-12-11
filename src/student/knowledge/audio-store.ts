@@ -7,7 +7,7 @@ import { parseBuffer } from 'music-metadata'
 import { materialBytes } from '../records/textbooks.ts'
 import { textbookId, TextbookError } from '../textbooks/schema.ts'
 import { MAX_AUDIO_BYTES, lessonAudioSchema, type LessonAudio, type AudioUpload } from './audio-schema.ts'
-import type { KnowledgeLesson } from './schema.ts'
+import type { KnowledgeLesson, TranscriptSummary } from './schema.ts'
 import { canonical } from '../learning/shared.ts'
 import { transcriptSchema, type AudioTranscript, type TranscriptCommand } from './transcript.ts'
 
@@ -74,6 +74,14 @@ export class LessonAudioStore {
     if (!row) return
     const value = transcriptSchema.parse(JSON.parse(String(row.body)))
     return value.sha256 === sha256 ? value : { ...value, state: 'stale' }
+  }
+
+  /** Summarize transcript readiness for catalog rendering without transferring transcript text. */
+  transcriptSummary(audioId: string, sha256: string): TranscriptSummary {
+    const row = this.db.prepare('SELECT body FROM learning_transcripts WHERE audio=? ORDER BY revision DESC LIMIT 1').get(audioId)
+    if (!row) return { state: 'none', revision: 0, segments: 0 }
+    const value = transcriptSchema.parse(JSON.parse(String(row.body)))
+    return { state: value.sha256 === sha256 ? value.state : 'stale', revision: value.revision, segments: value.segments.length }
   }
 
   /** Return a completed request before spending another model call. */

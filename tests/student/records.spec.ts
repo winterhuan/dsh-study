@@ -1,9 +1,7 @@
 import { Context } from '@deepseek-ai/cordis'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm'
-import ToolRuntime from '@deepseek-ai/dsh-tools'
-import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
+import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SkillRegistry from '@deepseek-ai/dsh-skill'
-import { apply as nativeExecutor, inject as nativeInject } from '@deepseek-ai/dsh-tool-executor-native'
 import { apply as openmaicAgent } from '../../src/index.ts'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
@@ -113,9 +111,7 @@ it('admits a textbook once and submits the chosen material as a separate attachm
 
 async function generationTool(f: Awaited<ReturnType<typeof courseFixture>>, run: ReturnType<typeof vi.fn>) {
   Object.assign(f.ctx.studentOpenmaic, { generation: () => ({ run }), pollIntervalMs: 1, maxWaitMs: 600000 })
-  await f.ctx.plugin(ToolRuntime)
-  await f.ctx.plugin({ apply: nativeExecutor, inject: nativeInject })
-  await f.ctx.plugin(SystemPrompt)
+  await mountAgentLoopTestDependencies(f.ctx)
   await f.ctx.plugin(SkillRegistry)
   openmaicAgent(f.ctx)
   let calls = 0

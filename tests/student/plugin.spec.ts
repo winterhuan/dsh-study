@@ -3,11 +3,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import SkillRegistry, { renderSkillContent } from '@deepseek-ai/dsh-skill'
-import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import ToolRuntime, { type ToolRunContext } from '@deepseek-ai/dsh-tools'
-import { apply as applyNativeToolExecutor, inject as nativeToolExecutorInject } from '@deepseek-ai/dsh-tool-executor-native'
+import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import * as student from '../../src/student/agent.ts'
 import { createStudySkillProvider } from '../../src/student/skill-provider.ts'
@@ -17,9 +16,7 @@ async function fixture() {
   onTestFinished(() => rm(cwd, { recursive: true, force: true }))
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin({ apply: applyNativeToolExecutor, inject: nativeToolExecutorInject })
+  await mountAgentLoopTestDependencies(ctx)
   await ctx.plugin(SkillRegistry)
   await ctx.plugin(LocalFileSystem, { cwd })
   const plugin = ctx.plugin(student)
@@ -65,7 +62,7 @@ describe('independently loaded student plugin', () => {
 
   it('keeps the real resident parameter JSON below the accepted ceiling', async () => {
     const { ctx } = await fixture()
-    const schemas = ctx.tools.schemas().filter(tool => tool.name.startsWith('study_'))
+    const schemas = ctx.tools.getAll().filter(tool => tool.name.startsWith('study_'))
     expect(schemas.map(tool => tool.name)).toEqual(['study_course', 'study_learning_feedback'])
     expect(schemas.reduce((sum, tool) => sum + JSON.stringify(tool.parameters).length, 0)).toBeLessThanOrEqual(30000)
   })

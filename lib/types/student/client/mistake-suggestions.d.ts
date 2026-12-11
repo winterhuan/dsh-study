@@ -12,5 +12,5 @@ export declare function MistakeSuggestions({ question, revision, suggest, choose
     choose(link: MistakeLink): void;
     preview(link: MistakeLink): React.ReactNode;
     t: Translate;
-}): import("react/jsx-runtime").JSX.Element;
+}): import("react").JSX.Element;
 //# sourceMappingURL=mistake-suggestions.d.ts.map

@@ -4,6 +4,8 @@ import { LearningProfileStore } from '../profile/store.ts';
 import type { StudyFiles } from '../files/read.ts';
 import { MistakeStore } from '../mistakes/store.ts';
 import { LessonAudioStore } from '../knowledge/audio-store.ts';
+import { ExamStore } from '../exams/store.ts';
+import { VocabularyStore } from '../vocabulary/store.ts';
 /** Observed versions prevent stale operations from replacing newer entities. */
 export interface RecordChange {
     path: string;
@@ -27,6 +29,8 @@ export declare class StudentRecordStore {
     readonly audio: LessonAudioStore;
     readonly learningProfile: LearningProfileStore;
     readonly learningRewards: LearningRewardStore;
+    readonly exams: ExamStore;
+    readonly vocabulary: VocabularyStore;
     constructor(path: string, workspace?: string);
     /** Remove only the superseded learning data on first use by the new Host. */
     cutover(): void;

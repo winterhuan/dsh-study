@@ -8,9 +8,16 @@ export declare const recognitionSchema: z.ZodObject<{
         answer: z.ZodString;
         judgment: z.ZodEnum<{
             unknown: "unknown";
-            wrong: "wrong";
             partial: "partial";
+            wrong: "wrong";
         }>;
+        errorTags: z.ZodDefault<z.ZodArray<z.ZodEnum<{
+            vocabulary: "vocabulary";
+            listening: "listening";
+            spelling: "spelling";
+            grammar: "grammar";
+            comprehension: "comprehension";
+        }>>>;
         regions: z.ZodArray<z.ZodObject<{
             pageId: z.ZodString;
             x: z.ZodNumber;
@@ -31,7 +38,8 @@ export declare function recognizeMistakes(ctx: Context, workspace: string, sessi
     number: string;
     stem: string;
     answer: string;
-    judgment: "unknown" | "wrong" | "partial";
+    judgment: "unknown" | "partial" | "wrong";
+    errorTags: ("vocabulary" | "listening" | "spelling" | "grammar" | "comprehension")[];
     regions: {
         pageId: string;
         x: number;

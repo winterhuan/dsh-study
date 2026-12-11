@@ -10,6 +10,7 @@ function material(row: LearningEvidence): string | null {
     case 'passage': return JSON.stringify(['lesson', selection.bookId, selection.lessonId])
     case 'audio': return JSON.stringify(['audio', selection.bookId, selection.lessonId, selection.audioId])
     case 'mistake': return JSON.stringify(['mistake', selection.mistakeId])
+    case 'vocabulary': return JSON.stringify(['vocabulary', selection.bookId, selection.lessonId, [...selection.entryIds].sort()])
     case 'mistakes': return JSON.stringify(['mistakes', selection.questions.map(item => item.mistakeId).sort()])
   }
 }

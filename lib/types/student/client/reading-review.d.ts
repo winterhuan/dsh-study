@@ -13,5 +13,5 @@ export declare function ReadingReview({ input, check, confirm, checking, disable
     checking(value: boolean): void;
     disabled: boolean;
     t: Translate;
-}): import("react/jsx-runtime").JSX.Element;
+}): import("react").JSX.Element;
 //# sourceMappingURL=reading-review.d.ts.map

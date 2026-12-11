@@ -1,7 +1,7 @@
 /** Dossier presentation keeps judgments, original evidence and parent observations distinct. */
 import { WeeklyReview } from './weekly-review.tsx'
 import { useRef, useState } from 'react'
-import { Button, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PersonalProfile, ProfileCommand, LearningProfileView, LearningTopic, LearningStatus } from '../profile/schema.ts'
 import type { StudentSessionId } from '../types.ts'
 import type { Translate } from './locales.ts'
@@ -14,15 +14,15 @@ export interface ProfileActions {
 const statusKeys = { unknown: 'wbUnknown', weak: 'wbWeak', assisted: 'wbAssisted', uncertain: 'wbUncertain', progress: 'wbProgressState', stable: 'wbStable', review: 'wbReview' } as const
 export function statusLabel(status: LearningStatus, t: Translate): string { return t(statusKeys[status]) }
 
-export function LearningProfile({ sessionId, data, available, actions, topicId, courseId = '', evidenceId = '', selectTopic, page, setPage, practice, openCourse, notify, t }: {
+export function LearningProfile({ sessionId, data, available, actions, topicId, courseId = '', evidenceId = '', selectTopic, page, setPage, practice, openCourse, openExamAttempt, notify, t }: {
   sessionId: StudentSessionId; data: LearningProfileView | undefined; available: boolean; actions: ProfileActions
   topicId: string; courseId?: string; evidenceId?: string; selectTopic(id: string): void; page: number; setPage(page: number): void
-  practice(topic: LearningTopic): Promise<void>; openCourse(id: string): void; notify(message: string, success: boolean): void; t: Translate
+  practice(topic: LearningTopic): Promise<void>; openCourse(id: string): void; openExamAttempt?(sessionId: StudentSessionId, attemptId: string): void; notify(message: string, success: boolean): void; t: Translate
 }) {
   const [tab, setTab] = useState<'knowledge' | 'records' | 'basic' | 'weekly'>('knowledge'), [subject, setSubject] = useState('all')
-  const [draft, setDraft] = useState<{ fields: PersonalProfile['fields']; revision: number }>()
-  const [saved, setSaved] = useState<PersonalProfile>(), [note, setNote] = useState('')
-  const noteRequest = useRef<{ text: string; id: string }>()
+  const [draft, setDraft] = useState<{ fields: PersonalProfile['fields']; revision: number } | undefined>(undefined)
+  const [saved, setSaved] = useState<PersonalProfile | undefined>(undefined), [note, setNote] = useState('')
+  const noteRequest = useRef<{ text: string; id: string } | undefined>(undefined)
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), lock = useRef(false)
   if (!data) return <div className={css.loading} aria-busy="true" aria-label={t('wbProfile')}><span /></div>
   const profile = saved && saved.revision > data.profile.revision ? saved : data.profile
@@ -72,12 +72,13 @@ export function LearningProfile({ sessionId, data, available, actions, topicId, 
         {!data.evidence.length && <p>{t(evidenceId ? 'rwMissing' : 'wbNoEvidence')}</p>}
         {data.evidence.map(row => <article className={css.evidence} key={row.id}>
           <div className={css.between}><small>{row.at === null ? t('wbTimeUnknown') : new Date(row.at).toLocaleString()}</small><span className={css.badge}>{t(row.outcome === 'correct' ? 'wbCorrect' : row.outcome === 'incorrect' ? 'wbIncorrect' : 'wbUnassessed')}</span></div>
-          <small>{t(row.source === 'classroom' ? 'wbOfficial' : 'wbInteractive')}</small><h3>{row.question || row.title}</h3><p>{t('contentAnswer')}: {row.answer}</p>
+          <small>{t(row.source === 'classroom' ? 'wbOfficial' : row.source === 'exam' ? 'wbExam' : 'wbInteractive')}</small><h3>{row.question || row.title}</h3><p>{t('contentAnswer')}: {row.answer}</p>
+          {row.exam && <small>{row.exam.code} · v{row.exam.versionId.slice(0, 8)} · {row.grade ?? 0} / {row.exam.maxPoints}</small>}
           <small>{t(row.hint === 'independent' ? 'wbIndependent' : row.hint === 'assisted' ? 'wbHelped' : 'wbHintUnknown')}</small>
-          {row.grade !== undefined && <p>{t('contentScore')}: {row.grade ?? t('contentPending')}</p>}
+          {row.grade !== undefined && <p>{t(row.source === 'exam' ? 'wbExamScore' : 'contentScore')}: {row.grade ?? t('contentPending')}{row.exam ? ` / ${row.exam.maxPoints}` : ''}</p>}
           {row.feedback && <details><summary>{t(row.source === 'classroom' ? 'wbOfficial' : row.outcome === 'unknown' ? 'recentFeedback' : 'wbTutor')}</summary><p>{row.feedback}</p></details>}
           {row.recording && <small>{t('recentRecording')}</small>}
-          <Button size="sm" variant="ghost" onClick={() => row.courseId ? openCourse(row.courseId) : void run(() => actions.openSession(row.sessionId))}>{t('wbOriginal')}</Button>
+          {row.exam ? <Button size="sm" variant="ghost" onClick={() => openExamAttempt?.(row.sessionId, row.exam!.attemptId)}>{t('wbOriginal')}</Button> : <Button size="sm" variant="ghost" onClick={() => row.courseId ? openCourse(row.courseId) : void run(() => actions.openSession(row.sessionId))}>{t('wbOriginal')}</Button>}
         </article>)}
         <div className={css.between}><Button size="sm" variant="ghost" disabled={page === 0 || !available} onClick={() => setPage(page - 1)}>{t('wbPrevious')}</Button><small>{t('wbPage').replace('{n}', String(page + 1))}</small><Button size="sm" variant="ghost" disabled={(page + 1) * 30 >= data.total || !available} onClick={() => setPage(page + 1)}>{t('wbNext')}</Button></div>
       </>}

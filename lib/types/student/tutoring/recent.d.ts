@@ -1,6 +1,6 @@
 /** Bounded native-message summaries; replay never runs teaching or writes learning results. */
 import { Service, type Context } from '@deepseek-ai/cordis';
-import type { Session } from '@deepseek-ai/dsh-session';
+import type { Session, SessionEvent } from '@deepseek-ai/dsh-session';
 import { z } from 'zod';
 declare const entry: z.ZodObject<{
     id: z.ZodString;
@@ -45,6 +45,12 @@ declare const entry: z.ZodObject<{
                 conceptId: z.ZodOptional<z.ZodString>;
             }, z.core.$strict>;
         }, z.core.$strict>, z.ZodObject<{
+            kind: z.ZodLiteral<"vocabulary">;
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            entryIds: z.ZodArray<z.ZodString>;
+        }, z.core.$strict>, z.ZodObject<{
             kind: z.ZodLiteral<"mistake">;
             mistakeId: z.ZodString;
             revision: z.ZodNumber;
@@ -73,6 +79,16 @@ export declare class StudentRecent extends Service {
     entries(session: Session): RecentEntry[];
     /** All actual attempts are required for longitudinal judgments; text is bounded per submission. */
     attempts(session: Session): RecentEntry[];
+    /** Read recent excerpts by replaying a SessionQuery observation in the Host.
+     * @param events - validated raw events from one live-preferred observation.
+     * @returns At most twenty native learning messages detached from the observation.
+     */
+    entriesFromEvents(events: readonly SessionEvent[]): RecentEntry[];
+    /** Read every submitted answer from a SessionQuery observation in the Host.
+     * @param events - validated raw events from one live-preferred observation.
+     * @returns Detached submitted-answer records required for longitudinal judgments.
+     */
+    attemptsFromEvents(events: readonly SessionEvent[]): RecentEntry[];
     /** Resolve material from the original rendered aid or audio request, never from the latest inbox. */
     materialFor(session: Session, source: {
         kind: 'aid';
@@ -111,6 +127,12 @@ export declare class StudentRecent extends Service {
                 lessonId: string;
                 conceptId?: string | undefined;
             };
+        } | {
+            kind: "vocabulary";
+            bookId: string;
+            lessonId: string;
+            indexSha256: string;
+            entryIds: string[];
         } | {
             kind: "mistake";
             mistakeId: string;

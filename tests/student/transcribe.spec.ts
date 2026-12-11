@@ -6,7 +6,7 @@ import Subprocess from '@deepseek-ai/dsh-subprocess-local'
 import { localSpeech } from '../../src/student/knowledge/local-speech.ts'
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import { createServer, type ServerResponse } from 'node:http'
 import { mkdtemp, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -16,6 +16,7 @@ import { speechConfig } from '../../src/student/knowledge/speech-config.ts'
 import { readingText } from '../../src/student/tutoring/reading.ts'
 import { transcribe } from '../../src/student/knowledge/transcribe.ts'
 import type { LessonAudio } from '../../src/student/knowledge/audio-schema.ts'
+import { createSessionFixture, mountSessionFixture } from './session-fixtures.ts'
 
 const audio: LessonAudio = { id: 'audio', bookId: 'book', lessonId: 'lesson', pageIds: ['page'], title: 'Reading', description: '', filename: 'reading.wav', path: 'reading.wav', sha256: 'a'.repeat(64), mediaType: 'audio/wav', duration: 10, byteLength: 5, createdAt: 1 }
 async function fixture(reply: (form: FormData, response: ServerResponse) => void) {
@@ -37,9 +38,9 @@ async function fixture(reply: (form: FormData, response: ServerResponse) => void
     await ctx.fiber.dispose()
     await rm(root, { recursive: true, force: true })
   })
-  await ctx.plugin(SessionStore)
-  const session = ctx.sessions.create(SessionId('speech-owner'), { meta: { cwd: root } })
-  const worker = ctx.sessions.create(SessionId('speech-worker'), { meta: { cwd: root } })
+  await mountSessionFixture(ctx)
+  const session = await createSessionFixture(ctx, 'speech-owner', { cwd: root })
+  const worker = await createSessionFixture(ctx, 'speech-worker', { cwd: root })
   const dispose = vi.fn(async () => {})
   ctx.provide('studentRecords', { root } as Context['studentRecords'])
   ctx.provide('credentials', { resolve: async () => 'fixture-secret' } as Context['credentials'])

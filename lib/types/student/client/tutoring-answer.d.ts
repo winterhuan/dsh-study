@@ -12,5 +12,5 @@ export declare function TutoringAnswerForm({ callId, children, submit, t }: {
     children: ReactNode;
     submit?: SubmitTutoringAnswer;
     t: Translate;
-}): import("react/jsx-runtime").JSX.Element;
+}): import("react").JSX.Element;
 //# sourceMappingURL=tutoring-answer.d.ts.map

@@ -79,6 +79,12 @@ export declare const attemptMaterialSchema: z.ZodObject<{
             conceptId: z.ZodOptional<z.ZodString>;
         }, z.core.$strict>;
     }, z.core.$strict>, z.ZodObject<{
+        kind: z.ZodLiteral<"vocabulary">;
+        bookId: z.ZodString;
+        lessonId: z.ZodString;
+        indexSha256: z.ZodString;
+        entryIds: z.ZodArray<z.ZodString>;
+    }, z.core.$strict>, z.ZodObject<{
         kind: z.ZodLiteral<"mistake">;
         mistakeId: z.ZodString;
         revision: z.ZodNumber;
@@ -111,7 +117,7 @@ export interface LearningEvidence {
     answer: string;
     feedback: string;
     recording: boolean;
-    source: 'conversation' | 'classroom';
+    source: 'conversation' | 'classroom' | 'exam';
     outcome: LearningAssessment['outcome'];
     hint: LearningAssessment['hint'];
     selection?: TutoringSelection;
@@ -122,6 +128,21 @@ export interface LearningEvidence {
     };
     courseId?: string;
     grade?: number | null;
+    exam?: {
+        attemptId: string;
+        questionId: string;
+        versionId: string;
+        paperId: string;
+        bookId: string;
+        pageId?: string;
+        contentSha256?: string;
+        code: string;
+        maxPoints: number;
+        conceptId: string;
+        lessonId: string;
+        indexSha256: string;
+        conceptTitle: string;
+    };
 }
 /** Descriptive evidence state rather than a mastery percentage. */
 export type LearningStatus = 'unknown' | 'weak' | 'assisted' | 'uncertain' | 'progress' | 'stable' | 'review';
@@ -137,6 +158,12 @@ export interface LearningTopic {
     selection: TutoringSelection | null;
     conceptId?: string;
 }
+/** Descriptive English totals; they never represent mastery or study time. */
+export interface EnglishLearningSummary {
+    listeningAttempts: number;
+    listeningLessons: number;
+    vocabulary: number;
+}
 /** Authorized topic summary and one page of original answer evidence. */
 export interface LearningProfileView {
     profile: PersonalProfile;
@@ -147,5 +174,6 @@ export interface LearningProfileView {
     partial: boolean;
     rewards: RewardView;
     weekly?: import('./review.ts').WeeklyReview;
+    english?: EnglishLearningSummary;
 }
 //# sourceMappingURL=schema.d.ts.map

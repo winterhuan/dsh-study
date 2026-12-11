@@ -1,7 +1,7 @@
 /** Protected audio associations and immutable workspace originals used by course snapshots. */
 import type { DatabaseSync } from 'node:sqlite';
 import { type LessonAudio, type AudioUpload } from './audio-schema.ts';
-import type { KnowledgeLesson } from './schema.ts';
+import type { KnowledgeLesson, TranscriptSummary } from './schema.ts';
 import { type AudioTranscript, type TranscriptCommand } from './transcript.ts';
 /** One connection owns associations; source files remain available to admitted courses after removal. */
 export declare class LessonAudioStore {
@@ -18,6 +18,8 @@ export declare class LessonAudioStore {
     bytes(recording: LessonAudio): Buffer;
     /** Read the latest transcript for this recording, marking a replaced source stale. */
     transcript(audioId: string, sha256: string): AudioTranscript | undefined;
+    /** Summarize transcript readiness for catalog rendering without transferring transcript text. */
+    transcriptSummary(audioId: string, sha256: string): TranscriptSummary;
     /** Return a completed request before spending another model call. */
     transcriptReceipt(command: Exclude<TranscriptCommand, {
         action: 'read';

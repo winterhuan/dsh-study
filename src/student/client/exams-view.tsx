@@ -1,0 +1,297 @@
+/** Study paper authoring, attempts and parent review inside DSH's existing main panel. */
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { QRCodeSVG } from 'qrcode.react'
+import { Button, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
+import type { StudentSessionId } from '../types.ts'
+import { knowledgeAddress } from './resource.ts'
+import { examAddress } from './exams-resource.ts'
+import { useLibraryWorkspace } from './knowledge/library.tsx'
+import { ExamDraftEditor, ExamSetup } from './exams-setup.tsx'
+import { ExamPaper, printExam } from './exams-paper.tsx'
+import type { ExamCommand, ExamCommandResult, ExamGenerationRequest, ExamAttemptView, ExamPaperCard, ExamVersion, ExamVersionReceipt, ExamQuestion, ReviewedAnswer, TextbookPairing } from '../types.ts'
+import { EXAM_NS, type ExamTranslate } from './exams-copy.ts'
+import css from './exams.module.css'
+
+export interface ExamActions {
+  command(sessionId: StudentSessionId, request: ExamCommand): Promise<ExamCommandResult>
+  generate(sessionId: StudentSessionId, request: ExamGenerationRequest): Promise<ExamVersionReceipt>
+  pair(sessionId: StudentSessionId): Promise<TextbookPairing>
+  image(sessionId: StudentSessionId, attemptId: string, photoId: string): Promise<{ data: string; mediaType: string }>
+  recognize(sessionId: StudentSessionId, attemptId: string, requestId: string, revision: number, allowRetry: boolean): Promise<ExamAttemptView>
+}
+type Translate = ExamTranslate
+type ExamNavigation = { sequence: number; sessionId?: StudentSessionId; attemptId?: string }
+type ExamNavigationFace = { hooks: { navigation: SnapshotStore<ExamNavigation> } }
+type Props = PropsRuntime<'main'> & PropsLocale<typeof EXAM_NS> & InjectFace<ExamNavigationFace> & { examActions: ExamActions; initialAttemptId?: string; onProfile(): void; onMistakes(): void }
+type Model = { papers: ExamPaperCard[]; attempts: ExamAttemptView[]; workspaceId?: string }
+type View = 'list' | 'setup' | 'paper' | 'attempt' | 'review' | 'result' | 'print'
+
+function isVersion(value: ExamCommandResult): value is ExamVersionReceipt { return 'version' in value }
+function isAttempt(value: ExamCommandResult): value is ExamAttemptView { return 'id' in value }
+function emptyReview(version: ExamVersion): ReviewedAnswer[] { return version.questions.map(question => ({ questionId: question.id, response: '', status: 'pending', score: null, reason: '' })) }
+function pendingCount(rows: ReviewedAnswer[]) { return rows.filter(row => row.score === null || row.status === 'pending' || row.status === 'unreadable').length }
+function resultPoints(rows: ReviewedAnswer[]) { return rows.reduce((sum, row) => sum + (row.score ?? 0), 0) }
+function subjectName(value: string, t: Translate) { return t(value as 'chinese' | 'math' | 'english' | 'other') }
+
+/** Select one workspace Session and keep it stable while exam records refresh. */
+export function ExamsPage(props: Props) {
+  const navigation = props.useNavigation(value => value)
+  const sessions = props.useSessions(state => state.ids.map(id => state.byId[id]!).filter(item => item.cwd && !item.parentId && item.origin !== 'subagent' && (!item.projectionValues?.agentPreset || item.projectionValues.agentPreset === 'student')), (a, b) => a.length === b.length && a.every((item, index) => item === b[index]))
+  const source = navigation.sessionId ?? (props.initialAttemptId ? sessions[0]?.id : undefined)
+  const { session, workspaces, selectWorkspace } = useLibraryWorkspace(sessions, source)
+  const initialAttemptId = navigation.attemptId ?? props.initialAttemptId
+  return session ? <ExamsWorkspace key={session.id} props={props} session={session} workspaces={workspaces} selectWorkspace={selectWorkspace} {...(initialAttemptId ? { initialAttemptId } : {})} navigationSequence={navigation.sequence} /> : <main className={css.page}><h1>{props.t('title')}</h1><p>{props.t('empty')}</p></main>
+}
+
+function ExamsWorkspace({ props, session, workspaces, selectWorkspace, initialAttemptId, navigationSequence }: { props: Props; session: { id: StudentSessionId; cwd?: string }; workspaces: { id: StudentSessionId; cwd?: string }[]; selectWorkspace(cwd: string): void; initialAttemptId?: string; navigationSequence: number }) {
+  const { examActions, t, useResource } = props
+  const [view, setView] = useState<View>('list')
+  const [version, setVersion] = useState<ExamVersion | undefined>(undefined), [versionId, setVersionId] = useState(''), [versionRevision, setVersionRevision] = useState(0), [sealed, setSealed] = useState(false)
+  const [attempt, setAttempt] = useState<ExamAttemptView | undefined>(undefined), [review, setReview] = useState<ReviewedAnswer[]>([])
+  const [corrections, setCorrections] = useState(false)
+  const [refresh, setRefresh] = useState(0), [catalogRefresh] = useState(0)
+  const [error, setError] = useState(''), [busy, setBusy] = useState(false), lock = useRef(false)
+  const [retryGeneration, setRetryGeneration] = useState(false)
+  const [tab, setTab] = useState<'student' | 'rubric'>('student'), [pairing, setPairing] = useState<TextbookPairing | undefined>(undefined)
+  const [answerDrafts, setAnswerDrafts] = useState<Record<string, string>>({}), [hints, setHints] = useState<Record<string, string>>({})
+  const [dateDraft, setDateDraft] = useState(''), [durationDraft, setDurationDraft] = useState('')
+  const [retryTranscription, setRetryTranscription] = useState(false)
+  const requestIds = useRef(new Map<string, string>())
+  const transcriptionRequests = useRef(new Map<string, string>())
+  const answerRequests = useRef(new Map<string, { requestId: string; answer: { questionId: string; response: string; hintCount: number; updatedAt: number } }>())
+  const answerTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>())
+  const answerQueue = useRef<Promise<void>>(Promise.resolve())
+  const printRef = useRef<HTMLDivElement>(null)
+  const catalog = useResource<'student-knowledge'>(knowledgeAddress(session.id, { kind: 'catalog' }, catalogRefresh))
+  const records = useResource<'student-exams'>(examAddress(session.id, { kind: 'list' }, refresh))
+  const model: Model = records.value?.papers && records.value.attempts ? { papers: records.value.papers, attempts: records.value.attempts, ...(records.value.workspaceId ? { workspaceId: records.value.workspaceId } : {}) } : { papers: [], attempts: [] }
+  const books = catalog.value?.kind === 'catalog' ? catalog.value.books.filter(book => book.index && book.indexState === 'current' && book.book.enabled !== false) : []
+  const answers = new Map((attempt?.answers ?? []).map(row => [row.questionId, row.response]))
+  const photoByPage = useMemo(() => new Map((attempt?.photos ?? []).filter(photo => photo.state === 'selected').map(photo => [photo.pageNumber, photo])), [attempt?.photos])
+
+  async function run(action: () => Promise<unknown>): Promise<boolean> {
+    if (lock.current) return false
+    lock.current = true; setBusy(true); setError('')
+    try { await action(); return true } catch (reason) { setError(reason instanceof Error ? reason.message : t('failed')); return false }
+    finally { lock.current = false; setBusy(false) }
+  }
+  function requestId(key: string) { if (!requestIds.current.has(key)) requestIds.current.set(key, crypto.randomUUID()); return requestIds.current.get(key)! }
+  function startSetup() {
+    setVersion(undefined); setVersionId(''); setVersionRevision(0); setSealed(false); setAttempt(undefined); setReview([]); setAnswerDrafts({}); setTab('rubric'); setView('setup')
+  }
+  async function saveDraft(): Promise<ExamVersionReceipt> {
+    if (!session || !version) throw new Error(t('failed'))
+    const key = `draft:${version.paperId}:${versionId}:${versionRevision}:${JSON.stringify(version)}`
+    const result = await examActions.command(session.id, { action: 'save-draft', requestId: requestId(key), version, ...(versionId ? { versionId, revision: versionRevision } : {}) })
+    if (!isVersion(result)) throw new Error(t('failed'))
+    requestIds.current.delete(key)
+    setVersion(result.version); setVersionId(result.versionId); setVersionRevision(result.revision); setSealed(false); setRefresh(value => value + 1)
+    return result
+  }
+  async function seal(revision: number): Promise<void> {
+    if (!session || !versionId || !version) return
+    const result = await examActions.command(session.id, { action: 'seal', requestId: requestId(`seal:${versionId}:${revision}`), paperId: version.paperId, versionId, revision })
+    if (!isVersion(result)) throw new Error(t('failed'))
+    setVersion(result.version); setVersionRevision(result.revision); setSealed(true); setRefresh(value => value + 1)
+  }
+  async function begin(paperId: string, selectedVersionId: string, selectedMode: 'online' | 'paper') {
+    if (!session) return
+    const key = `start:${selectedVersionId}:${selectedMode}`
+    const result = await examActions.command(session.id, { action: 'start', requestId: requestId(key), paperId, versionId: selectedVersionId, mode: selectedMode })
+    if (!isAttempt(result)) throw new Error(t('failed'))
+    requestIds.current.delete(key)
+    setAttempt(result); setAnswerDrafts(Object.fromEntries(result.answers.map(answer => [answer.questionId, answer.response]))); setReview(result.review.length ? result.review : version ? emptyReview(version) : []); setView(selectedMode === 'online' ? 'attempt' : 'print'); setRefresh(value => value + 1)
+    setDateDraft(result.actualDate ?? ''); setDurationDraft(result.durationMinutes?.toString() ?? '')
+  }
+  async function loadVersion(card: ExamPaperCard) {
+    if (!session) return
+    const result = await examActions.command(session.id, { action: 'get-version', versionId: card.versionId })
+    if (!isVersion(result)) throw new Error(t('failed'))
+    setVersion(result.version); setVersionId(result.versionId); setVersionRevision(result.revision); setSealed(result.sealed); setView('paper')
+  }
+  async function loadAttempt(id: string, known?: ExamAttemptView) {
+    if (!session) return
+    let value = known
+    if (!value) {
+      const result = await examActions.command(session.id, { action: 'get-attempt', attemptId: id })
+      if (!isAttempt(result)) throw new Error(t('failed'))
+      value = result
+    }
+    const versionReply = await examActions.command(session.id, { action: 'get-version', versionId: value.versionId })
+    if (!isVersion(versionReply)) throw new Error(t('failed'))
+    setVersion(versionReply.version); setVersionId(value.versionId); setVersionRevision(versionReply.revision); setSealed(versionReply.sealed)
+    setAttempt(value); setAnswerDrafts(Object.fromEntries(value.answers.map(answer => [answer.questionId, answer.response]))); setReview(value.review.length ? value.review : emptyReview(versionReply.version))
+    setDateDraft(value.actualDate ?? ''); setDurationDraft(value.durationMinutes?.toString() ?? '')
+    setView(value.state === 'confirmed' ? 'result' : value.mode === 'paper' && value.state === 'in-progress' ? 'print' : value.state === 'review' || value.state === 'submitted' || value.mode === 'paper' ? 'review' : 'attempt')
+  }
+  const loadedNavigation = useRef(-1)
+  useEffect(() => {
+    if (!initialAttemptId || loadedNavigation.current === navigationSequence) return
+    loadedNavigation.current = navigationSequence
+    void run(() => loadAttempt(initialAttemptId))
+  }, [initialAttemptId, navigationSequence, session.id])
+  async function submitAnswer(question: ExamQuestion, response = answerDrafts[question.id] ?? '') {
+    if (!attempt) return
+    const key = `answer:${attempt.id}:${question.id}:${response}`
+    let receipt = answerRequests.current.get(key)
+    if (!receipt) {
+      receipt = { requestId: crypto.randomUUID(), answer: { questionId: question.id, response, hintCount: attempt.answers.find(answer => answer.questionId === question.id)?.hintCount ?? 0, updatedAt: Date.now() } }
+      answerRequests.current.set(key, receipt)
+    }
+    const result = await examActions.command(session.id, { action: 'answer', requestId: receipt.requestId, attemptId: attempt.id, answer: receipt.answer })
+    if (!isAttempt(result)) throw new Error(t('failed'))
+    answerRequests.current.delete(key)
+    setAttempt(result)
+  }
+  async function submitAttempt() {
+    if (!session || !attempt) return
+    for (const timer of answerTimers.current.values()) clearTimeout(timer)
+    answerTimers.current.clear()
+    await answerQueue.current
+    for (const question of version?.questions ?? []) await submitAnswer(question, answerDrafts[question.id] ?? '')
+    const key = `submit:${attempt.id}`
+    const result = await examActions.command(session.id, { action: 'submit', requestId: requestId(key), attemptId: attempt.id })
+    if (!isAttempt(result)) throw new Error(t('failed'))
+    requestIds.current.delete(key)
+    setAttempt(result); setReview(result.review); setView('review')
+  }
+  async function saveReview(): Promise<ExamAttemptView> {
+    if (!session || !attempt) throw new Error(t('failed'))
+    const duration = durationDraft === '' ? null : Number(durationDraft)
+    const key = `review:${attempt.id}:${attempt.rowRevision}:${JSON.stringify(review)}:${dateDraft}:${durationDraft}`
+    const result = await examActions.command(session.id, { action: 'review', requestId: requestId(key), attemptId: attempt.id, revision: attempt.rowRevision, actualDate: dateDraft || null, durationMinutes: duration, answers: review })
+    if (!isAttempt(result)) throw new Error(t('failed'))
+    requestIds.current.delete(key)
+    setAttempt(result); setReview(result.review); setDateDraft(result.actualDate ?? ''); setDurationDraft(result.durationMinutes?.toString() ?? '')
+    return result
+  }
+  async function confirmResult() {
+    if (!session || !attempt) return
+    let current = attempt
+    if (JSON.stringify(review) !== JSON.stringify(attempt.review) || dateDraft !== (attempt.actualDate ?? '') || durationDraft !== (attempt.durationMinutes?.toString() ?? '')) {
+      current = await saveReview()
+    }
+    const confirmKey = `confirm:${current.id}:${current.rowRevision}`
+    const result = await examActions.command(session.id, { action: 'confirm', requestId: requestId(confirmKey), attemptId: current.id, revision: current.rowRevision })
+    if (!isAttempt(result)) throw new Error(t('failed'))
+    requestIds.current.delete(confirmKey)
+    setAttempt(result); setReview(result.review); setView('result'); setRefresh(value => value + 1)
+  }
+  async function transcribeAttempt() {
+    if (!attempt) return
+    const key = `transcription:${attempt.id}:${attempt.rowRevision}`
+    let request = transcriptionRequests.current.get(key)
+    if (!request) { request = crypto.randomUUID(); transcriptionRequests.current.set(key, request) }
+    try {
+      const result = await examActions.recognize(session.id, attempt.id, request, attempt.rowRevision, retryTranscription)
+      transcriptionRequests.current.delete(key); setRetryTranscription(false); setAttempt(result); setReview(result.review)
+    } catch (error) { transcriptionRequests.current.delete(key); setRetryTranscription(true); throw error }
+  }
+  useEffect(() => {
+    if (view !== 'attempt' || !attempt || !version) return
+    for (const question of version.questions) {
+      if (!Object.hasOwn(answerDrafts, question.id)) continue
+      const response = answerDrafts[question.id] ?? ''
+      if (attempt.answers.find(answer => answer.questionId === question.id)?.response === response) continue
+      const key = `${attempt.id}:${question.id}`
+      const old = answerTimers.current.get(key)
+      if (old) clearTimeout(old)
+      answerTimers.current.set(key, setTimeout(() => {
+        answerTimers.current.delete(key)
+        answerQueue.current = answerQueue.current.then(() => submitAnswer(question, response)).catch(reason => { setError(reason instanceof Error ? reason.message : t('failed')) })
+      }, 500))
+    }
+    return () => { for (const timer of answerTimers.current.values()) clearTimeout(timer); answerTimers.current.clear() }
+  }, [answerDrafts, attempt?.id, attempt?.answers, version?.questions, view])
+  useEffect(() => {
+    if (!attempt || !records.value?.attempts) return
+    const latest = records.value.attempts.find(item => item.id === attempt.id)
+    if (!latest || latest.rowRevision <= attempt.rowRevision) return
+    const dirty = view === 'review' && (JSON.stringify(review) !== JSON.stringify(attempt.review) || dateDraft !== (attempt.actualDate ?? '') || durationDraft !== (attempt.durationMinutes?.toString() ?? ''))
+    if (dirty) { setError(t('conflict')); return }
+    setAttempt(latest)
+    if (view === 'review') { setReview(latest.review); setDateDraft(latest.actualDate ?? ''); setDurationDraft(latest.durationMinutes?.toString() ?? '') }
+    if (view === 'attempt') setAnswerDrafts(Object.fromEntries(latest.answers.map(answer => [answer.questionId, answer.response])))
+    if (latest.state === 'confirmed') setView('result')
+  }, [records.value?.attempts, attempt?.id])
+  async function backToList() {
+    if (view === 'attempt' && version && attempt) {
+      for (const timer of answerTimers.current.values()) clearTimeout(timer)
+      answerTimers.current.clear()
+      await answerQueue.current
+      for (const question of version.questions) await submitAnswer(question, answerDrafts[question.id] ?? '')
+    } else if (view === 'review' && attempt && version && (JSON.stringify(review) !== JSON.stringify(attempt.review) || dateDraft !== (attempt.actualDate ?? '') || durationDraft !== (attempt.durationMinutes?.toString() ?? ''))) await saveReview()
+    else if (view === 'paper' && version && !sealed) await saveDraft()
+    setView('list')
+  }
+  const titleBar = <header className={css.header}><div><h1>{t('title')}</h1><p>{t('intro')}</p></div><div className={css.actions}>{view !== 'list' && <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(backToList)}>{t('back')}</Button>}<Button size="sm" variant="ghost" disabled={busy} onClick={() => setRefresh(value => value + 1)}>{t('refresh')}</Button>{view === 'list' && <Button onClick={startSetup}>{t('create')}</Button>}</div></header>
+
+  return <main className={css.page}>
+    {titleBar}
+    {workspaces.length > 1 && <label className={css.workspace}>{t('workspace')}<select value={session.cwd} onChange={event => selectWorkspace(event.target.value)}>{workspaces.map(item => <option key={item.id} value={item.cwd}>{item.cwd}</option>)}</select></label>}
+    {error && <p className={css.error} role="alert">{error}</p>}
+    {view === 'list' && <section className={css.stack}>
+      <section><h2>{t('papers')}</h2>{!model.papers.length && <p className={css.note}>{t('empty')}</p>}
+        {model.papers.map(card => <article key={card.id} className={css.row}><div><strong>{card.title}</strong><small>{subjectName(card.subject, t)} · v{card.versionNumber} · {card.questionCount} 题 · {card.totalPoints} 分</small></div><span className={css.state}>{t(card.sealed ? 'sealed' : 'draft')}</span><div className={css.actions}>{card.latestAttemptId && <Button size="sm" variant="ghost" onClick={() => void run(() => loadAttempt(card.latestAttemptId!))}>{t('attempts')}</Button>}<Button size="sm" variant="outline" onClick={() => void run(() => loadVersion(card))}>{t(card.sealed ? 'preview' : 'edit')}</Button></div></article>)}
+      </section>
+      <section><h2>{t('attempts')}</h2>{!model.attempts.length && <p className={css.note}>{t('none')}</p>}
+        {model.attempts.map(item => <article className={css.row} key={item.id}><div><strong>{item.title}</strong><small>{item.code} · v{item.versionNumber} · {t(item.mode)}</small></div><span className={css.state}>{t(({ 'in-progress': 'inProgress', 'awaiting-pages': 'awaitingPages', review: 'review', confirmed: 'confirmed', submitted: 'submitted' } as const)[item.state])}</span>{item.result && <b>{item.result.score} / {item.result.totalPoints}</b>}<Button size="sm" variant="outline" onClick={() => void run(() => loadAttempt(item.id, item))}>{t(item.state === 'confirmed' ? 'result' : 'start')}</Button>{item.mode === 'paper' && <Button size="sm" variant="ghost" onClick={() => void run(async () => { await loadAttempt(item.id, item); setView('print') })}>{t('reprint')}</Button>}</article>)}
+      </section>
+    </section>}
+
+    {view === 'setup' && <ExamSetup books={books} busy={busy} retryGeneration={retryGeneration} t={t} generate={request => { setRetryGeneration(false); void run(async () => { const saved = await examActions.generate(session.id, request); setVersion(saved.version); setVersionId(saved.versionId); setVersionRevision(saved.revision); setSealed(false); setView('paper'); setRefresh(value => value + 1) }).then(success => { if (!success) setRetryGeneration(true) }) }} />}
+
+    {version && view === 'paper' && <section className={css.stack}>
+      <div className={css.between}><div><h2>{version.title}</h2><p>{version.scopeTitle} · {version.questions.length} 题 · {version.totalPoints} 分 · v{versionRevision ? model.papers.find(card => card.id === version.paperId)?.versionNumber ?? '' : ''}</p></div><SegmentedControl id="exam-preview" label={t('preview')} value={tab} onChange={setTab} options={[{ value: 'student', label: t('studentPaper') }, { value: 'rubric', label: t('answerGuide') }]} /></div>
+      {tab === 'student' ? <><div className={css.paperPreview}><h2>{version.title}</h2><p>{version.scopeTitle} · {version.questions.length} 题 · {version.totalPoints} 分</p>{version.questions.map((question, index) => <article className={css.question} key={question.id}><h3>{index + 1}. {question.prompt}</h3><small>{question.maxPoints} {t('points')}</small>{question.options.map((option, optionIndex) => <p key={optionIndex}>{String.fromCharCode(65 + optionIndex)}. {option}</p>)}<div className={css.answerLines} /></article>)}</div><p className={css.note}>{t('studentPrint')}</p></>
+        : <ExamDraftEditor version={version} disabled={sealed} {...(books.find(book => book.book.id === version.bookId) ? { book: books.find(book => book.book.id === version.bookId)! } : {})} change={setVersion} t={t} />}
+      <div className={css.actions}>{sealed ? <><Button disabled={busy} onClick={() => void run(() => begin(version.paperId, versionId, version.firstMode))}>{t(version.firstMode === 'online' ? 'startOnline' : 'startPaper')}</Button><Button variant="outline" disabled={busy} onClick={() => void run(() => begin(version.paperId, versionId, version.firstMode === 'online' ? 'paper' : 'online'))}>{t(version.firstMode === 'online' ? 'startPaper' : 'startOnline')}</Button><Button variant="ghost" disabled={busy} onClick={() => void run(async () => { const key = `new-version:${version.paperId}:${versionId}`; const next = await examActions.command(session.id, { action: 'new-version', requestId: requestId(key), paperId: version.paperId, versionId }); if (!isVersion(next)) throw new Error(t('failed')); requestIds.current.delete(key); setVersion(next.version); setVersionId(next.versionId); setVersionRevision(next.revision); setSealed(false) })}>{t('newVersion')}</Button></> : <><Button variant="outline" disabled={busy} onClick={() => void run(saveDraft)}>{t('save')}</Button><Button disabled={busy || tab !== 'rubric'} onClick={() => void run(async () => { const saved = await saveDraft(); await seal(saved.revision) })}>{t('seal')}</Button></>}</div>
+    </section>}
+
+    {view === 'attempt' && version && attempt && <section className={css.stack}><div><h2>{version.title}</h2><p>{attempt.code} · v{attempt.versionNumber} · {t('online')}</p></div>
+      {version.questions.map((question, index) => <article className={css.question} key={question.id}><div className={css.between}><h3>{index + 1}. {question.prompt}</h3><small>{question.maxPoints} {t('points')}</small></div>
+        {question.kind === 'single-choice' ? <div className={css.choice}>{question.options.map(option => <label key={option}><input type="radio" name={question.id} checked={(answerDrafts[question.id] ?? answers.get(question.id) ?? '') === option} onChange={() => setAnswerDrafts(value => ({ ...value, [question.id]: option }))} />{option}</label>)}</div> : <label>{t('answerInput')}<input value={answerDrafts[question.id] ?? answers.get(question.id) ?? ''} onChange={event => setAnswerDrafts(value => ({ ...value, [question.id]: event.target.value }))} onBlur={() => { const response = answerDrafts[question.id] ?? ''; answerQueue.current = answerQueue.current.then(() => submitAnswer(question, response)).catch(reason => setError(reason instanceof Error ? reason.message : t('failed'))) }} /></label>}
+        {version.rules.hintsAllowed && <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(async () => { const key = `hint:${attempt.id}:${question.id}:${attempt.rowRevision}`; const result = await examActions.command(session.id, { action: 'hint', requestId: requestId(key), attemptId: attempt.id, questionId: question.id }); if (!('hint' in result)) throw new Error(t('failed')); requestIds.current.delete(key); setHints(value => ({ ...value, [question.id]: result.hint })); setRefresh(value => value + 1) })}>{t('useHint')}</Button>}{hints[question.id] && <p className={css.note}>{hints[question.id]}</p>}
+        {attempt.feedback?.find(item => item.questionId === question.id) && <p className={css.note}>{t(attempt.feedback.find(item => item.questionId === question.id)!.status)} · {attempt.feedback.find(item => item.questionId === question.id)!.reason}</p>}
+      </article>)}
+      {version.rules.timeLimitMinutes !== null && version.rules.timeLimitMinutes > 0 && <p className={css.note}>{version.rules.timeLimitMinutes} {t('minutes')}</p>}
+      <Button disabled={busy} onClick={() => void run(submitAttempt)}>{t('submit')}</Button>
+    </section>}
+
+    {view === 'print' && version && attempt && <section className={css.stack}>
+      <p className={css.note}>{t('printHelp')}</p>{!model.workspaceId && <p className={css.error} role="status">{t('workspaceQrPending')}</p>}<div ref={printRef}><ExamPaper version={version} attempt={attempt} {...(model.workspaceId ? { workspaceId: model.workspaceId } : {})} t={t} /></div>
+      <div className={css.screenOnly + ' ' + css.actions}><Button disabled={!model.workspaceId} onClick={() => void run(async () => { if (!printRef.current) throw new Error(t('failed')); await printExam(printRef.current, t) })}>{t('print')}</Button><Button variant="outline" disabled={busy} onClick={() => void run(async () => { setPairing(await examActions.pair(session.id)) })}>{t('phoneGrant')}</Button><Button variant="ghost" disabled={busy} onClick={() => void run(backToList)}>{t('back')}</Button></div>
+      {pairing && <section className={css.qr}><QRCodeSVG title={t('phoneGrant')} size={200} value={JSON.stringify(pairing)} /><p>{t('phoneGrantHelp')}</p><textarea readOnly value={JSON.stringify(pairing)} /></section>}
+    </section>}
+
+    {attempt && version && view === 'review' && <section className={css.stack}><div><h2>{t('reviewTitle')}</h2><p>{attempt.code} · {attempt.title}</p></div>
+      {attempt.mode === 'paper' && <section className={css.section}><div className={css.between}><h3>{t('uploadState')}</h3><Button size="sm" variant="outline" disabled={busy || attempt.state !== 'awaiting-pages' || new Set(attempt.photos.filter(photo => photo.state === 'selected').map(photo => photo.pageNumber)).size < attempt.expectedPageCount} onClick={() => void run(async () => { const key = `prepare-review:${attempt.id}`; const result = await examActions.command(session.id, { action: 'recognize', requestId: requestId(key), attemptId: attempt.id }); if (!isAttempt(result)) throw new Error(t('failed')); requestIds.current.delete(key); setAttempt(result); setReview(result.review) })}>{t('prepareReview')}</Button>{attempt.state === 'review' && <Button size="sm" variant="outline" disabled={busy} onClick={() => void run(transcribeAttempt)}>{t(retryTranscription ? 'retryTranscription' : 'transcribe')}</Button>}</div>
+        {Array.from({ length: attempt.expectedPageCount }, (_, index) => index + 1).map(page => { const photo = photoByPage.get(page); return <article className={css.row} key={page}><strong>{t('page')} {page}</strong>{photo ? <>{photo.id} · {photo.state}<Button size="sm" variant="outline" disabled={busy} onClick={() => void run(async () => { const key = `select-photo:${attempt.id}:${attempt.rowRevision}:${page}:${photo.id}`; const result = await examActions.command(session.id, { action: 'select-photo', requestId: requestId(key), attemptId: attempt.id, pageNumber: page, photoId: photo.id, revision: attempt.rowRevision }); if (!isAttempt(result)) throw new Error(t('failed')); requestIds.current.delete(key); setAttempt(result); setReview(result.review) })}>{t('selectPhoto')}</Button><ExamImage actions={examActions} sessionId={session.id} attemptId={attempt.id} photoId={photo.id} t={t} /></> : <small>{t('noPhoto')}</small>}</article>})}
+        {attempt.photos.filter(photo => photo.state !== 'selected').map(photo => <article key={photo.id} className={css.row}>{t('page')} {photo.pageNumber} · {photo.id}<Button size="sm" variant="outline" disabled={busy} onClick={() => void run(async () => { const key = `select-photo:${attempt.id}:${attempt.rowRevision}:${photo.pageNumber}:${photo.id}`; const result = await examActions.command(session.id, { action: 'select-photo', requestId: requestId(key), attemptId: attempt.id, pageNumber: photo.pageNumber, photoId: photo.id, revision: attempt.rowRevision }); if (!isAttempt(result)) throw new Error(t('failed')); requestIds.current.delete(key); setAttempt(result); setReview(result.review) })}>{t('selectPhoto')}</Button></article>)}
+        {attempt.photos.filter(photo => photo.state === 'selected').length < attempt.expectedPageCount && <p className={css.note}>{t('missingPages').replace('{n}', String(attempt.expectedPageCount - new Set(attempt.photos.filter(photo => photo.state === 'selected').map(photo => photo.pageNumber)).size))}</p>}
+      </section>}
+      <div className={css.fields}><label>{t('date')}<input type="date" value={dateDraft} onChange={event => setDateDraft(event.target.value)} /></label>{attempt.mode === 'paper' && <label>{t('duration')}<input type="number" min={0} max={600} value={durationDraft} onChange={event => setDurationDraft(event.target.value)} /></label>}</div>
+      {version.questions.map((question, index) => { const answer = review.find(row => row.questionId === question.id) ?? { questionId: question.id, response: '', status: 'pending' as const, score: null, reason: '' }; return <article className={css.question} key={question.id}><div className={css.between}><h3>{index + 1}. {question.prompt}</h3><small>{question.maxPoints} {t('points')}</small></div><ConceptLine question={question} t={t} />{attempt.mode === 'paper' && photoByPage.get(Math.floor(index / 3) + 1) && <ExamImage actions={examActions} sessionId={session.id} attemptId={attempt.id} photoId={photoByPage.get(Math.floor(index / 3) + 1)!.id} t={t} />}
+        <div className={css.fields}><label>{t('response')}<textarea rows={2} value={answer.response} onChange={event => setReview(value => value.map(row => row.questionId === question.id ? { ...row, response: event.target.value, status: event.target.value.trim() ? 'pending' : 'pending', score: null } : row))} /></label><label>{t('status')}<select value={answer.status} onChange={event => { const status = event.target.value as ReviewedAnswer['status']; setReview(value => value.map(row => row.questionId === question.id ? { ...row, status, score: status === 'correct' ? question.maxPoints : status === 'incorrect' || status === 'blank' ? 0 : null, response: status === 'blank' ? '' : row.response } : row)) }}>{(['pending', 'unreadable', 'correct', 'incorrect', 'partial', 'blank'] as const).map(status => <option key={status} value={status}>{t(status)}</option>)}</select></label><label>{t('score')}<input type="number" min={0} max={question.maxPoints} step={0.5} value={answer.score ?? ''} onChange={event => setReview(value => value.map(row => row.questionId === question.id ? { ...row, score: event.target.value === '' ? null : Number(event.target.value) } : row))} /></label></div>
+        <label>{t('reason')}<textarea rows={2} value={answer.reason} onChange={event => setReview(value => value.map(row => row.questionId === question.id ? { ...row, reason: event.target.value } : row))} /></label>
+      </article>})}
+      <div className={css.footer}><strong>{t('verifiedScore')}: {resultPoints(review)} / {version.totalPoints}</strong><span>{pendingCount(review) ? t('unresolved').replace('{n}', String(pendingCount(review))) : ''}</span><div className={css.actions}>{attempt.mode === 'paper' && <Button variant="ghost" disabled={busy || !model.workspaceId} onClick={() => setView('print')}>{t('reprint')}</Button>}<Button variant="outline" disabled={busy} onClick={() => void run(saveReview)}>{t('save')}</Button><Button disabled={busy || pendingCount(review) > 0} onClick={() => void run(confirmResult)}>{t('confirm')}</Button></div></div>
+    </section>}
+
+    {attempt && view === 'result' && <section className={css.stack}><h2>{t('finalScore')}: {attempt.result?.score} / {attempt.result?.totalPoints}</h2><p>{attempt.title} · {attempt.code} · v{attempt.versionNumber}</p>{attempt.review.map((answer, index) => <article className={css.row} key={answer.questionId}><span>{index + 1}. {t(answer.status)}</span><span>{answer.score} {t('points')}</span><small>{answer.reason}</small>{corrections && <CorrectionEditor answer={answer} question={version?.questions.find(question => question.id === answer.questionId)} t={t} save={async value => { const key = `correct:${attempt.id}:${attempt.rowRevision}:${JSON.stringify(value)}`; const result = await examActions.command(session.id, { action: 'correct', requestId: requestId(key), attemptId: attempt.id, question: value, revision: attempt.rowRevision }); if (!isAttempt(result)) throw new Error(t('failed')); requestIds.current.delete(key); setAttempt(result); setReview(result.review); setRefresh(n => n + 1) }} />}</article>)}<div className={css.actions}><Button variant="outline" onClick={() => setCorrections(!corrections)}>{t(corrections ? 'close' : 'correction')}</Button><Button onClick={props.onMistakes}>{t('openMistakes')}</Button><Button variant="outline" onClick={props.onProfile}>{t('openProfile')}</Button>{attempt.mode === 'paper' && <Button variant="ghost" disabled={!model.workspaceId} onClick={() => setView('print')}>{t('reprint')}</Button>}{version && <Button variant="ghost" onClick={() => void run(() => begin(attempt.paperId, attempt.versionId, attempt.mode))}>{t('retake')}</Button>}<Button variant="ghost" onClick={() => void run(backToList)}>{t('back')}</Button></div></section>}
+  </main>
+}
+
+function ConceptLine({ question, t }: { question: ExamQuestion; t: Translate }) { return <small className={css.note}>{t('concept')}: {question.concepts.map(item => item.conceptTitle).join(' · ')}</small> }
+function ExamImage({ actions, sessionId, attemptId, photoId, t }: { actions: ExamActions; sessionId: StudentSessionId; attemptId: string; photoId: string; t: Translate }) {
+  const [image, setImage] = useState<{ data: string; mediaType: string } | undefined>(undefined), [failure, setFailure] = useState('')
+  useEffect(() => { let active = true; setImage(undefined); setFailure(''); void actions.image(sessionId, attemptId, photoId).then(value => { if (active) setImage(value) }).catch(reason => { if (active) setFailure(reason instanceof Error ? reason.message : t('failed')) }); return () => { active = false } }, [actions, sessionId, attemptId, photoId, t])
+  return image ? <img className={css.sourceImage} alt={t('sourceImage')} src={`data:${image.mediaType};base64,${image.data}`} /> : <p role={failure ? 'alert' : 'status'} className={css.note}>{failure || t('loading')}</p>
+}
+function CorrectionEditor({ answer, question, t, save }: { answer: ReviewedAnswer; question: ExamQuestion | undefined; t: Translate; save(value: ReviewedAnswer): Promise<void> }) {
+  const [value, setValue] = useState(answer), [busy, setBusy] = useState(false), [error, setError] = useState('')
+  if (!question) return null
+  return <section className={css.stack}><label>{t('status')}<select value={value.status} onChange={event => setValue(current => ({ ...current, status: event.target.value as ReviewedAnswer['status'] }))}>{(['correct', 'incorrect', 'partial', 'blank'] as const).map(status => <option key={status} value={status}>{t(status)}</option>)}</select></label><label>{t('score')}<input type="number" min={0} max={question.maxPoints} step={0.5} value={value.score ?? ''} onChange={event => setValue(current => ({ ...current, score: event.target.value ? Number(event.target.value) : null }))} /></label><label>{t('reason')}<textarea value={value.reason} onChange={event => setValue(current => ({ ...current, reason: event.target.value }))} /></label><Button disabled={busy} onClick={() => { setBusy(true); setError(''); void save(value).catch(reason => setError(reason instanceof Error ? reason.message : t('failed'))).finally(() => setBusy(false)) }}>{t('regrade')}</Button>{error && <p role="alert">{error}</p>}</section>
+}

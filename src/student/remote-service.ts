@@ -1,6 +1,6 @@
 import type { z as Zod } from 'zod'
 import type { attemptMaterialSchema } from './profile/schema.ts'
-import { speechConfig } from './knowledge/speech-config.ts'
+import { speechConfig, speechLanguage } from './knowledge/speech-config.ts'
 import { readingText } from './tutoring/reading.ts'
 import { transcribe } from './knowledge/transcribe.ts'
 import { assist } from './tutoring/assist.ts'
@@ -21,9 +21,13 @@ import type { StudentPanelRequest, StudentPanelReply } from './types.ts'
 import type { MistakeCommand, MistakeReply } from './mistakes/schema.ts'
 import type { TextbookCommand, TextbookReply } from './textbooks/schema.ts'
 import type { TextbookDevice, TextbookPairing } from './textbooks/service.ts'
+import { examCommandSchema, examGenerationSchema, type ExamCommand, type ExamCommandResult, type ExamGenerationRequest, type ExamPaperCard, type ExamVersionReceipt } from './exams/schema.ts'
+import { recognizeExam } from './exams/recognize.ts'
+import { generateExamQuestions } from './exams/generate.ts'
 import { readKnowledge, selectedGenerationScope } from './knowledge/read.ts'
 import type { KnowledgeRequest, KnowledgeReply } from './knowledge/schema.ts'
 import { audioUploadSchema, type AudioUpload, type LessonAudio } from './knowledge/audio-schema.ts'
+import { vocabularyCommandSchema, type VocabularyCommand, type VocabularyReply } from './vocabulary/schema.ts'
 import { selectedKnowledgeLesson } from './knowledge/read.ts'
 import type { StudyFiles } from './files/read.ts'
 import type {} from '@deepseek-ai/dsh-session-persistence'
@@ -42,7 +46,8 @@ import type {} from '@deepseek-ai/dsh-api-gateway'
 import type {} from '@deepseek-ai/dsh-api-remote-access'
 import { termSettingsSchema } from './files/schema.ts'
 import { type LearningContent } from './openmaic.ts'
-import { applicationStudyFiles } from './files/application.ts'
+import { applicationStudyFiles, workspaceStudyFiles } from './files/application.ts'
+import { TextbookStore } from './textbooks/store.ts'
 import type { StudentTransportConfig, StudentQueryRequest, StudentQueryResult, StudentWatchFrame, StudentSessionId } from './types.ts'
 
 declare module '@deepseek-ai/dsh-llm' {
@@ -111,7 +116,11 @@ export class StudentRemote extends TypertRemoteService {
       return { kind: 'audio', data: records.audio.bytes(recording).toString('base64'), mediaType: recording.mediaType }
     }
     const value = await readKnowledge(cwd, records?.files(files) ?? files, request, signal)
-    if (value.kind === 'catalog') for (const book of value.books) { book.courses = records?.chapterCourses(book.book.id) ?? []; book.audio = records?.audio.list(book.book.id) ?? [] }
+    if (value.kind === 'catalog') for (const book of value.books) {
+      book.courses = records?.chapterCourses(book.book.id) ?? []
+      book.audio = records?.audio.list(book.book.id) ?? []
+      book.transcripts = Object.fromEntries((book.audio ?? []).map(item => [item.id, records!.audio.transcriptSummary(item.id, item.sha256)]))
+    }
     return value.kind === 'image' ? value : this.wire(value)
   }
 
@@ -224,7 +233,158 @@ export class StudentRemote extends TypertRemoteService {
    */
   @Remote({ resources: { session: sessionId => sessionId } })
   async mistakePair(sessionId: StudentSessionId, signal: AbortSignal): Promise<TextbookPairing> {
-    return this.ctx.studentTextbooks.pair(await this.textbookAgent(sessionId, signal), true)
+    return this.ctx.studentTextbooks.pair(await this.textbookAgent(sessionId, signal), { mistakes: true })
+  }
+  /** Create a short-lived grant for paper-attempt uploads in this workspace.
+   * @param sessionId - Authorized main Session whose workspace owns the paper attempts.
+   * @param signal - Cancellation while resolving the Session.
+   * @returns Pairing credentials scoped to exam uploads in this workspace.
+   */
+  @Remote({ resources: { session: sessionId => sessionId } })
+  async examPair(sessionId: StudentSessionId, signal: AbortSignal): Promise<TextbookPairing> {
+    return this.ctx.studentTextbooks.pair(await this.textbookAgent(sessionId, signal), { exams: true })
+  }
+
+  /** Read or mutate Study papers and attempts in the authorized workspace.
+   * @param sessionId - Authorized main Session that owns the workspace records.
+   * @param request - Validated read or mutation, including request IDs and revisions for writes.
+   * @param signal - Cancellation while resolving the Session or before returning the result.
+   * @returns The requested paper data, attempt state, hint receipt or updated record.
+   */
+  @Remote({ resources: { session: sessionId => sessionId } })
+  async exams(sessionId: StudentSessionId, request: ExamCommand, signal: AbortSignal): Promise<ExamCommandResult> {
+    const command = examCommandSchema.parse(request), agent = await this.textbookAgent(sessionId, signal)
+    const records = this.ctx.studentRecords!, workspace = agent.session.header.cwd!
+    return records.run(workspace, async () => {
+      const store = records.ensure({ agent, signal }), owner = store.courseOwner()
+      if (command.action === 'save-draft' || command.action === 'seal') {
+        const version = command.action === 'save-draft' ? command.version : store.exams.getVersion(command.versionId, JSON.stringify(owner)).version
+        const catalog = await this.knowledge(sessionId, { kind: 'catalog' }, signal)
+        if (catalog.kind !== 'catalog') throw new RemoteError('gateway/bad-request', '请先读取教材目录', {})
+        const book = catalog.books.find(item => item.book.id === version.bookId)
+        if (!book?.index || book.indexState !== 'current') throw new RemoteError('gateway/bad-request', '教材目录已变化或尚未确认，请刷新后选择知识点', {})
+        for (const question of version.questions) for (const reference of question.concepts) {
+          const concept = reference.bookId === book.book.id && reference.indexSha256 === book.index.review.candidateSha256
+            ? book.index.concepts.find(item => item.id === reference.conceptId && item.name === reference.conceptTitle)
+            : undefined
+          const source = concept?.sources.find(item => item.lessonId === reference.lessonId && (!reference.pageId || item.pageId === reference.pageId))
+          const page = source && book.pages.find(item => item.id === source.pageId)
+          if (!concept || !source || reference.pageId && source.pageId !== reference.pageId || reference.contentSha256 && page?.contentSha256 !== reference.contentSha256) {
+            throw new RemoteError('gateway/bad-request', '题目知识点或教材版本已变化，请重新关联后保存', {})
+          }
+          reference.pageId = source.pageId
+          reference.contentSha256 = page?.contentSha256
+        }
+      }
+      const result = store.exams.command(JSON.stringify(owner), owner.learnerId, owner.termId, sessionId, sessionId, command)
+      signal.throwIfAborted()
+      return this.wire(command.action === 'list' ? { ...result as Extract<ExamCommandResult, { papers: ExamPaperCard[] }>, workspaceId: createHash('sha256').update(workspace).digest('hex') } : result)
+    })
+  }
+
+  /** Generate a reviewable draft from exact, currently confirmed textbook sources.
+   * @param sessionId - Authorized main Session whose selected model generates the questions.
+   * @param request - Idempotent request tied to the current textbook index and selected concepts.
+   * @param signal - Cancellation for source reads and model generation.
+   * @returns The persisted draft receipt, or the original receipt for a completed retry.
+   */
+  @Remote({ resources: { session: sessionId => sessionId } })
+  async generateExam(sessionId: StudentSessionId, request: ExamGenerationRequest, signal: AbortSignal): Promise<ExamVersionReceipt> {
+    const input = examGenerationSchema.parse(request), agent = await this.textbookAgent(sessionId, signal)
+    const records = this.ctx.studentRecords!, workspace = agent.session.header.cwd!, owner = records.current(workspace).courseOwner(), ownerKey = JSON.stringify(owner)
+    const inputHash = createHash('sha256').update(canonical({ owner, input })).digest('hex')
+    const store = records.ensure({ agent, signal })
+    const prior = await records.run(workspace, async () => store.exams.beginGeneration(input.requestId, inputHash))
+    if (prior) return prior
+    const catalog = await this.knowledge(sessionId, { kind: 'catalog' }, signal)
+    if (catalog.kind !== 'catalog') throw new RemoteError('gateway/bad-request', '请先读取教材目录', {})
+    const book = catalog.books.find(item => item.book.id === input.bookId)
+    if (!book?.index || book.indexState !== 'current' || book.book.enabled === false || book.book.subject !== input.subject || book.index.review.candidateSha256 !== input.indexSha256) throw new RemoteError('gateway/bad-request', '教材目录已变化或尚未确认，请刷新后重新选择', {})
+    const lessons = input.lessonIds.map(id => book.index!.lessons.find(lesson => lesson.id === id && !lesson.supplemental)).filter((value): value is NonNullable<typeof value> => !!value)
+    if (lessons.length !== input.lessonIds.length) throw new RemoteError('gateway/bad-request', '所选课文不属于当前教材目录', {})
+    const sources = input.conceptIds.map(id => {
+      const concept = book.index!.concepts.find(row => row.id === id)
+      const source = concept?.sources.find(row => input.lessonIds.includes(row.lessonId))
+      const page = source && book.pages.find(row => row.id === source.pageId && row.status === 'confirmed' && row.hasContent)
+      if (!concept || !source || !page?.contentSha256) throw new RemoteError('gateway/bad-request', '知识点或来源页面已变化，请重新选择', {})
+      return { concept, source, page }
+    })
+    const pageIds = [...new Set(sources.map(row => row.page.id))]
+    if (pageIds.length > 20) throw new RemoteError('gateway/bad-request', '一次出卷最多选择 20 页课文', {})
+    const pageText = new Map<string, string>()
+    let byteCount = 0
+    for (const pageId of pageIds) {
+      const page = book.pages.find(row => row.id === pageId)!
+      const reply = await this.knowledge(sessionId, { kind: 'page', bookId: book.book.id, pageId, revision: page.revision }, signal)
+      if (reply.kind !== 'page' || !reply.page.content) throw new RemoteError('gateway/bad-request', '课文内容无法读取，请刷新知识库', {})
+      byteCount += Buffer.byteLength(reply.markdown)
+      if (byteCount > 120_000) throw new RemoteError('gateway/bad-request', '所选课文内容较多，请缩小出卷范围', {})
+      pageText.set(pageId, reply.markdown)
+    }
+    const materials = sources.map(({ concept, source, page }) => ({
+      reference: { bookId: input.bookId, indexSha256: input.indexSha256, conceptId: concept.id, conceptTitle: concept.name, lessonId: source.lessonId, pageId: page.id, contentSha256: page.contentSha256! },
+      definition: concept.definition, example: concept.example, text: pageText.get(page.id)!,
+    }))
+    const model = agent.model.current() ?? { provider: agent.options.provider ?? '', model: agent.options.model ?? '' }
+    if (!model.provider || !model.model) throw new RemoteError('gateway/bad-request', '请先为 Student 选择出卷模型', {})
+    signal.throwIfAborted()
+    const reserved = await records.run(workspace, async () => store.exams.reserveGeneration(input.requestId, inputHash))
+    if (reserved) return reserved
+    const lifetime = AbortSignal.any([signal, this.shutdown.signal, AbortSignal.timeout(this.config.assistanceTimeoutMs ?? 120_000)])
+    const task = generateExamQuestions(this.ctx, agent, input, materials, this.config.assistanceTimeoutMs ?? 120_000, lifetime)
+    this.jobs.add(task)
+    try {
+      const questions = await task
+      const version = { paperId: input.paperId, title: input.title, subject: input.subject, bookId: input.bookId, firstMode: input.firstMode, scopeTitle: input.scopeTitle, rules: input.rules, questions, totalPoints: input.totalPoints }
+      return await records.run(workspace, async () => store.exams.commitGeneratedDraft(ownerKey, input.requestId, inputHash, version))
+    } finally { this.jobs.delete(task) }
+  }
+
+  /** Transcribe selected paper photos; revision checks preserve concurrent parent edits.
+   * @param sessionId - Authorized main Session that owns the paper attempt.
+   * @param attemptId - Paper attempt whose selected page photos will be transcribed.
+   * @param requestId - Stable identity for this transcription; changed content needs a new identity.
+   * @param revision - Attempt revision observed before starting transcription.
+   * @param allowRetry - Explicitly starts a new transcription after an unknown prior outcome.
+   * @param signal - Cancellation for source reads and model recognition.
+   * @returns The current attempt with any saved transcription; changed attempts reject.
+   */
+  @Remote({ resources: { session: sessionId => sessionId } })
+  async recognizeExam(sessionId: StudentSessionId, attemptId: string, requestId: string, revision: number, allowRetry: boolean, signal: AbortSignal): Promise<import('./exams/schema.ts').ExamAttemptView> {
+    const agent = await this.textbookAgent(sessionId, signal), records = this.ctx.studentRecords!, workspace = agent.session.header.cwd!
+    jsonSchema.string().regex(/^[a-zA-Z0-9_-]{1,80}$/u).parse(requestId)
+    const store = records.current(workspace), owner = JSON.stringify(store.courseOwner()), attempt = store.exams.getAttempt(attemptId, owner)
+    if (attempt.mode !== 'paper') throw new Error('只能转写纸面作答')
+    const prepared = await records.run(workspace, async () => store.exams.beginTranscription(owner, requestId, attemptId, revision, allowRetry))
+    if (prepared.cached) return prepared.cached
+    const photos = prepared.photos.map(photo => ({ metadata: photo, bytes: store.exams.photo(attemptId, photo.id).bytes }))
+    const lifetime = AbortSignal.any([signal, this.shutdown.signal])
+    const task = recognizeExam(this.ctx, agent, prepared.version, photos, this.config.assistanceTimeoutMs ?? 120000, lifetime)
+    this.jobs.add(task)
+    try {
+      const answers = await task
+      return await records.run(workspace, async () => { lifetime.throwIfAborted(); return store.exams.saveTranscription(owner, requestId, attemptId, revision, answers) })
+    } catch (error) {
+      await records.run(workspace, async () => store.exams.failTranscription(requestId, attemptId)).catch(() => undefined)
+      throw error
+    } finally { this.jobs.delete(task) }
+  }
+
+  /** Read one retained source photo after checking workspace and attempt ownership.
+   * @param sessionId - Authorized main Session that owns the paper attempt.
+   * @param attemptId - Attempt that references the requested photo.
+   * @param photoId - Retained photo identity.
+   * @param signal - Cancellation while resolving the Session or reading the image.
+   * @returns Base64-encoded original bytes and their media type; missing or foreign photos reject.
+   */
+  @Remote({ resources: { session: sessionId => sessionId } })
+  async examImage(sessionId: StudentSessionId, attemptId: string, photoId: string, signal: AbortSignal): Promise<{ data: string; mediaType: string }> {
+    const agent = await this.textbookAgent(sessionId, signal), store = this.ctx.studentRecords!.current(agent.session.header.cwd!).exams
+    const owner = JSON.stringify(this.ctx.studentRecords!.current(agent.session.header.cwd!).courseOwner())
+    store.getAttempt(attemptId, owner)
+    const image = store.photo(attemptId, photoId)
+    signal.throwIfAborted()
+    return { data: image.bytes.toString('base64'), mediaType: image.mediaType }
   }
   /** Read only original images referenced by the chosen intake.
    * @param sessionId - Authorized main Session.
@@ -296,7 +456,11 @@ export class StudentRemote extends TypertRemoteService {
     const hash = createHash('sha256').update(canonical(['tutoring', material])).digest('hex')
     const title = material.kind === 'mistake' ? mistakeSchema.parse(agent.ctx.get('studentRecords')!.current(agent.session.header.cwd!).mistakes.row('question/' + material.mistakeId)?.value).stem.slice(0, 160)
       : material.kind === 'mistakes' ? '错题专项 · ' + material.questions.length
-      : await this.knowledge(sessionId, { kind: 'catalog' }, signal).then(catalog => catalog.kind === 'catalog' ? selectedKnowledgeLesson(catalog.books, material).lesson.title : '')
+      : await this.knowledge(sessionId, { kind: 'catalog' }, signal).then(catalog => {
+        if (catalog.kind !== 'catalog') return ''
+        const { lesson } = selectedKnowledgeLesson(catalog.books, material, { allowSupplemental: material.kind !== 'passage' })
+        return material.kind === 'vocabulary' ? '生词复习 · ' + lesson.title : lesson.title
+      })
     return this.submitPanel(agent, requestId, hash, signal, async () => {
       const store = agent.ctx.get('studentRecords')!.current(agent.session.header.cwd!)
       const catalog = material.kind === 'mistake' ? undefined : await this.knowledge(sessionId, { kind: 'catalog' }, signal)
@@ -323,10 +487,12 @@ export class StudentRemote extends TypertRemoteService {
     if (input.source.kind !== 'listening' || !input.recording) throw new Error('请先选择已核对的句子并录制跟读')
     const source = input.source, recording = input.recording
     const store = this.ctx.studentRecords.current(agent.session.header.cwd!)
-    const { segment } = listeningSource(agent, store, source)
+    const { audio, segment } = listeningSource(agent, store, source)
     if (!segment) throw new Error('请先核对逐句文本并选择一句')
+    const book = await new TextbookStore(agent.session.header.cwd!, store.files(workspaceStudyFiles({ agent, signal }))).book(audio.bookId).catch(() => undefined)
+    const speech = this.config.speech ?? speechConfig({})
     const lifetime = AbortSignal.any([signal, this.shutdown.signal, AbortSignal.timeout(this.config.assistanceTimeoutMs ?? 120000)])
-    const task = readingText(this.ctx, agent, recording, this.config.speech ?? speechConfig({}), lifetime)
+    const task = readingText(this.ctx, agent, recording, { ...speech, language: speechLanguage(speech, book?.subject) }, lifetime)
     this.jobs.add(task)
     try {
       const text = await task
@@ -391,6 +557,41 @@ export class StudentRemote extends TypertRemoteService {
     })()
     requests.set(requestId, { hash, pending })
     try { return await pending } finally { requests.delete(requestId) }
+  }
+
+  /** Read or mutate the learner's vocabulary notebook in the authorized workspace.
+   * @param sessionId - Authorized main Session that owns the workspace notebook.
+   * @param request - List, add, update or remove command; mutations carry a request ID and revision.
+   * @param signal - Cancellation while resolving the Session or validating a textbook source.
+   * @returns Matching entries, the saved entry or a removal receipt; stale sources and revisions reject.
+   */
+  @Remote({ resources: { session: sessionId => sessionId } })
+  async vocabulary(sessionId: StudentSessionId, request: VocabularyCommand, signal: AbortSignal): Promise<VocabularyReply> {
+    const command = vocabularyCommandSchema.parse(request), agent = await this.textbookAgent(sessionId, signal)
+    const records = this.ctx.get('studentRecords')!, workspace = agent.session.header.cwd!
+    if (command.action === 'add') await this.validateVocabularySource(sessionId, command.source, signal)
+    return this.wire(await records.run(workspace, async () => {
+      signal.throwIfAborted()
+      const owner = JSON.stringify(records.current(workspace).courseOwner())
+      if (command.action === 'list') return { entries: records.current(workspace).vocabulary.list(owner, command.bookId, command.lessonId) }
+      const store = records.ensure({ agent, signal })
+      return store.vocabulary.command(owner, command, Date.now())
+    }))
+  }
+
+  private async validateVocabularySource(sessionId: StudentSessionId, source: Extract<VocabularyCommand, { action: 'add' }>['source'], signal: AbortSignal) {
+    const catalog = await this.knowledge(sessionId, { kind: 'catalog' }, signal)
+    if (catalog.kind !== 'catalog') throw new RemoteError('gateway/bad-request', '请先刷新教材目录', {})
+    const book = catalog.books.find(item => item.book.id === source.bookId), page = book?.pages.find(item => item.id === source.pageId)
+    if (!book || !page || page.status !== 'confirmed' || !page.hasContent || page.contentSha256 !== source.contentSha256) throw new RemoteError('gateway/bad-request', '生词来源已变化，请刷新课页后重试', {})
+    if (source.indexSha256 && book.index?.review.candidateSha256 !== source.indexSha256) throw new RemoteError('gateway/bad-request', '课文目录已变化，请刷新后重试', {})
+    if (!book.index?.lessons.some(lesson => lesson.id === source.lessonId && lesson.pageIds.includes(source.pageId))) throw new RemoteError('gateway/bad-request', '生词必须来自当前课页', {})
+    if (source.sentence) {
+      const reply = await this.knowledge(sessionId, { kind: 'page', bookId: source.bookId, pageId: source.pageId, revision: page.revision }, signal)
+      const body = reply.kind === 'page' ? reply.markdown : ''
+      const normalize = (value: string) => value.normalize('NFKC').replace(/\s+/gu, ' ').trim()
+      if (!normalize(body).includes(normalize(source.sentence))) throw new RemoteError('gateway/bad-request', '生词所在句子必须来自当前课页', {})
+    }
   }
 
   /**
@@ -524,7 +725,7 @@ export class StudentRemote extends TypertRemoteService {
       if (result.kind === 'page') reference.push(result.markdown.slice(0, 4000))
     }
     const segments = await transcribe(this.ctx, agent, audio, bytes, reference.join('\n').slice(0, 16000),
-      this.config.speech ?? speechConfig({}),
+      { ...(this.config.speech ?? speechConfig({})), language: speechLanguage(this.config.speech ?? speechConfig({}), book?.book.subject) },
       AbortSignal.any([signal, AbortSignal.timeout(this.config.assistanceTimeoutMs ?? 120000)]))
     return records.run(workspace, async () => {
       signal.throwIfAborted()
@@ -558,11 +759,14 @@ export class StudentRemote extends TypertRemoteService {
     const sessions = (await this.ctx.sessionQuery.listSessions(signal)).filter(({ header }) => header.cwd === agent.session.header.cwd && !header.parentSession && header.origin !== 'subagent' && !isStudentTaskSession(header.id) && this.ctx.remoteAccess.allows({ kind: 'session', id: header.id }))
     for (const { header } of sessions.slice(0, 40)) {
       signal.throwIfAborted()
+      let observation
       try {
-        const entries = await this.ctx.sessionQuery.inspectSession(header.id, session => this.ctx.studentRecent.entries(session), signal)
+        observation = await this.ctx.sessionQuery.observeSession(header.id, { signal })
+        const entries = this.ctx.studentRecent.entriesFromEvents(observation.events)
         if (entries.length) rows.push(...entries.map(row => ({ ...row, sessionId: header.id })))
         else rows.push({ id: '', seq: 0, at: header.createdAt, title: (await this.ctx.sessionQuery.readTitle(header.id, signal))?.title ?? '', question: '', answer: '', feedback: '', recording: false, sessionId: header.id })
       } catch (error) { signal.throwIfAborted(); partial = true; this.ctx.logger.warn('Student recent session could not be read: %s', error) }
+      finally { observation?.[Symbol.dispose]() }
     }
     return this.wire({ rows: rows.filter(row => this.ctx.remoteAccess.allows({ kind: 'session', id: row.sessionId })).sort((a, b) => b.at - a.at).slice(0, 20), partial: partial || sessions.length > 40 })
   }

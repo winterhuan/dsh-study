@@ -15,10 +15,15 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
         'student-mistakes': MistakeResource;
     }
 }
-export declare function mistakeAddress(session: StudentSessionId, refresh?: number, image?: {
+type MistakeImageRequest = {
     batchId: string;
     pageId: string;
     preview?: string;
-}): string;
-export declare function mistakeProvider(remote: Pick<Context['remote']['student'], 'mistakes' | 'mistakeImage' | 'mistakePreview'>): ResourceProvider<'student-mistakes'>;
+} | {
+    examAttemptId: string;
+    photoId: string;
+};
+export declare function mistakeAddress(session: StudentSessionId, refresh?: number, image?: MistakeImageRequest): string;
+export declare function mistakeProvider(remote: Pick<Context['remote']['student'], 'mistakes' | 'mistakeImage' | 'mistakePreview' | 'examImage'>): ResourceProvider<'student-mistakes'>;
+export {};
 //# sourceMappingURL=mistakes-resource.d.ts.map

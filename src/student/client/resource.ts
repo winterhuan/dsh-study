@@ -1,5 +1,6 @@
 /** Student resource streams own current reads, stale failures, reconnect and awaited closure. */
 import { createProfileResourceOwner } from './profile-resource.ts'
+import { examProvider } from './exams-resource.ts'
 import { mistakeProvider } from './mistakes-resource.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import type { ResourceProvider } from '@deepseek-ai/dsh-client-resources/client'
@@ -160,6 +161,7 @@ export async function mountStudentResource(ctx: Context, contribution: TypertRem
     const profile = createProfileResourceOwner(scope.remote)
     const releaseProfile = scope.resources.register(profile.provider)
     scope.effect(() => async () => { releaseProfile(); await profile.dispose() }, 'student: learning profile resource')
+    scope.effect(() => scope.resources.register(examProvider(scope.remote.student)), 'student: exam resources')
     scope.effect(() => scope.resources.register(mistakeProvider(scope.remote.student)), 'student: mistakes resource')
     scope.effect(() => scope.resources.register(knowledgeProvider(scope.remote.student)), 'student: knowledge resource')
     const owner = createStudentResourceOwner({ student: scope.remote.student, $stream: options => scope.remote.$stream(options) })

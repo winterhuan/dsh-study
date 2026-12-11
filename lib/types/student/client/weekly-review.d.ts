@@ -9,5 +9,5 @@ export declare function WeeklyReview({ review, partial, available, open, practic
     open(row: LearningEvidence): void;
     practice(topic: LearningTopic): void;
     t: Translate;
-}): import("react/jsx-runtime").JSX.Element;
+}): import("react").JSX.Element;
 //# sourceMappingURL=weekly-review.d.ts.map

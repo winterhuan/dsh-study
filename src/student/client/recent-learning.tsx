@@ -1,6 +1,6 @@
 /** Recent native evidence is loaded on demand and never interpreted as a grade. */
 import { useEffect, useState } from 'react'
-import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { StudentSessionId } from '../types.ts'
 import type { RecentEntry } from '../tutoring/recent.ts'
 import type { Translate } from './locales.ts'
@@ -17,7 +17,7 @@ export interface RecentActions {
  */
 export function RecentLearning({ sessionId, active, actions, t }: { sessionId: StudentSessionId; active: boolean; actions: RecentActions; t: Translate }) {
   const [open, setOpen] = useState(false), [refresh, setRefresh] = useState(0)
-  const [data, setData] = useState<Awaited<ReturnType<RecentActions['read']>>>(), [error, setError] = useState(''), [busy, setBusy] = useState(false)
+  const [data, setData] = useState<Awaited<ReturnType<RecentActions['read']>> | undefined>(undefined), [error, setError] = useState(''), [busy, setBusy] = useState(false)
   useEffect(() => {
     if (!open || !active) return
     const controller = new AbortController()

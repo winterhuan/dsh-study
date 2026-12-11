@@ -85,7 +85,7 @@ export async function admitCourse(exec: Execution, requestId: string, hash: stri
     const title = 'unit' in selection.target ? selection.target.unit : lessons[0]!.title
     const request = requestSchema.parse({ id, requestId, hash, sessionId: agent.session.id, learnerId, termId, selection, title, subject: book.book.subject, sourcePath: selection.bookId, sourceHash: recordHash(text), ...(audio.length ? { audio } : {}), lessonId: id, createdAt: Date.now() })
     const now = new Date().toISOString()
-    const lesson = lessonSchema.parse({ id, blockId: id, title, learnerId, termId, createdAt: now, updatedAt: now, base: agent.ctx.get('studentOpenmaic')!.connection.baseUrl, requirement: selection.requirement ?? '请根据附件中的教材制作互动课程。', status: 'planned' })
+    const lesson = lessonSchema.parse({ id, blockId: id, title, learnerId, termId, createdAt: now, updatedAt: now, base: agent.ctx.get('studentOpenmaic')!.connection.baseUrl, requirement: selection.requirement ?? '请根据附件中的教材制作互动课程。', status: 'planned', subject: book.book.subject, ...(audio.length ? { audioTitles: audio.map(item => item.title) } : {}) })
     exec.signal.throwIfAborted()
     store.admitInteractive(id, request, text, lesson, images)
     return request

@@ -3,32 +3,38 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/learning-profile-spec.md
 /:
-  en: 70ee043e8bd179f0
-  zh: 6dc83b26681992ca
+  en: caa6850afa8ceae4
+  zh: 5e12fdf7f9f080de
 /learning-workbench-and-personal-profile-specification:
   en: cdfcf87296852e8a
   zh: 3283f80eec9d1fec
 /learning-workbench-and-personal-profile-specification/summary:
-  en: 5b3b07cda96e4ffd
-  zh: 439c5800c209f336
+  en: 403e825bb67efce5
+  zh: 88d87417ecdb454b
 /learning-workbench-and-personal-profile-specification/table-of-contents:
-  en: 0a1f73e9dac587f4
-  zh: 2f1571fd96589234
+  en: b11469373409996d
+  zh: 0c9ed0bb81ab8476
 /learning-workbench-and-personal-profile-specification/entry-points-and-navigation:
-  en: 1a1a61b17b49bd08
-  zh: 2fc48a18f7e421e7
+  en: f1e1fe9384a73ec8
+  zh: 020520b2206c651a
 /learning-workbench-and-personal-profile-specification/personal-profile:
   en: 148e177b3dffabc7
   zh: 15e9ab6cd3a41e88
 /learning-workbench-and-personal-profile-specification/evidence-and-judgments:
-  en: 3a893fa68f91829a
-  zh: a3adc72bab50325e
+  en: fe3e26ec0f6da210
+  zh: 5d78e0492ca61f73
+/learning-workbench-and-personal-profile-specification/seven-day-review:
+  en: 6f196c05000178c1
+  zh: f0473e768979a9d4
 /learning-workbench-and-personal-profile-specification/data-and-authorization:
   en: a314e3b6c7d86153
   zh: 807ec10300564da5
 /learning-workbench-and-personal-profile-specification/acceptance:
-  en: e6d6e6735038bf32
-  zh: 466b1585c0aa2b13
+  en: 86a5926d4b7113a1
+  zh: a118867578d45c5f
+/learning-workbench-and-personal-profile-specification/further-exploration:
+  en: b4e478ec82f0fdff
+  zh: f5689583bd85f56e
 /learning-workbench-and-personal-profile-specification/dev-note:
-  en: afbe24f9ce950270
-  zh: 6b6585dcdf91735a
+  en: cf346923d0ad7350
+  zh: ba395d4750915d9c

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
-import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import { z } from 'zod'
 import { NS } from './locales.ts'

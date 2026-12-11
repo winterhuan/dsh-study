@@ -57,12 +57,14 @@ export interface StudentPanelReply {
 export type { KnowledgeRequest, KnowledgeReply, KnowledgeBook, KnowledgePage, KnowledgeIndex, KnowledgeLesson, KnowledgeConcept } from './knowledge/schema.ts';
 export type { AudioUpload, LessonAudio } from './knowledge/audio-schema.ts';
 export type { OpenmaicCredentialField, OpenmaicCredentialSettings } from './openmaic/settings.ts';
-export type { MistakeCommand, MistakeReply, MistakeRow, Mistake, MistakeLink, Capture, SourcePage } from './mistakes/schema.ts';
+export type { MistakeCommand, MistakeReply, MistakeRow, Mistake, MistakeLink, Capture, SourcePage, ErrorTag } from './mistakes/schema.ts';
+export type { VocabularyEntry, VocabularySource, VocabularyCommand, VocabularyReply } from './vocabulary/schema.ts';
 export type { TranscriptCommand, AudioTranscript } from './knowledge/transcript.ts';
 export type { TutoringSelection } from './tutoring/schema.ts';
 export type { RecentEntry } from './tutoring/recent.ts';
 export type { LinkSuggestion } from './mistakes/suggestions.ts';
-export type { LearningProfileView, PersonalProfile, ProfileCommand, LearningEvidence, LearningTopic, LearningStatus, LearningAssessment } from './profile/schema.ts';
+export type { LearningProfileView, PersonalProfile, ProfileCommand, LearningEvidence, LearningTopic, LearningStatus, LearningAssessment, EnglishLearningSummary } from './profile/schema.ts';
 export type { ProfileQuery } from './profile/service.ts';
 export type { RewardCommand, RewardResult, RewardView, RewardSettings, RewardReceipt, RewardTheme, RewardKind } from './rewards/schema.ts';
+export type { ExamCommand, ExamCommandResult, ExamGenerationRequest, ExamVersionReceipt, ExamVersion, ExamQuestion, ExamAttemptView, ExamPaperCard, ReviewedAnswer, ExamPhoto } from './exams/schema.ts';
 //# sourceMappingURL=types.d.ts.map

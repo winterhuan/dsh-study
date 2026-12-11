@@ -33,6 +33,7 @@ export const workbenchZh = {
 
   wbTimeUnknown: '作答时间未提供',
   wbTitle: '学习工作台', wbHome: '回到学习工作台', wbBack: '返回上一页', wbProfile: '学习档案',
+  wbExams: '考试与测验', wbExamsHelp: '从教材组卷，在线作答或打印后交回核验',
   wbContinue: '继续学习', wbResume: '继续课堂', wbCourses: '全部课程', wbTarget: '针对练习', wbFromProfile: '来自学习档案',
   wbPractice: '练一练', wbEvidence: '查看档案依据', wbSelf: '自主选学', wbLibrary: '去知识库选学', wbMaterials: '课文、听读材料与错题',
   wbNoRecommendation: '先按兴趣选择学习内容，积累真实作答后再推荐练习', wbNoCourse: '还没有互动课程，可从知识库选一课生成',
@@ -44,7 +45,7 @@ export const workbenchZh = {
   wbLearner: '我的学习', wbCount: '{n} 条作答依据', wbUnknown: '待了解', wbWeak: '需要加强', wbAssisted: '需要独立练习', wbUncertain: '需要再验证',
   wbProgressState: '有进步，待复习', wbStable: '表现稳定', wbReview: '该复习了', wbNoEvidence: '还没有作答依据，完成学习后会逐步补充',
   wbCorrect: '回答正确', wbIncorrect: '这次有困难', wbUnassessed: '尚未评价', wbIndependent: '独立完成', wbHelped: '获得提示', wbHintUnknown: '提示情况未知',
-  wbTutor: '辅导判断', wbOfficial: '官方课堂结果', wbOriginal: '查看原始记录', wbPrevious: '上一页', wbNext: '下一页', wbPage: '第 {n} 页',
+  wbTutor: '辅导判断', wbOfficial: '官方课堂结果', wbExam: 'Study 测验结果', wbExamScore: 'Study 测验得分', wbOriginal: '查看原始记录', wbPrevious: '上一页', wbNext: '下一页', wbPage: '第 {n} 页',
   wbRefresh: '刷新', wbConflict: '资料已在其他页面更新，草稿已保留。核对后载入新版本再保存', wbRebase: '已核对，使用当前版本',
   wbTopicScope: '课文级记录不代表全部知识点已掌握', wbProfileFailed: '学习档案暂时无法读取', wbFilters: '学科筛选', wbAll: '全部',
   wbReasonWeak: '最近一次作答有困难，可以用新题再练习', wbReasonAssisted: '提示后能完成，下一次试着独立回答',
@@ -85,6 +86,7 @@ export const workbenchEn: Record<keyof typeof workbenchZh, string> = {
 
   wbTimeUnknown: 'Answer time unavailable',
   wbTitle: 'Learning workbench', wbHome: 'Back to workbench', wbBack: 'Back', wbProfile: 'Learning profile',
+  wbExams: 'Exams and quizzes', wbExamsHelp: 'Build from textbooks, answer online or return a paper for review',
   wbContinue: 'Continue learning', wbResume: 'Continue classroom', wbCourses: 'All courses', wbTarget: 'Focused practice', wbFromProfile: 'From your learning profile',
   wbPractice: 'Practice', wbEvidence: 'View profile evidence', wbSelf: 'Choose what to learn', wbLibrary: 'Browse learning library', wbMaterials: 'Passages, listening and mistakes',
   wbNoRecommendation: 'Choose something interesting; practice recommendations follow actual answers', wbNoCourse: 'No interactive courses yet. Choose a lesson from the library to create one',
@@ -96,7 +98,7 @@ export const workbenchEn: Record<keyof typeof workbenchZh, string> = {
   wbLearner: 'My learning', wbCount: '{n} answers', wbUnknown: 'Not yet observed', wbWeak: 'Needs practice', wbAssisted: 'Try independently', wbUncertain: 'Needs verification',
   wbProgressState: 'Improving; review later', wbStable: 'Consistent performance', wbReview: 'Time to review', wbNoEvidence: 'No answer evidence yet. It will accumulate as you learn',
   wbCorrect: 'Correct answer', wbIncorrect: 'Had difficulty', wbUnassessed: 'Not assessed', wbIndependent: 'Independent', wbHelped: 'With help', wbHintUnknown: 'Help not recorded',
-  wbTutor: 'Tutor judgment', wbOfficial: 'Official classroom result', wbOriginal: 'Open original record', wbPrevious: 'Previous', wbNext: 'Next', wbPage: 'Page {n}',
+  wbTutor: 'Tutor judgment', wbOfficial: 'Official classroom result', wbExam: 'Study exam result', wbExamScore: 'Study exam score', wbOriginal: 'Open original record', wbPrevious: 'Previous', wbNext: 'Next', wbPage: 'Page {n}',
   wbRefresh: 'Refresh', wbConflict: 'Details changed elsewhere. Your draft is retained. Check it before using the latest revision', wbRebase: 'Checked; use current revision',
   wbTopicScope: 'Lesson-level evidence does not establish mastery of every concept', wbProfileFailed: 'Learning profile unavailable', wbFilters: 'Filter by subject', wbAll: 'All',
   wbReasonWeak: 'The latest answer showed difficulty. Try a new question', wbReasonAssisted: 'The answer followed help. Try independently next time',

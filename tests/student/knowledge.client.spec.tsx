@@ -67,7 +67,7 @@ it('reads whole lessons, switches precise sources, and follows map links back to
   fireEvent.click(screen.getByRole('button', { name: 'Chinese' }))
   expect(screen.getByText('Text from book0 page1')).toBeTruthy()
   expect(screen.getByText('Text from book0 page2')).toBeTruthy()
-  expect(screen.getAllByText(/View pronunciation tables/)).toHaveLength(2)
+  expect(screen.getAllByText(new RegExp(en.pronunciation))).toHaveLength(2)
   expect(screen.getByRole('tab', { name: en.guidedReading }).getAttribute('aria-selected')).toBe('true')
   expect(within(screen.getByRole('navigation', { name: en.catalog })).getByRole('button', { name: 'Chinese first lesson' }).getAttribute('aria-current')).toBe('true')
   fireEvent.click(screen.getByRole('button', { name: /Explore this lesson’s map/ }))

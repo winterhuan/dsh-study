@@ -14,6 +14,7 @@ Select confirmed textbook pages, generate an interactive OpenMAIC course, and re
 ## Table of Contents
 
 - [Use this package](#use-this-package)
+- [Create exams and quizzes](#create-exams-and-quizzes)
 - [Understand the implementation](#understand-the-implementation)
 - [Further Exploration](#further-exploration)
 - [Model Experience](#model-experience)
@@ -25,7 +26,7 @@ Select confirmed textbook pages, generate an interactive OpenMAIC course, and re
 <a id="use-this-package"></a>
 ## Use this package
 
-Build the checkout and install the package into an isolated DSH `0.2.2-rc.5` profile from the repository root:
+Build the checkout and install the package into an isolated DSH `0.2.3-alpha.4` profile from the repository root:
 
 ```sh
 pnpm run build
@@ -48,7 +49,7 @@ The growth adventure lives in the right workbench. After choosing a theme, new a
 
 The mistake association step can request up to three textbook suggestions. Review the verbatim evidence and page before selecting and saving a link. Filter the library by confirmed lesson or concept and select one to five questions for sequential practice in the current conversation. Suggestions use the current model and may incur charges; they never confirm links or grades automatically.
 
-Focused practice uses up to three valid answers for the same material and concept to ask a diagnostic question, then offer help and a new check based on the actual response. The profile’s seven-day review links progress, recurring difficulties and family practice suggestions to original evidence. For reviewed sentences, “Check reading text” uses local speech to produce an editable recognition draft for comparison and replay. Explicitly confirmed text accompanies the recording as self-review; it does not fill the listening answer or create pronunciation scores. The previous recording stays only in the current control; unsubmitted audio and review drafts do not survive refresh. See the [learning feedback and weekly review specification](docs/learning-feedback-spec.md).
+Focused practice uses up to three valid answers for the same material and concept to ask a diagnostic question, then offer help and a new check based on the actual response. The profile’s seven-day review links progress, recurring difficulties and family practice suggestions to original evidence. For reviewed sentences, “Check reading text” uses local speech to produce an editable recognition draft for comparison and replay. Explicitly confirmed text accompanies the recording as self-review; it does not fill the listening answer or create pronunciation scores. The previous recording stays only in the current control; unsubmitted audio and review drafts do not survive refresh. See [conversational tutoring](docs/tutoring-spec.md), [learning workbench and profile](docs/learning-profile-spec.md) and [listening and English learning](docs/english-learning-spec.md).
 
 ### Generate and study a course
 
@@ -123,6 +124,13 @@ Each question retains only its latest confirmed content, necessary source photos
 
 Recognition uses restricted native sessions. DSH still manages request-image attachment caches; business cleanup does not remove shared attachments that other sessions may reference. Each intake supports 40 photos of up to 20 MB and 60 megapixels, with up to 20 source regions and 20 textbook links per question. Human review is required. Failed or interrupted recognition needs explicit retry and may incur another model charge.
 
+<a id="create-exams-and-quizzes"></a>
+### Create exams and quizzes
+
+Open **Exams and quizzes** from the right-side Learning workbench. Choose a confirmed textbook, lesson and concepts, then set quiz or exam rules, question types, count, total points and the first attempt mode. Study uses the Session's selected model to create a draft; review the student paper and the separate answer guide, edit questions as needed, save, then seal the version before starting an attempt. Generation may incur model charges. See the [exams and quizzes specification](docs/exams-spec.md) for supported question types, scoring, review states and data ownership.
+
+An online attempt saves answers as you work and resumes after navigation or refresh. Quiz hints are recorded; exams provide no hint before submission. After submission, a parent reviews every question and confirms the result. For paper, print the student paper, then collect page photos with a Phone paired for exam uploads in the same workspace. The Phone keeps photos queued offline until the Host acknowledges them. Review the source images and transcriptions before confirmation; missing pages, unreadable answers and pending judgments cannot become zero by default. Reprinting resumes the same attempt, while an explicit retake creates another attempt and preserves the earlier result.
+
 <a id="textbook-sources"></a>
 
 <a id="use-the-knowledge-map"></a>
@@ -156,11 +164,13 @@ When replacing `@winterhuan/dsh-student`, remove its package layer before adding
 ## Further Exploration
 
 - [Study skill](knowledge/skills/study/SKILL.md) — engaging course design, selected material and generation retries.
-- [Learning feedback and weekly review specification](docs/learning-feedback-spec.md) — Historical practice context, reading self-review and family review.
-- [Learning workbench and personal profile specification](docs/learning-profile-spec.md) — navigation, actual-answer evidence and focused practice.
-- [Learning rewards specification](docs/learning-rewards-spec.md) — adventure collections, actual-answer awards and family agreements.
-- [Learning continuity and material assistance specification](docs/learning-expansion-spec.md) — recent learning, transcript drafts, and grouped mistake practice.
-- [Storage](docs/storage-v2.md) — textbook retention and course results.
+- [Integrated knowledge base](docs/knowledge-library.md) — primary library tabs, `knowledge.json` index contract and Jev review.
+- [Conversational tutoring and practice](docs/tutoring-spec.md) — teaching-aid answers, recent learning, mistake assistance and history-guided practice.
+- [Listening and English learning](docs/english-learning-spec.md) — sentence listening, local reading self-review, transcript drafts, English reading and vocabulary notebook.
+- [Learning workbench and personal profile](docs/learning-profile-spec.md) — navigation, actual-answer evidence, focused practice and seven-day review.
+- [Learning rewards](docs/learning-rewards-spec.md) — adventure collections, actual-answer awards and family agreements.
+- [Exams and quizzes](docs/exams-spec.md) — sealed paper versions, online and paper attempts, Phone return, parent review and evidence.
+- [Storage](docs/storage-v2.md) — textbook retention, protected SQLite tables, course persistence and cutover.
 
 <a id="model-experience"></a>
 ## Model Experience

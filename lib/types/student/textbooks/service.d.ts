@@ -46,6 +46,8 @@ export interface TextbookPairing {
     code: string;
     expiresAt: number;
     workspaceId?: string;
+    mistakes?: boolean;
+    exams?: boolean;
 }
 /** Public device information; token hashes and Session identities stay on the Host. */
 export interface TextbookDevice {
@@ -151,7 +153,10 @@ export declare class StudentTextbooks extends Service {
         mediaType: "image/jpeg" | "image/png" | "image/webp";
     }>;
     /** Issue a short-lived pairing grant from an authorized desktop Session. */
-    pair(agent: Agent, mistakes?: boolean): TextbookPairing;
+    pair(agent: Agent, grants?: {
+        mistakes?: boolean;
+        exams?: boolean;
+    }): TextbookPairing;
     /** List or revoke devices belonging to the authorized workspace. */
     devices(agent: Agent, revoke?: string): Promise<TextbookDevice[]>;
     private wake;

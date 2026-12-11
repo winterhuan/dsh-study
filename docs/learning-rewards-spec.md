@@ -10,7 +10,7 @@ English | [中文](learning-rewards-spec.zh.md)
 
 The growth adventure encourages children to try, use strategies and revisit learning another day. Its entry lives in the conversation's right learning sidebar; the profile, library selection, conversational learning, course generation and existing classrooms follow the [learning workbench specification](learning-profile-spec.md). Rewards do not replace knowledge states or official grades.
 
-## Contents
+## Table of Contents
 
 - [Experience](#experience)
 - [Award rules](#rules)
@@ -57,6 +57,6 @@ Automated coverage includes the opt-in boundary, actual answers and feedback, un
 
 Run plugin type checking, builds, tests and affected documentation checks. Use an isolated real DSH profile and Ego browser to inspect the right sidebar, narrow layouts and both color themes. Acceptance data stays in the isolated workspace. Publication and daily-profile updates follow separate user instructions.
 
-## Dev note
+## Dev Note
 
 Actual checks and browser evidence are recorded at delivery; this specification does not claim unexecuted acceptance has passed.

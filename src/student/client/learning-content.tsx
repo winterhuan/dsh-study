@@ -5,7 +5,7 @@ import type { TutoringSelection } from '../tutoring/schema.ts'
 /** Interactive courses generated from the knowledge library, with no daily-plan state. */
 import { z } from 'zod'
 import { useRef, useState } from 'react'
-import { Button, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { TermSettings } from '../files/schema.ts'
 import type { LearningContent } from '../openmaic.ts'
@@ -17,6 +17,7 @@ import { studentResourceAddress } from './resource.ts'
 import { useLibraryWorkspace } from './knowledge/library.tsx'
 import css from './learning-content.module.css'
 import { tutoringPrompt } from './prompts.ts'
+import type { VocabularyActions } from './vocabulary-actions.ts'
 
 export type Playback = {
   recentActions?: RecentActions
@@ -28,6 +29,8 @@ export type Playback = {
   prepareLesson: (sessionId: StudentSessionId, id: string, retry?: boolean) => Promise<void>
   readResult?: (sessionId: StudentSessionId, id: string) => Promise<StudentJsonValue>
   openKnowledge: () => void
+  openKnowledgeLesson: (sessionId: StudentSessionId, bookId: string, lessonId: string) => void
+  vocabulary: VocabularyActions
   draftTutoring: (sessionId: StudentSessionId, prompt: string) => void
 }
 const statusKeys = { planned: 'courseDraft', unknown: 'openmaicUnknown', generating: 'openmaicGenerating', ready: 'openmaicReady', failed: 'openmaicFailed' } as const

@@ -1,6 +1,6 @@
 /** Bounded native-message summaries; replay never runs teaching or writes learning results. */
 import { Service, type Context } from '@deepseek-ai/cordis'
-import type { Session } from '@deepseek-ai/dsh-session'
+import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
 import type { ProjectionDefinition, ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import { z } from 'zod'
 import { attemptMaterialSchema } from '../profile/schema.ts'
@@ -12,7 +12,7 @@ const stateSchema = z.object({ entries: z.array(entry), active: z.string().nulla
 type State = z.infer<typeof stateSchema>
 const sourceSchema = z.object({ rpcId: z.string(), studentLearning: z.object({ title: z.string(), material: attemptMaterialSchema.optional() }).optional(), studentAttempt: z.object({ question: z.string(), answer: z.string(), recording: z.boolean(), material: attemptMaterialSchema.optional() }).optional(), studentAudio: z.object({ audioId: z.string() }).optional() })
 const definition: ProjectionDefinition<'studentRecent', State> = {
-  key: 'studentRecent', stateVersion: 2, stateSchema, init: () => ({ entries: [], active: null, title: '', receipts: [], material: null, sources: {} }),
+  key: 'studentRecent', stateVersion: 2, stateSchema, init: initialState,
   apply(state, event) {
     if (event.type === 'agent/inbox/spliced') {
       let next = state
@@ -43,6 +43,12 @@ const definition: ProjectionDefinition<'studentRecent', State> = {
     return state
   },
 }
+function initialState(): State { return { entries: [], active: null, title: '', receipts: [], material: null, sources: {} } }
+function foldEvents(events: readonly SessionEvent[]): State {
+  let state = initialState()
+  for (const event of events) state = definition.apply(state, event)
+  return state
+}
 declare module '@deepseek-ai/cordis' { interface Context { studentRecent: StudentRecent } }
 /** Owns projection readiness; consumers read through this service after session preparation. */
 export class StudentRecent extends Service {
@@ -59,6 +65,16 @@ export class StudentRecent extends Service {
   entries(session: Session): RecentEntry[] { return structuredClone(this.handle.stateOf(session).entries.slice(-20)) }
   /** All actual attempts are required for longitudinal judgments; text is bounded per submission. */
   attempts(session: Session): RecentEntry[] { return structuredClone(this.handle.stateOf(session).entries.filter(row => row.attempt)) }
+  /** Read recent excerpts by replaying a SessionQuery observation in the Host.
+   * @param events - validated raw events from one live-preferred observation.
+   * @returns At most twenty native learning messages detached from the observation.
+   */
+  entriesFromEvents(events: readonly SessionEvent[]): RecentEntry[] { return structuredClone(foldEvents(events).entries.slice(-20)) }
+  /** Read every submitted answer from a SessionQuery observation in the Host.
+   * @param events - validated raw events from one live-preferred observation.
+   * @returns Detached submitted-answer records required for longitudinal judgments.
+   */
+  attemptsFromEvents(events: readonly SessionEvent[]): RecentEntry[] { return structuredClone(foldEvents(events).entries.filter(row => row.attempt)) }
   /** Resolve material from the original rendered aid or audio request, never from the latest inbox. */
   materialFor(session: Session, source: { kind: 'aid'; callId: string } | { kind: 'listening'; requestId: string }) {
     const state = this.handle.stateOf(session)

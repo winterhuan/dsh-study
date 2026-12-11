@@ -1,0 +1,26 @@
+import type { KnowledgeBook } from '../types.ts';
+import type { ExamGenerationRequest, ExamVersion } from '../types.ts';
+import type { ExamTranslate } from './exams-copy.ts';
+export declare const examKindKeys: {
+    readonly 'single-choice': "singleChoice";
+    readonly 'true-false': "trueFalse";
+    readonly fill: "fill";
+    readonly calculation: "calculation";
+};
+/** Build a complete request from the confirmed index shown to the parent. */
+export declare function ExamSetup({ books, busy, generate, retryGeneration, t }: {
+    books: KnowledgeBook[];
+    busy: boolean;
+    generate(request: ExamGenerationRequest): void;
+    retryGeneration?: boolean;
+    t: ExamTranslate;
+}): import("react").JSX.Element;
+/** All answer and rule edits appear exclusively in the scoring-guide tab. */
+export declare function ExamDraftEditor({ version, book, change, t, disabled }: {
+    version: ExamVersion;
+    book?: KnowledgeBook;
+    change(value: ExamVersion): void;
+    t: ExamTranslate;
+    disabled?: boolean;
+}): import("react").JSX.Element;
+//# sourceMappingURL=exams-setup.d.ts.map

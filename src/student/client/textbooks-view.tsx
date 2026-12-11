@@ -1,6 +1,6 @@
 /** Workspace textbook library with durable remote saves and retained local proofreading drafts. */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { MarkdownText } from '@deepseek-ai/dsh-client-ui-primitives'
+import { MarkdownText } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { Textbook, TextbookPage, TextbookCommand, TextbookReply, TextbookDevice, TextbookProcessing } from '../types.ts'
 import type { Translate } from './locales.ts'
 import css from './textbooks.module.css'
@@ -22,11 +22,11 @@ const processingKeys = { queued: 'tbQueued', reviewing: 'tbReviewing', generatin
 /** Import pages, proofread text and manage paired devices. */
 export function TextbookLibrary({ api, t, scope, pairing, hiddenBookIds = noHiddenBooks }: { api: TextbookActions; t: Translate; scope: string; pairing?: ReactNode; hiddenBookIds?: readonly string[] | undefined }) {
   const [books, setBooks] = useState<Textbook[]>([])
-  const [loadedBook, setBook] = useState<Textbook>()
+  const [loadedBook, setBook] = useState<Textbook | undefined>(undefined)
   const book = loadedBook && !hiddenBookIds.includes(loadedBook.id) ? loadedBook : undefined
   const [pages, setPages] = useState<TextbookPage[]>([])
-  const [processing, setProcessing] = useState<TextbookProcessing>()
-  const [selected, setSelected] = useState<TextbookReply>()
+  const [processing, setProcessing] = useState<TextbookProcessing | undefined>(undefined)
+  const [selected, setSelected] = useState<TextbookReply | undefined>(undefined)
   const [draft, setDraft] = useState('')
   const [position, setPosition] = useState(1)
   const [printed, setPrinted] = useState('')

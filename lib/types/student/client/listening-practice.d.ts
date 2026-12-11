@@ -15,5 +15,5 @@ export declare function ListeningPractice({ src, transcript, requestId, submit, 
     requestId: string;
     submit: SubmitTutoringAnswer;
     t: Translate;
-}): import("react/jsx-runtime").JSX.Element;
+}): import("react").JSX.Element;
 //# sourceMappingURL=listening-practice.d.ts.map

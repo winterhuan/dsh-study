@@ -2,9 +2,10 @@
 /**
  * Keep the annotation section available for an independently collapsed disclosure.
  * @param text - Original page Markdown.
- * @returns Main passage and optional pronunciation section, without changing their text.
+ * @param english - Also split English vocabulary and IPA headings.
+ * @returns Main passage and optional annotation section, without changing their text.
  */
-export declare function splitPageAnnotations(text: string): {
+export declare function splitPageAnnotations(text: string, english?: boolean): {
     text: string;
     annotation: string;
 };

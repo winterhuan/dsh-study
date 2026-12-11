@@ -41,7 +41,7 @@ it('isolates domain capabilities from Standard and sibling modes, including nati
     yield await owner.agentPresets.register({ id: 'standard', plugins: [] })
     for (const domain of domains) yield await owner.agentPresets.register({ id: domain.id, plugins: [{ name: 'persona-test', config: { prefix: prefixes.get(domain.id) } }, { name: domain.id }] })
   } })
-  const create = async (id: string) => (await ctx.agents.create({ sessionId: SessionId(id), meta: { cwd: '/ws' }, setup: async agentCtx => { await ctx.agentPresets.mount(agentCtx, id) } })).agent
+  const create = async (id: string) => (await ctx.agents.create({ sessionId: SessionId(id), agentOptions: { provider: 'fixture', model: 'fixture' }, meta: { cwd: '/ws' }, setup: async agentCtx => { await ctx.agentPresets.mount(agentCtx, id) } })).agent
   const standard = await create('standard')
   expect(await ctx.skills.list({ scope: standard })).toEqual([])
   for (const domain of domains) {

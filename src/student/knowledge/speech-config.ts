@@ -12,3 +12,11 @@ export const speechConfig = z.object({
 })
 /** Destination and decoding preferences for draft transcription. */
 export interface SpeechConfig { mode: 'local' | 'external'; providerId: string; language: string; ffmpegPath: string; baseUrl: string; apiKeyRef: string; model: string }
+
+/** Use an explicit language first, then the textbook subject, then provider detection. */
+export function speechLanguage(config: SpeechConfig, subject: string | undefined): string {
+  if (config.language !== 'auto') return config.language
+  if (subject === 'english') return 'en'
+  if (subject === 'chinese') return 'zh'
+  return 'auto'
+}

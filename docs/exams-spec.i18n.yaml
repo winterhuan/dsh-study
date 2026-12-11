@@ -1,0 +1,46 @@
+# Bilingual-pair consistency record for exams-spec.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/exams-spec.md
+/:
+  en: 0b40575a0cb0c0f3
+  zh: e23098c1210a457d
+/study-exams-and-quizzes:
+  en: 9866e1758631dc0f
+  zh: 509863fc9a9fe2ae
+/study-exams-and-quizzes/summary:
+  en: e49409e4e8527957
+  zh: 1309f8dee8b5a2ec
+/study-exams-and-quizzes/table-of-contents:
+  en: a0321e808fc254d9
+  zh: 053ef3fde7a61ca1
+/study-exams-and-quizzes/entry-and-paper-versions:
+  en: 5519336fcae7860e
+  zh: 01db314d6765b154
+/study-exams-and-quizzes/attempts:
+  en: fcc8381ec797569c
+  zh: 4ad95bcba4400c3f
+/study-exams-and-quizzes/online-answers:
+  en: 75e54e5b7aaef4ab
+  zh: e627adc27855b7c5
+/study-exams-and-quizzes/printed-papers-and-phone-return:
+  en: 85e7776654a6fedd
+  zh: c5da237660c75868
+/study-exams-and-quizzes/parent-review-and-confirmation:
+  en: 95ce4b3ac24509bb
+  zh: 9cae33ecb758fd9a
+/study-exams-and-quizzes/answer-matching-rules:
+  en: 6820b510c3883bdb
+  zh: 04297a26d953a071
+/study-exams-and-quizzes/mistakes-and-learning-profile:
+  en: 1c5d25ed9a7d7738
+  zh: b5fb9412bcbd14d0
+/study-exams-and-quizzes/external-papers:
+  en: beb9158a0ddf2aea
+  zh: c43efdf790f077bc
+/study-exams-and-quizzes/acceptance:
+  en: bacec68ff881c02a
+  zh: 5d3fbbdca60b0559
+/study-exams-and-quizzes/dev-note:
+  en: 88e1e7666d792760
+  zh: b6a2eb1f36b45e0e

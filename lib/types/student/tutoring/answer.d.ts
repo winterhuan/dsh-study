@@ -62,6 +62,11 @@ export declare function listeningSource(agent: Agent, store: StudentRecordStore,
         end: number;
         text: string;
         note?: string | undefined;
+        words?: {
+            start: number;
+            end: number;
+            text: string;
+        }[] | undefined;
     } | undefined;
 };
 /** Resolve the source in native history and retain the actual attempt as message content.

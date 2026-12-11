@@ -11,6 +11,7 @@ import { isStudentTaskSession } from '../task-session.ts'
 import { practiceContext, weeklyReview } from './review.ts'
 import type { TutoringSelection } from '../tutoring/schema.ts'
 import { learningTopics, evidenceForTopic } from './derive.ts'
+import { examEvidence } from '../exams/evidence.ts'
 import { setTimeout } from 'node:timers/promises'
 
 declare module '@deepseek-ai/cordis' { interface Context { studentProfile: StudentProfile } }
@@ -44,8 +45,10 @@ export class StudentProfile extends TypertRemoteService {
     const sessions = (await this.ctx.sessionQuery.listSessions(signal)).filter(({ header }) => header.cwd === agent.session.header.cwd && !header.parentSession && header.origin !== 'subagent' && !isStudentTaskSession(header.id) && this.ctx.remoteAccess.allows({ kind: 'session', id: header.id }))
     for (const { header } of sessions) {
       signal.throwIfAborted()
+      let observation
       try {
-        const attempts = await this.ctx.sessionQuery.inspectSession(header.id, session => this.ctx.studentRecent.attempts(session), signal)
+        observation = await this.ctx.sessionQuery.observeSession(header.id, { signal })
+        const attempts = this.ctx.studentRecent.attemptsFromEvents(observation.events)
         for (const row of attempts) {
           if (row.material && JSON.stringify(row.material.owner) !== ownerKey) continue
           const assessment = store.learningProfile.assessment(ownerKey, header.id, row.id)
@@ -54,6 +57,7 @@ export class StudentProfile extends TypertRemoteService {
             ...(row.material ? { selection: row.material.selection } : {}), ...(assessment?.conceptId ? { conceptId: assessment.conceptId } : {}) })
         }
       } catch (error) { signal.throwIfAborted(); partial = true; this.ctx.logger.warn('Learning profile session read failed: %s', error) }
+      finally { observation?.[Symbol.dispose]() }
     }
     for (const { request, answers } of courseEvidence(store)) {
       const id = request.sessionId as StudentSessionId
@@ -66,6 +70,7 @@ export class StudentProfile extends TypertRemoteService {
           ...('lessonId' in request.selection.target ? { selection: { kind: 'passage' as const, bookId: request.selection.bookId, lessonId: request.selection.target.lessonId, indexSha256: request.selection.indexSha256 } } : { courseMaterial: { bookId: request.selection.bookId, unit: request.selection.target.unit } }) })
       }
     }
+    rows.push(...examEvidence(store.exams, ownerKey))
     const visible = rows.filter(row => this.ctx.remoteAccess.allows({ kind: 'session', id: row.sessionId })).sort((a, b) => (b.at ?? 0) - (a.at ?? 0) || a.id.localeCompare(b.id))
     return { store, ownerKey, visible, partial, agent }
   }
@@ -82,6 +87,20 @@ export class StudentProfile extends TypertRemoteService {
     const catalog = await this.ctx.student.knowledge(sessionId, { kind: 'catalog' }, signal)
     signal.throwIfAborted()
     const authorized = visible.filter(row => this.ctx.remoteAccess.allows({ kind: 'session', id: row.sessionId }))
+    if (catalog.kind === 'catalog') for (const row of authorized.filter(item => item.exam)) {
+      const source = row.exam!
+      const bookId = source.bookId
+      const currentBook = catalog.books.find(item => item.book.id === bookId)
+      const concept = currentBook?.index?.concepts.find(item => item.id === source.conceptId && item.name === source.conceptTitle)
+      const lesson = currentBook?.index?.lessons.find(item => item.id === source.lessonId && !item.supplemental)
+      const conceptSource = concept?.sources.find(ref => ref.lessonId === source.lessonId && (!source.pageId || ref.pageId === source.pageId))
+      const page = currentBook?.pages.find(item => item.id === conceptSource?.pageId)
+      const current = !!currentBook?.index && currentBook.indexState === 'current' && currentBook.index.review.candidateSha256 === source.indexSha256 && !!concept && !!lesson && !!conceptSource && !!page?.hasContent && page.status === 'confirmed' && (!source.contentSha256 || page.contentSha256 === source.contentSha256)
+      row.conceptId = source.conceptId
+      row.title = source.conceptTitle
+      if (!current) delete row.selection
+      else row.selection = { kind: 'passage', bookId: bookId, lessonId: source.lessonId, indexSha256: source.indexSha256, practice: { conceptId: source.conceptId } }
+    }
     const topics = learningTopics(catalog.kind === 'catalog' ? catalog.books : [], authorized, Date.now())
     // A changed or removed question cannot remain an actionable recommendation.
     for (const topic of topics) if (topic.selection?.kind === 'mistake') {
@@ -91,7 +110,9 @@ export class StudentProfile extends TypertRemoteService {
     const selected = input.topicId ? topics.find(topic => topic.id === input.topicId) : undefined
     const evidence = input.evidenceId ? authorized.filter(row => row.id === input.evidenceId) : input.courseId ? authorized.filter(row => row.courseId === input.courseId) : input.topicId ? selected ? evidenceForTopic(selected, authorized) : [] : authorized
     const offset = input.offset ?? 0
-    const value = { ...(input.weekly ? { weekly: weeklyReview(topics, authorized, Date.now()) } : {}), profile: store.learningProfile.read(ownerKey), topics, evidence: evidence.slice(offset, offset + 30), total: evidence.length, offset, partial, rewards: store.learningRewards.view(ownerKey, authorized, id => this.ctx.remoteAccess.allows({ kind: 'session', id }), Date.now(), input.rewardOffset) }
+    const listening = authorized.filter(row => row.selection?.kind === 'audio')
+    const english = { listeningAttempts: listening.length, listeningLessons: new Set(listening.flatMap(row => row.selection && 'lessonId' in row.selection ? [row.selection.lessonId] : [])).size, vocabulary: store.vocabulary.count(ownerKey) }
+    const value = { ...(input.weekly ? { weekly: weeklyReview(topics, authorized, Date.now()) } : {}), profile: store.learningProfile.read(ownerKey), topics, evidence: evidence.slice(offset, offset + 30), total: evidence.length, offset, partial, rewards: store.learningRewards.view(ownerKey, authorized, id => this.ctx.remoteAccess.allows({ kind: 'session', id }), Date.now(), input.rewardOffset), english }
     if (Buffer.byteLength(JSON.stringify(value)) > this.config.maxWireBytes) throw new Error('档案内容较多，请缩小学习材料范围')
     return value
   }

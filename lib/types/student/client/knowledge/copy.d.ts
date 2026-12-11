@@ -38,6 +38,14 @@ export declare const zh: {
     audioPlaybackFailed: string;
     audioStale: string;
     audioSelection: string;
+    audioTranscriptMissing: string;
+    audioTranscriptDraft: string;
+    audioTranscriptReady: string;
+    audioTranscriptStale: string;
+    englishLayout: string;
+    wordAdd: string;
+    wordAdded: string;
+    wordFailed: string;
     mistakes: string;
     existingCourses: string;
     title: string;

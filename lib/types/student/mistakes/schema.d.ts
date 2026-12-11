@@ -16,6 +16,15 @@ export declare const mistakeLinkSchema: z.ZodObject<{
     contentSha256: z.ZodString;
     label: z.ZodString;
 }, z.core.$strict>;
+export declare const errorTagSchema: z.ZodEnum<{
+    vocabulary: "vocabulary";
+    listening: "listening";
+    spelling: "spelling";
+    grammar: "grammar";
+    comprehension: "comprehension";
+}>;
+/** Optional parent-confirmed English error categories; never inferred as a grade. */
+export type ErrorTag = z.infer<typeof errorTagSchema>;
 export declare const mistakeSchema: z.ZodObject<{
     id: z.ZodString;
     batchId: z.ZodString;
@@ -26,8 +35,8 @@ export declare const mistakeSchema: z.ZodObject<{
     note: z.ZodString;
     judgment: z.ZodEnum<{
         unknown: "unknown";
-        wrong: "wrong";
         partial: "partial";
+        wrong: "wrong";
     }>;
     grading: z.ZodEnum<{
         parent: "parent";
@@ -35,12 +44,26 @@ export declare const mistakeSchema: z.ZodObject<{
         self: "self";
     }>;
     confirmed: z.ZodBoolean;
-    regions: z.ZodArray<z.ZodObject<{
+    errorTags: z.ZodDefault<z.ZodArray<z.ZodEnum<{
+        vocabulary: "vocabulary";
+        listening: "listening";
+        spelling: "spelling";
+        grammar: "grammar";
+        comprehension: "comprehension";
+    }>>>;
+    regions: z.ZodDefault<z.ZodArray<z.ZodObject<{
         pageId: z.ZodString;
         x: z.ZodNumber;
         y: z.ZodNumber;
         width: z.ZodNumber;
         height: z.ZodNumber;
+    }, z.core.$strict>>>;
+    examSource: z.ZodOptional<z.ZodObject<{
+        paperId: z.ZodString;
+        versionId: z.ZodString;
+        attemptId: z.ZodString;
+        questionId: z.ZodString;
+        photos: z.ZodDefault<z.ZodArray<z.ZodString>>;
     }, z.core.$strict>>;
     links: z.ZodArray<z.ZodObject<{
         bookId: z.ZodString;
@@ -159,8 +182,8 @@ export declare const mistakeCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject<
         note: z.ZodString;
         judgment: z.ZodEnum<{
             unknown: "unknown";
-            wrong: "wrong";
             partial: "partial";
+            wrong: "wrong";
         }>;
         grading: z.ZodEnum<{
             parent: "parent";
@@ -168,12 +191,26 @@ export declare const mistakeCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject<
             self: "self";
         }>;
         confirmed: z.ZodBoolean;
-        regions: z.ZodArray<z.ZodObject<{
+        errorTags: z.ZodDefault<z.ZodArray<z.ZodEnum<{
+            vocabulary: "vocabulary";
+            listening: "listening";
+            spelling: "spelling";
+            grammar: "grammar";
+            comprehension: "comprehension";
+        }>>>;
+        regions: z.ZodDefault<z.ZodArray<z.ZodObject<{
             pageId: z.ZodString;
             x: z.ZodNumber;
             y: z.ZodNumber;
             width: z.ZodNumber;
             height: z.ZodNumber;
+        }, z.core.$strict>>>;
+        examSource: z.ZodOptional<z.ZodObject<{
+            paperId: z.ZodString;
+            versionId: z.ZodString;
+            attemptId: z.ZodString;
+            questionId: z.ZodString;
+            photos: z.ZodDefault<z.ZodArray<z.ZodString>>;
         }, z.core.$strict>>;
         links: z.ZodArray<z.ZodObject<{
             bookId: z.ZodString;

@@ -20,5 +20,5 @@ export declare function RecentLearning({ sessionId, active, actions, t }: {
     active: boolean;
     actions: RecentActions;
     t: Translate;
-}): import("react/jsx-runtime").JSX.Element;
+}): import("react").JSX.Element;
 //# sourceMappingURL=recent-learning.d.ts.map
