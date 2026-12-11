@@ -20,8 +20,17 @@ import { applicationStudyFiles, workspaceStudyFiles } from '../../src/student/fi
 import { TextbookStore } from '../../src/student/textbooks/store.ts'
 import { readKnowledge } from '../../src/student/knowledge/read.ts'
 import { knowledgeIndexSchema } from '../../src/student/knowledge/schema.ts'
-import { NOW, setup } from './fixtures.ts'
+import { NOW } from './fixtures.ts'
 import { audioFixture } from './audio-fixture.ts'
+
+function seedOwner(path: string, workspace: string, learnerId = 'child', termId = 'term-1') {
+  const db = new DatabaseSync(path)
+  try {
+    db.prepare('INSERT INTO learners VALUES(?,?,?)').run(learnerId, '小禾', NOW)
+    db.prepare("INSERT INTO terms(term_id,learner_id,label,grade,settings_json,row_revision) VALUES(?,?,?,2,'{}',1)").run(termId, learnerId, '2026–2027 first')
+    db.prepare('INSERT INTO workspace_settings VALUES(1,?,?,?,1)').run(recordHash(workspace), learnerId, termId)
+  } finally { db.close() }
+}
 
 async function createFixture() {
   const root = await mkdtemp(join(homedir(), '.cache', 'student-v2-')), cwd = join(root, 'workspace')
@@ -36,11 +45,10 @@ async function createFixture() {
   const agent = { ctx, session: { id: 'course-session', header: { cwd } }, model: { current: () => ({ provider: 'fixture', model: 'review' }) } } as Agent
   const exec = { agent, signal: new AbortController().signal }, service = ctx.studentRecords
   const store = service.ensure(exec), source = workspaceStudyFiles(exec)
-  const settings = { format: 2, kind: 'term-settings', learnerId: 'child', termId: 'term-1', revision: 1, updatedAt: NOW, profile: setup.profile, materials: [], courses: [] }
-  store.commit([{ path: '.study/settings.json', body: JSON.stringify(settings), expected: null }])
+  seedOwner(store.path, cwd)
   const files = applicationStudyFiles(exec), textbooks = new TextbookStore(cwd, files)
   onTestFinished(async () => { await ctx.fiber.dispose(); await rm(root, { recursive: true, force: true }) })
-  return { root, cwd, ctx, agent, exec, policy, service, store, source, settings, files, textbooks }
+  return { root, cwd, ctx, agent, exec, policy, service, store, source, files, textbooks }
 }
 
 async function courseFixture(requirement?: string, withAudio = false) {
@@ -295,11 +303,13 @@ it('reports a failed generation without automatically submitting another classro
 
 it('rejects unprotected writes and keeps invalid related writes atomic', async () => {
   const fixture = await createFixture()
+  const book = { format: 1, id: 'book', title: 'Math', subject: 'math', expectedPages: 1, revision: 1 }
+  fixture.store.commit([{ path: '.study/textbooks/book/book.json', body: JSON.stringify(book), expected: null }])
   fixture.policy.mode = 'danger-full-access'
   expect(() => fixture.service.ensure(fixture.exec)).toThrow('workspace-write')
   fixture.policy.mode = 'workspace-write'
-  await expect(fixture.service.commit(fixture.store, [{ path: '.study/blocks/bad.json', body: '{}', expected: null }, { path: '.study/settings.json', body: JSON.stringify({ ...fixture.settings, revision: 2 }), expected: '1' }], fixture.exec.signal)).rejects.toThrow()
-  expect(fixture.store.read('.study/settings.json')?.revision).toBe(1)
+  await expect(fixture.service.commit(fixture.store, [{ path: '.study/blocks/bad.json', body: '{}', expected: null }, { path: '.study/textbooks/book/book.json', body: JSON.stringify({ ...book, revision: 2 }), expected: '1' }], fixture.exec.signal)).rejects.toThrow()
+  expect(fixture.store.read('.study/textbooks/book/book.json')?.revision).toBe(1)
 })
 
 it('restores the previous Markdown when the metadata commit fails', async () => {

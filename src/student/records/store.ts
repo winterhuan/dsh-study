@@ -19,7 +19,26 @@ import { VocabularyStore } from '../vocabulary/store.ts'
 export interface RecordChange { path: string; body: string; expected: string | null }
 interface Row { path: string; body: string; revision: number }
 const json = JSON.stringify
-const legacyRecordPath = /^\.study\/(?:state\.json$|collections\.json$|(?:worksheets|plans|archives|backups)(?:\/|$))/u
+const legacyRecordPath = /^\.study\/(?:settings\.json$|state\.json$|collections\.json$|(?:worksheets|plans|archives|backups)(?:\/|$))/u
+const legacyGrades = ['', '一年级', '二年级', '三年级', '四年级', '五年级', '六年级'] as const
+
+function extractLegacyProfile(raw: string): { name: string; grade: string } | undefined {
+  let parsed: unknown
+  try { parsed = JSON.parse(raw) } catch { return undefined }
+  if (!parsed || typeof parsed !== 'object' || !('profile' in parsed)) return undefined
+  const profile = (parsed as { profile?: unknown }).profile
+  if (!profile || typeof profile !== 'object') return undefined
+  const record = profile as Record<string, unknown>
+  const name = typeof record.nickname === 'string' ? record.nickname.trim().slice(0, 40) : ''
+  const region = typeof record.region === 'string' ? record.region.trim() : ''
+  const system = record.schoolSystem === 'five-four' ? '五四学制' : record.schoolSystem === 'six-three' ? '六三制' : ''
+  const gradeNumber = typeof record.grade === 'number' && Number.isInteger(record.grade) && record.grade >= 1 ? record.grade : 0
+  const gradeLabel = gradeNumber >= 1 && gradeNumber <= 6 ? legacyGrades[gradeNumber]! : gradeNumber > 6 ? `${gradeNumber}年级` : ''
+  const termLabel = record.term === 'first' ? '上册' : record.term === 'second' ? '下册' : ''
+  const level = gradeLabel ? `${gradeLabel}${termLabel}` : termLabel
+  const grade = [region, system, level].filter(Boolean).join(' · ').slice(0, 40)
+  return name || grade ? { name, grade } : undefined
+}
 /** Fresh v2 database; prior versions are rejected without changing their records. */
 export class StudentRecordStore {
   private readonly db: DatabaseSync
@@ -55,6 +74,28 @@ export class StudentRecordStore {
     this.learningRewards = new LearningRewardStore(this.db)
     this.exams = new ExamStore(this.db, workspace)
     this.vocabulary = new VocabularyStore(this.db)
+    this.unifyProfile()
+  }
+  /** Merge legacy term-settings profile fields into learning_profiles once and drop the duplicate copy. */
+  private unifyProfile(): void {
+    if (this.db.prepare("SELECT 1 FROM storage_metadata WHERE key='profile-unified-v1'").get()) return
+    this.transaction(() => {
+      if (this.db.prepare("SELECT 1 FROM storage_metadata WHERE key='profile-unified-v1'").get()) return
+      const rows = this.db.prepare("SELECT learner_id, term_id, settings_json FROM terms WHERE settings_json <> '{}'").all()
+      for (const row of rows) {
+        const legacy = extractLegacyProfile(String(row.settings_json))
+        if (!legacy) continue
+        const owner = json({ learnerId: String(row.learner_id), termId: String(row.term_id) })
+        const current = this.learningProfile.read(owner)
+        const name = current.fields.name || legacy.name
+        const grade = current.fields.grade || legacy.grade
+        if (name !== current.fields.name || grade !== current.fields.grade) {
+          this.learningProfile.command(owner, { action: 'save', revision: current.revision, fields: { ...current.fields, name, grade } })
+        }
+      }
+      this.db.exec("UPDATE terms SET settings_json='{}' WHERE settings_json <> '{}'; DELETE FROM record_revisions WHERE path='.study/settings.json'")
+      this.db.prepare("INSERT INTO storage_metadata VALUES ('profile-unified-v1','1')").run()
+    })
   }
   /** Remove only the superseded learning data on first use by the new Host. */
   cutover(): void {
@@ -67,13 +108,13 @@ export class StudentRecordStore {
       if (definitions.some(sql => !sql)) throw new Error('Unknown Student retention schema.')
       for (const name of guards) this.db.exec('DROP TRIGGER ' + name)
       for (const table of ['assessments', 'responses', 'source_records', 'source_sessions', 'study_attempts', 'question_sources', 'course_questions', 'course_chapters', 'courses', 'review_receipts']) this.db.exec('DELETE FROM ' + table)
-      this.db.exec("DELETE FROM record_revisions WHERE path NOT LIKE '.study/textbooks/%' AND path <> '.study/settings.json'; DELETE FROM storage_metadata WHERE key LIKE '.study/activity-context/%'")
+      this.db.exec("DELETE FROM record_revisions WHERE path NOT LIKE '.study/textbooks/%'; DELETE FROM storage_metadata WHERE key LIKE '.study/activity-context/%'")
       for (const sql of definitions) this.db.exec(sql)
       this.verifyIntegrity()
       rmSync(join(dirname(this.path), 'backups'), { recursive: true, force: true })
       const study = join(this.workspace, '.study')
       if (lstatSync(study, { throwIfNoEntry: false })?.isDirectory()) {
-        const retired = new Set(['backups', 'blocks', 'plans', 'worksheets', 'archives', 'requests', 'course-sources', 'activity-context', 'cleanup', 'state.json', 'v1-original.json', 'collections.json', 'openmaic-lessons.json', 'openmaic-cookies.txt', 'openmaic-headers.txt', 'openmaic-generate-resp.json', 'openmaic-poll.json'])
+        const retired = new Set(['backups', 'blocks', 'plans', 'worksheets', 'archives', 'requests', 'course-sources', 'activity-context', 'cleanup', 'settings.json', 'state.json', 'v1-original.json', 'collections.json', 'openmaic-lessons.json', 'openmaic-cookies.txt', 'openmaic-headers.txt', 'openmaic-generate-resp.json', 'openmaic-poll.json'])
         for (const name of readdirSync(study)) {
           if (retired.has(name) || /^state\.json\.bak-\d+$/u.test(name)) rmSync(join(study, name), { recursive: true, force: true })
         }
@@ -225,5 +266,5 @@ export class StudentRecordStore {
 export function recordHash(body: string): string { return createHash('sha256').update(body).digest('hex') }
 /** Only entity metadata enters SQLite; textbook bytes remain workspace files. */
 export function formalRecordPath(path: string): boolean {
-  return /^\.study\/(?:settings\.json|openmaic-lessons\.json|(?:blocks|requests|activity-context)\/.*|textbooks\/[^/]+\/(?:(?:book|knowledge|processing)\.json|pages\/[^/]+\/page\.json|(?:processing|reviews)\/[a-zA-Z0-9_./-]+\.json))$/u.test(path)
+  return /^\.study\/(?:openmaic-lessons\.json|(?:blocks|requests|activity-context)\/.*|textbooks\/[^/]+\/(?:(?:book|knowledge|processing)\.json|pages\/[^/]+\/page\.json|(?:processing|reviews)\/[a-zA-Z0-9_./-]+\.json))$/u.test(path)
 }

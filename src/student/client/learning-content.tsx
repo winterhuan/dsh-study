@@ -7,13 +7,13 @@ import { z } from 'zod'
 import { useEffect, useRef, useState } from 'react'
 import { Button, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
-import type { TermSettings } from '../files/schema.ts'
+import type { ResourceSnapshot } from '@deepseek-ai/dsh-client-resources/client'
 import type { LearningContent } from '../openmaic.ts'
+import type { LearningProfileView } from '../profile/schema.ts'
 import type { StudentJsonValue, StudentSessionId } from '../types.ts'
 import type { OpenmaicPlaybackResult } from '../openmaic/playback.ts'
 import type { Translate } from './locales.ts'
-import { type UseStudentResource } from './workspace.ts'
-import { studentResourceAddress } from './resource.ts'
+import { profileAddress } from './profile-resource.ts'
 import { clearKnowledgeSectionIntent, readKnowledgeSectionIntent, subscribeKnowledgeIntent } from './knowledge-intent.ts'
 import { useLibraryWorkspace } from './knowledge/library.tsx'
 import css from './learning-content.module.css'
@@ -96,13 +96,13 @@ export function KnowledgeHome({ t, useSessions, useResource, renderSlot }: { t: 
   return <main className={css.root} data-learner-library aria-label={t('menuLibrary')}><div className={css.page}>
     <header><h1>{t('menuLibrary')}</h1>{workspaces.length > 1 && <select aria-label={t('menuWorkspace')} value={session?.cwd} onChange={event => selectWorkspace(event.target.value)}>{workspaces.map(item => <option key={item.cwd} value={item.cwd}>{item.cwd}</option>)}</select>}</header>
     {session
-      ? <LibrarySections key={session.id} sessionId={session.id} t={t} useResource={useResource<'student'>} renderSlot={renderSlot} />
+      ? <LibrarySections key={session.id} sessionId={session.id} t={t} useResource={useResource<'student-profile'>} renderSlot={renderSlot} />
       : phase === 'pending' ? <div className={css.loading} aria-busy="true" aria-label={t('menuLoading')}><span /></div>
         : <p>{t('menuNoSession')}</p>}
   </div></main>
 }
 
-function LibrarySections({ sessionId, t, useResource, renderSlot }: { sessionId: StudentSessionId; t: Translate; useResource: UseStudentResource } & PropsRenderSlots<'student.knowledge.textbooks' | 'student.knowledge.mistakes'>) {
+function LibrarySections({ sessionId, t, useResource, renderSlot }: { sessionId: StudentSessionId; t: Translate; useResource: (address: string) => ResourceSnapshot<LearningProfileView> } & PropsRenderSlots<'student.knowledge.textbooks' | 'student.knowledge.mistakes'>) {
   const [section, setSection] = useState<'shelf' | 'mistakes' | 'manage'>(() => readKnowledgeSectionIntent()?.section ?? 'shelf')
   const [mistakesOpened, setMistakesOpened] = useState(() => readKnowledgeSectionIntent()?.section === 'mistakes')
   useEffect(() => {
@@ -116,12 +116,11 @@ function LibrarySections({ sessionId, t, useResource, renderSlot }: { sessionId:
     sync()
     return subscribeKnowledgeIntent(sync)
   }, [])
-  const view = useResource(studentResourceAddress(sessionId, { kind: 'settings' }))
-  const data = view.value?.data
-  const profile = settingsValue(data) ? data.profile : undefined
-  const grade = profile && (profile.grade === 2 ? t('gradeTwo') : profile.grade === 1 ? t('gradeOne') : t('menuGrade').replace('{n}', String(profile.grade)))
+  const view = useResource(profileAddress(sessionId, {}))
+  const fields = view.value?.profile?.fields
+  const summary = fields ? [fields.name, fields.grade].filter(Boolean).join(' · ') : ''
   return <>
-    {profile && grade && <p className={css.profile}>{[profile.region, t(profile.schoolSystem), t('menuVolume').replace('{grade}', grade).replace('{term}', t(profile.term))].join(' · ')}</p>}
+    {summary && <p className={css.profile}>{summary}</p>}
     <div className={css.libraryNavigation}><SegmentedControl id="knowledge-sections" className={css.libraryMenu} label={t('menuLibrary')} value={section} onChange={next => { setSection(next); if (next === 'mistakes') setMistakesOpened(true) }}
       options={[{ value: 'shelf', label: t('menuShelf') }, { value: 'mistakes', label: t('menuMistakeShelf') }, { value: 'manage', label: t('menuManageBooks') }]} />
     </div>
@@ -132,10 +131,6 @@ function LibrarySections({ sessionId, t, useResource, renderSlot }: { sessionId:
       {mistakesOpened && renderSlot('student.knowledge.mistakes', { sessionId, active: section === 'mistakes' })}
     </div>
   </>
-}
-
-function settingsValue(value: StudentJsonValue | undefined): value is StudentJsonValue & TermSettings {
-  return !!value && typeof value === 'object' && 'profile' in value && 'termId' in value
 }
 
 export { LearningSidebar } from './workbench.tsx'

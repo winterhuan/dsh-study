@@ -20,9 +20,9 @@ export interface StudentTransportConfig {
 }
 /** Query selector uses shared business query kinds and bounded pagination. */
 export type StudentQueryRequest = {
-    kind: 'settings' | 'learning-content';
+    kind: 'learning-content';
 };
-/** Current bounded settings or course projection, with actual source versions. */
+/** Current bounded course projection, with actual source versions. */
 export interface StudentQueryResult {
     status: 'valid' | 'missing' | 'invalid';
     data: StudentJsonValue;

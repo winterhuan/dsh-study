@@ -4,6 +4,7 @@ import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import sharp from 'sharp'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { StudentRecords } from '../../src/student/records/service.ts'
@@ -15,7 +16,7 @@ import { readKnowledge } from '../../src/student/knowledge/read.ts'
 import { knowledgeIndexSchema } from '../../src/student/knowledge/schema.ts'
 import { canonical } from '../../src/student/learning/shared.ts'
 import type { OpenmaicInputObservation } from '../../src/student/openmaic/feedback-schema.ts'
-import { NOW, setup } from './fixtures.ts'
+import { NOW } from './fixtures.ts'
 
 async function createFixture() {
   const root = await mkdtemp(join(homedir(), '.cache', 'student-v2-')), cwd = join(root, 'workspace')
@@ -30,11 +31,15 @@ async function createFixture() {
   const agent = { ctx, session: { id: 'course-session', header: { cwd } }, model: { current: () => ({ provider: 'fixture', model: 'review' }) } } as Agent
   const exec = { agent, signal: new AbortController().signal }, service = ctx.studentRecords
   const store = service.ensure(exec), source = workspaceStudyFiles(exec)
-  const settings = { format: 2, kind: 'term-settings', learnerId: 'child', termId: 'term-1', revision: 1, updatedAt: NOW, profile: setup.profile, materials: [], courses: [] }
-  store.commit([{ path: '.study/settings.json', body: JSON.stringify(settings), expected: null }])
+  const db = new DatabaseSync(store.path)
+  try {
+    db.prepare('INSERT INTO learners VALUES(?,?,?)').run('child', '小禾', NOW)
+    db.prepare("INSERT INTO terms(term_id,learner_id,label,grade,settings_json,row_revision) VALUES(?,?,?,2,'{}',1)").run('term-1', 'child', '2026–2027 first')
+    db.prepare('INSERT INTO workspace_settings VALUES(1,?,?,?,1)').run(recordHash(cwd), 'child', 'term-1')
+  } finally { db.close() }
   const files = applicationStudyFiles(exec), textbooks = new TextbookStore(cwd, files)
   onTestFinished(async () => { await ctx.fiber.dispose(); await rm(root, { recursive: true, force: true }) })
-  return { root, cwd, ctx, agent, exec, policy, service, store, source, settings, files, textbooks }
+  return { root, cwd, ctx, agent, exec, policy, service, store, source, files, textbooks }
 }
 
 async function courseFixture(requirement?: string) {

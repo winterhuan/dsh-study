@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { DatabaseSync } from 'node:sqlite'
 import { expect, it, onTestFinished } from 'vitest'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { StudentRecordStore } from '../../src/student/records/store.ts'
@@ -62,4 +63,77 @@ it('persists profile, observations and original assessments while rejecting conf
   expect(store.learningProfile.assessment(owner, 'session', 'answer')).toEqual(evaluation)
   expect(store.learningProfile.assessment(owner, 'other', 'answer')).toBeUndefined()
   expect(store.learningProfile.read('other').fields.name).toBe('')
+})
+
+it('merges legacy term-settings profile into learning_profiles once without overwriting manual edits or changing courseOwner', () => {
+  const root = mkdtempSync(join(tmpdir(), 'study-profile-migrate-')), path = join(root, 'records.sqlite')
+  let store = new StudentRecordStore(path, root)
+  onTestFinished(() => { store.close(); rmSync(root, { recursive: true, force: true }) })
+  store.close()
+
+  // Seed an older v2 database before profile unification: legacy term settings + an existing empty learning_profiles row with lastCourseId.
+  const db = new DatabaseSync(path)
+  const legacySettings = {
+    format: 2, kind: 'term-settings', learnerId: 'qiqi', termId: 'legacy-term', revision: 5, updatedAt: now,
+    profile: { region: '上海市', grade: 2, term: 'first', schoolYear: '2026–2027', schoolSystem: 'five-four', nickname: '琪琪', schoolAlias: '', parentConfirmation: '确认' },
+  }
+  const owner = JSON.stringify({ learnerId: 'qiqi', termId: 'legacy-term' })
+  db.prepare("DELETE FROM storage_metadata WHERE key='profile-unified-v1'").run()
+  db.prepare('INSERT INTO learners VALUES(?,?,?)').run('qiqi', '琪琪', now)
+  db.prepare('INSERT INTO terms(term_id,learner_id,label,grade,settings_json,row_revision) VALUES(?,?,?,?,?,1)').run('legacy-term', 'qiqi', '2026–2027 first', 2, JSON.stringify(legacySettings))
+  db.prepare('INSERT INTO workspace_settings VALUES(1,?,?,?,1)').run('ws-hash', 'qiqi', 'legacy-term')
+  db.prepare("INSERT INTO record_revisions VALUES('.study/settings.json', 5)").run()
+  db.prepare('INSERT INTO learning_profiles(owner,revision,body) VALUES(?,3,?)').run(owner, JSON.stringify({ revision: 3, fields: { name: '', grade: '', progress: '第3单元', goal: '' }, notes: [{ id: 'n1', text: '认真听讲', at: now }], lastCourseId: 'course-1' }))
+  db.close()
+
+  store = new StudentRecordStore(path, root)
+  expect(store.courseOwner()).toEqual({ learnerId: 'qiqi', termId: 'legacy-term' })
+  expect(store.learningProfile.read(owner)).toMatchObject({
+    revision: 4,
+    fields: { name: '琪琪', grade: '上海市 · 五四学制 · 二年级上册', progress: '第3单元', goal: '' },
+    notes: [{ id: 'n1', text: '认真听讲', at: now }],
+    lastCourseId: 'course-1',
+  })
+  store.verifyIntegrity()
+
+  // Verify the duplicate legacy copy was cleared and subsequent edits are preserved across restarts.
+  const updated = store.learningProfile.command(owner, { action: 'save', revision: 4, fields: { name: '琪琪', grade: '三年级', progress: '第3单元', goal: '自主阅读' } })
+  expect(updated.revision).toBe(5)
+  store.close()
+
+  const inspect = new DatabaseSync(path, { readOnly: true })
+  try {
+    expect(inspect.prepare('SELECT settings_json FROM terms WHERE term_id=?').get('legacy-term')).toEqual({ settings_json: '{}' })
+    expect(inspect.prepare("SELECT path FROM record_revisions WHERE path='.study/settings.json'").get()).toBeUndefined()
+  } finally { inspect.close() }
+
+  store = new StudentRecordStore(path, root)
+  expect(store.learningProfile.read(owner)).toMatchObject({
+    revision: 5,
+    fields: { name: '琪琪', grade: '三年级', progress: '第3单元', goal: '自主阅读' },
+  })
+})
+
+it('preserves existing non-empty learning_profiles fields when migrating legacy term settings', () => {
+  const root = mkdtempSync(join(tmpdir(), 'study-profile-keep-')), path = join(root, 'records.sqlite')
+  let store = new StudentRecordStore(path, root)
+  onTestFinished(() => { store.close(); rmSync(root, { recursive: true, force: true }) })
+  store.close()
+
+  const db = new DatabaseSync(path)
+  const owner = JSON.stringify({ learnerId: 'child', termId: 'term-1' })
+  db.prepare("DELETE FROM storage_metadata WHERE key='profile-unified-v1'").run()
+  db.prepare('INSERT INTO learners VALUES(?,?,?)').run('child', '旧昵称', now)
+  db.prepare('INSERT INTO terms(term_id,learner_id,label,grade,settings_json,row_revision) VALUES(?,?,?,?,?,1)').run('term-1', 'child', '2026', 2, JSON.stringify({ profile: { nickname: '旧昵称', region: '北京市', schoolSystem: 'six-three', grade: 2, term: 'second' } }))
+  db.prepare('INSERT INTO workspace_settings VALUES(1,?,?,?,1)').run('ws-keep', 'child', 'term-1')
+  db.prepare('INSERT INTO learning_profiles(owner,revision,body) VALUES(?,2,?)').run(owner, JSON.stringify({ revision: 2, fields: { name: '新昵称', grade: '', progress: '', goal: '' }, notes: [], lastCourseId: null }))
+  db.close()
+
+  store = new StudentRecordStore(path, root)
+  expect(store.learningProfile.read(owner).fields).toEqual({
+    name: '新昵称',
+    grade: '北京市 · 六三制 · 二年级下册',
+    progress: '',
+    goal: '',
+  })
 })

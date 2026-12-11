@@ -15,8 +15,8 @@ export interface StudentTransportConfig {
   speech?: import('./knowledge/speech-config.ts').SpeechConfig;
   assistanceTimeoutMs?: number; refreshIntervalMs: number; maxWireBytes: number }
 /** Query selector uses shared business query kinds and bounded pagination. */
-export type StudentQueryRequest = { kind: 'settings' | 'learning-content' }
-/** Current bounded settings or course projection, with actual source versions. */
+export type StudentQueryRequest = { kind: 'learning-content' }
+/** Current bounded course projection, with actual source versions. */
 export interface StudentQueryResult {
   status: 'valid' | 'missing' | 'invalid'
   data: StudentJsonValue; readAt: number; refreshAfter: number; token: string

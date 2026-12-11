@@ -5,30 +5,29 @@ import { DatabaseSync } from 'node:sqlite'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { StudentRecordStore } from '../../src/student/records/store.ts'
 import { nodeStudyFiles } from '../../src/student/files/node.ts'
-import { NOW, setup } from './fixtures.ts'
 
 async function createFixture() {
   const root = await mkdtemp(join(tmpdir(), 'student-record-store-'))
   const stores: StudentRecordStore[] = []
   const open = (name = 'records.sqlite') => { const store = new StudentRecordStore(join(root, name), root); stores.push(store); return store }
-  const settings = { format: 2, kind: 'term-settings', learnerId: 'child', termId: 'term-1', revision: 1, updatedAt: NOW, profile: setup.profile, materials: [], courses: [] }
+  const book = { format: 1, id: 'book', title: 'Math', subject: 'math', expectedPages: 1, revision: 1 }
   onTestFinished(async () => { for (const store of stores) store.close(); await rm(root, { recursive: true, force: true }) })
-  return { root, open, settings, change: (revision: number, expected: string | null) => ({ path: '.study/settings.json', body: JSON.stringify({ ...settings, revision }), expected }) }
+  return { root, open, book, change: (revision: number, expected: string | null) => ({ path: '.study/textbooks/book/book.json', body: JSON.stringify({ ...book, revision }), expected }) }
 }
 
-it('writes learner and term entities atomically and rejects stale revisions across connections', async () => {
+it('writes textbook entities atomically, rejects stale revisions across connections, and retires legacy settings path', async () => {
   const fixture = await createFixture()
   const store = fixture.open()
   store.commit([fixture.change(1, null)])
   expect(() => store.commit([fixture.change(2, '1'), { path: '.study/blocks/missing.json', body: '{}', expected: null }])).toThrow()
-  expect(store.read('.study/settings.json')?.revision).toBe(1)
+  expect(store.read('.study/textbooks/book/book.json')?.revision).toBe(1)
+  expect(() => store.commit([{ path: '.study/settings.json', body: '{}', expected: null }])).toThrow('path')
   store.commit([fixture.change(2, '1')])
-  expect(fixture.open().read('.study/settings.json')?.revision).toBe(2)
+  expect(fixture.open().read('.study/textbooks/book/book.json')?.revision).toBe(2)
   expect(() => fixture.open().commit([fixture.change(3, '1')])).toThrow('changed')
   const database = new DatabaseSync(store.path, { readOnly: true })
   try {
-    expect(database.prepare('SELECT learner_id FROM learners').all()).toEqual([{ learner_id: 'child' }])
-    expect(database.prepare('SELECT learner_id,term_id FROM terms').all()).toEqual([{ learner_id: 'child', term_id: 'term-1' }])
+    expect(database.prepare('SELECT book_id FROM books').all()).toEqual([{ book_id: 'book' }])
     expect(database.prepare("SELECT name FROM sqlite_schema WHERE name='records'").get()).toBeUndefined()
   } finally { database.close() }
 })
@@ -48,11 +47,12 @@ it('keeps projection reads separate from workspace files', async () => {
   store.commit([fixture.change(1, null)])
   store.commit([fixture.change(2, '1')])
   const files = store.files(nodeStudyFiles(fixture.root))
-  expect(JSON.parse(Buffer.from(await files.read('.study/settings.json', new AbortController().signal, 10000)).toString()).revision).toBe(2)
+  expect(JSON.parse(Buffer.from(await files.read('.study/textbooks/book/book.json', new AbortController().signal, 10000)).toString()).revision).toBe(2)
+  await expect(files.read('.study/settings.json', new AbortController().signal, 10000)).rejects.toThrow('retired')
   const snapshot = store.rows().map(({ path, revision }) => ({ path, revision }))
   store.commit([fixture.change(3, '2')])
   expect(() => store.commit([fixture.change(4, '3')], snapshot)).toThrow('validation')
-  expect(() => store.commit([{ path: '.study/blocks/../settings.json', body: '{}', expected: null }])).toThrow('path')
+  expect(() => store.commit([{ path: '.study/blocks/../book.json', body: '{}', expected: null }])).toThrow('path')
   store.verifyIntegrity()
 })
 
@@ -81,12 +81,12 @@ it('lists textbook directories without reading their processing and review docum
 it('invalidates cached projections after writes on either database connection', async () => {
   const fixture = await createFixture(), store = fixture.open(), other = fixture.open()
   store.commit([fixture.change(1, null)])
-  expect(store.read('.study/settings.json')?.revision).toBe(1)
+  expect(store.read('.study/textbooks/book/book.json')?.revision).toBe(1)
   store.commit([fixture.change(2, '1')])
-  expect(JSON.parse(store.read('.study/settings.json')!.body).revision).toBe(2)
+  expect(JSON.parse(store.read('.study/textbooks/book/book.json')!.body).revision).toBe(2)
   other.commit([fixture.change(3, '2')])
-  expect(JSON.parse(store.read('.study/settings.json')!.body).revision).toBe(3)
-  expect(store.read('.study/settings.json')?.revision).toBe(3)
+  expect(JSON.parse(store.read('.study/textbooks/book/book.json')!.body).revision).toBe(3)
+  expect(store.read('.study/textbooks/book/book.json')?.revision).toBe(3)
 })
 
 it('reads the newest matching review and refreshes cached artifacts after another connection writes', async () => {

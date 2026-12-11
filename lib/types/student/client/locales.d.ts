@@ -153,8 +153,6 @@ export declare const zh: {
     contentPrepare: string;
     contentRetryStep: string;
     contentInvalid: string;
-    menuGrade: string;
-    menuVolume: string;
     menuLibrary: string;
     menuShelf: string;
     menuMistakeShelf: string;
@@ -265,12 +263,6 @@ export declare const zh: {
     page: string;
     empty: string;
     explanation: string;
-    region: string;
-    term: string;
-    first: string;
-    second: string;
-    "five-four": string;
-    "six-three": string;
     save: string;
     saved: string;
     unit: string;
@@ -281,8 +273,6 @@ export declare const zh: {
     unassessed: string;
     map: string;
     all: string;
-    gradeOne: string;
-    gradeTwo: string;
     history: string;
     listening: string;
     courseDraft: string;

@@ -32,6 +32,8 @@ export declare class StudentRecordStore {
     readonly exams: ExamStore;
     readonly vocabulary: VocabularyStore;
     constructor(path: string, workspace?: string);
+    /** Merge legacy term-settings profile fields into learning_profiles once and drop the duplicate copy. */
+    private unifyProfile;
     /** Remove only the superseded learning data on first use by the new Host. */
     cutover(): void;
     /** Save the selected material with its course before contacting the provider. */

@@ -90,17 +90,18 @@ it('opens the primary library on school books and requires a learning session to
   const { props, unmount } = fixture()
   unmount()
   const t = (key: keyof typeof deskEn) => deskEn[key]
-  function Library({ region = '上海市', schoolSystem = 'five-four', grade = 2, term = 'first' }) {
-    const resource = (address: string) => ({ status: 'live', failure: undefined, value: { status: 'valid', versions: [],
-      data: JSON.parse(new URL(address).searchParams.get('query')!).kind === 'settings'
-        ? { profile: { region, schoolSystem, grade, term }, termId: 'term', courses: [], materials: [] }
-        : { learnerId: 'learner', termId: 'term' } } })
+  function Library({ name = '琪琪', grade = '上海市 · 五四学制 · 二年级上册' }) {
+    const resource = () => ({ status: 'live', failure: undefined, value: {
+      profile: { revision: 1, fields: { name, grade, progress: '', goal: '' }, notes: [], lastCourseId: null },
+      topics: [], evidence: [], total: 0, offset: 0, partial: false,
+      rewards: { settings: { theme: 'forest', revision: 0, agreement: '' }, stages: [], pendingTotal: 0, receipts: [], totalReceipts: 0, offset: 0 },
+    } })
     return <KnowledgeHome t={t} useSessions={() => [{ id: props.sessionId, cwd: '/books' }]} useResource={resource} renderSlot={(slot, owner) => slot === 'student.knowledge.textbooks' ? <div hidden={'maintenance' in owner && owner.maintenance}><KnowledgeContent {...props} embedded /></div> : null} />
   }
   const view = render(<Library />)
-  expect(screen.getByText('上海市 · ' + deskEn['five-four'] + ' · Grade 2 · First term')).toBeTruthy()
-  view.rerender(<Library region="杭州市" schoolSystem="six-three" grade={3} term="second" />)
-  expect(screen.getByText('杭州市 · ' + deskEn['six-three'] + ' · Grade 3 · Second term')).toBeTruthy()
+  expect(screen.getByText('琪琪 · 上海市 · 五四学制 · 二年级上册')).toBeTruthy()
+  view.rerender(<Library name="小禾" grade="杭州市 · 六三制 · 三年级下册" />)
+  expect(screen.getByText('小禾 · 杭州市 · 六三制 · 三年级下册')).toBeTruthy()
   expect(screen.queryByRole('heading', { name: en.title })).toBeNull()
   expect(screen.getByRole('button', { name: 'Math' })).toBeTruthy()
   expect(screen.queryByRole('button', { name: /Chinese first lesson/ })).toBeNull()

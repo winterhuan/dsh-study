@@ -47,9 +47,8 @@ import { Remote, RemoteError, TypertRemoteService, principalOf, type Principal }
 import type {} from '@deepseek-ai/dsh-typert-registry'
 import type {} from '@deepseek-ai/dsh-api-gateway'
 import type {} from '@deepseek-ai/dsh-api-remote-access'
-import { termSettingsSchema } from './files/schema.ts'
 import { type LearningContent } from './openmaic.ts'
-import { applicationStudyFiles, workspaceStudyFiles } from './files/application.ts'
+import { workspaceStudyFiles } from './files/application.ts'
 import { TextbookStore } from './textbooks/store.ts'
 import type { StudentTransportConfig, StudentQueryRequest, StudentQueryResult, StudentWatchFrame, StudentSessionId } from './types.ts'
 
@@ -631,37 +630,12 @@ export class StudentRemote extends TypertRemoteService {
   async query(sessionId: StudentSessionId, request: StudentQueryRequest, signal: AbortSignal): Promise<StudentQueryResult> {
     const agent = await this.mainAgent(sessionId, signal)
     this.wire(request)
-    const { kind } = jsonSchema.object({ kind: jsonSchema.enum(['settings', 'learning-content']) }).strict().parse(request)
+    jsonSchema.object({ kind: jsonSchema.literal('learning-content') }).strict().parse(request)
     const now = Date.now()
-    let status: StudentQueryResult['status'] = 'valid'
-    let data: StudentQueryResult['data'] = null
-    const versions: StudentQueryResult['versions'] = []
-    const issues: NonNullable<StudentQueryResult['issues']> = []
-    if (kind === 'learning-content') {
-      const store = agent.ctx.get('studentRecords')?.current(agent.session.header.cwd!)
-      const lessons = (store?.interactiveCards() ?? []).map(row => lessonSchema.parse(JSON.parse(String(row.lesson))))
-      const content: LearningContent = { learnerId: store?.courseOwner().learnerId ?? null, termId: store?.courseOwner().termId ?? 'default', catalog: interactiveLessonsView(undefined, lessons) }
-      data = jsonSchema.json().parse(content)
-    } else {
-      const files = applicationStudyFiles({ agent, signal }), path = '.study/settings.json'
-      const before = await files.stat(path, signal)
-      if (!before) status = 'missing'
-      else {
-        try {
-          if (before.type !== 'file') throw new Error('Student profile must be a file.')
-          const bytes = await files.read(path, signal, 1_048_576)
-          const after = await files.stat(path, signal)
-          if (after?.version !== before.version || after.targetKey !== before.targetKey) throw new Error('Student profile changed. Refresh and retry.')
-          data = jsonSchema.json().parse(termSettingsSchema.parse(JSON.parse(Buffer.from(bytes).toString('utf8'))))
-          versions.push({ path, targetKey: before.targetKey, version: before.version })
-        } catch (error) {
-          if (signal.aborted) throw error
-          status = 'invalid'
-          issues.push({ path, field: '', rule: 'profile-read', correction: error instanceof Error ? error.message : 'Student profile could not be read.' })
-        }
-      }
-    }
-    const value = { status, data, versions, issues }
+    const store = agent.ctx.get('studentRecords')?.current(agent.session.header.cwd!)
+    const lessons = (store?.interactiveCards() ?? []).map(row => lessonSchema.parse(JSON.parse(String(row.lesson))))
+    const content: LearningContent = { learnerId: store?.courseOwner().learnerId ?? null, termId: store?.courseOwner().termId ?? 'default', catalog: interactiveLessonsView(undefined, lessons) }
+    const value = { status: 'valid' as const, data: jsonSchema.json().parse(content), versions: [] as StudentQueryResult['versions'], issues: [] as NonNullable<StudentQueryResult['issues']> }
     const result: StudentQueryResult = { ...value, readAt: now, refreshAfter: now + this.config.refreshIntervalMs, token: createHash('sha256').update(JSON.stringify(value)).digest('hex') }
     signal.throwIfAborted()
     return this.wire(result)

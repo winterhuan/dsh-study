@@ -10,13 +10,12 @@ import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import RemoteAccessService from '@deepseek-ai/dsh-api-remote-access'
 import TypertGatewayService from '@deepseek-ai/dsh-api-gateway'
 import { Peer } from '@deepseek-ai/dsh-client-connection'
-import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import StudentRemote from '../../src/student/remote-service.ts'
 import { StudentMistakes } from '../../src/student/mistakes/service.ts'
-import { NOW, setup } from './fixtures.ts'
 import { createSessionFixture, mountSessionFixture } from './session-fixtures.ts'
 
 async function fixture(maxWireBytes = 1_048_576, child = false, refreshIntervalMs = 3000, useRecords = false) {
@@ -33,7 +32,6 @@ async function fixture(maxWireBytes = 1_048_576, child = false, refreshIntervalM
   await ctx.plugin(RemoteAccessService)
   await ctx.plugin(TypertGatewayService)
   await mkdir(join(cwd, '.study'))
-  await writeFile(join(cwd, '.study/settings.json'), JSON.stringify({ format: 2, kind: 'term-settings', termId: 'term-1', revision: 1, updatedAt: NOW, profile: setup.profile, materials: [], courses: [] }))
   const id = SessionId('student-main')
   const session = await createSessionFixture(ctx, id, { cwd, ...(child ? { origin: 'subagent' as const } : {}) })
   // This registered lookup is the external native Agent seat; no model is driven by this fixture.
@@ -60,7 +58,7 @@ function peerFor(ctx: Context): Peer {
 
 it('rejects absent and child Agents without invoking the cold activation lookup', async () => {
   const { ctx, id, get, resolve, signal } = await fixture(1_048_576, true)
-  for (const target of [SessionId('absent'), id]) await expect(ctx.student.query(target, { kind: 'settings' }, signal)).rejects.toMatchObject({ code: 'student/main-session-required' })
+  for (const target of [SessionId('absent'), id]) await expect(ctx.student.query(target, { kind: 'learning-content' }, signal)).rejects.toMatchObject({ code: 'student/main-session-required' })
   expect(get.mock.calls.map(([target]) => target)).toEqual(['absent', id])
   expect(resolve).not.toHaveBeenCalled()
 })
@@ -92,21 +90,21 @@ it('keeps a cold main Session watch alive until native admission registers its A
   const { ctx, id, agent, get, resolve } = await fixture(1_048_576, false, 1)
   get.mockReturnValue(undefined)
   const abort = new AbortController()
-  const iterator = ctx.student.watch(id, { kind: 'settings' }, abort.signal)[Symbol.asyncIterator]()
+  const iterator = ctx.student.watch(id, { kind: 'learning-content' }, abort.signal)[Symbol.asyncIterator]()
   onTestFinished(async () => { abort.abort(); await iterator.return?.() })
   expect((await iterator.next()).value).toMatchObject({ kind: 'failure', reason: 'main-session-required' })
   expect(resolve).not.toHaveBeenCalled()
   expect(get).toHaveBeenCalledOnce()
   get.mockReturnValue(agent)
-  expect((await iterator.next()).value).toMatchObject({ kind: 'snapshot', value: { status: 'valid', data: { profile: setup.profile } } })
+  expect((await iterator.next()).value).toMatchObject({ kind: 'snapshot', value: { status: 'valid', data: { catalog: { lessons: [] } } } })
   abort.abort()
   expect(await iterator.next()).toEqual({ done: true, value: undefined })
 })
 
-it('independently reads valid files through the real Remote invocation context', async () => {
+it('independently reads learning content through the real Remote invocation context', async () => {
   const { ctx, id } = await fixture()
   const peer = peerFor(ctx)
-  await expect(ctx.typertGateway.invoke({ peer, namespace: 'student', method: 'query', args: { sessionId: id, request: { kind: 'settings' } } })).resolves.toMatchObject({ status: 'valid', data: { profile: setup.profile } })
+  await expect(ctx.typertGateway.invoke({ peer, namespace: 'student', method: 'query', args: { sessionId: id, request: { kind: 'learning-content' } } })).resolves.toMatchObject({ status: 'valid', data: { termId: 'default', catalog: { lessons: [] } } })
 })
 
 it('invokes textbook commands through the authorized Remote service context', async () => {
@@ -116,29 +114,31 @@ it('invokes textbook commands through the authorized Remote service context', as
   expect(ctx.studentTextbooks.command).toHaveBeenCalledWith(agent, { action: 'list' })
 })
 
-it('reads validated settings through the registered main Session identity with explicit file versions', async () => {
+it('reads learning content through the registered main Session identity and rejects retired settings query', async () => {
   const { ctx, id, signal } = await fixture()
-  const result = await ctx.student.query(id, { kind: 'settings' }, signal)
-  expect(result).toMatchObject({ status: 'valid', data: { termId: 'term-1', profile: setup.profile } })
-  expect(result.versions).toEqual([expect.objectContaining({ path: '.study/settings.json', targetKey: expect.any(String), version: expect.any(String) })])
+  const result = await ctx.student.query(id, { kind: 'learning-content' }, signal)
+  expect(result).toMatchObject({ status: 'valid', data: { termId: 'default', catalog: { lessons: [] } } })
   expect(JSON.stringify(result)).not.toContain('"bytes"')
-  await expect(ctx.student.query(SessionId('unregistered'), { kind: 'settings' }, signal)).rejects.toMatchObject({ code: 'student/main-session-required' })
+  await expect(ctx.student.query(SessionId('unregistered'), { kind: 'learning-content' }, signal)).rejects.toMatchObject({ code: 'student/main-session-required' })
 })
-it('follows changed file versions, exposes invalid current reads and settles cancellation', async () => {
-  const { ctx, id, cwd } = await fixture()
+it('follows changed learning content and settles cancellation', async () => {
+  const { ctx, id, cwd } = await fixture(1_048_576, false, 1, true)
   const abort = new AbortController()
-  const iterator = ctx.student.watch(id, { kind: 'settings' }, abort.signal)[Symbol.asyncIterator]()
+  const iterator = ctx.student.watch(id, { kind: 'learning-content' }, abort.signal)[Symbol.asyncIterator]()
   onTestFinished(async () => { abort.abort(); await iterator.return?.() })
   const first = await iterator.next()
-  expect(first.value).toMatchObject({ kind: 'snapshot', value: { status: 'valid' } })
-  await writeFile(join(cwd, '.study/settings.json'), '{invalid')
-  expect((await iterator.next()).value).toMatchObject({ kind: 'snapshot', value: { status: 'invalid', data: null } })
+  expect(first.value).toMatchObject({ kind: 'snapshot', value: { status: 'valid', data: { catalog: { lessons: [] } } } })
+  const store = ctx.studentRecords.current(cwd), owner = store.courseOwner()
+  store.admitInteractive('course-1', { id: 'course-1', ...owner, title: 'Lesson 1', selection: { bookId: 'b', target: { lessonId: 'l' } } }, 'textbook', {
+    id: 'course-1', learnerId: owner.learnerId, termId: owner.termId, blockId: 'course-1', title: 'Lesson 1', requirement: 'Practice Lesson 1', base: 'https://class.test', status: 'ready', createdAt: '2026-10-05T01:00:00Z', updatedAt: '2026-10-05T01:00:00Z',
+  })
+  expect((await iterator.next()).value).toMatchObject({ kind: 'snapshot', value: { status: 'valid', data: { catalog: { lessons: [expect.objectContaining({ id: 'course-1', title: 'Lesson 1' })] } } } })
   abort.abort()
   expect(await iterator.next()).toEqual({ done: true, value: undefined })
 })
 
 
-it('does not register manual grading, completion or submission sync endpoints', async () => {
+it('does not register manual grading, completion, retired settings or submission sync endpoints', async () => {
   const { ctx, id } = await fixture()
   const peer = peerFor(ctx)
   for (const method of ['saveManual', 'manualContext', 'inspectSubmission', 'syncFeedback']) {
@@ -146,10 +146,10 @@ it('does not register manual grading, completion or submission sync endpoints', 
   }
   await expect(ctx.student.submitIntent(id, { requestId: 'retired', intent: { version: 2, nativeSessionId: id, operation: { action: 'answer', response: 'A' }, request: 'Save my answer' } }, new AbortController().signal)).rejects.toThrow()
   await expect(ctx.typertGateway.invoke({ peer, namespace: 'student', method: 'query', args: { sessionId: id, request: { kind: 'daily-plan' } } })).rejects.toThrow()
+  await expect(ctx.typertGateway.invoke({ peer, namespace: 'student', method: 'query', args: { sessionId: id, request: { kind: 'settings' } } })).rejects.toThrow()
 })
-it('reads settings and courses without creating learning backups', async () => {
+it('reads courses without creating learning backups', async () => {
   const { ctx, id, cwd, signal } = await fixture()
-  await ctx.student.query(id, { kind: 'settings' }, signal)
   await ctx.student.query(id, { kind: 'learning-content' }, signal)
   await expect(readFile(join(cwd, '.study/backups'))).rejects.toMatchObject({ code: 'ENOENT' })
 })
