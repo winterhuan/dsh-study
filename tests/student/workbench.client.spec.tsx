@@ -148,3 +148,50 @@ it('shows cold-start onboarding with direct textbook management jump when no con
   const modeButtons = screen.getAllByRole('button').map(b => b.textContent ?? '')
   expect(modeButtons.findIndex(text => text.includes(en.wbInteractive))).toBeLessThan(modeButtons.findIndex(text => text.includes(en.wbGenerate)))
 })
+
+it('shows profile overview stats, filters topics by focus state, filters records by source/outcome, and supports discarding profile edits', async () => {
+  const practice = vi.fn(async () => {})
+  const richDossier: LearningProfileView = {
+    ...dossier,
+    profile: { ...dossier.profile, fields: { name: 'Qiqi', grade: 'Grade 2', progress: 'Unit 8', goal: 'Speak politely' } },
+    topics: [
+      { id: 't1', title: 'Borrowing', lessonTitle: 'Subtraction', subject: 'math', status: 'weak', evidenceCount: 2, latestAt: 1_700_000_000_000, selection },
+      { id: 't2', title: 'Polite requests', lessonTitle: 'Yummy fruit', subject: 'english', status: 'stable', evidenceCount: 3, latestAt: 1_700_000_000_000, selection },
+    ],
+    evidence: [
+      { id: 'e1', at: 1, sessionId, title: 'Subtraction', question: '43 − 17?', answer: '36', feedback: 'Check tens', recording: false, outcome: 'incorrect', hint: 'unknown', source: 'conversation', selection },
+      { id: 'e2', at: 2, sessionId, title: 'Quiz 1', question: '2 + 3?', answer: '5', feedback: 'Good', recording: false, outcome: 'correct', hint: 'independent', source: 'exam', selection },
+    ],
+    total: 2,
+  }
+  render(<LearningProfile sessionId={sessionId} data={richDossier} available actions={{ update: vi.fn(), openSession: vi.fn(async () => {}) }} topicId="" selectTopic={vi.fn()} page={0} setPage={vi.fn()} practice={practice} openCourse={vi.fn()} notify={vi.fn()} t={t} />)
+
+  // Profile overview hero renders real goal and counts
+  const hero = screen.getByRole('region', { name: en.wbProfile })
+  expect(within(hero).getByText(/Speak politely/)).toBeTruthy()
+  expect(within(hero).getByText(en.wbStatFocus)).toBeTruthy()
+  expect(within(hero).getByText(en.wbStatStable)).toBeTruthy()
+
+  // Filter topics to Needs focus -> hides stable topic, supports quick practice directly from card
+  fireEvent.click(screen.getByRole('button', { name: en.wbStateFocus }))
+  expect(screen.getByText('Borrowing')).toBeTruthy()
+  expect(screen.queryByText('Polite requests')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: en.wbPractice }))
+  await waitFor(() => expect(practice).toHaveBeenCalledWith(richDossier.topics[0]))
+
+  // Records tab filters by source and outcome
+  fireEvent.click(screen.getByRole('tab', { name: en.wbRecords }))
+  expect(screen.getByText('43 − 17?')).toBeTruthy()
+  expect(screen.getByText('2 + 3?')).toBeTruthy()
+  fireEvent.change(screen.getByLabelText(en.wbRecords), { target: { value: 'exam' } })
+  expect(screen.queryByText('43 − 17?')).toBeNull()
+  expect(screen.getByText('2 + 3?')).toBeTruthy()
+
+  // Basic tab uses single-line input for name and supports discarding unsaved edits
+  fireEvent.click(screen.getByRole('tab', { name: en.wbBasic }))
+  const nameInput = screen.getByLabelText(en.wbName) as HTMLInputElement
+  expect(nameInput.tagName).toBe('INPUT')
+  fireEvent.change(nameInput, { target: { value: 'Changed' } })
+  fireEvent.click(screen.getByRole('button', { name: en.wbDiscardChanges }))
+  expect(nameInput.value).toBe('Qiqi')
+})

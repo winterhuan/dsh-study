@@ -2,7 +2,7 @@
 import { WeeklyReview } from './weekly-review.tsx'
 import { useRef, useState } from 'react'
 import { Button, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { PersonalProfile, ProfileCommand, LearningProfileView, LearningTopic, LearningStatus } from '../profile/schema.ts'
+import type { PersonalProfile, ProfileCommand, LearningProfileView, LearningTopic, LearningStatus, LearningEvidence } from '../profile/schema.ts'
 import type { StudentSessionId } from '../types.ts'
 import type { Translate } from './locales.ts'
 import css from './workbench.module.css'
@@ -11,78 +11,270 @@ export interface ProfileActions {
   update(sessionId: StudentSessionId, command: ProfileCommand): Promise<PersonalProfile>
   openSession(sessionId: StudentSessionId): Promise<void>
 }
+
 const statusKeys = { unknown: 'wbUnknown', weak: 'wbWeak', assisted: 'wbAssisted', uncertain: 'wbUncertain', progress: 'wbProgressState', stable: 'wbStable', review: 'wbReview' } as const
 export function statusLabel(status: LearningStatus, t: Translate): string { return t(statusKeys[status]) }
+
+type Tone = 'error' | 'warn' | 'info' | 'success' | 'neutral'
+const FOCUS_STATUSES = new Set<LearningStatus>(['weak', 'assisted', 'review', 'uncertain'])
+
+function statusTone(status: LearningStatus): Tone {
+  if (status === 'weak') return 'error'
+  if (status === 'assisted' || status === 'review' || status === 'uncertain') return 'warn'
+  if (status === 'progress') return 'info'
+  if (status === 'stable') return 'success'
+  return 'neutral'
+}
+
+function outcomeTone(outcome: LearningEvidence['outcome']): Tone {
+  if (outcome === 'correct') return 'success'
+  if (outcome === 'incorrect') return 'error'
+  return 'neutral'
+}
+
+function badgeClass(tone: Tone): string {
+  if (tone === 'success') return `${css.badge} ${css.badgeSuccess}`
+  if (tone === 'warn') return `${css.badge} ${css.badgeWarn}`
+  if (tone === 'error') return `${css.badge} ${css.badgeError}`
+  if (tone === 'info') return `${css.badge} ${css.badgeInfo}`
+  return css.badge
+}
+
+function subjectName(subject: string, t: Translate): string {
+  if (subject === 'chinese' || subject === 'math' || subject === 'english' || subject === 'other') return t(subject)
+  return subject
+}
 
 export function LearningProfile({ sessionId, data, available, actions, topicId, courseId = '', evidenceId = '', selectTopic, page, setPage, practice, openCourse, openExamAttempt, notify, t }: {
   sessionId: StudentSessionId; data: LearningProfileView | undefined; available: boolean; actions: ProfileActions
   topicId: string; courseId?: string; evidenceId?: string; selectTopic(id: string): void; page: number; setPage(page: number): void
   practice(topic: LearningTopic): Promise<void>; openCourse(id: string): void; openExamAttempt?(sessionId: StudentSessionId, attemptId: string): void; notify(message: string, success: boolean): void; t: Translate
 }) {
-  const [tab, setTab] = useState<'knowledge' | 'records' | 'basic' | 'weekly'>('knowledge'), [subject, setSubject] = useState('all')
+  const [tab, setTab] = useState<'knowledge' | 'records' | 'basic' | 'weekly'>('knowledge')
+  const [subject, setSubject] = useState('all')
+  const [stateFilter, setStateFilter] = useState<'all' | 'focus' | 'good'>('all')
+  const [sourceFilter, setSourceFilter] = useState<'all' | LearningEvidence['source']>('all')
+  const [outcomeFilter, setOutcomeFilter] = useState<'all' | LearningEvidence['outcome']>('all')
   const [draft, setDraft] = useState<{ fields: PersonalProfile['fields']; revision: number } | undefined>(undefined)
   const [saved, setSaved] = useState<PersonalProfile | undefined>(undefined), [note, setNote] = useState('')
   const noteRequest = useRef<{ text: string; id: string } | undefined>(undefined)
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), lock = useRef(false)
   if (!data) return <div className={css.loading} aria-busy="true" aria-label={t('wbProfile')}><span /></div>
+
   const profile = saved && saved.revision > data.profile.revision ? saved : data.profile
   const fields = draft?.fields ?? profile.fields
   const topic = data.topics.find(item => item.id === topicId)
   const conflict = draft && draft.revision !== profile.revision
+  const dirty = !!draft && (['name', 'grade', 'progress', 'goal'] as const).some(key => draft.fields[key] !== profile.fields[key])
+
+  const focusCount = data.topics.filter(row => FOCUS_STATUSES.has(row.status)).length
+  const stableCount = data.topics.filter(row => row.status === 'stable').length
+  const filteredTopics = data.topics.filter(row => {
+    if (subject !== 'all' && row.subject !== subject) return false
+    if (stateFilter === 'focus' && !FOCUS_STATUSES.has(row.status)) return false
+    if (stateFilter === 'good' && row.status !== 'progress' && row.status !== 'stable') return false
+    return true
+  })
+  const isScopedEvidence = !!(topicId || courseId || evidenceId)
+  const filteredEvidence = isScopedEvidence ? data.evidence : data.evidence.filter(row => {
+    if (sourceFilter !== 'all' && row.source !== sourceFilter) return false
+    if (outcomeFilter !== 'all' && row.outcome !== outcomeFilter) return false
+    return true
+  })
+
   async function run(action: () => Promise<void>) {
     if (lock.current) return
     lock.current = true; setBusy(true); setError('')
     try { await action() } catch (reason) { setError(reason instanceof Error ? reason.message : t('wbProfileFailed')) }
     finally { lock.current = false; setBusy(false) }
   }
+
   return <div className={css.stack}>
-    <SegmentedControl id="learning-profile-tabs" label={t('wbProfile')} value={courseId || evidenceId ? 'records' : topicId ? 'knowledge' : tab} onChange={value => { setTab(value); selectTopic(''); setPage(0) }} options={[{ value: 'knowledge', label: t('wbTopics') }, { value: 'records', label: t('wbRecords') }, { value: 'basic', label: t('wbBasic') }, { value: 'weekly', label: t('wkTab') }]} />
+    <section className={css.profileHero} aria-label={t('wbProfile')}>
+      <div className={css.between}>
+        <div>
+          <h2>{profile.fields.name || t('wbLearner')}</h2>
+          {profile.fields.grade && <small>{profile.fields.grade}</small>}
+        </div>
+        {profile.fields.progress && <span className={css.badge}>{profile.fields.progress.slice(0, 28)}{profile.fields.progress.length > 28 ? '…' : ''}</span>}
+      </div>
+      {profile.fields.goal && <p className={css.profileGoal}>{t('wbGoal')}：{profile.fields.goal}</p>}
+      <div className={css.statGrid}>
+        <div className={css.statTile}><strong>{focusCount}</strong><small>{t('wbStatFocus')}</small></div>
+        <div className={css.statTile}><strong>{stableCount}</strong><small>{t('wbStatStable')}</small></div>
+        <div className={css.statTile}><strong>{data.total}</strong><small>{t('wbStatTotal')}</small></div>
+      </div>
+    </section>
+
+    <SegmentedControl
+      id="learning-profile-tabs"
+      label={t('wbProfile')}
+      value={courseId || evidenceId ? 'records' : topicId ? 'knowledge' : tab}
+      onChange={value => { setTab(value); selectTopic(''); setPage(0) }}
+      options={[
+        { value: 'knowledge', label: t('wbTopics') },
+        { value: 'records', label: t('wbRecords') },
+        { value: 'weekly', label: t('wkTab') },
+        { value: 'basic', label: t('wbBasic') },
+      ]}
+    />
     {error && <p role="alert">{error}</p>}
-    {tab === 'weekly' && !topicId && !courseId && !evidenceId && data.weekly && <WeeklyReview review={data.weekly} partial={data.partial} available={available && !busy} t={t} practice={topic => { void run(() => practice(topic)) }} open={row => row.courseId ? openCourse(row.courseId) : void run(() => actions.openSession(row.sessionId))} />}
-    {tab === 'basic' && !topicId && !courseId && !evidenceId ? <>
+
+    {tab === 'weekly' && !isScopedEvidence && data.weekly && (
+      <WeeklyReview
+        review={data.weekly}
+        partial={data.partial}
+        available={available && !busy}
+        t={t}
+        practice={selected => { void run(() => practice(selected)) }}
+        open={row => row.courseId ? openCourse(row.courseId) : void run(() => actions.openSession(row.sessionId))}
+      />
+    )}
+
+    {tab === 'basic' && !isScopedEvidence ? <>
       <p className={css.notice}>{t('wbParentNotice')}</p>
       <form className={css.form} onSubmit={event => { event.preventDefault(); void run(async () => {
         const result = await actions.update(sessionId, { action: 'save', revision: draft?.revision ?? profile.revision, fields })
         setSaved(result); setDraft(undefined); notify(t('wbSaved'), true)
       }) }}>
-        {(['name', 'grade', 'progress', 'goal'] as const).map(name => <label key={name}>{t(({ name: 'wbName', grade: 'wbGrade', progress: 'wbProgress', goal: 'wbGoal' } as const)[name])}
-          <textarea name={name} rows={name === 'goal' || name === 'progress' ? 3 : 1} maxLength={name === 'name' || name === 'grade' ? 40 : 500} value={fields[name]} disabled={busy} onChange={event => setDraft({ revision: draft?.revision ?? profile.revision, fields: { ...fields, [name]: event.target.value } })} />
+        <label>{t('wbName')}
+          <input className={css.input} name="name" maxLength={40} value={fields.name} disabled={busy} onChange={event => setDraft({ revision: draft?.revision ?? profile.revision, fields: { ...fields, name: event.target.value } })} />
+        </label>
+        <label>{t('wbGrade')}
+          <input className={css.input} name="grade" maxLength={40} value={fields.grade} disabled={busy} onChange={event => setDraft({ revision: draft?.revision ?? profile.revision, fields: { ...fields, grade: event.target.value } })} />
+        </label>
+        {(['progress', 'goal'] as const).map(name => <label key={name}>{t(name === 'progress' ? 'wbProgress' : 'wbGoal')}
+          <textarea name={name} rows={3} maxLength={500} value={fields[name]} disabled={busy} onChange={event => setDraft({ revision: draft?.revision ?? profile.revision, fields: { ...fields, [name]: event.target.value } })} />
         </label>)}
         {conflict && <div className={css.notice} role="alert"><p>{t('wbConflict')}</p><Button variant="outline" size="sm" onClick={() => setDraft({ fields, revision: profile.revision })}>{t('wbRebase')}</Button></div>}
-        <Button type="submit" disabled={!available || busy || !!conflict}>{t('wbSave')}</Button>
+        <div className={css.between}>
+          <Button variant="primary" type="submit" disabled={!available || busy || !!conflict}>{t('wbSave')}</Button>
+          {dirty && <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setDraft(undefined)}>{t('wbDiscardChanges')}</Button>}
+        </div>
       </form>
-      <section className={css.stack}><h3>{t('wbNotes')}</h3>
-        {[...profile.notes].reverse().map(row => <article className={css.card} key={row.id}><p>{row.text}</p><small>{t('wbParentNote')} · {row.at === null ? t('wbTimeUnknown') : new Date(row.at).toLocaleString()}</small></article>)}
+
+      <section className={css.stack}>
+        <div className={css.between}><h3>{t('wbNotes')}</h3><small>{t('wbNotesCount').replace('{n}', String(profile.notes.length))}</small></div>
         <form className={css.form} onSubmit={event => { event.preventDefault(); void run(async () => {
           const text = note.trim()
           if (!text) return
           if (noteRequest.current?.text !== text) noteRequest.current = { text, id: crypto.randomUUID() }
           setSaved(await actions.update(sessionId, { action: 'note', ...noteRequest.current }))
           noteRequest.current = undefined; setNote(''); notify(t('wbNoteSaved'), true)
-        }) }}><label>{t('wbNotes')}<textarea maxLength={1000} required disabled={busy} value={note} onChange={event => setNote(event.target.value)} /></label><Button type="submit" disabled={!available || busy || !note.trim()}>{t('wbAddNote')}</Button></form>
+        }) }}>
+          <textarea aria-label={t('wbNotes')} rows={3} maxLength={1000} required disabled={busy} placeholder={t('wbNotePlaceholder')} value={note} onChange={event => setNote(event.target.value)} />
+          <Button variant="primary" type="submit" disabled={!available || busy || !note.trim()}>{t('wbAddNote')}</Button>
+        </form>
+        {[...profile.notes].reverse().map(row => <article className={css.card} key={row.id}><p>{row.text}</p><small>{t('wbParentNote')} · {row.at === null ? t('wbTimeUnknown') : new Date(row.at).toLocaleString()}</small></article>)}
       </section>
     </> : <>
-      {tab === 'knowledge' && !topicId && !courseId && !evidenceId && <>
-        <div className={css.filters} role="group" aria-label={t('wbFilters')}>{(['all', 'chinese', 'math', 'english'] as const).map(value => <Button key={value} size="sm" variant={subject === value ? 'primary' : 'ghost'} aria-pressed={subject === value} onClick={() => setSubject(value)}>{t(value === 'all' ? 'wbAll' : value)}</Button>)}</div>
-        {data.english && (subject === 'all' || subject === 'english') && <article className={css.card} aria-label={t('wbEnglish')}><strong>{t('wbEnglish')}</strong><small>{t('wbEnglishListening').replace('{n}', String(data.english.listeningAttempts)).replace('{m}', String(data.english.listeningLessons))}</small><small>{t('wbEnglishWords').replace('{n}', String(data.english.vocabulary))}</small></article>}
-        {data.topics.filter(row => subject === 'all' || row.subject === subject).map(row => <Button key={row.id} variant="outline" className={css.choice} onClick={() => { selectTopic(row.id); setPage(0) }}><strong>{row.title}</strong><small>{row.lessonTitle} · {statusLabel(row.status, t)}</small><small>{t('wbCount').replace('{n}', String(row.evidenceCount))}</small></Button>)}
-        {!data.topics.length && <p>{t('wbNoEvidence')}</p>}<p className={css.muted}>{t('wbTopicScope')}</p>
+      {tab === 'knowledge' && !isScopedEvidence && <>
+        <div className={css.section}>
+          <div className={css.filters} role="group" aria-label={t('wbFilters')}>
+            {(['all', 'chinese', 'math', 'english'] as const).map(value => <Button key={value} size="sm" variant={subject === value ? 'primary' : 'ghost'} aria-pressed={subject === value} onClick={() => setSubject(value)}>{t(value === 'all' ? 'wbAll' : value)}</Button>)}
+          </div>
+          {data.topics.length > 0 && <div className={css.filters} role="group" aria-label={t('wbTopics')}>
+            {(['all', 'focus', 'good'] as const).map(value => <Button key={value} size="sm" variant={stateFilter === value ? 'outline' : 'ghost'} aria-pressed={stateFilter === value} onClick={() => setStateFilter(value)}>{t(value === 'all' ? 'wbStateAll' : value === 'focus' ? 'wbStateFocus' : 'wbStateGood')}</Button>)}
+          </div>}
+        </div>
+        {data.english && (subject === 'all' || subject === 'english') && (
+          <article className={css.card} aria-label={t('wbEnglish')}>
+            <div className={css.between}><strong>{t('wbEnglish')}</strong><span className={badgeClass('info')}>{t('english')}</span></div>
+            <small>{t('wbEnglishListening').replace('{n}', String(data.english.listeningAttempts)).replace('{m}', String(data.english.listeningLessons))}</small>
+            <small>{t('wbEnglishWords').replace('{n}', String(data.english.vocabulary))}</small>
+          </article>
+        )}
+        {filteredTopics.map(row => {
+          const tone = statusTone(row.status)
+          return <article className={css.topicCard} data-tone={tone} key={row.id}>
+            <button type="button" className={css.topicTrigger} onClick={() => { selectTopic(row.id); setPage(0) }}>
+              <div className={css.between}>
+                <strong>{row.title}</strong>
+                <span className={badgeClass(tone)}>{statusLabel(row.status, t)}</span>
+              </div>
+              <small>{[subjectName(row.subject, t), row.lessonTitle, t('wbCount').replace('{n}', String(row.evidenceCount))].filter(Boolean).join(' · ')}</small>
+              {row.latestAt !== null && <small>{t('wbLatestAt')} · {new Date(row.latestAt).toLocaleDateString()}</small>}
+            </button>
+            {row.selection && <div className={css.between}>
+              <Button size="sm" variant={FOCUS_STATUSES.has(row.status) ? 'outline' : 'ghost'} disabled={!available || busy} onClick={() => void run(() => practice(row))}>{t('wbPractice')}</Button>
+              <Button size="sm" variant="ghost" onClick={() => { selectTopic(row.id); setPage(0) }}>{t('wbEvidence')}</Button>
+            </div>}
+          </article>
+        })}
+        {!data.topics.length && <p className={css.notice}>{t('wbNoEvidence')}</p>}
+        {data.topics.length > 0 && !filteredTopics.length && <div className={css.notice}><p>{t('wbFilterEmpty')}</p><Button size="sm" variant="outline" onClick={() => { setSubject('all'); setStateFilter('all') }}>{t('wbClearFilter')}</Button></div>}
+        <p className={css.muted}>{t('wbTopicScope')}</p>
       </>}
-      {(topicId || courseId || evidenceId || tab === 'records') && <>
-        {topicId && <><h3>{topic?.title}</h3>{topic && <p>{statusLabel(topic.status, t)} · {t('wbCount').replace('{n}', String(topic.evidenceCount))}</p>}
-          {topic?.selection ? <Button disabled={!available || busy} onClick={() => void run(() => practice(topic))}>{t('wbPractice')}</Button> : <p>{t('wbSourceChanged')}</p>}</>}
-        {!data.evidence.length && <p>{t(evidenceId ? 'rwMissing' : 'wbNoEvidence')}</p>}
-        {data.evidence.map(row => <article className={css.evidence} key={row.id}>
-          <div className={css.between}><small>{row.at === null ? t('wbTimeUnknown') : new Date(row.at).toLocaleString()}</small><span className={css.badge}>{t(row.outcome === 'correct' ? 'wbCorrect' : row.outcome === 'incorrect' ? 'wbIncorrect' : 'wbUnassessed')}</span></div>
-          <small>{t(row.source === 'classroom' ? 'wbOfficial' : row.source === 'exam' ? 'wbExam' : 'wbInteractive')}</small><h3>{row.question || row.title}</h3><p>{t('contentAnswer')}: {row.answer}</p>
-          {row.exam && <small>{row.exam.code} · v{row.exam.versionId.slice(0, 8)} · {row.grade ?? 0} / {row.exam.maxPoints}</small>}
-          <small>{t(row.hint === 'independent' ? 'wbIndependent' : row.hint === 'assisted' ? 'wbHelped' : 'wbHintUnknown')}</small>
-          {row.grade !== undefined && <p>{t(row.source === 'exam' ? 'wbExamScore' : 'contentScore')}: {row.grade ?? t('contentPending')}{row.exam ? ` / ${row.exam.maxPoints}` : ''}</p>}
-          {row.feedback && <details><summary>{t(row.source === 'classroom' ? 'wbOfficial' : row.outcome === 'unknown' ? 'recentFeedback' : 'wbTutor')}</summary><p>{row.feedback}</p></details>}
-          {row.recording && <small>{t('recentRecording')}</small>}
-          {row.exam ? <Button size="sm" variant="ghost" onClick={() => openExamAttempt?.(row.sessionId, row.exam!.attemptId)}>{t('wbOriginal')}</Button> : <Button size="sm" variant="ghost" onClick={() => row.courseId ? openCourse(row.courseId) : void run(() => actions.openSession(row.sessionId))}>{t('wbOriginal')}</Button>}
-        </article>)}
-        <div className={css.between}><Button size="sm" variant="ghost" disabled={page === 0 || !available} onClick={() => setPage(page - 1)}>{t('wbPrevious')}</Button><small>{t('wbPage').replace('{n}', String(page + 1))}</small><Button size="sm" variant="ghost" disabled={(page + 1) * 30 >= data.total || !available} onClick={() => setPage(page + 1)}>{t('wbNext')}</Button></div>
+
+      {(isScopedEvidence || tab === 'records') && <>
+        {topicId && topic && <article className={css.card} data-tone={statusTone(topic.status)}>
+          <div className={css.between}>
+            <h3>{topic.title}</h3>
+            <span className={badgeClass(statusTone(topic.status))}>{statusLabel(topic.status, t)}</span>
+          </div>
+          <small>{[subjectName(topic.subject, t), topic.lessonTitle, t('wbCount').replace('{n}', String(topic.evidenceCount))].filter(Boolean).join(' · ')}</small>
+          {topic.selection ? <div className={css.filters}><Button variant="primary" size="sm" disabled={!available || busy} onClick={() => void run(() => practice(topic))}>{t('wbPractice')}</Button><Button variant="ghost" size="sm" onClick={() => { selectTopic(''); setTab('records'); setPage(0) }}>{t('wbShowAllRecords')}</Button></div> : <p className={css.muted}>{t('wbSourceChanged')}</p>}
+        </article>}
+
+        {(courseId || evidenceId) && !topicId && <div className={css.filterBanner}>
+          <span>{t('wbFilterContext')}</span>
+          <Button size="sm" variant="ghost" onClick={() => { selectTopic(''); setTab('records'); setPage(0) }}>{t('wbShowAllRecords')}</Button>
+        </div>}
+
+        {!isScopedEvidence && tab === 'records' && <div className={css.section}>
+          <div className={css.between}>
+            <small>{t('wbLoaded').replace('{n}', String(filteredEvidence.length))}</small>
+            <small>{t('wbCount').replace('{n}', String(data.total))}</small>
+          </div>
+          {data.evidence.length > 0 && <div className={css.filters}>
+            <select aria-label={t('wbRecords')} value={sourceFilter} onChange={event => setSourceFilter(event.target.value as typeof sourceFilter)}>
+              <option value="all">{t('wbSourceAll')}</option>
+              <option value="conversation">{t('wbInteractive')}</option>
+              <option value="classroom">{t('wbOfficial')}</option>
+              <option value="exam">{t('wbExam')}</option>
+            </select>
+            <select aria-label={t('wbTopics')} value={outcomeFilter} onChange={event => setOutcomeFilter(event.target.value as typeof outcomeFilter)}>
+              <option value="all">{t('wbOutcomeAll')}</option>
+              <option value="correct">{t('wbCorrect')}</option>
+              <option value="incorrect">{t('wbIncorrect')}</option>
+              <option value="unknown">{t('wbUnassessed')}</option>
+            </select>
+          </div>}
+        </div>}
+
+        {!data.evidence.length && <p className={css.notice}>{t(evidenceId ? 'rwMissing' : 'wbNoEvidence')}</p>}
+        {data.evidence.length > 0 && !filteredEvidence.length && <div className={css.notice}><p>{t('wbFilterEmpty')}</p><Button size="sm" variant="outline" onClick={() => { setSourceFilter('all'); setOutcomeFilter('all') }}>{t('wbClearFilter')}</Button></div>}
+
+        {filteredEvidence.map(row => {
+          const tone = outcomeTone(row.outcome)
+          return <article className={css.evidenceCard} data-tone={tone} key={row.id}>
+            <div className={css.between}>
+              <small>{row.at === null ? t('wbTimeUnknown') : new Date(row.at).toLocaleString()}</small>
+              <span className={badgeClass(tone)}>{t(row.outcome === 'correct' ? 'wbCorrect' : row.outcome === 'incorrect' ? 'wbIncorrect' : 'wbUnassessed')}</span>
+            </div>
+            <h3>{row.question || row.title}</h3>
+            <p className={css.evidenceAnswer}>{t('contentAnswer')}: {row.answer}</p>
+            <div className={css.evidenceMeta}>
+              <span className={css.badge}>{t(row.source === 'classroom' ? 'wbOfficial' : row.source === 'exam' ? 'wbExam' : 'wbInteractive')}</span>
+              <span className={css.badge}>{t(row.hint === 'independent' ? 'wbIndependent' : row.hint === 'assisted' ? 'wbHelped' : 'wbHintUnknown')}</span>
+              {row.grade !== undefined && <span className={css.badge}>{t(row.source === 'exam' ? 'wbExamScore' : 'contentScore')}: {row.grade ?? t('contentPending')}{row.exam ? ` / ${row.exam.maxPoints}` : ''}</span>}
+            </div>
+            {row.exam && <small>{row.exam.code} · v{row.exam.versionId.slice(0, 8)} · {row.grade ?? 0} / {row.exam.maxPoints}</small>}
+            {row.feedback && <details><summary>{t(row.source === 'classroom' ? 'wbOfficial' : row.outcome === 'unknown' ? 'recentFeedback' : 'wbTutor')}</summary><p>{row.feedback}</p></details>}
+            {row.recording && <small>{t('recentRecording')}</small>}
+            <div className={css.between}>
+              {row.exam
+                ? <Button size="sm" variant="ghost" onClick={() => openExamAttempt?.(row.sessionId, row.exam!.attemptId)}>{t('wbOriginal')}</Button>
+                : <Button size="sm" variant="ghost" onClick={() => row.courseId ? openCourse(row.courseId) : void run(() => actions.openSession(row.sessionId))}>{t('wbOriginal')}</Button>}
+            </div>
+          </article>
+        })}
+
+        {data.total > 30 && <div className={css.between}>
+          <Button size="sm" variant="ghost" disabled={page === 0 || !available} onClick={() => setPage(page - 1)}>{t('wbPrevious')}</Button>
+          <small>{t('wbPage').replace('{n}', String(page + 1))}</small>
+          <Button size="sm" variant="ghost" disabled={(page + 1) * 30 >= data.total || !available} onClick={() => setPage(page + 1)}>{t('wbNext')}</Button>
+        </div>}
       </>}
     </>}
   </div>
