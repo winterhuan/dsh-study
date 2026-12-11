@@ -5,6 +5,7 @@ import type { TtsReply, TtsRequest } from '../../tts/config.ts'
 import type { RewardTheme } from '../../rewards/schema.ts'
 import type { Translate } from '../locales.ts'
 import type { AvatarRenderer, CompanionCharacter, CompanionMood } from './avatar-renderer.ts'
+import { ThreeCompanionAvatar } from './avatar-3d.tsx'
 import { SvgCompanionAvatar } from './avatar-svg.tsx'
 import { readCompanionBus, subscribeCompanionBus, type CompanionBusState } from './companion-bus.ts'
 import { deriveCompanionGuide, type CompanionActionKind } from './companion-guide.ts'
@@ -25,6 +26,7 @@ interface CompanionPrefs {
   collapsed?: boolean
   autoSpeak?: boolean
   rate?: number
+  renderMode?: '3d' | '2d'
 }
 
 function readPrefs(): CompanionPrefs {
@@ -38,7 +40,8 @@ function readPrefs(): CompanionPrefs {
     const collapsed = typeof entries.collapsed === 'boolean' ? entries.collapsed : undefined
     const autoSpeak = typeof entries.autoSpeak === 'boolean' ? entries.autoSpeak : undefined
     const rate = typeof entries.rate === 'number' && entries.rate >= 0.5 && entries.rate <= 2 ? entries.rate : undefined
-    return { ...(character ? { character } : {}), ...(collapsed !== undefined ? { collapsed } : {}), ...(autoSpeak !== undefined ? { autoSpeak } : {}), ...(rate !== undefined ? { rate } : {}) }
+    const renderMode = entries.renderMode === '2d' || entries.renderMode === '3d' ? entries.renderMode : undefined
+    return { ...(character ? { character } : {}), ...(collapsed !== undefined ? { collapsed } : {}), ...(autoSpeak !== undefined ? { autoSpeak } : {}), ...(rate !== undefined ? { rate } : {}), ...(renderMode ? { renderMode } : {}) }
   } catch { return {} }
 }
 
@@ -84,7 +87,7 @@ export function CompanionStage({
   recommendedTopicTitle,
   readyCourseTitle,
   synthesize,
-  renderer = SvgCompanionAvatar,
+  renderer,
   onAction,
   t,
 }: CompanionStageProps) {
@@ -93,6 +96,7 @@ export function CompanionStage({
   const [collapsed, setCollapsed] = useState<boolean>(() => initial.collapsed ?? false)
   const [autoSpeak, setAutoSpeak] = useState<boolean>(() => initial.autoSpeak ?? false)
   const [rate, setRate] = useState<number>(() => initial.rate ?? 1)
+  const [renderMode, setRenderMode] = useState<'3d' | '2d'>(() => initial.renderMode ?? '3d')
   const [mouthOpen, setMouthOpen] = useState(0)
   const [speaking, setSpeaking] = useState(false)
   const [engine, setEngine] = useState<SpeechEngineKind | undefined>(undefined)
@@ -164,6 +168,7 @@ export function CompanionStage({
       collapsed: patch.collapsed ?? collapsed,
       autoSpeak: patch.autoSpeak ?? autoSpeak,
       rate: patch.rate ?? rate,
+      renderMode: patch.renderMode ?? renderMode,
     }
     savePrefs(next)
   }
@@ -185,12 +190,12 @@ export function CompanionStage({
   }
 
   const personaLabel = t(CHARACTER_LABELS[character])
-  const avatarNode = renderer({ character, mood: guide.mood, mouthOpen, speaking, label: personaLabel })
+  const ActiveAvatar = renderer ?? (renderMode === '3d' ? ThreeCompanionAvatar : SvgCompanionAvatar)
 
   if (collapsed) {
     return <section className={css.collapsed} aria-label={t('compTitle')}>
       <div className={css.collapsedInfo}>
-        <div className={css.avatarWrap}>{avatarNode}</div>
+        <div className={css.avatarWrap}><SvgCompanionAvatar character={character} mood={guide.mood} mouthOpen={mouthOpen} speaking={speaking} label={personaLabel} /></div>
         <span>{personaLabel} · {t('compTitle')}</span>
       </div>
       <div className={css.controls}>
@@ -206,12 +211,15 @@ export function CompanionStage({
         <strong>{personaLabel}</strong>
         {engine && <span className={css.engineBadge}>{t(engine === 'host' ? 'compEngineHost' : 'compEngineBrowser')}</span>}
       </div>
-      <Button size="sm" variant="ghost" onClick={() => { playerRef.current?.stop(); setCollapsed(true); updatePrefs({ collapsed: true }) }}>{t('compCollapse')}</Button>
+      <div className={css.controls}>
+        {!renderer && <Button size="sm" variant="outline" aria-label={t('compToggle3d')} onClick={() => { const next = renderMode === '3d' ? '2d' : '3d'; setRenderMode(next); updatePrefs({ renderMode: next }) }}>{t(renderMode === '3d' ? 'compRender3d' : 'compRender2d')}</Button>}
+        <Button size="sm" variant="ghost" onClick={() => { playerRef.current?.stop(); setCollapsed(true); updatePrefs({ collapsed: true }) }}>{t('compCollapse')}</Button>
+      </div>
     </div>
 
     <div className={css.body}>
       <button type="button" className={css.avatarButton} aria-label={t('compSwitchPersona')} onClick={cycleCharacter}>
-        <div className={css.avatarWrap}>{avatarNode}</div>
+        <div className={css.avatarWrap}><ActiveAvatar character={character} mood={guide.mood} mouthOpen={mouthOpen} speaking={speaking} label={personaLabel} /></div>
       </button>
       <div className={css.bubble}>
         <p>{guide.message}</p>

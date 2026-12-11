@@ -9,11 +9,14 @@
 .titleGroup strong { font-size: 13px; font-weight: 500; }
 .engineBadge { font-size: 11px; padding: 1px 6px; border-radius: var(--dsw-radius-sm); color: var(--dsw-alias-label-secondary); background: var(--dsw-alias-interactive-bg-hover); }
 
-.body { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 12px; align-items: center; }
-.avatarButton { appearance: none; padding: 0; border: 0; background: transparent; cursor: pointer; border-radius: 50%; width: 84px; height: 84px; display: grid; place-items: center; }
+.body { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 12px; align-items: center; }
+.avatarButton { appearance: none; padding: 0; border: 1px solid var(--dsw-alias-border-l2); background: radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--dsw-alias-state-business-primary) 10%, var(--dsw-alias-bg-base)), var(--dsw-alias-bg-layer-2)); cursor: pointer; border-radius: var(--dsw-radius-xl); width: 112px; height: 126px; display: grid; place-items: center; overflow: hidden; }
 .avatarButton:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 2px; }
-.avatarWrap { width: 84px; height: 84px; }
-.avatarSvg { width: 100%; height: 100%; display: block; overflow: visible; }
+.avatarWrap { width: 112px; height: 126px; display: grid; place-items: center; }
+.avatar3dHost { width: 100%; height: 100%; display: block; }
+.avatarCanvas { width: 100%; height: 100%; display: block; }
+.avatarSvg { width: 100%; height: 100%; max-width: 96px; max-height: 96px; display: block; overflow: visible; }
+.collapsedInfo .avatarSvg { max-width: 34px; max-height: 34px; }
 
 .bubble { position: relative; display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-lg); background: var(--dsw-alias-bg-base); min-width: 0; }
 .bubble p { margin: 0; font-size: 13px; line-height: 1.55; color: var(--dsw-alias-label-primary); overflow-wrap: anywhere; }

@@ -25,7 +25,7 @@ This specification defines the interactive learning companion mounted at the top
 
 The companion sits at the top of the right learning workbench home and can collapse into a compact single-row bar at any time. Learner preferences (selected persona, collapsed state, playback rate and auto-read toggle) persist in local browser storage.
 
-Four layered animated SVG personas are available for switching: cartoon tutor, ocean otter, forest fox and space astronaut. When no persona has been chosen manually, the initial persona matches the active adventure theme and otherwise defaults to the cartoon tutor. Visual rendering is isolated behind an `AvatarRenderer` interface so future Rive or Live2D rigs can plug in without changing the guidance state machine or audio pipeline.
+Four switchable companion personas are provided: cartoon tutor, ocean otter, forest fox and space astronaut. The stage defaults to a self-contained Three.js 3D figurine (with soft studio lighting, subtle pointer gaze tracking, natural blinking, live audio-driven mouth movement, and six emotional poses with 3D props) and lets learners toggle between 3D and 2D modes at any time; when WebGL is unavailable or lost, it falls back seamlessly to the layered animated SVG renderer. When no persona has been chosen manually, the initial persona matches the active adventure theme and otherwise defaults to the cartoon tutor. Visual rendering stays behind the `AvatarRenderer` interface so future Rive, Live2D or VRM rigs can plug in without changing the guidance state machine or audio pipeline.
 
 <a id="guidance"></a>
 ## Contextual guidance and state machine

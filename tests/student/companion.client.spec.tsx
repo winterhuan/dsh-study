@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { CompanionStage } from '../../src/student/client/companion/CompanionStage.tsx'
+import { createCompanionRig } from '../../src/student/client/companion/avatar-3d-rig.ts'
 import { clearCompanionBus, reportAssistantReply, reportCompanionListening, reportCompanionSignal } from '../../src/student/client/companion/companion-bus.ts'
 import { TtsSettings } from '../../src/student/client/tts-settings.tsx'
 import { en } from '../../src/student/client/locales.ts'
@@ -91,4 +92,21 @@ it('edits and saves companion TTS mode and external endpoint in TtsSettings', as
     { op: 'set', path: ['tts', 'apiKey'], value: 'sk-test-tts' },
   ], 1))
   expect(notify).toHaveBeenCalledWith(true)
+})
+
+it('builds, animates and cleanly disposes all four 3D companion rigs and toggles 3D/2D preference', () => {
+  for (const character of ['teacher', 'otter', 'fox', 'astronaut'] as const) {
+    const rig = createCompanionRig(character)
+    expect(rig.scene.children.length).toBeGreaterThan(0)
+    for (const mood of ['idle', 'thinking', 'listening', 'speaking', 'encouraging', 'celebrating'] as const) {
+      rig.update(1.2, 0.016, { mood, mouthOpen: mood === 'speaking' ? 0.75 : 0, speaking: mood === 'speaking', pointerX: 0.4, pointerY: -0.2, reducedMotion: false })
+    }
+    rig.dispose()
+  }
+
+  render(<CompanionStage sessionId="s3" visible working={false} pendingRewards={0} showOnboarding={false} onAction={vi.fn()} t={t} />)
+  const toggle = screen.getByRole('button', { name: en.compToggle3d })
+  expect(toggle.textContent).toBe(en.compRender3d)
+  fireEvent.click(toggle)
+  expect(toggle.textContent).toBe(en.compRender2d)
 })

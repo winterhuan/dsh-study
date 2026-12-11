@@ -1,0 +1,121 @@
+/** WebGL Three.js companion avatar with automatic 2D SVG fallback when WebGL is unavailable. */
+import { useEffect, useRef, useState } from 'react'
+import { WebGLRenderer } from 'three'
+import type { AvatarProps } from './avatar-renderer.ts'
+import { createCompanionRig, type CompanionRigHandle } from './avatar-3d-rig.ts'
+import { SvgCompanionAvatar } from './avatar-svg.tsx'
+import css from './companion.module.css'
+
+/** Render an interactive 3D companion figurine in a transparent WebGL canvas, falling back cleanly to 2D SVG.
+ * @param props - Active persona, mood, live mouth openness and accessible label.
+ * @returns Live 3D canvas or 2D SVG fallback.
+ */
+export function ThreeCompanionAvatar(props: AvatarProps) {
+  const { character, mood, mouthOpen, speaking, label } = props
+  const hostRef = useRef<HTMLDivElement>(null)
+  const [fallback, setFallback] = useState(() => typeof WebGLRenderingContext === 'undefined')
+  const stateRef = useRef({ mood, mouthOpen, speaking, pointerX: 0, pointerY: 0 })
+  stateRef.current.mood = mood
+  stateRef.current.mouthOpen = mouthOpen
+  stateRef.current.speaking = speaking
+
+  useEffect(() => {
+    const container = hostRef.current
+    if (!container || fallback) return
+    let renderer: WebGLRenderer | undefined
+    let rig: CompanionRigHandle | undefined
+    let rafId = 0
+    let disposed = false
+    let observer: ResizeObserver | undefined
+    let canvas: HTMLCanvasElement | undefined
+
+    try {
+      const probe = document.createElement('canvas')
+      const gl = probe.getContext('webgl2') ?? probe.getContext('webgl')
+      if (!gl) { setFallback(true); return }
+
+      renderer = new WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' })
+      renderer.setClearColor(0x000000, 0)
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+      canvas = renderer.domElement
+      canvas.className = css.avatarCanvas
+      canvas.setAttribute('aria-hidden', 'true')
+      container.replaceChildren(canvas)
+
+      rig = createCompanionRig(character)
+
+      const resize = () => {
+        if (!renderer || !rig || !container) return
+        const width = Math.max(container.clientWidth || 116, 48)
+        const height = Math.max(container.clientHeight || 116, 48)
+        renderer.setSize(width, height, false)
+        rig.camera.aspect = width / height
+        rig.camera.updateProjectionMatrix()
+      }
+      resize()
+
+      if (typeof ResizeObserver !== 'undefined') {
+        observer = new ResizeObserver(resize)
+        observer.observe(container)
+      }
+
+      const onContextLost = (event: Event) => { event.preventDefault(); if (!disposed) setFallback(true) }
+      canvas.addEventListener('webglcontextlost', onContextLost, false)
+
+      const reducedQuery = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-reduced-motion: reduce)') : undefined
+      let last = performance.now()
+      const start = last
+
+      const renderFrame = (now: number) => {
+        if (disposed || !renderer || !rig) return
+        if (!document.hidden) {
+          const dt = Math.min(0.08, Math.max(0.001, (now - last) / 1000))
+          last = now
+          rig.update((now - start) / 1000, dt, {
+            ...stateRef.current,
+            reducedMotion: !!reducedQuery?.matches,
+          })
+          renderer.render(rig.scene, rig.camera)
+        } else {
+          last = now
+        }
+        rafId = requestAnimationFrame(renderFrame)
+      }
+      rafId = requestAnimationFrame(renderFrame)
+
+      return () => {
+        disposed = true
+        cancelAnimationFrame(rafId)
+        observer?.disconnect()
+        canvas?.removeEventListener('webglcontextlost', onContextLost)
+        rig?.dispose()
+        renderer?.dispose()
+        container.replaceChildren()
+      }
+    } catch {
+      rig?.dispose()
+      renderer?.dispose()
+      setFallback(true)
+      return undefined
+    }
+  }, [character, fallback])
+
+  if (fallback) return <SvgCompanionAvatar {...props} />
+
+  return <div
+    ref={hostRef}
+    className={css.avatar3dHost}
+    role="img"
+    aria-label={label}
+    data-companion-character={character}
+    data-companion-mood={mood}
+    data-companion-mode="3d"
+    onPointerMove={event => {
+      const rect = event.currentTarget.getBoundingClientRect()
+      if (!rect.width || !rect.height) return
+      stateRef.current.pointerX = Math.max(-1, Math.min(1, ((event.clientX - rect.left) / rect.width) * 2 - 1))
+      stateRef.current.pointerY = Math.max(-1, Math.min(1, ((event.clientY - rect.top) / rect.height) * 2 - 1))
+    }}
+    onPointerLeave={() => { stateRef.current.pointerX = 0; stateRef.current.pointerY = 0 }}
+  />
+}

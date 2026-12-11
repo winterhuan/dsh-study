@@ -509,6 +509,9 @@ export declare const zh: {
     compSpeed: string;
     compCollapse: string;
     compExpand: string;
+    compRender3d: string;
+    compRender2d: string;
+    compToggle3d: string;
     compEngineHost: string;
     compEngineBrowser: string;
     compSpeechUnavailable: string;
