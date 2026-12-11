@@ -1,8 +1,10 @@
+import { useEffect } from 'react'
 import { TutoringAnswerForm, type SubmitTutoringAnswer } from './tutoring-answer.tsx'
 /** Present persisted teaching aids directly beneath the Student reply. */
 import type { Context } from '@deepseek-ai/cordis'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { ChatNode, ToolCallBlock, ToolResultNode } from '@deepseek-ai/dsh-client-ui-chat/client'
+import { reportAssistantReply, reportCompanionSignal } from './companion/companion-bus.ts'
 import { NS } from './locales.ts'
 import { TeachingAid } from '../../client/TeachingAid.tsx'
 
@@ -21,7 +23,18 @@ function results(block: ToolCallBlock): ToolResultNode[] {
 export function TeachingAids({ turn, useSessions, sessionId, useChat, t, submit }: Props) {
   const preset = useSessions(state => state.byId[sessionId]?.projectionValues?.agentPreset)
   const snapshot = useChat(value => value)
-  const aids = snapshot.locations.getTurn(turn.turn).flatMap(key => {
+  const turnKeys = snapshot.locations.getTurn(turn.turn)
+  const settledText = preset === 'student' ? turnKeys.flatMap(key => {
+    const node = snapshot.nodes.get(key)
+    if (node?.kind !== 'assistant-step') return []
+    const data = (node as ChatNode<'assistant-step'>).data
+    if (data.status !== 'settled') return []
+    return data.blocks.flatMap(block => block.kind === 'text' ? [block.text] : [])
+  }).join('\n').trim() : ''
+  useEffect(() => {
+    if (preset === 'student' && settledText) reportAssistantReply(sessionId, turn.turn, settledText)
+  }, [preset, sessionId, turn.turn, settledText])
+  const aids = turnKeys.flatMap(key => {
     const node = snapshot.nodes.get(key)
     return node?.kind === 'tool-call' ? results((node as ChatNode<'tool-call'>).data.root) : []
   })
@@ -30,7 +43,7 @@ export function TeachingAids({ turn, useSessions, sessionId, useChat, t, submit 
     <h3>{t('teachingAids')}</h3><p>{t('teachingAidsHelp')}</p>
     {aids.map(block => {
       const toolName = block.call?.name ?? block.name
-      return <TutoringAnswerForm key={block.callId} callId={block.callId} t={t} defaultCollapsed={toolName === 'openmaic_slide'} {...(submit ? { submit: (answer, requestId) => submit(sessionId, answer, requestId) } : {})}><TeachingAid callId={block.callId} block={block} toolName={toolName} t={t} /></TutoringAnswerForm>
+      return <TutoringAnswerForm key={block.callId} callId={block.callId} t={t} defaultCollapsed={toolName === 'openmaic_slide'} {...(submit ? { submit: async (answer, requestId) => { await submit(sessionId, answer, requestId); reportCompanionSignal(sessionId, 'encouraging') } } : {})}><TeachingAid callId={block.callId} block={block} toolName={toolName} t={t} /></TutoringAnswerForm>
     })}
   </section>
 }

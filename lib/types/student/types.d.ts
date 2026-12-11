@@ -14,6 +14,7 @@ export type StudentSessionId = SessionId;
 /** Host refresh and complete serialized-response caps. */
 export interface StudentTransportConfig {
     speech?: import('./knowledge/speech-config.ts').SpeechConfig;
+    tts?: import('./tts/config.ts').TtsConfig;
     assistanceTimeoutMs?: number;
     refreshIntervalMs: number;
     maxWireBytes: number;
@@ -67,4 +68,5 @@ export type { LearningProfileView, PersonalProfile, ProfileCommand, LearningEvid
 export type { ProfileQuery } from './profile/service.ts';
 export type { RewardCommand, RewardResult, RewardView, RewardSettings, RewardReceipt, RewardTheme, RewardKind } from './rewards/schema.ts';
 export type { ExamCommand, ExamCommandResult, ExamGenerationRequest, ExamVersionReceipt, ExamVersion, ExamQuestion, ExamAttemptView, ExamPaperCard, ReviewedAnswer, ExamPhoto } from './exams/schema.ts';
+export type { TtsConfig, TtsRequest, TtsReply } from './tts/config.ts';
 //# sourceMappingURL=types.d.ts.map

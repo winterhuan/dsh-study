@@ -1,5 +1,6 @@
 import type { z as Zod } from 'zod';
 import type { attemptMaterialSchema } from './profile/schema.ts';
+import { type TtsReply, type TtsRequest } from './tts/config.ts';
 import { type LinkSuggestion } from './mistakes/suggestions.ts';
 import { type Mistake } from './mistakes/schema.ts';
 import type { RecentEntry } from './tutoring/recent.ts';
@@ -70,6 +71,13 @@ export declare class StudentRemote extends TypertRemoteService {
      * @param config - validated refresh interval and complete wire-response limit.
      */
     constructor(ctx: Context, config: StudentTransportConfig);
+    /** Synthesize short spoken guidance for the learning companion using configured local/browser/external policy.
+     * @param sessionId - Authorized main Session identity.
+     * @param request - Companion text, optional language, voice and playback speed.
+     * @param signal - Cancels in-flight local or external TTS synthesis.
+     * @returns Either base64 audio bytes for real-time lip-sync or browser-TTS delegation.
+     */
+    synthesizeSpeech(sessionId: StudentSessionId, request: TtsRequest, signal: AbortSignal): Promise<TtsReply>;
     /** Read a library in an authorized main Session's workspace, including a cold Session.
      * @param sessionId - Native Session whose header owns the workspace.
      * @param request - Catalog or exact page/image identity.

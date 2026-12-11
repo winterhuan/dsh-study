@@ -34,6 +34,23 @@ export declare const Config: z<Schemastery.ObjectS<NoInfer<{
         apiKeyRef: z<string, string, "defined">;
         model: z<string, string, "defined">;
     }>>, "defined">;
+    tts: z<Schemastery.ObjectS<NoInfer<{
+        mode: z<"external" | "auto" | "browser" | "local", "external" | "auto" | "browser" | "local", "defined">;
+        voice: z<string, string, "defined">;
+        baseUrl: z<string, string, "defined">;
+        apiKeyRef: z<string, string, "defined">;
+        apiKey: z<string, string, "defined">;
+        model: z<string, string, "defined">;
+        rate: z<number, number, "defined">;
+    }>>, Schemastery.ObjectT<NoInfer<{
+        mode: z<"external" | "auto" | "browser" | "local", "external" | "auto" | "browser" | "local", "defined">;
+        voice: z<string, string, "defined">;
+        baseUrl: z<string, string, "defined">;
+        apiKeyRef: z<string, string, "defined">;
+        apiKey: z<string, string, "defined">;
+        model: z<string, string, "defined">;
+        rate: z<number, number, "defined">;
+    }>>, "defined">;
     assistanceTimeoutMs: z<number, number, "defined">;
     maxWireBytes: z<number, number, "defined">;
     openmaic: z<StudentOpenmaicConfig, StudentOpenmaicConfig, "defined">;
@@ -78,6 +95,23 @@ export declare const Config: z<Schemastery.ObjectS<NoInfer<{
         baseUrl: z<string, string, "defined">;
         apiKeyRef: z<string, string, "defined">;
         model: z<string, string, "defined">;
+    }>>, "defined">;
+    tts: z<Schemastery.ObjectS<NoInfer<{
+        mode: z<"external" | "auto" | "browser" | "local", "external" | "auto" | "browser" | "local", "defined">;
+        voice: z<string, string, "defined">;
+        baseUrl: z<string, string, "defined">;
+        apiKeyRef: z<string, string, "defined">;
+        apiKey: z<string, string, "defined">;
+        model: z<string, string, "defined">;
+        rate: z<number, number, "defined">;
+    }>>, Schemastery.ObjectT<NoInfer<{
+        mode: z<"external" | "auto" | "browser" | "local", "external" | "auto" | "browser" | "local", "defined">;
+        voice: z<string, string, "defined">;
+        baseUrl: z<string, string, "defined">;
+        apiKeyRef: z<string, string, "defined">;
+        apiKey: z<string, string, "defined">;
+        model: z<string, string, "defined">;
+        rate: z<number, number, "defined">;
     }>>, "defined">;
     assistanceTimeoutMs: z<number, number, "defined">;
     maxWireBytes: z<number, number, "defined">;

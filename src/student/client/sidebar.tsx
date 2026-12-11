@@ -201,7 +201,11 @@ export async function apply(context: Context): Promise<void> {
       open: openSession,
       async read(sessionId: StudentSessionId, signal: AbortSignal) { const result = await scope.remote.student.recentLearning(sessionId, signal); if (!result.ok) throw new Error(result.error.message); return result.value },
     }
-    scope.slots.inject('student.desk', () => scope.slots.register({ name: 'student.desk', locale: NS, inject: () => ({ recentActions, submitCourse: generation.submit, notify: notifyMistake, openExams: () => scope.layout.selectPanel(examPanel), openExamAttempt, rewardCommand: async (sessionId: StudentSessionId, command: import('../rewards/schema.ts').RewardCommand) => {
+    scope.slots.inject('student.desk', () => scope.slots.register({ name: 'student.desk', locale: NS, inject: () => ({ recentActions, submitCourse: generation.submit, notify: notifyMistake, openExams: () => scope.layout.selectPanel(examPanel), openExamAttempt, synthesizeSpeech: async (sessionId: StudentSessionId, request: import('../tts/config.ts').TtsRequest, signal: AbortSignal) => {
+      const result = await scope.remote.student.synthesizeSpeech(sessionId, request, signal)
+      if (!result.ok) throw new Error(result.error.message)
+      return result.value
+    }, rewardCommand: async (sessionId: StudentSessionId, command: import('../rewards/schema.ts').RewardCommand) => {
       const result = await scope.remote.studentProfile.reward(sessionId, command, new AbortController().signal)
       if (!result.ok) throw new Error(result.error.message)
       return result.value

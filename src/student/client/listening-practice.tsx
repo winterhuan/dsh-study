@@ -32,7 +32,7 @@ async function readRecording(blob: Blob): Promise<Recording> {
  * @param props - Original recording, reviewed timing, native message identity and admission.
  * @returns Sequential listening controls with explicit microphone use and upload fallback.
  */
-export function ListeningPractice({ src, transcript, requestId, submit, t, storageKey, confirmReceipt, checkReading, resumeIndex, onResume, title, openReview }: { title?: string | undefined; openReview?: (() => void) | undefined; checkReading?: CheckReading; storageKey?: string; confirmReceipt?(id: string): Promise<boolean>; resumeIndex?: number | undefined; onResume?(index: number): void; src: string; transcript: AudioTranscript | null; requestId: string; submit: SubmitTutoringAnswer; t: Translate }) {
+export function ListeningPractice({ src, transcript, requestId, submit, t, storageKey, confirmReceipt, checkReading, resumeIndex, onResume, onRecordingChange, onSubmitted, title, openReview }: { title?: string | undefined; openReview?: (() => void) | undefined; checkReading?: CheckReading; storageKey?: string; confirmReceipt?(id: string): Promise<boolean>; resumeIndex?: number | undefined; onResume?(index: number): void; onRecordingChange?(active: boolean): void; onSubmitted?(): void; src: string; transcript: AudioTranscript | null; requestId: string; submit: SubmitTutoringAnswer; t: Translate }) {
   const segments = transcript?.state === 'reviewed' ? transcript.segments : []
   const [restored] = useState(() => { try { return { draft: storageKey ? readListeningDraft(storageKey) : undefined, failed: false } } catch { return { draft: undefined, failed: true } } })
   const staleDraft = !!restored.draft && restored.draft.revision !== (transcript?.revision ?? 0)
@@ -101,11 +101,12 @@ export function ListeningPractice({ src, transcript, requestId, submit, t, stora
     return () => window.removeEventListener('beforeunload', warn)
   }, [recording, sent, recordingNow])
   useEffect(() => {
+    onRecordingChange?.(recordingNow)
     if (!recordingNow) { setRecordingSeconds(0); return }
     const startedAt = Date.now()
     setRecordingSeconds(0)
     const tick = window.setInterval(() => setRecordingSeconds(Math.min(120, Math.floor((Date.now() - startedAt) / 1000))), 1000)
-    return () => window.clearInterval(tick)
+    return () => { window.clearInterval(tick); onRecordingChange?.(false) }
   }, [recordingNow])
   useEffect(() => {
     alive.current = true
@@ -210,7 +211,7 @@ export function ListeningPractice({ src, transcript, requestId, submit, t, stora
         catch { setDraftError(true) }
       }
       busy.current = true; setPending(true); setError('')
-      void submit(input, request.current.id).then(() => { if (alive.current) { setSent(true); setCompleted(previous => previous.includes(currentKey) ? previous : [...previous, currentKey]) } }).catch(reason => { if (alive.current) setError(reason instanceof Error ? reason.message : t('tutoringFailed')) }).finally(() => { busy.current = false; if (alive.current) setPending(false) })
+      void submit(input, request.current.id).then(() => { if (alive.current) { setSent(true); setCompleted(previous => previous.includes(currentKey) ? previous : [...previous, currentKey]); onSubmitted?.() } }).catch(reason => { if (alive.current) setError(reason instanceof Error ? reason.message : t('tutoringFailed')) }).finally(() => { busy.current = false; if (alive.current) setPending(false) })
     }}>{t(pending ? 'tutoringSending' : sent ? 'tutoringSent' : 'tutoringSend')}</Button>
       {segment && index < segments.length - 1 && <Button size="sm" variant={sent ? 'primary' : 'outline'} disabled={!sent || locked} onClick={() => chooseSentence(index + 1)}>{t('listeningNext')}</Button>}
     </div>

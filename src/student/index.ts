@@ -1,6 +1,7 @@
 import { StudentProfile } from './profile/service.ts'
 export { StudentProfile } from './profile/service.ts'
 import { speechConfig } from './knowledge/speech-config.ts'
+import { ttsConfig } from './tts/config.ts'
 import { StudentRecent } from './tutoring/recent.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import { registerTaskSessions } from './task-sessions.ts'
@@ -23,7 +24,7 @@ export const name = 'student'
 export const inject = ['credentials', 'agents', 'attachments', 'llm', 'typert']
 /** Validated Host refresh interval and serialized response cap. */
 export interface StudentHostConfig extends StudentTransportConfig { openmaic: StudentOpenmaicConfig; textbooks: TextbookConfig }
-export const Config = z.object({ refreshIntervalMs: z.number().step(1).min(1).max(2_147_483_647).default(3000), speech: speechConfig.default({}), assistanceTimeoutMs: z.number().step(1).min(1000).max(600000).default(120000), maxWireBytes: z.number().step(1).min(1024).default(1_048_576), openmaic: openmaicConfig.default({}), textbooks: textbookConfig.default({}) })
+export const Config = z.object({ refreshIntervalMs: z.number().step(1).min(1).max(2_147_483_647).default(3000), speech: speechConfig.default({}), tts: ttsConfig.default({}), assistanceTimeoutMs: z.number().step(1).min(1000).max(600000).default(120000), maxWireBytes: z.number().step(1).min(1024).default(1_048_576), openmaic: openmaicConfig.default({}), textbooks: textbookConfig.default({}) })
 
 /** Register Student reads, textbook management and course access for the Host lifetime. */
 export async function apply(context: Context, config: StudentHostConfig): Promise<void> {

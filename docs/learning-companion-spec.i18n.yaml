@@ -1,0 +1,37 @@
+# Bilingual-pair consistency record for learning-companion-spec.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/learning-companion-spec.md
+/:
+  en: 87e0ee4122808508
+  zh: 3f15188a6d4e760a
+/learning-companion-specification:
+  en: 96a176072e2e4142
+  zh: 0604ee12fc9de7f1
+/learning-companion-specification/summary:
+  en: b243a0bafce12746
+  zh: 5fb475118613e6e8
+/learning-companion-specification/table-of-contents:
+  en: 989cd6ff0edcfeec
+  zh: 83bbb5b3a77272ad
+/learning-companion-specification/stage-and-personas:
+  en: 1c30327dea41952f
+  zh: 76e080050392fd2d
+/learning-companion-specification/contextual-guidance-and-state-machine:
+  en: d5be3ec8525ea3a4
+  zh: 3a02b95e22d99291
+/learning-companion-specification/tiered-tts-and-lip-sync:
+  en: e24d3f6bb68400e2
+  zh: e66dc8292ec88623
+/learning-companion-specification/settings-and-privacy-boundaries:
+  en: 39325c6aec78e804
+  zh: 94010789aefa9100
+/learning-companion-specification/acceptance:
+  en: 30f0bff67e2061fc
+  zh: a923bc6bbd65d26b
+/learning-companion-specification/further-exploration:
+  en: 020b8921f08fb427
+  zh: 36db042e7ce31c61
+/learning-companion-specification/dev-note:
+  en: 32a87a3f481bb7d9
+  zh: 709de6d9914e62f5

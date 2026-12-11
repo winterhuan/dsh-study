@@ -11,6 +11,7 @@ import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { useRef, useState } from 'react'
 import type { OpenmaicCredentialField, OpenmaicCredentialSettings } from '../openmaic/settings.ts'
 import { JevSettings } from './jev-settings.tsx'
+import { TtsSettings } from './tts-settings.tsx'
 import { NS, en, zh } from './openmaic-settings-copy.ts'
 import css from './openmaic-settings.module.css'
 
@@ -35,6 +36,7 @@ export function OpenmaicSettingsCard(props: CardProps) {
   if (props.view === 'summary') return props.t('description')
   return <div className={css.section}>
     <JevSettings form={props.form} t={props.t} notify={props.notify} />
+    <TtsSettings form={props.form} t={props.t} notify={props.notify} />
     <section className={css.section} aria-label={props.t('title')}>
     <h3 className={css.title}>{props.t('title')}</h3>
     {state.status === 'failed' && <div className={css.error} role="alert">{props.t('loadFailed')} <Button size="sm" onClick={() => refresh(value => value + 1)}>{props.t('retry')}</Button></div>}

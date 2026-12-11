@@ -1,6 +1,9 @@
 import type { z as Zod } from 'zod'
 import type { attemptMaterialSchema } from './profile/schema.ts'
 import { speechConfig, speechLanguage } from './knowledge/speech-config.ts'
+import { ttsConfig, type TtsReply, type TtsRequest } from './tts/config.ts'
+import { synthesizeCompanionSpeech } from './tts/service.ts'
+import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import { readingText } from './tutoring/reading.ts'
 import { transcribe } from './knowledge/transcribe.ts'
 import { assist } from './tutoring/assist.ts'
@@ -76,13 +79,35 @@ export class StudentRemote extends TypertRemoteService {
   private readonly shutdown = new AbortController()
   private readonly jobs = new Set<Promise<unknown>>()
   static inject = ['typert', 'sessionQuery', 'agents', 'remoteAccess', 'studentTextbooks', 'studentMistakes', 'sessions', 'fs', 'studentRecent', 'studentRecords', 'sessionTitle', 'credentials', 'attachments']
-  static Config: z<StudentTransportConfig> = z.object({ refreshIntervalMs: z.number().step(1).min(1).max(2_147_483_647).default(3000), maxWireBytes: z.number().step(1).min(1024).default(1_048_576), speech: speechConfig.default({}), assistanceTimeoutMs: z.number().step(1).min(1000).max(600000).default(120000) })
+  static Config: z<StudentTransportConfig> = z.object({ refreshIntervalMs: z.number().step(1).min(1).max(2_147_483_647).default(3000), maxWireBytes: z.number().step(1).min(1024).default(1_048_576), speech: speechConfig.default({}), tts: ttsConfig.default({}), assistanceTimeoutMs: z.number().step(1).min(1000).max(600000).default(120000) })
   /**
    * @param ctx - Host services containing authorized native Agent lookups.
    * @param config - validated refresh interval and complete wire-response limit.
    */
   constructor(ctx: Context, private readonly config: StudentTransportConfig) { super(ctx, 'student')
     ctx.effect(() => async () => { this.shutdown.abort(); await Promise.allSettled([...this.jobs]) }, 'student: material assistance')
+  }
+
+  /** Synthesize short spoken guidance for the learning companion using configured local/browser/external policy.
+   * @param sessionId - Authorized main Session identity.
+   * @param request - Companion text, optional language, voice and playback speed.
+   * @param signal - Cancels in-flight local or external TTS synthesis.
+   * @returns Either base64 audio bytes for real-time lip-sync or browser-TTS delegation.
+   */
+  @Remote({ resources: { session: sessionId => sessionId } })
+  async synthesizeSpeech(sessionId: StudentSessionId, request: TtsRequest, signal: AbortSignal): Promise<TtsReply> {
+    signal.throwIfAborted()
+    const live = this.ctx.sessions.get(sessionId)?.header
+    const header = live ?? (await this.ctx.get('sessionPersistence')?.stat(sessionId))?.header
+    if (!header || header.parentSession || header.origin === 'subagent') throw new RemoteError('student/main-session-required', '请选择一个学习会话', {})
+    const lifetime = AbortSignal.any([signal, this.shutdown.signal])
+    return synthesizeCompanionSpeech({
+      config: this.config.tts ?? ttsConfig({}),
+      request,
+      signal: lifetime,
+      ffmpegPath: this.config.speech?.ffmpegPath ?? 'ffmpeg',
+      resolveApiKey: async ref => { const resolved = await this.ctx.credentials.resolve(credentialRef(ref)); return resolved ? String(resolved) : '' },
+    })
   }
 
   /** Read a library in an authorized main Session's workspace, including a cold Session.

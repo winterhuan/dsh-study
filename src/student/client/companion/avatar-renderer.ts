@@ -1,0 +1,21 @@
+/** Pluggable renderer contract for the learning companion avatar (SVG today, Rive/Live2D/VRM ready). */
+import type { ReactNode } from 'react'
+
+/** Selectable companion personas: cartoon tutor plus the three adventure characters. */
+export type CompanionCharacter = 'teacher' | 'otter' | 'fox' | 'astronaut'
+
+/** Real-time companion emotional and activity states derived from learning events. */
+export type CompanionMood = 'idle' | 'listening' | 'thinking' | 'speaking' | 'encouraging' | 'celebrating'
+
+/** Props shared by any companion avatar renderer implementation. */
+export interface AvatarProps {
+  character: CompanionCharacter
+  mood: CompanionMood
+  /** Normalized mouth openness in [0, 1], driven by live audio RMS or speech synthesis boundaries. */
+  mouthOpen: number
+  speaking: boolean
+  label: string
+}
+
+/** Renderer function signature allowing future Rive/Live2D/VRM drop-in implementations. */
+export type AvatarRenderer = (props: AvatarProps) => ReactNode

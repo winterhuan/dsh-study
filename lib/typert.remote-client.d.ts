@@ -6,7 +6,7 @@ import type {
   TypertRemoteMethod,
 } from '@deepseek-ai/dsh-typert-protocol'
 import type { OpenmaicPlaybackResult } from '@winterhuan/dsh-study/openmaic'
-import type { AudioTranscript, AudioUpload, CourseCommand, ExamAttemptView, ExamCommand, ExamCommandResult, ExamGenerationRequest, ExamVersionReceipt, KnowledgeReply, KnowledgeRequest, LearningProfileView, LessonAudio, LinkSuggestion, Mistake, MistakeCommand, MistakeReply, OpenmaicCredentialField, OpenmaicCredentialSettings, PersonalProfile, ProfileCommand, ProfileQuery, RecentEntry, RewardCommand, RewardResult, StudentJsonValue, StudentPanelReply, StudentPanelRequest, StudentQueryRequest, StudentQueryResult, StudentSessionId, StudentWatchFrame, TextbookCommand, TextbookDevice, TextbookPairing, TextbookReply, TranscriptCommand, TutoringAnswer, TutoringSelection, VocabularyCommand, VocabularyReply } from '@winterhuan/dsh-study/types'
+import type { AudioTranscript, AudioUpload, CourseCommand, ExamAttemptView, ExamCommand, ExamCommandResult, ExamGenerationRequest, ExamVersionReceipt, KnowledgeReply, KnowledgeRequest, LearningProfileView, LessonAudio, LinkSuggestion, Mistake, MistakeCommand, MistakeReply, OpenmaicCredentialField, OpenmaicCredentialSettings, PersonalProfile, ProfileCommand, ProfileQuery, RecentEntry, RewardCommand, RewardResult, StudentJsonValue, StudentPanelReply, StudentPanelRequest, StudentQueryRequest, StudentQueryResult, StudentSessionId, StudentWatchFrame, TextbookCommand, TextbookDevice, TextbookPairing, TextbookReply, TranscriptCommand, TtsReply, TtsRequest, TutoringAnswer, TutoringSelection, VocabularyCommand, VocabularyReply } from '@winterhuan/dsh-study/types'
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface TypertRemoteNamespace$73747564656e74 {
@@ -29,6 +29,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     startTutoring: (sessionId: StudentSessionId, selection: TutoringSelection, requestId: string, signal?: AbortSignal) => Promise<RemoteResult<StudentPanelReply>>
     submitIntent: (sessionId: StudentSessionId, request: StudentPanelRequest, signal?: AbortSignal) => Promise<RemoteResult<StudentPanelReply>>
     suggestMistakeLinks: (sessionId: StudentSessionId, question: Mistake, revision: number, signal?: AbortSignal) => Promise<RemoteResult<LinkSuggestion[]>>
+    synthesizeSpeech: (sessionId: StudentSessionId, request: TtsRequest, signal?: AbortSignal) => Promise<RemoteResult<TtsReply>>
     textbookAudioRemove: (sessionId: StudentSessionId, bookId: string, audioId: string, signal?: AbortSignal) => Promise<RemoteResult<void>>
     textbookAudioUpload: (sessionId: StudentSessionId, request: AudioUpload, signal?: AbortSignal) => Promise<RemoteResult<LessonAudio>>
     textbookDevices: (sessionId: StudentSessionId, revoke: string | undefined, signal?: AbortSignal) => Promise<RemoteResult<TextbookDevice[]>>
@@ -73,6 +74,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'student/startTutoring': (sessionId: StudentSessionId, selection: TutoringSelection, requestId: string, signal?: AbortSignal) => Promise<RemoteResult<StudentPanelReply>>
     'student/submitIntent': (sessionId: StudentSessionId, request: StudentPanelRequest, signal?: AbortSignal) => Promise<RemoteResult<StudentPanelReply>>
     'student/suggestMistakeLinks': (sessionId: StudentSessionId, question: Mistake, revision: number, signal?: AbortSignal) => Promise<RemoteResult<LinkSuggestion[]>>
+    'student/synthesizeSpeech': (sessionId: StudentSessionId, request: TtsRequest, signal?: AbortSignal) => Promise<RemoteResult<TtsReply>>
     'student/textbookAudioRemove': (sessionId: StudentSessionId, bookId: string, audioId: string, signal?: AbortSignal) => Promise<RemoteResult<void>>
     'student/textbookAudioUpload': (sessionId: StudentSessionId, request: AudioUpload, signal?: AbortSignal) => Promise<RemoteResult<LessonAudio>>
     'student/textbookDevices': (sessionId: StudentSessionId, revoke: string | undefined, signal?: AbortSignal) => Promise<RemoteResult<TextbookDevice[]>>
@@ -119,6 +121,7 @@ export declare const TYPERT_REMOTE: TypertRemoteInfo<{
   readonly 'student/startTutoring': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'selection': TutoringSelection; readonly 'requestId': string }, StudentPanelReply>
   readonly 'student/submitIntent': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': StudentPanelRequest }, StudentPanelReply>
   readonly 'student/suggestMistakeLinks': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'question': Mistake; readonly 'revision': number }, LinkSuggestion[]>
+  readonly 'student/synthesizeSpeech': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': TtsRequest }, TtsReply>
   readonly 'student/textbookAudioRemove': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'bookId': string; readonly 'audioId': string }, void>
   readonly 'student/textbookAudioUpload': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': AudioUpload }, LessonAudio>
   readonly 'student/textbookDevices': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'revoke'?: string | undefined }, TextbookDevice[]>
