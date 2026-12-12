@@ -38,9 +38,12 @@ export function extractVocabularyFromMarkdown(markdown: string, meta: Vocabulary
     } else {
       const gloss = /^([A-Za-z][A-Za-z’'\- ]*?)\s*(?:[（(]([^）)]+)[）)]|\s+-\s+(.+)|\s+([\u3400-\u9fff].*))$/u.exec(line)
       if (gloss) { term = gloss[1]!.trim(); meaning = (gloss[2] ?? gloss[3] ?? gloss[4] ?? '').trim() }
-      else if (/^[A-Za-z][A-Za-z’'\-]*$/u.test(line) || vocabulary) term = line
+      // All-caps isolated lines are signage in illustrations (EXIT, UNDERGROUND), not taught words.
+      else if (/^[A-Za-z][A-Za-z’'\-]*$/u.test(line) && !/^[A-Z]{2,}$/u.test(line) || vocabulary) term = line
     }
     term = term.normalize('NFKC').replace(/’/gu, "'").trim()
+    // Proofreading notes such as 「手写：苹果」 mark provenance; the gloss is what follows.
+    meaning = meaning.replace(/^(?:手写注?|注|批注)\s*[:：]\s*/u, '').trim()
     if (!validVocabularyTerm(term) || structure.test(term) || term.length > 80) continue
     const normalized = normalizeVocabularyTerm(term), previous = result.get(normalized)
     if (previous) {

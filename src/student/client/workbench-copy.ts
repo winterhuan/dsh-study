@@ -18,7 +18,7 @@ export const workbenchZh = {
   wordsProgress: "有进步",
   wordsStable: "表现稳定",
   wordsDaily: "今日待复习",
-  wordsDailyHelp: "按真实作答记录推荐同一课 1–8 个词；状态只反映已加载的证据",
+  wordsDailyHelp: "按真实作答记录推荐同一课 1–8 个词；无法确定针对哪个词的作答不计入",
   wordsDailyStart: "一键开始复习",
 
   listeningSlow: '0.75× 慢速', listeningAB: '对比回放（原音→我）', listeningABStop: '停止对比回放', listeningABOriginal: '正在播放示范原音…', listeningABMine: '正在播放我的录音…', listeningPlaybackFailed: '音频播放失败，请重试',
@@ -116,7 +116,7 @@ export const workbenchEn: Record<keyof typeof workbenchZh, string> = {
   wordsProgress: "Making progress",
   wordsStable: "Consistent performance",
   wordsDaily: "Today’s review",
-  wordsDailyHelp: "Review 1–8 words from one lesson, based only on loaded answer evidence",
+  wordsDailyHelp: "Review 1–8 words from one lesson, based only on answers attributable to each word",
   wordsDailyStart: "Start today’s review",
 
 
