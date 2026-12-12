@@ -168,6 +168,8 @@ Jev 退回的正文项目会在独立视觉会话中逐项复核原图、稿件�
 - [对话辅导与练习](docs/tutoring-spec.zh.md)——教具作答、最近学习、错题辅助与历史指导练习。
 - [听读与英语学习](docs/english-learning-spec.zh.md)——逐句听读、本地跟读自查、分句草稿、英语阅读与生词本。
 - [学习工作台与个人档案](docs/learning-profile-spec.zh.md)——导航、真实作答依据、针对练习与近七天回顾。
+- [学习流程与引导](docs/learning-flow-spec.zh.md)——冷启动引导、模式层级与轻量听读入口。
+- [伴学数字人](docs/learning-companion-spec.zh.md)——悬浮 3D／2D 伴学角色、情境引导与分级 TTS 口型同步。
 - [学习奖励](docs/learning-rewards-spec.zh.md)——成长探险册、真实作答计奖与亲子约定。
 - [考试与测验](docs/exams-spec.zh.md)——固定试卷版本、线上与纸面作答、Phone 回收、家长核验和学习证据。
 - [存储说明](docs/storage-v2.zh.md)——教材保留、受保护 SQLite 表、课程持久化与流程切换。

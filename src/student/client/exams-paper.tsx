@@ -1,17 +1,18 @@
 /** Student-only paper rendering and a separate print document containing no scoring guide. */
 import { QRCodeSVG } from 'qrcode.react'
-import type { ExamAttemptView, ExamVersion } from '../exams/schema.ts'
+import { QUESTIONS_PER_EXAM_PAGE, type ExamAttemptView, type ExamVersion } from '../exams/schema.ts'
 import type { ExamTranslate } from './exams-copy.ts'
 import css from './exams.module.css'
 
 /** Fixed three-question page numbering is shared with Phone and the transcription owner. */
 export function ExamPaper({ version, attempt, workspaceId, t }: { version: ExamVersion; attempt?: ExamAttemptView; workspaceId?: string; t: ExamTranslate }) {
-  return <div className={css.printArea}>{Array.from({ length: Math.ceil(version.questions.length / 3) }, (_, page) => <article className={css.printPage} key={page} data-exam-print-page>
+  const pageTotal = Math.ceil(version.questions.length / QUESTIONS_PER_EXAM_PAGE)
+  return <div className={css.printArea}>{Array.from({ length: pageTotal }, (_, page) => <article className={css.printPage} key={page} data-exam-print-page>
     <header><h2>{version.title}</h2><p>{version.scopeTitle} · {version.totalPoints} {t('points')}</p><p>{t('paperName')}</p></header>
-    <div className={css.printQuestions}>{version.questions.slice(page * 3, page * 3 + 3).map((question, index) => <section key={question.id} className={css.printQuestion} data-exam-print-question>
-      <strong>{page * 3 + index + 1}. {question.prompt}</strong>{(question.audio || question.audioPrompt) && <p>{t('listeningMarker')}</p>}<span>{question.maxPoints} {t('points')}</span>{question.options.map((option, index) => <p key={option}>{String.fromCharCode(65 + index)}. {option}</p>)}<div className={css.answerLines} />
+    <div className={css.printQuestions}>{version.questions.slice(page * QUESTIONS_PER_EXAM_PAGE, (page + 1) * QUESTIONS_PER_EXAM_PAGE).map((question, index) => <section key={question.id} className={css.printQuestion} data-exam-print-question>
+      <strong>{page * QUESTIONS_PER_EXAM_PAGE + index + 1}. {question.prompt}</strong>{(question.audio || question.audioPrompt) && <p>{t('listeningMarker')}</p>}<span>{question.maxPoints} {t('points')}</span>{question.options.map((option, optionIndex) => <p key={`${optionIndex}:${option}`}>{String.fromCharCode(65 + optionIndex)}. {option}</p>)}<div className={css.answerLines} />
     </section>)}</div>
-    <footer><span>{version.paperId}{attempt && <> · v{attempt.versionNumber}<br />{t('attemptCode')}: {attempt.code}</>}<br />{t('page')} {page + 1} / {Math.ceil(version.questions.length / 3)}</span>{attempt && <QRCodeSVG title={`${attempt.code} · ${page + 1}`} size={84} marginSize={2} value={JSON.stringify({ version: 1, kind: 'study-exam', workspaceId, title: version.title, paperId: version.paperId, versionId: attempt.versionId, versionNumber: attempt.versionNumber, attemptId: attempt.id, code: attempt.code, pageNumber: page + 1, pageCount: attempt.expectedPageCount })} />}</footer>
+    <footer><span>{version.paperId}{attempt && <> · v{attempt.versionNumber}<br />{t('attemptCode')}: {attempt.code}</>}<br />{t('page')} {page + 1} / {pageTotal}</span>{attempt && <QRCodeSVG title={`${attempt.code} · ${page + 1}`} size={84} marginSize={2} value={JSON.stringify({ version: 1, kind: 'study-exam', workspaceId, title: version.title, paperId: version.paperId, versionId: attempt.versionId, versionNumber: attempt.versionNumber, attemptId: attempt.id, code: attempt.code, pageNumber: page + 1, pageCount: attempt.expectedPageCount })} />}</footer>
   </article>)}</div>
 }
 /** Print only the provided student sheets; report overflowing questions before opening the dialog. */

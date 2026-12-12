@@ -22,7 +22,8 @@ const definition: ProjectionDefinition<'studentRecent', State> = {
         if (!source || (!source.studentLearning && !source.studentAttempt && !source.studentAudio) || next.entries.some(row => row.id === source.rpcId)) continue
         const attempt = source.studentAttempt
         const title = source.studentLearning?.title ?? attempt?.material?.title ?? next.title
-        next = { ...next, title, entries: [...next.entries, { id: source.rpcId, seq: event.seq, at: event.time, title, question: attempt?.question ?? '', answer: attempt?.answer ?? '', recording: attempt?.recording ?? false, feedback: '', ...(attempt ? { attempt: true, material: attempt.material } : {}), ...(source.studentLearning?.material ? { material: source.studentLearning.material } : {}) }] }
+        const nextEntries = [...next.entries, { id: source.rpcId, seq: event.seq, at: event.time, title, question: attempt?.question ?? '', answer: attempt?.answer ?? '', recording: attempt?.recording ?? false, feedback: '', ...(attempt ? { attempt: true, material: attempt.material } : {}), ...(source.studentLearning?.material ? { material: source.studentLearning.material } : {}) }]
+        next = { ...next, title, entries: nextEntries.length > 2000 ? nextEntries.slice(-2000) : nextEntries }
       }
       return next
     }
@@ -33,7 +34,9 @@ const definition: ProjectionDefinition<'studentRecent', State> = {
       if (event.data.source.kind === 'user') return { ...state, active: null, material: null }
     }
     if (event.type === 'tool/call' && ['openmaic_render', 'openmaic_widget', 'openmaic_slide'].includes(event.data.name) && state.material) {
-      return { ...state, sources: { ...state.sources, [event.data.callId]: state.material } }
+      const keys = Object.keys(state.sources)
+      const base = keys.length >= 1000 ? Object.fromEntries(keys.slice(-999).map(key => [key, state.sources[key]!])) : state.sources
+      return { ...state, sources: { ...base, [event.data.callId]: state.material } }
     }
     if (event.type === 'assistant/message' && state.active) {
       const text = event.data.message.content.flatMap(part => part.type === 'text' ? [part.text] : []).join('\n')

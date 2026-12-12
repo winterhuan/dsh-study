@@ -94,8 +94,8 @@ export function localSpeech(ctx: Context, config: SpeechConfig) {
   const spec = service.resolve({ audio: new Uint8Array(), providerId: provider.id, language: config.language })
   return {
     arguments: { mode: 'local', providerId: provider.id, language: spec.language, timing: 'audio-pauses', maxSegmentSeconds: 30 },
-    async run(bytes: Buffer, audio: Pick<LessonAudio, 'mediaType' | 'duration'>, signal: AbortSignal) {
-      const pcm = await decodeSpeechAudio(ctx, bytes, audio, config.ffmpegPath, signal)
+    async run(bytes: Buffer, audio: Pick<LessonAudio, 'mediaType' | 'duration'>, signal: AbortSignal, decodedPcm?: Buffer) {
+      const pcm = decodedPcm ?? await decodeSpeechAudio(ctx, bytes, audio, config.ffmpegPath, signal)
       const segments: { start: number; end: number; text: string }[] = []
       for (const range of speechRanges(pcm)) {
         signal.throwIfAborted()

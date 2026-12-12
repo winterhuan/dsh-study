@@ -28,7 +28,7 @@ it('extracts early-reader isolated words and filters structural headings, images
   const text = '# Unit 1\nbanana\napple\npear\norange\ngrape\nUnit 1\nPage\nLook\nListen\nSong time\nTalking time\nSmall task\nThink and speak\nStory time\nReview\nStarter\nLetters\n![apple](apple.png)\nThis is a long sentence.\n123\n中文\n'
   expect(extractVocabularyFromMarkdown(text, source).map(item => item.term)).toEqual(['banana', 'apple', 'pear', 'orange', 'grape'])
 })
-it('drops handwriting provenance from glosses and skips all-caps signage outside word lists', () => {
+it('drops handwriting labels from glosses and skips all-caps signage outside word lists', () => {
   const candidates = extractVocabularyFromMarkdown('apple（手写：苹果）\nsun（手写注：太阳）\nUNDERGROUND\nEXIT\nbus\n', source)
   expect(candidates.map(item => [item.term, item.meaning])).toEqual([['apple', '苹果'], ['sun', '太阳'], ['bus', undefined]])
   expect(extractVocabularyFromMarkdown('## Word list\nEXIT\n', source).map(item => item.term)).toEqual(['EXIT'])

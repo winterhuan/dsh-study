@@ -38,7 +38,8 @@ export class LearningRewardStore {
       if (!allows(row.sessionId) || !key || claimed.has(key) || !this.eligible(settings, row, now)) return false
       claimed.add(key); return true
     })
-    return { settings, count: receipts.length, receipts: receipts.map((row, index) => ({ ...row, step: index + 1, question: evidence.find(item => item.id === row.evidenceId)?.question.slice(0, 160) ?? null })).reverse().slice(offset, offset + 20), total: receipts.length, offset, pending: pending.slice(0, 10), pendingTotal: pending.length,
+    const evidenceById = new Map(evidence.map(item => [item.id, item]))
+    return { settings, count: receipts.length, receipts: receipts.map((row, index) => ({ ...row, step: index + 1, question: evidenceById.get(row.evidenceId)?.question.slice(0, 160) ?? null })).reverse().slice(offset, offset + 20), total: receipts.length, offset, pending: pending.slice(0, 10), pendingTotal: pending.length,
       agreementProgress: settings.agreement ? Math.min(5, receipts.filter(row => row.step > settings.agreement!.start).length) : 0 }
   }
   /** Re-read settings and deduplication keys under one write lock; failure leaves both tables unchanged. */

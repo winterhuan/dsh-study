@@ -33,7 +33,7 @@ Back navigation retains the textbook selection, filters and form drafts; the top
 <a id="profile"></a>
 ## Personal profile
 
-The profile has Knowledge, Learning records and Personal details tabs. Personal details stores a name, grade, school progress, recent goal and parent observations. Observations have a separate label and never become grades; each learner and term can store up to 500. Data is isolated by the workspace's existing learner and term. Saves check a revision; conflicts retain the draft and require explicit review before using the latest revision.
+The profile has Knowledge, Learning records, Seven-day review and Personal details tabs. Personal details stores a name, grade, school progress, recent goal and parent observations. Observations have a separate label and never become grades; each learner and term can store up to 500. Data is isolated by the workspace's existing learner and term. Saves check a revision; conflicts retain the draft and require explicit review before using the latest revision.
 
 Knowledge entries show the subject, related lesson, state and answer evidence. Only answers with an explicit source association contribute to that concept. Lesson-only evidence stays at lesson level rather than becoming a result for every concept. Old records without a source can still open their original conversation; the system does not guess an association.
 

@@ -1,4 +1,4 @@
-import type { ExamAttemptView, ExamVersion } from '../exams/schema.ts';
+import { type ExamAttemptView, type ExamVersion } from '../exams/schema.ts';
 import type { ExamTranslate } from './exams-copy.ts';
 /** Fixed three-question page numbering is shared with Phone and the transcription owner. */
 export declare function ExamPaper({ version, attempt, workspaceId, t }: {

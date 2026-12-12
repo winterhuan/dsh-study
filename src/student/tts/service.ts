@@ -17,16 +17,21 @@ declare module '@deepseek-ai/cordis' {
 
 /** Holds the live volatile TTS config passed from the root Student plugin without re-validating Volatile wrappers. */
 export class StudentTts extends Service {
-  constructor(ctx: Context, readonly config: TtsConfig) { super(ctx, 'studentTts') }
+  constructor(ctx: Context, readonly config: TtsConfig) {
+    super(ctx, 'studentTts')
+    ctx.effect(() => () => { clearTtsCache() })
+  }
 }
 
 const MAX_SPEECH_CHARS = 600
 const MAX_CACHE_ENTRIES = 48
+const MAX_CACHE_BYTES = 32 * 1024 * 1024
 const MAX_AUDIO_BYTES = 4 * 1024 * 1024
 const EXTERNAL_TIMEOUT_MS = 25_000
 const LOCAL_TIMEOUT_MS = 20_000
 
 const cache = new Map<string, { mediaType: string; data: string }>()
+let cacheBytes = 0
 
 /** Strip markdown, code blocks and URLs so spoken guidance stays concise and natural.
  * @param raw - Assistant or prompt text that may contain markdown formatting.
@@ -83,14 +88,57 @@ function validateExternalUrl(raw: string, chatAudio: boolean): string {
 function runProcess(command: string, args: string[], signal: AbortSignal, timeout: number): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal.aborted) { reject(new Error('Aborted')); return }
-    const child = execFile(command, args, { timeout, maxBuffer: 2 * 1024 * 1024 }, error => {
+    let settled = false
+    let killTimer: ReturnType<typeof setTimeout> | undefined
+    const finish = (err?: Error) => {
+      if (settled) return
+      settled = true
+      if (killTimer) clearTimeout(killTimer)
       signal.removeEventListener('abort', onAbort)
-      if (error) reject(error)
+      if (err) reject(err)
       else resolve()
+    }
+    const child = execFile(command, args, { timeout, maxBuffer: 2 * 1024 * 1024 }, error => {
+      if (signal.aborted) finish(new Error('Aborted'))
+      else if (error) finish(error)
+      else finish()
     })
-    const onAbort = () => { child.kill('SIGTERM'); reject(new Error('Aborted')) }
+    const onAbort = () => {
+      child.kill('SIGTERM')
+      killTimer = setTimeout(() => { try { child.kill('SIGKILL') } catch { /* already exited */ } }, 1500)
+      child.once('close', () => finish(new Error('Aborted')))
+    }
     signal.addEventListener('abort', onAbort, { once: true })
   })
+}
+
+async function readBoundedResponse(response: Response, maxBytes: number): Promise<Buffer> {
+  const headerLength = Number(response.headers.get('content-length') ?? '')
+  if (Number.isFinite(headerLength) && headerLength > maxBytes) {
+    await response.body?.cancel().catch(() => {})
+    throw new RemoteError('gateway/bad-request', '语音响应超过大小限制', {})
+  }
+  const reader = response.body?.getReader()
+  if (!reader) {
+    const buffer = Buffer.from(await response.arrayBuffer())
+    if (buffer.length > maxBytes) throw new RemoteError('gateway/bad-request', '语音响应超过大小限制', {})
+    return buffer
+  }
+  const chunks: Uint8Array[] = []
+  let size = 0
+  try {
+    for (;;) {
+      const part = await reader.read()
+      if (part.done) break
+      size += part.value.length
+      if (size > maxBytes) throw new RemoteError('gateway/bad-request', '语音响应超过大小限制', {})
+      chunks.push(part.value)
+    }
+  } finally {
+    await reader.cancel().catch(() => {})
+    reader.releaseLock()
+  }
+  return Buffer.concat(chunks)
 }
 
 async function synthesizeMacLocal(text: string, language: 'zh' | 'en', rate: number, voice: string, ffmpegPath: string, signal: AbortSignal): Promise<{ mediaType: string; data: string }> {
@@ -191,18 +239,20 @@ async function synthesizeExternal(
       },
       body: JSON.stringify(body),
       signal: controller.signal,
+      redirect: 'error',
     })
     if (!response.ok) throw new RemoteError('gateway/bad-request', `外部语音服务返回错误（HTTP ${response.status}）`, {})
     const contentType = response.headers.get('content-type')?.split(';')[0]?.trim() ?? ''
     if (chatAudio || contentType.includes('application/json')) {
-      const json: unknown = await response.json()
+      const raw = await readBoundedResponse(response, MAX_AUDIO_BYTES * 2)
+      const json: unknown = JSON.parse(raw.toString('utf8'))
       const data = extractChatAudioData(json)
       if (!data || Buffer.byteLength(data, 'base64') > MAX_AUDIO_BYTES) {
         throw new RemoteError('gateway/bad-request', '语音响应中未包含有效音频数据或超过大小限制', {})
       }
       return { mediaType: 'audio/wav', data }
     }
-    const buffer = Buffer.from(await response.arrayBuffer())
+    const buffer = await readBoundedResponse(response, MAX_AUDIO_BYTES)
     if (!buffer.length || buffer.length > MAX_AUDIO_BYTES) throw new RemoteError('gateway/bad-request', '语音响应为空或超过大小限制', {})
     return { mediaType: contentType.startsWith('audio/') ? contentType : 'audio/mpeg', data: buffer.toString('base64') }
   } finally {
@@ -220,16 +270,21 @@ function readCache(key: string): { mediaType: string; data: string } | undefined
 }
 
 function writeCache(key: string, value: { mediaType: string; data: string }): void {
-  cache.delete(key)
+  const prev = cache.get(key)
+  if (prev) { cacheBytes -= prev.data.length; cache.delete(key) }
   cache.set(key, value)
-  while (cache.size > MAX_CACHE_ENTRIES) {
+  cacheBytes += value.data.length
+  while (cache.size > MAX_CACHE_ENTRIES || cacheBytes > MAX_CACHE_BYTES) {
     const oldest = cache.keys().next().value
-    if (oldest !== undefined) cache.delete(oldest)
+    if (oldest === undefined) break
+    const removed = cache.get(oldest)
+    if (removed) cacheBytes -= removed.data.length
+    cache.delete(oldest)
   }
 }
 
-/** Clear the in-memory TTS cache (used by tests). */
-export function clearTtsCache(): void { cache.clear() }
+/** Clear the in-memory TTS cache (used by tests and disposal). */
+export function clearTtsCache(): void { cache.clear(); cacheBytes = 0 }
 
 /** Synthesize companion guidance audio according to configured local/browser/external policy.
  * @param options - Validated TTS config, credential resolver, ffmpeg path, request payload and cancellation signal.

@@ -68,6 +68,10 @@ export declare function reportCompanionListening(sessionId: string, listening: b
 export declare function reportCompanionSignal(sessionId: string, mood: CompanionSignal['mood']): void;
 /** Subscribe to companion bus updates across the conversation, workbench and floating overlay slots. */
 export declare function subscribeCompanionBus(listener: () => void): () => void;
+/** Read the last assistant turn automatically spoken for this session across dock switches. */
+export declare function getCompanionLastSpokenTurn(sessionId: string): number;
+/** Record the last assistant turn automatically spoken for this session. */
+export declare function setCompanionLastSpokenTurn(sessionId: string, turn: number): void;
 /** Clear all stored companion signals, context and cached preferences (used by tests). */
 export declare function clearCompanionBus(): void;
 //# sourceMappingURL=companion-bus.d.ts.map

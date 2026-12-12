@@ -109,6 +109,8 @@ export declare class ExamStore {
     beginGeneration(requestId: string, inputHash: string): ExamVersionReceipt | undefined;
     reserveGeneration(requestId: string, inputHash: string): ExamVersionReceipt | undefined;
     commitGeneratedDraft(owner: string, requestId: string, inputHash: string, input: ExamVersion): ExamVersionReceipt;
+    /** Mark a failed or canceled generation reservation so callers can distinguish aborted work from live runs. */
+    failGeneration(requestId: string): void;
     beginTranscription(owner: string, requestId: string, attemptId: string, revision: number, allowRetry?: boolean): {
         cached?: ExamAttemptView;
         version: ExamVersion;

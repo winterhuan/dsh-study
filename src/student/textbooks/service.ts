@@ -245,9 +245,10 @@ export class StudentTextbooks extends Service {
         this.wakeups.set(owner.workspace, changed.resolve)
         for (const book of await store.books()) for (const page of await store.pages(book.id)) {
           if (running.size >= 3 || failure) break
-          if (!page.job || page.excluded || (page.job.retryAt ?? 0) > Date.now() || !(['queued', 'parsing'].includes(page.status) || this.config.autoProcess && page.status === 'failed' && page.job.attempts === undefined) || running.has(page.id)) continue
-          const work = parse(page).catch(error => { failure = error }).finally(() => { running.delete(page.id); this.wakeups.get(owner.workspace)?.() })
-          running.set(page.id, work)
+          const taskKey = `${book.id}:${page.id}`
+          if (!page.job || page.excluded || (page.job.retryAt ?? 0) > Date.now() || !(['queued', 'parsing'].includes(page.status) || this.config.autoProcess && page.status === 'failed' && page.job.attempts === undefined) || running.has(taskKey)) continue
+          const work = parse(page).catch(error => { failure = error }).finally(() => { running.delete(taskKey); this.wakeups.get(owner.workspace)?.() })
+          running.set(taskKey, work)
         }
         if (!running.size) break
         await Promise.race([...running.values(), changed.promise])
@@ -301,7 +302,7 @@ export class StudentTextbooks extends Service {
           if (route) {
             job = (await this.serialize(owner.workspace, () => store.command({ action: 'process', bookId: book.id, requestId: randomUUID(), retryUncertain: true }, route))).processing!
             job = { ...job, automatic: true }
-            await store.saveProcessing(job)
+            await this.serialize(owner.workspace, () => store.saveProcessing(job!))
           }
         }
       }
@@ -309,15 +310,15 @@ export class StudentTextbooks extends Service {
       if (!job || (job.retryAt ?? 0) > Date.now() || !['queued', 'reviewing', 'generating', 'checking'].includes(job.state)) continue
       if (pages.some(page => ['queued', 'parsing'].includes(page.status))) continue
       if (!this.reviewApiKey || !(this.config.reviewBudgetUsd! > 0)) {
-        await store.saveProcessing({ ...job, state: 'budget', attempts: 0, message: '自动审核需要服务端审核凭据和可用预算，请检查 Student 配置' })
+        await this.serialize(owner.workspace, () => store.saveProcessing({ ...job!, state: 'budget', attempts: 0, message: '自动审核需要服务端审核凭据和可用预算，请检查 Student 配置' }))
         continue
       }
       if (job.automatic && (job.attempts ?? 0) >= 3) {
-        await store.saveProcessing({ ...job, state: 'failed', message: '自动处理已尝试 3 次仍未完成，请检查模型或审核服务后重试' })
+        await this.serialize(owner.workspace, () => store.saveProcessing({ ...job!, state: 'failed', message: '自动处理已尝试 3 次仍未完成，请检查模型或审核服务后重试' }))
         continue
       }
       job = { ...job, attempts: (job.attempts ?? 0) + 1, retryAt: undefined }
-      await store.saveProcessing(job)
+      await this.serialize(owner.workspace, () => store.saveProcessing(job!))
       await processTextbook(store, job, {
         signal: this.shutdown.signal,
         commit: action => this.serialize(owner.workspace, action),

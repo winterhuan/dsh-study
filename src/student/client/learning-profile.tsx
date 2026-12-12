@@ -98,7 +98,7 @@ export function LearningProfile({ sessionId, data, available, actions, topicId, 
         </div>
         {profile.fields.progress && <span className={css.badge}>{profile.fields.progress.slice(0, 28)}{profile.fields.progress.length > 28 ? '…' : ''}</span>}
       </div>
-      {profile.fields.goal && <p className={css.profileGoal}>{t('wbGoal')}：{profile.fields.goal}</p>}
+      {profile.fields.goal && <p className={css.profileGoal}>{t('wbGoal')}: {profile.fields.goal}</p>}
       <div className={css.statGrid}>
         <div className={css.statTile}><strong>{focusCount}</strong><small>{t('wbStatFocus')}</small></div>
         <div className={css.statTile}><strong>{stableCount}</strong><small>{t('wbStatStable')}</small></div>
@@ -127,7 +127,7 @@ export function LearningProfile({ sessionId, data, available, actions, topicId, 
         available={available && !busy}
         t={t}
         practice={selected => { void run(() => practice(selected)) }}
-        open={row => row.courseId ? openCourse(row.courseId) : void run(() => actions.openSession(row.sessionId))}
+        open={row => row.exam && openExamAttempt ? openExamAttempt(row.sessionId, row.exam.attemptId) : row.courseId ? openCourse(row.courseId) : void run(() => actions.openSession(row.sessionId))}
       />
     )}
 

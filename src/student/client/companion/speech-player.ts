@@ -149,16 +149,22 @@ export function createCompanionSpeechPlayer(options: CompanionSpeechOptions): Co
         startFallbackBeat(token)
       }
 
+      const finishHostAudio = () => {
+        stopAnim()
+        if (audio === element) audio = undefined
+        if (audioCtx) { void audioCtx.close().catch(() => {}); audioCtx = undefined }
+        options.onPlaying(false)
+      }
       element.onended = () => {
-        if (token === generation) { stopAnim(); options.onPlaying(false) }
+        if (token === generation) finishHostAudio()
         resolve()
       }
       element.onerror = () => {
-        if (token === generation) { stopAnim(); options.onPlaying(false) }
+        if (token === generation) finishHostAudio()
         reject(new Error('Audio playback failed'))
       }
       void element.play().catch(error => {
-        if (token === generation) { stopAnim(); options.onPlaying(false) }
+        if (token === generation) finishHostAudio()
         reject(error)
       })
     })

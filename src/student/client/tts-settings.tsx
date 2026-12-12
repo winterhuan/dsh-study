@@ -80,7 +80,7 @@ export function TtsSettings({ form, t, notify }: PropsLocale<typeof NS> & { form
           id="student-tts-mode"
           label={t('ttsMode')}
           value={mode}
-          onChange={next => { setModeDraft(next); setFailed(false) }}
+          onChange={next => { if (!writable || saving) return; setModeDraft(next); setFailed(false) }}
           options={[
             { value: 'auto', label: t('ttsModeAuto') },
             { value: 'browser', label: t('ttsModeBrowser') },

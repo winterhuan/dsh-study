@@ -1,15 +1,16 @@
 /** Interactive learning companion stage supporting bottom-right/bottom-left floating dock, drag repositioning, and sidebar embedding. */
-import { useEffect, useRef, useState, type PointerEvent } from 'react'
+import { Suspense, lazy, useEffect, useRef, useState, type PointerEvent } from 'react'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { TtsReply, TtsRequest } from '../../tts/config.ts'
 import type { RewardTheme } from '../../rewards/schema.ts'
 import type { Translate } from '../locales.ts'
 import type { AvatarRenderer, CompanionCharacter, CompanionMood } from './avatar-renderer.ts'
-import { ThreeCompanionAvatar } from './avatar-3d.tsx'
 import { SvgCompanionAvatar } from './avatar-svg.tsx'
 import {
+  getCompanionLastSpokenTurn,
   readCompanionBus,
   readCompanionPrefs,
+  setCompanionLastSpokenTurn,
   subscribeCompanionBus,
   updateCompanionPrefs,
   type CompanionBusState,
@@ -19,6 +20,8 @@ import {
 import { deriveCompanionGuide, type CompanionActionKind } from './companion-guide.ts'
 import { createCompanionSpeechPlayer, type CompanionSpeechPlayer, type SpeechEngineKind } from './speech-player.ts'
 import css from './companion.module.css'
+
+const LazyThreeCompanionAvatar = lazy(() => import('./avatar-3d.tsx').then(mod => ({ default: mod.ThreeCompanionAvatar })))
 
 const CHARACTERS: readonly CompanionCharacter[] = ['teacher', 'otter', 'fox', 'astronaut']
 const PLACEMENTS: readonly CompanionPlacement[] = ['bottom-right', 'bottom-left', 'sidebar']
@@ -90,13 +93,16 @@ export function CompanionStage({
   const stageRef = useRef<HTMLElement>(null)
   const dragAnchor = useRef<{ pointerId: number; startX: number; startY: number; baseX: number; baseY: number } | undefined>(undefined)
   const playerRef = useRef<CompanionSpeechPlayer | undefined>(undefined)
-  const lastSpokenTurn = useRef<number>(-1)
+  const mouthOpenRef = useRef<number>(0)
+  const lastMouthSync = useRef<number>(0)
   const lastSignalSeq = useRef<number>(0)
   const synthesizeRef = useRef(synthesize)
   synthesizeRef.current = synthesize
 
   const character = prefs.character ?? defaultCharacterForTheme(rewardTheme)
   const { collapsed, autoSpeak, rate, renderMode, placement } = prefs
+  const direct3dMouthRef = useRef(false)
+  direct3dMouthRef.current = !renderer && !collapsed && renderMode === '3d'
 
   useEffect(() => {
     const sync = () => {
@@ -119,7 +125,15 @@ export function CompanionStage({
   useEffect(() => {
     const player = createCompanionSpeechPlayer({
       synthesize: (request, signal) => synthesizeRef.current ? synthesizeRef.current(request, signal) : Promise.resolve({ mode: 'browser' }),
-      onMouth: setMouthOpen,
+      onMouth: value => {
+        mouthOpenRef.current = value
+        if (direct3dMouthRef.current) return
+        const now = performance.now()
+        if (value === 0 || now - lastMouthSync.current >= 50) {
+          lastMouthSync.current = now
+          setMouthOpen(value)
+        }
+      },
       onPlaying: setSpeaking,
       onEngine: setEngine,
       onError: message => setSpeechError(message),
@@ -147,11 +161,25 @@ export function CompanionStage({
 
   useEffect(() => {
     if (!visible || collapsed || !autoSpeak || working || !bus.reply) return
-    if (bus.reply.turn <= lastSpokenTurn.current) return
-    lastSpokenTurn.current = bus.reply.turn
+    if (bus.reply.turn <= getCompanionLastSpokenTurn(sessionId)) return
+    setCompanionLastSpokenTurn(sessionId, bus.reply.turn)
     setSpeechError('')
     void playerRef.current?.play(bus.reply.text, rate)
-  }, [visible, collapsed, autoSpeak, working, bus.reply?.turn, bus.reply?.text, rate])
+  }, [sessionId, visible, collapsed, autoSpeak, working, bus.reply?.turn, bus.reply?.text, rate])
+
+  useEffect(() => {
+    if (!floating || typeof window === 'undefined') return
+    const onResize = () => {
+      const current = readCompanionPrefs()
+      if (current.offsetX === 0 && current.offsetY === 0) return
+      const clamped = clampOffset(current.offsetX, current.offsetY)
+      if (clamped.x !== current.offsetX || clamped.y !== current.offsetY) {
+        updateCompanionPrefs({ offsetX: clamped.x, offsetY: clamped.y })
+      }
+    }
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [floating, placement])
 
   function chooseCharacter(next: CompanionCharacter): void {
     updateCompanionPrefs({ character: next })
@@ -214,7 +242,12 @@ export function CompanionStage({
 
   const personaLabel = t(CHARACTER_LABELS[character])
   const placementLabel = t(PLACEMENT_LABELS[placement])
-  const ActiveAvatar = renderer ?? (renderMode === '3d' ? ThreeCompanionAvatar : SvgCompanionAvatar)
+  const avatarProps = { character, mood: guide.mood, mouthOpen, mouthOpenRef, speaking, label: personaLabel }
+  const avatarNode = renderer
+    ? renderer(avatarProps)
+    : renderMode === '3d'
+      ? <Suspense fallback={<SvgCompanionAvatar {...avatarProps} />}><LazyThreeCompanionAvatar {...avatarProps} /></Suspense>
+      : <SvgCompanionAvatar {...avatarProps} />
   const effectiveOffset = dragOffset ?? { x: prefs.offsetX, y: prefs.offsetY }
   const floatingStyle = floating && (effectiveOffset.x !== 0 || effectiveOffset.y !== 0)
     ? { transform: `translate3d(${effectiveOffset.x}px, ${effectiveOffset.y}px, 0)` }
@@ -275,7 +308,7 @@ export function CompanionStage({
 
     <div className={css.body}>
       <button type="button" className={css.avatarButton} aria-label={t('compSwitchPersona')} onClick={cycleCharacter}>
-        <div className={css.avatarWrap}><ActiveAvatar character={character} mood={guide.mood} mouthOpen={mouthOpen} speaking={speaking} label={personaLabel} /></div>
+        <div className={css.avatarWrap}>{avatarNode}</div>
       </button>
       <div className={css.bubble}>
         <p>{guide.message}</p>

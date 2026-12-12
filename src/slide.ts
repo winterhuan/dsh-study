@@ -33,13 +33,17 @@ const DESCRIPTION =
   'an `elements` array (and optional `background`) per the openmaic-slide ' +
   'skill, then pass it in `slide` with a short `title`.'
 
+const MAX_SLIDE_BYTES = 512 * 1024
+
 /** Normalize a model-authored slide into a full PPTist Slide. */
 function normalizeSlide(input: Record<string, unknown>): Record<string, JsonValue> {
   const elements = Array.isArray(input.elements) ? input.elements : []
+  const viewportSize = typeof input.viewportSize === 'number' && Number.isFinite(input.viewportSize) && input.viewportSize > 0 ? input.viewportSize : CANVAS_WIDTH
+  const viewportRatio = typeof input.viewportRatio === 'number' && Number.isFinite(input.viewportRatio) && input.viewportRatio > 0 ? input.viewportRatio : CANVAS_RATIO
   return {
     id: typeof input.id === 'string' && input.id !== '' ? input.id : crypto.randomUUID(),
-    viewportSize: typeof input.viewportSize === 'number' ? input.viewportSize : CANVAS_WIDTH,
-    viewportRatio: typeof input.viewportRatio === 'number' ? input.viewportRatio : CANVAS_RATIO,
+    viewportSize,
+    viewportRatio,
     theme: (input.theme && typeof input.theme === 'object') ? input.theme : DEFAULT_THEME,
     ...(input.background && typeof input.background === 'object' ? { background: input.background } : {}),
     elements,
@@ -91,8 +95,12 @@ export function openmaicSlideTool(): ToolDefinition {
       if (!Array.isArray(raw.elements) || raw.elements.length === 0) {
         throw new Error('openmaic_slide: slide must have a non-empty `elements` array')
       }
+      const normalized = normalizeSlide(raw)
+      if (Buffer.byteLength(JSON.stringify(normalized), 'utf8') > MAX_SLIDE_BYTES) {
+        throw new Error(`openmaic_slide: slide exceeds ${MAX_SLIDE_BYTES} bytes`)
+      }
       const title = typeof args.title === 'string' && args.title.trim() !== '' ? args.title.trim() : 'OpenMAIC 幻灯片'
-      return { slide: normalizeSlide(raw), title }
+      return { slide: normalized, title }
     },
     presentCall: () => ({ card: 'generic', title: 'OpenMAIC slide', kind: 'other' }),
     presentResult(_args, result) {

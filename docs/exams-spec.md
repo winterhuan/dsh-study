@@ -26,7 +26,7 @@ Generate a paper from a confirmed textbook directory, preview its student questi
 <a id="entry-and-paper-versions"></a>
 ## Entry and paper versions
 
-Open Exams and quizzes from the existing right-side Learning Workbench. The workflow opens in the main panel so paper editing and answer review have room to show the complete question set. It does not add an item to DSH's global navigation.
+Open Exams and quizzes from the DSH global navigation (`student-exams`) or the right-side Learning Workbench. The workflow opens in the main panel so paper editing and answer review have room to show the complete question set.
 
 The first release generates papers from a currently confirmed Study textbook directory. The parent chooses a learner's subject, book, chapter or concepts, quiz or exam rules, question kinds, count, total score and first attempt mode. Supported question kinds are single choice, true or false, fill-in and simple calculation. Essay, drawing, complex process scoring and school-paper import are outside this release.
 

@@ -11,13 +11,16 @@ import css from './companion.module.css'
  * @returns Live 3D canvas or 2D SVG fallback.
  */
 export function ThreeCompanionAvatar(props: AvatarProps) {
-  const { character, mood, mouthOpen, speaking, label } = props
+  const { character, mood, mouthOpen, mouthOpenRef, speaking, label } = props
   const hostRef = useRef<HTMLDivElement>(null)
   const [fallback, setFallback] = useState(() => typeof WebGLRenderingContext === 'undefined')
-  const stateRef = useRef({ mood, mouthOpen, speaking, pointerX: 0, pointerY: 0 })
+  const stateRef = useRef({ mood, mouthOpen, mouthOpenRef, speaking, pointerX: 0, pointerY: 0 })
+  const drawNowRef = useRef<(() => void) | undefined>(undefined)
   stateRef.current.mood = mood
   stateRef.current.mouthOpen = mouthOpen
+  stateRef.current.mouthOpenRef = mouthOpenRef
   stateRef.current.speaking = speaking
+  drawNowRef.current?.()
 
   useEffect(() => {
     const container = hostRef.current
@@ -33,6 +36,7 @@ export function ThreeCompanionAvatar(props: AvatarProps) {
       const probe = document.createElement('canvas')
       const gl = probe.getContext('webgl2') ?? probe.getContext('webgl')
       if (!gl) { setFallback(true); return }
+      gl.getExtension('WEBGL_lose_context')?.loseContext()
 
       renderer = new WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' })
       renderer.setClearColor(0x000000, 0)
@@ -44,6 +48,26 @@ export function ThreeCompanionAvatar(props: AvatarProps) {
 
       rig = createCompanionRig(character)
 
+      const reducedQuery = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-reduced-motion: reduce)') : undefined
+      let last = performance.now()
+      const start = last
+
+      const renderOnce = (now: number) => {
+        if (disposed || !renderer || !rig) return
+        const dt = Math.min(0.08, Math.max(0.001, (now - last) / 1000))
+        last = now
+        const liveMouth = stateRef.current.mouthOpenRef ? stateRef.current.mouthOpenRef.current : stateRef.current.mouthOpen
+        rig.update((now - start) / 1000, dt, {
+          mood: stateRef.current.mood,
+          mouthOpen: liveMouth,
+          speaking: stateRef.current.speaking,
+          pointerX: stateRef.current.pointerX,
+          pointerY: stateRef.current.pointerY,
+          reducedMotion: !!reducedQuery?.matches,
+        })
+        renderer.render(rig.scene, rig.camera)
+      }
+
       const resize = () => {
         if (!renderer || !rig || !container) return
         const width = Math.max(container.clientWidth || 116, 48)
@@ -51,6 +75,7 @@ export function ThreeCompanionAvatar(props: AvatarProps) {
         renderer.setSize(width, height, false)
         rig.camera.aspect = width / height
         rig.camera.updateProjectionMatrix()
+        renderOnce(performance.now())
       }
       resize()
 
@@ -62,39 +87,39 @@ export function ThreeCompanionAvatar(props: AvatarProps) {
       const onContextLost = (event: Event) => { event.preventDefault(); if (!disposed) setFallback(true) }
       canvas.addEventListener('webglcontextlost', onContextLost, false)
 
-      const reducedQuery = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-reduced-motion: reduce)') : undefined
-      let last = performance.now()
-      const start = last
-
-      const renderFrame = (now: number) => {
-        if (disposed || !renderer || !rig) return
-        if (!document.hidden) {
-          const dt = Math.min(0.08, Math.max(0.001, (now - last) / 1000))
-          last = now
-          rig.update((now - start) / 1000, dt, {
-            ...stateRef.current,
-            reducedMotion: !!reducedQuery?.matches,
-          })
-          renderer.render(rig.scene, rig.camera)
-        } else {
-          last = now
-        }
+      const schedule = () => {
+        if (disposed || rafId) return
         rafId = requestAnimationFrame(renderFrame)
       }
-      rafId = requestAnimationFrame(renderFrame)
+      drawNowRef.current = schedule
+
+      const renderFrame = (now: number) => {
+        rafId = 0
+        if (disposed || !renderer || !rig) return
+        if (!document.hidden) renderOnce(now)
+        else last = now
+        // Avoid spinning 60fps when the user prefers reduced motion and the character is not speaking.
+        if (!reducedQuery?.matches || stateRef.current.speaking) {
+          rafId = requestAnimationFrame(renderFrame)
+        }
+      }
+      schedule()
 
       return () => {
         disposed = true
-        cancelAnimationFrame(rafId)
+        drawNowRef.current = undefined
+        if (rafId) cancelAnimationFrame(rafId)
         observer?.disconnect()
         canvas?.removeEventListener('webglcontextlost', onContextLost)
         rig?.dispose()
         renderer?.dispose()
+        renderer?.forceContextLoss()
         container.replaceChildren()
       }
     } catch {
       rig?.dispose()
       renderer?.dispose()
+      renderer?.forceContextLoss()
       setFallback(true)
       return undefined
     }

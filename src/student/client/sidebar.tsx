@@ -210,11 +210,7 @@ export async function apply(context: Context): Promise<void> {
     } }), children: { 'student.knowledge.tools': { kind: 'single', scope: 'root' }, 'student.mistakes': { kind: 'single', scope: 'root' } } }, KnowledgeShelf))
     scope.slots.inject('student.knowledge.mistakes', () => scope.slots.register({ name: 'student.knowledge.mistakes', locale: mistakeNS, inject: () => ({ mistakeActions }) }, MistakePanel))
     scope.slots.inject('student.mistakes', () => scope.slots.register({ name: 'student.mistakes', locale: mistakeNS, inject: () => ({ mistakeActions }) }, MistakePanel))
-    const recentActions = {
-      open: openSession,
-      async read(sessionId: StudentSessionId, signal: AbortSignal) { const result = await scope.remote.student.recentLearning(sessionId, signal); if (!result.ok) throw new Error(result.error.message); return result.value },
-    }
-    scope.slots.inject('student.desk', () => scope.slots.register({ name: 'student.desk', locale: NS, inject: () => ({ recentActions, submitCourse: generation.submit, notify: notifyMistake, openExams: () => scope.layout.selectPanel(examPanel), openExamAttempt, synthesizeSpeech, rewardCommand: async (sessionId: StudentSessionId, command: import('../rewards/schema.ts').RewardCommand) => {
+    scope.slots.inject('student.desk', () => scope.slots.register({ name: 'student.desk', locale: NS, inject: () => ({ submitCourse: generation.submit, notify: notifyMistake, openExams: () => scope.layout.selectPanel(examPanel), openExamAttempt, synthesizeSpeech, rewardCommand: async (sessionId: StudentSessionId, command: import('../rewards/schema.ts').RewardCommand) => {
       const result = await scope.remote.studentProfile.reward(sessionId, command, new AbortController().signal)
       if (!result.ok) throw new Error(result.error.message)
       return result.value

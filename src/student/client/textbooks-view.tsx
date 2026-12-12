@@ -69,15 +69,23 @@ export function TextbookLibrary({ api, t, scope, pairing, hiddenBookIds = noHidd
   }, [hiddenBookIds])
   useEffect(() => {
     if (busy || !book) return
-    const timer = window.setInterval(() => { void refresh(book.id).catch(reason => setError(String(reason))) }, 5000)
-    return () => window.clearInterval(timer)
+    let disposed = false
+    let inFlight = false
+    const timer = window.setInterval(() => {
+      if (disposed || inFlight || (typeof document !== 'undefined' && document.hidden)) return
+      inFlight = true
+      void refresh(book.id).catch(reason => { if (!disposed) setError(String(reason)) }).finally(() => { inFlight = false })
+    }, 5000)
+    return () => { disposed = true; window.clearInterval(timer) }
   }, [busy, book?.id, hiddenBookIds])
   useEffect(() => {
     let disposed = false
     let timer: ReturnType<typeof setTimeout>
     async function pollDevices() {
-      try { await refreshDevices() } catch (reason) { if (!disposed) setError(reason instanceof Error ? reason.message : t('networkError')) }
-      finally { if (!disposed) timer = setTimeout(() => void pollDevices(), 3000) }
+      if (typeof document === 'undefined' || !document.hidden) {
+        try { await refreshDevices() } catch (reason) { if (!disposed) setError(reason instanceof Error ? reason.message : t('networkError')) }
+      }
+      if (!disposed) timer = setTimeout(() => void pollDevices(), 3000)
     }
     void pollDevices()
     return () => { disposed = true; clearTimeout(timer); devicesGeneration.current += 1 }
@@ -89,8 +97,11 @@ export function TextbookLibrary({ api, t, scope, pairing, hiddenBookIds = noHidd
     const reply = await api.command({ action: 'page', bookId: item.bookId, pageId: item.id })
     if (generation.current !== current) return
     setSelected(reply); setCandidate(false); setImage(''); setAssets({})
-    const retained = window.localStorage.getItem(draftKey(item.id))
-    const saved = retained ? JSON.parse(retained) as { markdown: string; position: number; printed: string; candidate: boolean; revision: number } : undefined
+    let saved: { markdown: string; position: number; printed: string; candidate: boolean; revision: number } | undefined
+    try {
+      const retained = window.localStorage.getItem(draftKey(item.id))
+      saved = retained ? JSON.parse(retained) as typeof saved : undefined
+    } catch { saved = undefined }
     setDraft(saved?.markdown ?? reply.markdown ?? ''); setPosition(saved?.position ?? reply.page!.position); setPrinted(saved?.printed ?? reply.page!.printedPage); setCandidate(saved?.candidate ?? false); setBaseRevision(saved?.revision ?? reply.page!.revision)
     const original = await api.image(item.bookId, item.id, 'original', 0, false, reply.page!.revision)
     if (generation.current !== current) return
@@ -104,7 +115,10 @@ export function TextbookLibrary({ api, t, scope, pairing, hiddenBookIds = noHidd
     }
     if (generation.current === current) setAssets(pictures)
   }
-  function retain(value = draft, order = position, printedPage = printed, useCandidate = candidate, revision = baseRevision) { if (page) window.localStorage.setItem(draftKey(page.id), JSON.stringify({ markdown: value, position: order, printed: printedPage, candidate: useCandidate, revision })) }
+  function retain(value = draft, order = position, printedPage = printed, useCandidate = candidate, revision = baseRevision) {
+    if (!page) return
+    try { window.localStorage.setItem(draftKey(page.id), JSON.stringify({ markdown: value, position: order, printed: printedPage, candidate: useCandidate, revision })) } catch { /* ignore storage quota failures */ }
+  }
   function edit(value: string) { setDraft(value); retain(value) }
   async function save(confirm: boolean) {
     if (!page) return

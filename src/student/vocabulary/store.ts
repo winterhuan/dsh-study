@@ -37,7 +37,10 @@ export class VocabularyStore {
 
   /** Read exact entries in request order; missing or foreign entries are omitted. */
   byIds(owner: string, ids: readonly string[]): VocabularyEntry[] {
-    const rows = new Map(this.db.prepare('SELECT * FROM vocabulary_entries WHERE owner=?').all(owner).map(row => {
+    const unique = [...new Set(ids)]
+    if (!unique.length) return []
+    const placeholders = unique.map(() => '?').join(',')
+    const rows = new Map(this.db.prepare(`SELECT * FROM vocabulary_entries WHERE owner=? AND id IN (${placeholders})`).all(owner, ...unique).map(row => {
       const entry = this.decode(row)
       return [entry.id, entry] as const
     }))

@@ -133,8 +133,36 @@ it('reserves generation attempts across restart and commits one fixed draft', as
   const inputHash = 'c'.repeat(64)
   expect(f.store.reserveGeneration('generation', inputHash)).toBeUndefined()
   expect(() => f.store.beginGeneration('generation', inputHash)).toThrow('结果未知')
+  f.store.failGeneration('generation')
+  expect(() => f.store.beginGeneration('generation', inputHash)).toThrow('结果未知')
   const saved = f.store.commitGeneratedDraft(f.owner, 'generation', inputHash, f.version)
   expect(saved.sealed).toBe(false)
   expect(f.store.beginGeneration('generation', inputHash)).toEqual(saved)
   expect(() => f.store.beginGeneration('generation', 'd'.repeat(64))).toThrow('不能用于不同试卷要求')
+})
+
+it('preserves parent edits on untouched mistakes during regrade and marks online unassisted answers independent', async () => {
+  const f = await fixture()
+  const draft = f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'save-draft', requestId: 'draft', version: f.version }) as { versionId: string; revision: number }
+  f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'seal', requestId: 'seal', paperId: 'paper', versionId: draft.versionId, revision: draft.revision })
+  const started = f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'start', requestId: 'start-online', paperId: 'paper', versionId: draft.versionId, mode: 'online' }) as { id: string }
+  await f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'answer', requestId: 'a1', attemptId: started.id, answer: { questionId: 'q1', response: '34', hintCount: 0, updatedAt: 100 } })
+  await f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'answer', requestId: 'a2', attemptId: started.id, answer: { questionId: 'q2', response: '14', hintCount: 0, updatedAt: 101 } })
+  const submitted = f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'submit', requestId: 'submit-online', attemptId: started.id }) as { rowRevision: number }
+  // Reusing another operation's requestId on confirm throws a conflict ExamError rather than raw SQLite constraint failure.
+  expect(() => f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'confirm', requestId: 'submit-online', attemptId: started.id, revision: submitted.rowRevision })).toThrow('同一请求编号')
+  const confirmed = f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'confirm', requestId: 'confirm-online', attemptId: started.id, revision: submitted.rowRevision }) as { rowRevision: number }
+  const evidence = examEvidence(f.store, f.owner)
+  expect(evidence.every(row => row.hint === 'independent')).toBe(true)
+
+  const q1Mistake = f.record.mistakes.questions().find(item => item.examSource?.questionId === 'q1')!
+  const q1Row = f.record.mistakes.row('question/' + q1Mistake.id)!
+  const edited = { ...q1Mistake, note: '家长补充笔记', errorTags: ['spelling' as const] }
+  f.record.mistakes.write('question/' + q1Mistake.id, q1Row.revision, 'parent-edit-q1', edited, () => edited)
+
+  // Correcting q2 must not overwrite the parent's annotations on q1.
+  f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'correct', requestId: 'correct-q2', attemptId: started.id, revision: confirmed.rowRevision, question: { questionId: 'q2', response: '15', status: 'correct', score: 5, reason: 'Regraded' } })
+  const after = f.record.mistakes.questions().find(item => item.examSource?.questionId === 'q1')!
+  expect(after.note).toBe('家长补充笔记')
+  expect(after.errorTags).toEqual(['spelling'])
 })

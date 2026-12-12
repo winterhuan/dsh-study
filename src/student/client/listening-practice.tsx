@@ -203,7 +203,7 @@ export function ListeningPractice({ synthesize, src, transcript, requestId, subm
       <Button size="sm" variant={whole ? 'primary' : 'outline'} aria-pressed={whole} onClick={() => chooseWhole(true)}>{t('listeningWholeMode')}</Button>
     </div>}
     <audio ref={player} className={css.tutoringAudio} controls src={src} preload="metadata" aria-label={t('learningRecording')} loop={loop && !segment && !comparison} onPlay={event => { if (segment && (event.currentTarget.currentTime < segment.start || event.currentTarget.currentTime >= segment.end)) event.currentTarget.currentTime = segment.start }} onTimeUpdate={event => {
-      setTime(event.currentTarget.currentTime)
+      if (!hidden && segment?.words?.length) setTime(event.currentTarget.currentTime)
       if (comparisonPhase.current) return
       if (!segment || event.currentTarget.currentTime < segment.end) return
       if (!loop) event.currentTarget.pause()
@@ -216,7 +216,7 @@ export function ListeningPractice({ synthesize, src, transcript, requestId, subm
       {!!segments.length && !whole && <><Button size="sm" variant="outline" disabled={locked || index === 0} onClick={() => chooseSentence(index - 1)}>{t('listeningPrevious')}</Button><label>{t('listeningSentence')}<select value={index} disabled={locked || (!!answer || !!recording) && !sent} onChange={event => chooseSentence(Number(event.target.value))}>{segments.map((item, number) => <option key={item.id} value={number}>{number + 1} · {item.start}–{item.end}s{completed.includes(item.id) ? ' ✓' : ''}</option>)}</select></label><Button size="sm" variant="outline" onClick={() => setHidden(value => !value)}>{t(hidden ? 'listeningShow' : 'listeningHide')}</Button></>}
     </div>
     {pendingSwitch && <div className={css.switchNotice} role="alert"><p>{t('listeningSwitchWarn')}</p><div className={css.actions}><Button size="sm" variant="outline" onClick={() => pendingSwitch.kind === 'whole' ? applyWhole(pendingSwitch.next) : applySentence(pendingSwitch.next)}>{t('listeningSwitchConfirm')}</Button><Button size="sm" variant="ghost" onClick={() => setPendingSwitch(undefined)}>{t('listeningSwitchStay')}</Button></div></div>}
-    {segment && !hidden && <p>{segment.words?.length ? segment.text : segment.text.split(/([A-Za-z]+(?:['’][A-Za-z]+)*)/u).map((word, number) => /[a-z]/iu.test(word) ? <button key={number} type="button" className={css.word} aria-pressed={speech.playingKey === segment.id + ':' + number} onClick={() => { stopComparison(); player.current?.pause(); void speech.speak(segment.id + ':' + number, word) }}>{word}</button> : word)}</p>}
+    {segment && !hidden && !segment.words?.length && <p>{segment.text.split(/([A-Za-z]+(?:['’][A-Za-z]+)*)/u).map((word, number) => /[a-z]/iu.test(word) ? <button key={number} type="button" className={css.word} aria-pressed={speech.playingKey === segment.id + ':' + number} onClick={() => { stopComparison(); player.current?.pause(); void speech.speak(segment.id + ':' + number, word) }}>{word}</button> : word)}</p>}
     {speech.error && <p role="alert">{t('speechFailed')}</p>}
     {segment?.words?.length && !hidden ? <p className={css.words} aria-label={t('listeningReference')}>{segment.words.map((word, number) => <button key={number} type="button" className={time >= word.start && time < word.end ? css.wordActive : css.word} onClick={() => { if (player.current) { player.current.currentTime = word.start; void player.current.play().catch(() => {}) } }}>{word.text}</button>)}</p> : null}
     <div className={css.listeningGroup}>

@@ -201,6 +201,9 @@ export type ExamGenerationRequest = z.infer<typeof examGenerationSchema>
 /** Persisted version identity and revision returned after saving or sealing a paper. */
 export interface ExamVersionReceipt { paperId: string; versionId: string; versionNumber: number; sealed: boolean; version: ExamVersion; revision: number }
 export interface ExamHintReceipt { attemptId: string; questionId: string; hintCount: number; hint: string }
+/** Number of questions placed on each printed exam page. */
+export const QUESTIONS_PER_EXAM_PAGE = 3
+
 /** Reply from a paper command: list, version, attempt or recorded hint. */
 export type ExamCommandResult =
   | { papers: ExamPaperCard[]; attempts: ExamAttemptView[]; workspaceId?: string }

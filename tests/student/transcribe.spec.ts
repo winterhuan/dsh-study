@@ -172,3 +172,23 @@ it('checks learner speech locally even with external configuration and never sup
   expect(JSON.stringify(f.worker.snapshotEvents())).toContain('mode')
   expect(f.dispose).toHaveBeenCalledOnce()
 })
+
+it('unwraps ResolvedCredential objects and parses top-level Whisper verbose_json words', async () => {
+  const f = await fixture((_form, response) => {
+    response.setHeader('content-type', 'application/json')
+    response.end(JSON.stringify({
+      segments: [{ start: 0, end: 2.5, text: 'Good morning.' }],
+      words: [
+        { start: 0.1, end: 0.8, word: 'Good' },
+        { start: 0.9, end: 2.1, word: 'morning.' },
+      ],
+    }))
+  })
+  vi.spyOn(f.ctx.credentials, 'resolve').mockResolvedValueOnce({ value: 'fixture-secret', source: 'env' } as never)
+  const rows = await transcribe(f.ctx, f.agent, audio, Buffer.from('audio'), '', f.config, new AbortController().signal)
+  expect(rows).toHaveLength(1)
+  expect(rows[0]!.words).toEqual([
+    { start: 0.1, end: 0.8, text: 'Good' },
+    { start: 0.9, end: 2.1, text: 'morning.' },
+  ])
+})

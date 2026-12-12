@@ -142,24 +142,53 @@ export class OpenmaicConnection {
     this.loaded = fresh
     return fresh
   }
-  private async auth(signal: AbortSignal, force = false): Promise<z.infer<typeof authSchema>> {
-    if (this.renewal) return this.renewal
-    if (!this.loaded) {
+  private loading: Promise<void> | undefined
+  private waitFor<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+    if (signal.aborted) return Promise.reject(new OpenmaicError('operation-canceled'))
+    return new Promise<T>((resolve, reject) => {
+      const onAbort = () => reject(new OpenmaicError('operation-canceled'))
+      signal.addEventListener('abort', onAbort, { once: true })
+      promise.then(
+        value => { signal.removeEventListener('abort', onAbort); resolve(value) },
+        error => { signal.removeEventListener('abort', onAbort); reject(error) },
+      )
+    })
+  }
+  private async ensureLoaded(): Promise<void> {
+    if (this.loaded) return
+    if (this.loading) { await this.loading; return }
+    const task = (async () => {
       const saved = authSchema.safeParse(await this.store.load())
-      if (saved.success && saved.data.baseUrl === this.baseUrl && saved.data.accountBaseUrl === this.accountBaseUrl) this.loaded = saved.data
-      else if (this.config.tokenRef) {
+      if (saved.success && saved.data.baseUrl === this.baseUrl && saved.data.accountBaseUrl === this.accountBaseUrl) {
+        this.loaded = saved.data
+        return
+      }
+      if (this.config.tokenRef) {
         const token = await this.store.resolve(this.config.tokenRef)
         if (token) {
-          try { const learnerKey = await this.learner(token, signal); this.loaded = { token, learnerKey, accountId: learnerKey.slice(5), expiresAt: this.expires(token), baseUrl: this.baseUrl, accountBaseUrl: this.accountBaseUrl } }
-          catch (error) { if (!(error instanceof OpenmaicError) || error.code !== 'login-required') throw error }
+          try {
+            const learnerKey = await this.learner(token, AbortSignal.timeout(this.operationTimeoutMs))
+            this.loaded = { token, learnerKey, accountId: learnerKey.slice(5), expiresAt: this.expires(token), baseUrl: this.baseUrl, accountBaseUrl: this.accountBaseUrl }
+          } catch (error) {
+            if (!(error instanceof OpenmaicError) || error.code !== 'login-required') throw error
+          }
         }
       }
-    }
-    if (this.renewal) return this.renewal
-    if (!force && this.loaded && this.loaded.expiresAt - this.now() >= 86400000) return this.loaded
-    const renewal = this.renew(signal)
+    })()
+    this.loading = task
+    try { await task } finally { if (this.loading === task) this.loading = undefined }
+  }
+  private async auth(signal: AbortSignal, force = false): Promise<z.infer<typeof authSchema>> {
+    if (this.renewal) return this.waitFor(this.renewal, signal)
+    await this.waitFor(this.ensureLoaded(), signal)
+    if (this.renewal) return this.waitFor(this.renewal, signal)
+    const tokenOnly = !!this.config.tokenRef && !this.config.accountRef && !this.config.passwordRef
+    if (!force && this.loaded && this.loaded.expiresAt - this.now() >= (tokenOnly ? 60_000 : 86400000)) return this.loaded
+    const renewal = this.renew(AbortSignal.timeout(this.operationTimeoutMs))
     this.renewal = renewal
-    try { return await renewal } finally { if (this.renewal === renewal) this.renewal = undefined }
+    const clear = () => { if (this.renewal === renewal) this.renewal = undefined }
+    renewal.then(clear, clear)
+    return this.waitFor(renewal, signal)
   }
   /**
    * Read safe current account facts after renewal when less than 24 hours remain.

@@ -42,9 +42,25 @@ export function examProvider(remote: Pick<Context['remote']['student'], 'exams' 
         } catch (error) { if (!signal.aborted) yield { ok: false, error: new RemoteError('student/unavailable', error instanceof Error ? error.message : 'Exams unavailable', {}) } }
         if (query.kind === 'version') return
         await new Promise<void>(resolve => {
-          const end = () => { clearTimeout(timer); signal.removeEventListener('abort', end); resolve() }
-          const timer = setTimeout(end, 3000)
-          signal.addEventListener('abort', end, { once: true }); if (signal.aborted) end()
+          let timer: ReturnType<typeof setTimeout> | undefined
+          const end = () => {
+            if (timer) clearTimeout(timer)
+            signal.removeEventListener('abort', end)
+            if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisible)
+            resolve()
+          }
+          const schedule = () => {
+            if (timer) clearTimeout(timer)
+            timer = setTimeout(() => {
+              if (typeof document !== 'undefined' && document.hidden) return
+              end()
+            }, 3000)
+          }
+          const onVisible = () => { if (typeof document !== 'undefined' && !document.hidden) end() }
+          if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisible)
+          signal.addEventListener('abort', end, { once: true })
+          if (signal.aborted) end()
+          else schedule()
         })
       } while (!signal.aborted)
     } catch (error) { if (!signal.aborted) yield { ok: false, error: new RemoteError('student/unavailable', error instanceof Error ? error.message : 'Exams unavailable', {}) } }

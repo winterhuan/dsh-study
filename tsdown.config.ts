@@ -15,6 +15,5 @@ export default function build(inline: Parameters<typeof faces>[0]) {
   return faces(inline).map(config => config.platform === 'browser' ? {
     ...config,
     alias: { shiki: fileURLToPath(new URL('./src/client/shiki-stub.ts', import.meta.url)) },
-    outputOptions: { ...config.outputOptions, inlineDynamicImports: true },
   } : config)
 }

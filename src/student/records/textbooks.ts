@@ -66,7 +66,7 @@ export class TextbookRecords {
     return id
   }
   write(path: string, raw: unknown): void {
-    const artifact = /^\.study\/textbooks\/([^/]+)\/(processing\/([^/]+)|reviews)\/[a-zA-Z0-9_.-]+\.json$/u.exec(path)
+    const artifact = /^\.study\/textbooks\/([a-zA-Z0-9_-]+)\/(processing\/([a-zA-Z0-9_-]+)|reviews)\/[a-zA-Z0-9_.-]+\.json$/u.exec(path)
     if (artifact) {
       const job = artifact[3] ? `${artifact[1]}:${artifact[3]}` : this.db.prepare("SELECT job_id FROM textbook_jobs WHERE book_id=? AND kind='index' ORDER BY created_at DESC,rowid DESC LIMIT 1").get(artifact[1]!)?.job_id
       if (!job || !this.db.prepare('UPDATE textbook_jobs SET artifacts_json=json_set(artifacts_json,?,json(?)) WHERE job_id=? AND book_id=?').run(`$."${path}"`, json(raw), job, artifact[1]!).changes) throw new Error('Unknown textbook processing task.')

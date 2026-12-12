@@ -55,19 +55,23 @@ function firstResultLine(content: readonly { type: string; text?: string }[], fa
 
 /** The settled, well-formed card: header line plus the sandboxed frame. */
 function Frame({ meta, callId, t }: { t: Translate; meta: OpenmaicMeta; callId: string }) {
-  const [themeTick, setThemeTick] = useState(0)
+  const [theme, setTheme] = useState(() => resolveTheme())
   const [height, setHeight] = useState(MIN_HEIGHT)
 
   useEffect(() => {
-    const bump = () => setThemeTick(tick => tick + 1)
-    const observer = new MutationObserver(bump)
-    observer.observe(document.documentElement, { attributes: true })
-    observer.observe(document.body, { attributes: true })
+    const sync = () => {
+      const next = resolveTheme()
+      setTheme(current => JSON.stringify(current) === JSON.stringify(next) ? current : next)
+    }
+    const filter = ['class', 'data-theme', 'data-color-scheme', 'style']
+    const observer = new MutationObserver(sync)
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: filter })
+    observer.observe(document.body, { attributes: true, attributeFilter: filter })
     const media = matchMedia('(prefers-color-scheme: dark)')
-    media.addEventListener('change', bump)
+    media.addEventListener('change', sync)
     return () => {
       observer.disconnect()
-      media.removeEventListener('change', bump)
+      media.removeEventListener('change', sync)
     }
   }, [])
 
@@ -84,16 +88,13 @@ function Frame({ meta, callId, t }: { t: Translate; meta: OpenmaicMeta; callId: 
     return () => removeEventListener('message', onMessage)
   }, [callId])
 
-  const doc = useMemo(() => {
-    const { themeVars, colorScheme } = resolveTheme()
-    return buildFrameDoc({
-      fragment: meta.fragment,
-      title: meta.title,
-      themeVars,
-      colorScheme,
-      reportToken: callId,
-    })
-  }, [meta, callId, themeTick])
+  const doc = useMemo(() => buildFrameDoc({
+    fragment: meta.fragment,
+    title: meta.title,
+    themeVars: theme.themeVars,
+    colorScheme: theme.colorScheme,
+    reportToken: callId,
+  }), [meta, callId, theme])
 
   return (
     <div>

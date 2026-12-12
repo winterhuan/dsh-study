@@ -1,6 +1,7 @@
 /** Conservative candidates for a parent to check. */
 import { normalizeVocabularyTerm, validVocabularyTerm, type VocabularySource } from './schema.ts'
 
+/** Candidate vocabulary term extracted from lesson Markdown for parent review. */
 export interface ExtractedVocabularyCandidate {
   term: string
   reading?: string
@@ -42,7 +43,7 @@ export function extractVocabularyFromMarkdown(markdown: string, meta: Vocabulary
       else if (/^[A-Za-z][A-Za-z’'\-]*$/u.test(line) && !/^[A-Z]{2,}$/u.test(line) || vocabulary) term = line
     }
     term = term.normalize('NFKC').replace(/’/gu, "'").trim()
-    // Proofreading notes such as 「手写：苹果」 mark provenance; the gloss is what follows.
+    // Proofreading notes such as 「手写：苹果」 mark an annotation label; the gloss is what follows.
     meaning = meaning.replace(/^(?:手写注?|注|批注)\s*[:：]\s*/u, '').trim()
     if (!validVocabularyTerm(term) || structure.test(term) || term.length > 80) continue
     const normalized = normalizeVocabularyTerm(term), previous = result.get(normalized)

@@ -119,50 +119,58 @@ async function runCourseCommand(exec: Execution, command: CourseCommand, approve
   const agent = exec.agent
   if (!agent?.session.header.cwd) throw new Error('Open a Student workspace.')
   const workspace = agent.session.header.cwd, records = agent.ctx.get('studentRecords')!
-  return records.run(workspace, async () => {
+  const provider = agent.ctx.get('studentOpenmaic')!
+  if (command.action === 'capabilities') return z.json().parse(await provider.connection.capabilities(exec.signal))
+  const loaded = await records.run(workspace, async () => {
     const store = records.ensure(exec)
-    if (command.action === 'list') return z.json().parse({ requests: courseRequests(store) })
-    const provider = agent.ctx.get('studentOpenmaic')!
-    if (command.action === 'capabilities') return z.json().parse(await provider.connection.capabilities(exec.signal))
+    if (command.action === 'list') return { kind: 'list' as const, requests: courseRequests(store) }
     const row = store.interactive(command.id ?? '')
     if (!row) throw new Error('Select an existing textbook course.')
     const request = requestSchema.parse(JSON.parse(String(row.admission)))
     const lesson = lessonSchema.parse(JSON.parse(String(row.lesson)))
     const active = store.courseOwner()
     if (request.learnerId !== active.learnerId || request.termId !== active.termId) throw new Error('Course belongs to a different learner or term.')
-    const owner = { learnerId: request.learnerId, termId: request.termId, blockId: request.id }
-    if (command.action === 'read') {
-      const source = String(row.source)
-      return z.json().parse({ request, lesson, source: source.slice(0, 16000), sourceTruncated: source.length > 16000 })
+    return { kind: 'row' as const, store, row, request, lesson }
+  })
+  if (loaded.kind === 'list') return z.json().parse({ requests: loaded.requests })
+  const { row, request, lesson } = loaded
+  const owner = { learnerId: request.learnerId, termId: request.termId, blockId: request.id }
+  if (command.action === 'read') {
+    const source = String(row.source)
+    return z.json().parse({ request, lesson, source: source.slice(0, 16000), sourceTruncated: source.length > 16000 })
+  }
+  if (command.action === 'media') {
+    if (!lesson.jobId || (await provider.connection.identity(exec.signal)).learnerKey !== lesson.learnerKey || provider.connection.baseUrl !== lesson.base) throw new OpenmaicError('identity-changed')
+    const detail = await provider.connection.request(`/api/generation-runs/${encodeURIComponent(lesson.jobId)}`, {}, exec.signal)
+    const { run } = z.object({ run: z.object({ media: z.record(z.string(), z.object({ status: z.string(), retryable: z.boolean().optional() })) }) }).parse(detail)
+    return z.json().parse(run.media)
+  }
+  if (command.action === 'results' || command.action === 'review') {
+    if (!lesson.classroomId || !lesson.learnerKey) throw new Error('The classroom is not ready.')
+    const original = { ...owner, classroomId: lesson.classroomId, learnerKey: lesson.learnerKey, base: lesson.base }
+    const reader = provider.feedback(workspace)
+    if (command.action === 'review') {
+      const { contentHash, scenes } = await reader.content(original, exec.signal)
+      const content = JSON.stringify(scenes)
+      const offset = command.offset ?? 0
+      const text = content.slice(offset, offset + 8000)
+      const end = offset + text.length
+      return { contentHash, text, nextOffset: end < content.length ? end : null }
     }
-    if (command.action === 'media') {
-      if (!lesson.jobId || (await provider.connection.identity(exec.signal)).learnerKey !== lesson.learnerKey || provider.connection.baseUrl !== lesson.base) throw new OpenmaicError('identity-changed')
-      const detail = await provider.connection.request(`/api/generation-runs/${encodeURIComponent(lesson.jobId)}`, {}, exec.signal)
-      const { run } = z.object({ run: z.object({ media: z.record(z.string(), z.object({ status: z.string(), retryable: z.boolean().optional() })) }) }).parse(detail)
-      return z.json().parse(run.media)
+    const saved = classroomAnswersSchema.parse(JSON.parse(String(row.result ?? '[]')))
+    let observations
+    try {
+      const { binding } = await reader.prepare(original, { goalId: request.id, familyId: request.id, scope: { id: request.id, description: request.title, modality: 'written' } }, exec.signal)
+      ;({ observations } = await reader.read(original, binding, exec.signal))
+    } catch (error) {
+      if (row.result && error instanceof OpenmaicError && ['service-unavailable', 'operation-timeout'].includes(error.code)) return z.json().parse({ answers: saved, cached: true })
+      throw error
     }
-    if (command.action === 'results' || command.action === 'review') {
-      if (!lesson.classroomId || !lesson.learnerKey) throw new Error('The classroom is not ready.')
-      const original = { ...owner, classroomId: lesson.classroomId, learnerKey: lesson.learnerKey, base: lesson.base }
-      const reader = provider.feedback(workspace)
-      if (command.action === 'review') {
-        const { contentHash, scenes } = await reader.content(original, exec.signal)
-        const content = JSON.stringify(scenes)
-        const offset = command.offset ?? 0
-        const text = content.slice(offset, offset + 8000)
-        const end = offset + text.length
-        return { contentHash, text, nextOffset: end < content.length ? end : null }
-      }
-      const saved = classroomAnswersSchema.parse(JSON.parse(String(row.result ?? '[]')))
-      let observations
-      try {
-        const { binding } = await reader.prepare(original, { goalId: request.id, familyId: request.id, scope: { id: request.id, description: request.title, modality: 'written' } }, exec.signal)
-        ;({ observations } = await reader.read(original, binding, exec.signal))
-      } catch (error) {
-        if (row.result && error instanceof OpenmaicError && ['service-unavailable', 'operation-timeout'].includes(error.code)) return z.json().parse({ answers: saved, cached: true })
-        throw error
-      }
-      const values = new Map(saved.map(item => [item.id, item]))
+    return records.run(workspace, async () => {
+      const store = records.ensure(exec)
+      const latestRow = store.interactive(request.id)
+      const latestSaved = classroomAnswersSchema.parse(JSON.parse(String(latestRow?.result ?? '[]')))
+      const values = new Map(latestSaved.map(item => [item.id, item]))
       for (const observation of observations) {
         const question = officialQuestionSchema.safeParse(observation.question.snapshot)
         const grade = observation.official?.result
@@ -173,32 +181,38 @@ async function runCourseCommand(exec: Execution, command: CourseCommand, approve
       const answers = [...values.values()]
       store.saveInteractive(request.id, 'result', answers)
       return z.json().parse({ answers })
-    }
-    if (command.action === 'retry' && !command.elementId && (lesson.status !== 'failed' || lesson.retryable === false)) throw new Error('Only a paused generation step can be retried.')
-    if (command.action === 'retry' && !lesson.jobId) throw new Error('The course has no accepted job to retry.')
-    if (lesson.status === 'ready' && command.action !== 'retry') return z.json().parse(lesson)
-    const original = request.selection.requirement
-    const requirement = command.requirement === undefined || command.requirement === lesson.requirement ? lesson.requirement
-      : original && !command.requirement.includes(original) ? `用户要求：\n${original}\n\n制课说明：\n${command.requirement}` : command.requirement
-    lessonSchema.shape.requirement.parse(requirement)
-    if (approved !== undefined && (approved !== lesson.requirement || approved !== requirement)) throw new Error('制课要求已更新，请查看并确认最新版本。')
-    if (lesson.jobId && requirement !== lesson.requirement) throw new Error('This course already has a generation job. Resume with the original instructions.')
+    })
+  }
+  if (command.action === 'retry' && !command.elementId && (lesson.status !== 'failed' || lesson.retryable === false)) throw new Error('Only a paused generation step can be retried.')
+  if (command.action === 'retry' && !lesson.jobId) throw new Error('The course has no accepted job to retry.')
+  if (lesson.status === 'ready' && command.action !== 'retry') return z.json().parse(lesson)
+  const original = request.selection.requirement
+  const requirement = command.requirement === undefined || command.requirement === lesson.requirement ? lesson.requirement
+    : original && !command.requirement.includes(original) ? `用户要求：\n${original}\n\n制课说明：\n${command.requirement}` : command.requirement
+  lessonSchema.shape.requirement.parse(requirement)
+  if (approved !== undefined && (approved !== lesson.requirement || approved !== requirement)) throw new Error('制课要求已更新，请查看并确认最新版本。')
+  if (lesson.jobId && requirement !== lesson.requirement) throw new Error('This course already has a generation job. Resume with the original instructions.')
+  const prepared = await records.run(workspace, async () => {
+    const store = records.ensure(exec)
     if (!lesson.jobId && lesson.approvedRequirementHash !== recordHash(requirement)) {
       if (approved === undefined) {
         store.saveInteractive(request.id, 'lesson', { ...lesson, requirement, approvedRequirementHash: undefined })
-        return { reviewRequirement: requirement, title: lesson.title, audioTitles: (request.audio ?? []).map(item => item.title) }
+        return { kind: 'review' as const, reviewRequirement: requirement, title: lesson.title, audioTitles: (request.audio ?? []).map(item => item.title) }
       }
       lesson.approvedRequirementHash = recordHash(requirement)
       store.saveInteractive(request.id, 'lesson', lesson)
     }
-    try {
-      const result = await provider.generation(workspace).run({ ...owner, ...(lesson.jobId ? { jobId: lesson.jobId, ...(command.action === 'retry' ? { retry: { elementId: command.elementId } } : {}) } : { requirement, material: { filename: request.title.slice(0, 100) + '.md', text: String(row.source), images: z.array(z.object({ filename: z.string(), data: z.string() })).parse(JSON.parse(String(row.images ?? '[]'))), ...(request.audio?.length ? { audio: request.audio.map(item => ({ filename: item.filename, mediaType: item.mediaType, data: store.audio.bytes(item).toString('base64') })) } : {}) } }) }, exec.signal)
-      const updated = lessonSchema.parse({ ...lesson, ...owner, requirement, status: result.status, jobId: result.jobId, classroomId: result.classroomId, url: result.url, learnerKey: result.learnerKey, error: result.error?.slice(0, 500), warning: result.warning?.slice(0, 1000), retryable: result.retryable, pollUrl: result.pollUrl, runId: result.jobId, updatedAt: new Date().toISOString() })
-      store.saveInteractive(request.id, 'lesson', updated)
-      return z.json().parse(JSON.parse(JSON.stringify(updated)))
-    } catch (error) {
-      store.saveInteractive(request.id, 'lesson', { ...lesson, requirement, error: String(error instanceof Error ? error.message : error).slice(0, 500) })
-      throw error
-    }
+    const audio = !lesson.jobId && request.audio?.length ? request.audio.map(item => ({ filename: item.filename, mediaType: item.mediaType, data: store.audio.bytes(item).toString('base64') })) : undefined
+    return { kind: 'run' as const, audio }
   })
+  if (prepared.kind === 'review') return { reviewRequirement: prepared.reviewRequirement, title: prepared.title, audioTitles: prepared.audioTitles }
+  try {
+    const result = await provider.generation(workspace).run({ ...owner, ...(lesson.jobId ? { jobId: lesson.jobId, ...(command.action === 'retry' ? { retry: { elementId: command.elementId } } : {}) } : { requirement, material: { filename: request.title.slice(0, 100) + '.md', text: String(row.source), images: z.array(z.object({ filename: z.string(), data: z.string() })).parse(JSON.parse(String(row.images ?? '[]'))), ...(prepared.audio ? { audio: prepared.audio } : {}) } }) }, exec.signal)
+    const updated = lessonSchema.parse({ ...lesson, ...owner, requirement, status: result.status, jobId: result.jobId, classroomId: result.classroomId, url: result.url, learnerKey: result.learnerKey, error: result.error?.slice(0, 500), warning: result.warning?.slice(0, 1000), retryable: result.retryable, pollUrl: result.pollUrl, runId: result.jobId, updatedAt: new Date().toISOString() })
+    await records.run(workspace, async () => { records.ensure(exec).saveInteractive(request.id, 'lesson', updated) })
+    return z.json().parse(JSON.parse(JSON.stringify(updated)))
+  } catch (error) {
+    await records.run(workspace, async () => { records.ensure(exec).saveInteractive(request.id, 'lesson', { ...lesson, requirement, error: String(error instanceof Error ? error.message : error).slice(0, 500) }) }).catch(() => undefined)
+    throw error
+  }
 }

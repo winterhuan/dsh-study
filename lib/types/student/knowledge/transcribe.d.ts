@@ -20,6 +20,6 @@ export declare function transcriptionSegments(value: unknown, audio: SpeechRecor
  * @param signal - Request and task lifetime cancellation.
  * @returns Validated sentence timing; no model-derived grades.
  */
-export declare function transcribe(ctx: Context, agent: Agent, audio: SpeechRecording, bytes: Buffer, reference: string, config: SpeechConfig, signal: AbortSignal): Promise<AudioTranscript['segments']>;
+export declare function transcribe(ctx: Context, agent: Agent, audio: SpeechRecording, bytes: Buffer, reference: string, config: SpeechConfig, signal: AbortSignal, decodedPcm?: Buffer): Promise<AudioTranscript['segments']>;
 export {};
 //# sourceMappingURL=transcribe.d.ts.map

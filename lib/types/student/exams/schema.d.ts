@@ -538,6 +538,8 @@ export interface ExamHintReceipt {
     hintCount: number;
     hint: string;
 }
+/** Number of questions placed on each printed exam page. */
+export declare const QUESTIONS_PER_EXAM_PAGE = 3;
 /** Reply from a paper command: list, version, attempt or recorded hint. */
 export type ExamCommandResult = {
     papers: ExamPaperCard[];

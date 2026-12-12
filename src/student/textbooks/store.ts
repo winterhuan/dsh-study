@@ -347,8 +347,8 @@ export class TextbookStore {
       return { page: saved, markdown: markdown }
     } finally {
       this.replacing = false; replacements.delete(target)
-      await this.page(page.bookId, page.id)
-      for (const path of [previousPath, pendingPath]) await unlink(path).catch(error => { if (error.code !== 'ENOENT') throw error })
+      await this.page(page.bookId, page.id).catch(() => undefined)
+      for (const path of [previousPath, pendingPath]) await unlink(path).catch(() => undefined)
     }
   }
 

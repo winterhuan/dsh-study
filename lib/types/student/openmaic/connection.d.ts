@@ -65,6 +65,9 @@ export declare class OpenmaicConnection {
     private learner;
     private expires;
     private renew;
+    private loading;
+    private waitFor;
+    private ensureLoaded;
     private auth;
     /**
      * Read safe current account facts after renewal when less than 24 hours remain.

@@ -17,7 +17,11 @@ it('builds the Student Client without Node modules unavailable in the browser lo
       outDir, write: false, report: false, logLevel: 'silent' })
     try {
       const chunks = bundles.flatMap(bundle => bundle.chunks).filter(chunk => chunk.type === 'chunk')
-      expect(chunks.some(chunk => chunk.fileName === 'client.js')).toBe(true)
+      const entry = chunks.find(chunk => chunk.fileName === 'client.js')
+      expect(entry).toBeDefined()
+      // Lazy chunks keep Three.js and @openmaic/renderer out of the initial client entry.
+      expect(chunks.some(chunk => chunk.fileName.includes('avatar-3d'))).toBe(true)
+      expect(Buffer.byteLength(entry!.code, 'utf8')).toBeLessThan(1_500_000)
       expect(chunks.flatMap(chunk => [...chunk.imports, ...chunk.dynamicImports]).filter(isBuiltin)).toEqual([])
     } finally {
       await Promise.all(bundles.map(bundle => bundle[Symbol.asyncDispose]()))

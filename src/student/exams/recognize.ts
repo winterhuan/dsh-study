@@ -5,7 +5,7 @@ import type { AttachmentAdmissionPart } from '@deepseek-ai/dsh-attachment'
 import { z } from 'zod'
 import sharp from 'sharp'
 import { assist } from '../tutoring/assist.ts'
-import type { ExamPhoto, ExamVersion, ReviewedAnswer } from './schema.ts'
+import { QUESTIONS_PER_EXAM_PAGE, type ExamPhoto, type ExamVersion, type ReviewedAnswer } from './schema.ts'
 import { scoreExamAnswer } from './scoring.ts'
 
 const transcriptionSchema = z.object({ answers: z.array(z.object({ questionId: z.string(), response: z.string().max(8000), visibility: z.enum(['readable', 'blank', 'unreadable']), reason: z.string().max(2000) }).strict()).min(1).max(100) }).strict()
@@ -21,7 +21,7 @@ export function parseExamTranscription(value: unknown, version: ExamVersion): Re
 }
 /** Transcribe selected pages through a restricted native session without showing accepted answers to the model. */
 export async function recognizeExam(ctx: Context, agent: Agent, version: ExamVersion, photos: { metadata: ExamPhoto; bytes: Buffer }[], timeoutMs: number, signal: AbortSignal): Promise<ReviewedAnswer[]> {
-  const parts: AttachmentAdmissionPart[] = [{ type: 'text', text: JSON.stringify({ title: version.title, pages: photos.map(({ metadata }) => ({ photoId: metadata.id, page: metadata.pageNumber, questions: version.questions.slice((metadata.pageNumber - 1) * 3, metadata.pageNumber * 3).map(question => ({ id: question.id, prompt: question.prompt, options: question.options })) })) }) }]
+  const parts: AttachmentAdmissionPart[] = [{ type: 'text', text: JSON.stringify({ title: version.title, pages: photos.map(({ metadata }) => ({ photoId: metadata.id, page: metadata.pageNumber, questions: version.questions.slice((metadata.pageNumber - 1) * QUESTIONS_PER_EXAM_PAGE, metadata.pageNumber * QUESTIONS_PER_EXAM_PAGE).map(question => ({ id: question.id, prompt: question.prompt, options: question.options })) })) }) }]
   for (const { metadata, bytes } of photos) {
     signal.throwIfAborted()
     const image = await sharp(bytes, { limitInputPixels: 60_000_000 }).rotate().resize({ width: 2400, height: 3200, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 90 }).toBuffer()

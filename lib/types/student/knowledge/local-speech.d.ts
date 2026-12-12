@@ -22,7 +22,7 @@ export declare function localSpeech(ctx: Context, config: SpeechConfig): {
         timing: string;
         maxSegmentSeconds: number;
     };
-    run(bytes: Buffer, audio: Pick<LessonAudio, "mediaType" | "duration">, signal: AbortSignal): Promise<{
+    run(bytes: Buffer, audio: Pick<LessonAudio, "mediaType" | "duration">, signal: AbortSignal, decodedPcm?: Buffer): Promise<{
         segments: {
             start: number;
             end: number;

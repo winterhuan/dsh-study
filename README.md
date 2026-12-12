@@ -170,6 +170,8 @@ When replacing `@winterhuan/dsh-student`, remove its package layer before adding
 - [Conversational tutoring and practice](docs/tutoring-spec.md) — teaching-aid answers, recent learning, mistake assistance and history-guided practice.
 - [Listening and English learning](docs/english-learning-spec.md) — sentence listening, local reading self-review, transcript drafts, English reading and vocabulary notebook.
 - [Learning workbench and personal profile](docs/learning-profile-spec.md) — navigation, actual-answer evidence, focused practice and seven-day review.
+- [Learning flow and onboarding](docs/learning-flow-spec.md) — cold-start onboarding, mode hierarchy and lightweight listening entry.
+- [Learning companion](docs/learning-companion-spec.md) — floating 3D/2D companion personas, contextual guidance and tiered TTS lip-sync.
 - [Learning rewards](docs/learning-rewards-spec.md) — adventure collections, actual-answer awards and family agreements.
 - [Exams and quizzes](docs/exams-spec.md) — sealed paper versions, online and paper attempts, Phone return, parent review and evidence.
 - [Storage](docs/storage-v2.md) — textbook retention, protected SQLite tables, course persistence and cutover.

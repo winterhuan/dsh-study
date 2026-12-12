@@ -43,4 +43,11 @@ export class LearningProfileStore {
     const row = this.db.prepare('SELECT body FROM learning_assessments WHERE owner=? AND session_id=? AND attempt_id=?').get(owner, sessionId, attemptId)
     return row ? assessmentSchema.parse(JSON.parse(String(row.body))) : undefined
   }
+  assessmentsForSession(owner: string, sessionId: string): Map<string, LearningAssessment> {
+    const map = new Map<string, LearningAssessment>()
+    for (const row of this.db.prepare('SELECT attempt_id,body FROM learning_assessments WHERE owner=? AND session_id=?').all(owner, sessionId) as { attempt_id: string; body: string }[]) {
+      map.set(String(row.attempt_id), assessmentSchema.parse(JSON.parse(String(row.body))))
+    }
+    return map
+  }
 }

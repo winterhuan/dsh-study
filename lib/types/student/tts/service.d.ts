@@ -21,7 +21,7 @@ export declare function normalizeSpeechText(raw: string): string;
  * @returns 'zh' when CJK characters are present in substantial proportion, else 'en'.
  */
 export declare function detectSpeechLanguage(text: string): 'zh' | 'en';
-/** Clear the in-memory TTS cache (used by tests). */
+/** Clear the in-memory TTS cache (used by tests and disposal). */
 export declare function clearTtsCache(): void;
 /** Synthesize companion guidance audio according to configured local/browser/external policy.
  * @param options - Validated TTS config, credential resolver, ffmpeg path, request payload and cancellation signal.

@@ -1,5 +1,6 @@
 /** Conservative candidates for a parent to check. */
 import { type VocabularySource } from './schema.ts';
+/** Candidate vocabulary term extracted from lesson Markdown for parent review. */
 export interface ExtractedVocabularyCandidate {
     term: string;
     reading?: string;

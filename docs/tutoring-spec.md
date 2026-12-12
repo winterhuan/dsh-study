@@ -31,7 +31,7 @@ Children complete interactive questions, recordings and mistake retries in the c
 <a id="recent-learning"></a>
 ## Recent learning
 
-The sidebar orders recent learning records from the same workspace and sessions accessible to the current user. Each entry includes excerpts of the material, original answer and assistant feedback, with access to the original conversation for complete teaching aids and attachments. Records index native messages without creating separate grades.
+Recent learning summaries are indexed from native sessions accessible to the current user in the same workspace and surfaced through the Learning Workbench and Learning Profile records. Each entry includes excerpts of the material, original answer and assistant feedback, with access to the original conversation for complete teaching aids and attachments. Records index native messages without creating separate grades.
 
 Older messages without structured material identities link to their conversation without guessing textbooks or concepts. The index can be rebuilt from native logs and bounds retained summaries; further content remains available in the original conversation.
 

@@ -50,9 +50,10 @@ export class StudentProfile extends TypertRemoteService {
       try {
         observation = await this.ctx.sessionQuery.observeSession(header.id, { signal })
         const attempts = this.ctx.studentRecent.attemptsFromEvents(observation.events)
+        const assessments = attempts.length ? store.learningProfile.assessmentsForSession(ownerKey, header.id) : undefined
         for (const row of attempts) {
           if (row.material && JSON.stringify(row.material.owner) !== ownerKey) continue
-          const assessment = store.learningProfile.assessment(ownerKey, header.id, row.id)
+          const assessment = assessments?.get(row.id)
           rows.push({ at: row.at, title: row.title, question: row.question, answer: row.answer, recording: row.recording, id: header.id + '/' + row.id, sessionId: header.id, source: 'conversation',
             outcome: assessment?.outcome ?? 'unknown', hint: assessment?.hint ?? 'unknown', feedback: assessment?.reason ?? row.feedback,
             ...(row.material ? { selection: row.material.selection } : {}), ...(assessment?.conceptId ? { conceptId: assessment.conceptId } : {}) })
@@ -164,10 +165,10 @@ export class StudentProfile extends TypertRemoteService {
   @Remote({ resources: { session: sessionId => sessionId } })
   async reward(sessionId: StudentSessionId, command: RewardCommand, signal: AbortSignal): Promise<RewardResult> {
     const input = rewardCommandSchema.parse(command), agent = await this.agent(sessionId, signal)
+    const { store, ownerKey, visible } = await this.evidence(sessionId, signal)
     return this.ctx.studentRecords.run(agent.session.header.cwd!, async () => {
-      this.ctx.studentRecords.ensure({ agent, signal })
-      const { store, ownerKey, visible } = await this.evidence(sessionId, signal)
       signal.throwIfAborted()
+      this.ctx.studentRecords.ensure({ agent, signal })
       const allows = (id: StudentSessionId) => this.ctx.remoteAccess.allows({ kind: 'session', id })
       const result = store.learningRewards.command(ownerKey, input, visible.filter(row => allows(row.sessionId)), allows, Date.now())
       return { ...result, rewards: store.learningRewards.view(ownerKey, visible, allows, Date.now()) }

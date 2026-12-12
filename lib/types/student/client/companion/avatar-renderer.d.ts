@@ -10,6 +10,10 @@ export interface AvatarProps {
     mood: CompanionMood;
     /** Normalized mouth openness in [0, 1], driven by live audio RMS or speech synthesis boundaries. */
     mouthOpen: number;
+    /** Optional ref supplying high-frequency mouth openness directly to WebGL renderers without React re-renders. */
+    mouthOpenRef?: {
+        readonly current: number;
+    };
     speaking: boolean;
     label: string;
 }

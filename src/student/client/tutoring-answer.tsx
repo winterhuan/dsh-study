@@ -35,12 +35,13 @@ export function TutoringAnswerForm({ callId, children, submit, t, defaultCollaps
     if (request.current?.payload !== payload) request.current = { payload, id: crypto.randomUUID() }
     busy.current = true; setPending(true); setError('')
     void fn(input, request.current.id)
-      .then(() => { setRecording(undefined); setSent(true); if (autoSubmitFromFrame && defaultCollapsed) setOpen(false) })
+      .then(() => { if (!alive.current) return; setRecording(undefined); setSent(true); if (autoSubmitFromFrame && defaultCollapsed) setOpen(false) })
       .catch(reason => {
+        if (!alive.current) return
         setError(reason instanceof Error ? reason.message : t('tutoringFailed'))
         if (expandOnError) setOpen(true)
       })
-      .finally(() => { busy.current = false; setPending(false) })
+      .finally(() => { busy.current = false; if (alive.current) setPending(false) })
   }
 
   useEffect(() => {

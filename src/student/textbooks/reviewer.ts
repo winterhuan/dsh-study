@@ -51,6 +51,16 @@ export function reviewScores(request: ReviewRequest, input: unknown) {
   return { response, values }
 }
 
+function trimLedger(ledger: z.infer<typeof ledgerSchema>, keepId: string): void {
+  const limit = 1_500_000
+  if (Buffer.byteLength(JSON.stringify(ledger)) <= limit) return
+  for (const [key, entry] of Object.entries(ledger.requests)) {
+    if (key === keepId || entry.state !== 'done') continue
+    delete ledger.requests[key]
+    if (Buffer.byteLength(JSON.stringify(ledger)) <= limit) return
+  }
+}
+
 /** Reserve before dispatch; retry attempts retain uncertain charges and reuse completed reviews. */
 export function createTextbookReviewer(store: TextbookStore, options: { budget: number; job: string; retryUncertain: boolean; signal: AbortSignal; apiKey: string; baseUrl?: string | undefined; fetch?: typeof fetch }) {
   const endpoint = `${(options.baseUrl ?? 'https://api.typesafe.ai').replace(/\/+$/u, '')}/v1/systemone`
@@ -67,11 +77,12 @@ export function createTextbookReviewer(store: TextbookStore, options: { budget: 
     if (!Number.isFinite(options.budget) || ledger.spent + REVIEW_RESERVE > options.budget) throw new ProcessingError('budget', '工作区累计审核预算不足，请调整 reviewBudgetUsd 后重试。')
     ledger.spent += REVIEW_RESERVE
     ledger.requests[id] = { state: 'pending', job: options.job }
+    trimLedger(ledger, id)
     await store.saveRecord(path, ledger, old.observed)
     try {
       const reply = await (options.fetch ?? fetch)(endpoint, {
         method: 'POST', headers: { Authorization: `Bearer ${options.apiKey}`, 'Content-Type': 'application/json', 'TypeSafe-Danger-Zone-Images': 'true' },
-        body, signal: AbortSignal.any([options.signal, AbortSignal.timeout(120_000)]),
+        body, signal: AbortSignal.any([options.signal, AbortSignal.timeout(120_000)]), redirect: 'error',
       })
       if (!reply.ok) throw new ProcessingError('uncertain', `审核服务返回 HTTP ${reply.status}，请检查服务网络与配置；已保留费用预留。`)
       const { response, values } = reviewScores(request, await reply.json())
@@ -79,6 +90,7 @@ export function createTextbookReviewer(store: TextbookStore, options: { budget: 
       if (latest.value?.requests[id]?.job !== options.job || latest.value.requests[id]?.state !== 'pending') throw new Error('Review reservation changed')
       latest.value.spent = Math.max(0, latest.value.spent + response.usage.input_tokens * price - REVIEW_RESERVE)
       latest.value.requests[id] = { state: 'done', job: options.job, response }
+      trimLedger(latest.value, id)
       await store.saveRecord(path, latest.value, latest.observed)
       return { id, scores: values }
     } catch (error) {

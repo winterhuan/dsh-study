@@ -107,7 +107,11 @@ export class StudentRemote extends TypertRemoteService {
       request,
       signal: lifetime,
       ffmpegPath: this.config.speech?.ffmpegPath ?? 'ffmpeg',
-      resolveApiKey: async ref => { const resolved = await this.ctx.credentials.resolve(credentialRef(ref)); return resolved ? String(resolved) : '' },
+      resolveApiKey: async ref => {
+        const resolved: unknown = await this.ctx.credentials.resolve(credentialRef(ref))
+        if (typeof resolved === 'string') return resolved
+        return resolved && typeof resolved === 'object' && 'value' in resolved && typeof resolved.value === 'string' ? resolved.value : ''
+      },
     })
   }
 
@@ -204,11 +208,12 @@ export class StudentRemote extends TypertRemoteService {
   async textbookAudioUpload(sessionId: StudentSessionId, request: AudioUpload, signal: AbortSignal): Promise<LessonAudio> {
     const input = audioUploadSchema.parse(request), agent = await this.textbookAgent(sessionId, signal)
     const records = this.ctx.get('studentRecords')!, workspace = agent.session.header.cwd!
+    const catalog = await this.knowledge(sessionId, { kind: 'catalog' }, signal)
+    if (catalog.kind !== 'catalog') throw new Error('Read the textbook catalog before importing audio.')
+    const { lesson } = selectedKnowledgeLesson(catalog.books, input)
     return records.run(workspace, async () => {
-      const store = records.ensure({ agent, signal }), catalog = await this.knowledge(sessionId, { kind: 'catalog' }, signal)
-      if (catalog.kind !== 'catalog') throw new Error('Read the textbook catalog before importing audio.')
-      const { lesson } = selectedKnowledgeLesson(catalog.books, input)
       signal.throwIfAborted()
+      const store = records.ensure({ agent, signal })
       return store.audio.upload(input, lesson, signal)
     })
   }
@@ -369,6 +374,9 @@ export class StudentRemote extends TypertRemoteService {
       const questions = await task
       const version = { paperId: input.paperId, title: input.title, subject: input.subject, bookId: input.bookId, firstMode: input.firstMode, scopeTitle: input.scopeTitle, rules: input.rules, questions, totalPoints: input.totalPoints }
       return await records.run(workspace, async () => store.exams.commitGeneratedDraft(ownerKey, input.requestId, inputHash, version))
+    } catch (error) {
+      await records.run(workspace, async () => store.exams.failGeneration(input.requestId)).catch(() => undefined)
+      throw error
     } finally { this.jobs.delete(task) }
   }
 
@@ -486,16 +494,18 @@ export class StudentRemote extends TypertRemoteService {
     if (!/^[a-zA-Z0-9_-]{1,160}$/u.test(requestId)) throw new Error('Invalid Student tutoring request.')
     const agent = await this.textbookAgent(sessionId, signal)
     const hash = createHash('sha256').update(canonical(['tutoring', material])).digest('hex')
+    let preloadedCatalog: Extract<KnowledgeReply, { kind: 'catalog' }> | undefined
     const title = material.kind === 'mistake' ? mistakeSchema.parse(agent.ctx.get('studentRecords')!.current(agent.session.header.cwd!).mistakes.row('question/' + material.mistakeId)?.value).stem.slice(0, 160)
       : material.kind === 'mistakes' ? '错题专项 · ' + material.questions.length
       : await this.knowledge(sessionId, { kind: 'catalog' }, signal).then(catalog => {
         if (catalog.kind !== 'catalog') return ''
+        preloadedCatalog = catalog
         const { lesson } = selectedKnowledgeLesson(catalog.books, material, { allowSupplemental: material.kind !== 'passage' && material.kind !== 'roleplay' })
         return material.kind === 'roleplay' ? '角色对话 · ' + lesson.title : material.kind === 'vocabulary' ? '生词复习 · ' + lesson.title : lesson.title
       })
     return this.submitPanel(agent, requestId, hash, signal, async () => {
       const store = agent.ctx.get('studentRecords')!.current(agent.session.header.cwd!)
-      const catalog = material.kind === 'mistake' ? undefined : await this.knowledge(sessionId, { kind: 'catalog' }, signal)
+      const catalog = material.kind === 'mistake' ? undefined : preloadedCatalog ?? await this.knowledge(sessionId, { kind: 'catalog' }, signal)
       const parts = await tutoringMaterial({ agent, signal }, store, this.ctx.attachments, material, catalog?.kind === 'catalog' ? catalog.books : [])
       if (material.kind === 'mistake' || material.kind === 'passage' && material.practice) {
         const profile = this.ctx.get('studentProfile')
@@ -628,8 +638,13 @@ export class StudentRemote extends TypertRemoteService {
         return { candidates: [...candidates.values()].map(candidate => ({ ...candidate, alreadySaved: saved.has(normalizeVocabularyTerm(candidate.term)) })) }
       }))
     }
-    if (command.action === 'add-batch') for (const item of command.items) await this.validateVocabularySource(sessionId, item.source, signal)
-    if (command.action === 'add') await this.validateVocabularySource(sessionId, command.source, signal)
+    if (command.action === 'add-batch' || command.action === 'add') {
+      const catalog = await this.knowledge(sessionId, { kind: 'catalog' }, signal)
+      if (catalog.kind !== 'catalog') throw new RemoteError('gateway/bad-request', '请先刷新教材目录', {})
+      const pageCache = new Map<string, string>()
+      if (command.action === 'add-batch') for (const item of command.items) await this.validateVocabularySource(sessionId, item.source, signal, catalog, pageCache)
+      else await this.validateVocabularySource(sessionId, command.source, signal, catalog, pageCache)
+    }
     return this.wire(await records.run(workspace, async () => {
       signal.throwIfAborted()
       const owner = JSON.stringify(records.current(workspace).courseOwner())
@@ -639,16 +654,21 @@ export class StudentRemote extends TypertRemoteService {
     }))
   }
 
-  private async validateVocabularySource(sessionId: StudentSessionId, source: Extract<VocabularyCommand, { action: 'add' }>['source'], signal: AbortSignal) {
-    const catalog = await this.knowledge(sessionId, { kind: 'catalog' }, signal)
-    if (catalog.kind !== 'catalog') throw new RemoteError('gateway/bad-request', '请先刷新教材目录', {})
-    const book = catalog.books.find(item => item.book.id === source.bookId), page = book?.pages.find(item => item.id === source.pageId)
+  private async validateVocabularySource(sessionId: StudentSessionId, source: Extract<VocabularyCommand, { action: 'add' }>['source'], signal: AbortSignal, catalog?: Extract<KnowledgeReply, { kind: 'catalog' }>, pageCache?: Map<string, string>) {
+    const resolved = catalog ?? await this.knowledge(sessionId, { kind: 'catalog' }, signal)
+    if (resolved.kind !== 'catalog') throw new RemoteError('gateway/bad-request', '请先刷新教材目录', {})
+    const book = resolved.books.find(item => item.book.id === source.bookId), page = book?.pages.find(item => item.id === source.pageId)
     if (!book || book.book.enabled === false || book.book.subject !== 'english' || book.indexState !== 'current' || !page || page.status !== 'confirmed' || !page.hasContent || page.contentSha256 !== source.contentSha256) throw new RemoteError('gateway/bad-request', '生词来源已变化，请刷新课页后重试', {})
     if (source.indexSha256 && book.index?.review.candidateSha256 !== source.indexSha256) throw new RemoteError('gateway/bad-request', '课文目录已变化，请刷新后重试', {})
     if (!book.index?.lessons.some(lesson => lesson.id === source.lessonId && lesson.pageIds.includes(source.pageId))) throw new RemoteError('gateway/bad-request', '生词必须来自当前课页', {})
     if (source.sentence) {
-      const reply = await this.knowledge(sessionId, { kind: 'page', bookId: source.bookId, pageId: source.pageId, revision: page.revision }, signal)
-      const body = reply.kind === 'page' ? reply.markdown : ''
+      const cacheKey = `${source.bookId}:${source.pageId}:${page.revision}`
+      let body = pageCache?.get(cacheKey)
+      if (body === undefined) {
+        const reply = await this.knowledge(sessionId, { kind: 'page', bookId: source.bookId, pageId: source.pageId, revision: page.revision }, signal)
+        body = reply.kind === 'page' ? reply.markdown : ''
+        pageCache?.set(cacheKey, body)
+      }
       const normalize = (value: string) => value.normalize('NFKC').replace(/\s+/gu, ' ').trim()
       if (!normalize(body).includes(normalize(source.sentence))) throw new RemoteError('gateway/bad-request', '生词所在句子必须来自当前课页', {})
     }

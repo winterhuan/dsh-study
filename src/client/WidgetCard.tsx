@@ -12,7 +12,7 @@
  * @module @openmaic/dsh-openmaic/client/WidgetCard
  */
 
-import { useEffect, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import css from './teaching-card.module.css'
 import type { ToolCallViewProps } from '@deepseek-ai/dsh-client-ui-tool/client'
@@ -54,8 +54,8 @@ function firstResultLine(content: readonly { type: string; text?: string }[], fa
   return fallback
 }
 
-function WidgetFrame({ meta, callId, height }: { meta: WidgetMeta; callId: string; height?: number | string }) {
-  const doc = buildWidgetDoc(meta.html, callId)
+function WidgetFrame({ meta, callId, reportToken = callId, height }: { meta: WidgetMeta; callId: string; reportToken?: string; height?: number | string }) {
+  const doc = useMemo(() => buildWidgetDoc(meta.html, callId, reportToken), [meta.html, callId, reportToken])
   return (
     <iframe
       data-openmaic-call={callId}
@@ -94,7 +94,7 @@ function Frame({ meta, callId, t }: { t: Translate; meta: WidgetMeta; callId: st
       </div>
       <WidgetFrame meta={meta} callId={callId} height={height} />
       <Modal open={expanded} onClose={() => setExpanded(false)} title={meta.title} closeLabel={t('openmaicClose')} className={css.modal}>
-        <div className={css.content}><WidgetFrame meta={meta} callId={callId} height="100%" /></div>
+        <div className={css.content}><WidgetFrame meta={meta} callId={callId} reportToken={`${callId}:modal`} height="100%" /></div>
       </Modal>
     </div>
   )

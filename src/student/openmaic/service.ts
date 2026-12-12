@@ -48,6 +48,10 @@ export class StudentOpenmaic extends Service {
       async load() { const record = await ctx.credentials.readRecord(authKey); return record?.kind === 'grant' ? record.payload : undefined },
       async save(payload) { await ctx.credentials.modifyRecord(authKey, async () => ({ kind: 'grant', payload })) },
     })
+    ctx.effect(() => () => {
+      this.feedbackReaders.clear()
+      this.generations.clear()
+    })
 
   }
   /**

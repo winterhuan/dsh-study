@@ -49,7 +49,8 @@ function Workbench(props: Props) {
   const [rewardOpened, setRewardOpened] = useState(false), [rewardPage, setRewardPage] = useState(0), [evidenceId, setEvidenceId] = useState('')
   const [libraryOpened, setLibraryOpened] = useState(false), [profileOpened, setProfileOpened] = useState(false), [wordsOpened, setWordsOpened] = useState(false)
   const [courseId, setCourseId] = useState(''), [evidenceCourseId, setEvidenceCourseId] = useState(''), [topicId, setTopicId] = useState(''), [page, setPage] = useState(0), [refresh, setRefresh] = useState(0)
-  const [busy, setBusy] = useState(false), [error, setError] = useState(''), [courseMessage, setCourseMessage] = useState(''), [homeResults, setHomeResults] = useState<Record<string, HomeClassroomAnswers>>({}), [companionPlacement, setCompanionPlacement] = useState<CompanionPlacement>(() => readCompanionPrefs().placement), lock = useRef(false), request = useRef<{ key: string; id: string } | undefined>(undefined)
+  const [busy, setBusy] = useState(false), [error, setError] = useState(''), [courseMessage, setCourseMessage] = useState(''), [homeResults, setHomeResults] = useState<Record<string, HomeClassroomAnswers>>({}), [companionPlacement, setCompanionPlacement] = useState<CompanionPlacement>(() => readCompanionPrefs().placement), lock = useRef(false), request = useRef<{ key: string; id: string } | undefined>(undefined), routeRef = useRef<Route>(route)
+  routeRef.current = route
   const courseResource = useResource<'student'>(visible ? studentResourceAddress(sessionId, { kind: 'learning-content' }) : '')
   const raw = courseResource.value?.data
   const data: LearningContent | undefined = contentValue(raw) ? raw : undefined
@@ -69,12 +70,14 @@ function Workbench(props: Props) {
   function openManageBooks() { requestKnowledgeSection('manage'); props.openKnowledge() }
   function navigate(next: Route) {
     setError('')
+    const current = routeRef.current
     if (next === 'home') setHistory([])
-    else if (next !== route) setHistory(previous => [...previous, route])
+    else if (next !== current) setHistory(previous => [...previous, current])
     if (next === 'rewards') setRewardOpened(true)
     if (next === 'library') setLibraryOpened(true)
     if (next === 'profile') setProfileOpened(true)
     if (next === 'words') setWordsOpened(true)
+    routeRef.current = next
     setRoute(next)
   }
   useEffect(() => {

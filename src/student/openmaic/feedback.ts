@@ -68,13 +68,17 @@ export class OpenmaicFeedback {
     if (canonical([...sessions].sort((a, b) => a.id.localeCompare(b.id))) !== canonical(final.sort((a, b) => a.id.localeCompare(b.id)))) throw new OpenmaicError('incomplete-read')
     return attempts.sort((left, right) => left.id.localeCompare(right.id))
   }
+  private readonly contentCache = new Map<string, { at: number; value: { contentHash: string; scenes: z.infer<typeof documentSchema>['scenes'] } }>()
   /** Read a stable classroom document for content review without changing learning records.
    * @param owner - Original authorized classroom.
    * @param signal - Cancels both revision reads and the bounded document fetch.
    * @returns Original scenes and their complete content fingerprint.
    */
   async content(owner: OpenmaicLessonOwner, signal: AbortSignal): Promise<{ contentHash: string; scenes: z.infer<typeof documentSchema>['scenes'] }> {
-    return boundedOpenmaicOperation(signal, this.connection.operationTimeoutMs, async signal => {
+    const cacheKey = `${owner.base}\0${owner.learnerKey}\0${owner.classroomId}`
+    const cached = this.contentCache.get(cacheKey)
+    if (cached && Date.now() - cached.at < 30_000) return cached.value
+    const value = await boundedOpenmaicOperation(signal, this.connection.operationTimeoutMs, async signal => {
       await this.authorize(owner, signal)
       const before = await this.manifest(owner.classroomId, signal)
       const document = parseSource(documentSchema, await this.connection.read(`/api/persistence/documents/${part(owner.classroomId)}`, signal))
@@ -83,6 +87,13 @@ export class OpenmaicFeedback {
       if (document.stage.id !== owner.classroomId || document.scenes.some(scene => scene.stageId !== owner.classroomId) || new Set(document.scenes.map(scene => scene.id)).size !== document.scenes.length) throw new OpenmaicError('invalid-response')
       return { contentHash: digest(document), scenes: document.scenes }
     })
+    this.contentCache.delete(cacheKey)
+    this.contentCache.set(cacheKey, { at: Date.now(), value })
+    if (this.contentCache.size > 8) {
+      const oldest = this.contentCache.keys().next().value
+      if (oldest !== undefined) this.contentCache.delete(oldest)
+    }
+    return value
   }
   /**
    * Capture the original generated classroom before playback; an existing partition keeps its owner and capture.

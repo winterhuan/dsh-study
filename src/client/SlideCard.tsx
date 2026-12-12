@@ -8,15 +8,16 @@
  * @module @openmaic/dsh-openmaic/client/SlideCard
  */
 
-import { useState, type CSSProperties } from 'react'
+import { Suspense, lazy, useState, type CSSProperties } from 'react'
 import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import css from './teaching-card.module.css'
 import type { ToolCallViewProps } from '@deepseek-ai/dsh-client-ui-tool/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import type { NS, Translate } from '../student/client/locales.ts'
-import { SlideCanvas } from '@openmaic/renderer'
 import type { Slide } from '@openmaic/dsl'
 import { slideMetaFrom } from '../slide-meta.ts'
+
+const LazySlideCanvas = lazy(() => import('@openmaic/renderer').then(mod => ({ default: mod.SlideCanvas })))
 
 const SLIDE_HEIGHT = 480
 
@@ -61,10 +62,16 @@ function Frame({ slide, title, t }: { t: Translate; slide: Slide; title: string 
         <Button type="button" size="sm" variant="outline" style={{ marginLeft: 'auto' }} onClick={() => setExpanded(true)}>{t('openmaicExpand')}</Button>
       </div>
       <div style={canvasWrapStyle}>
-        <SlideCanvas slide={slide} />
+        <Suspense fallback={<div style={headerStyle}>{t('openmaicRenderingSlide')}</div>}>
+          <LazySlideCanvas slide={slide} />
+        </Suspense>
       </div>
       <Modal open={expanded} onClose={() => setExpanded(false)} title={title} closeLabel={t('openmaicClose')} className={css.modal}>
-        <div className={css.content}><SlideCanvas slide={slide} /></div>
+        <div className={css.content}>
+          <Suspense fallback={<div style={headerStyle}>{t('openmaicRenderingSlide')}</div>}>
+            <LazySlideCanvas slide={slide} />
+          </Suspense>
+        </div>
       </Modal>
     </div>
   )

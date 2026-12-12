@@ -1,4 +1,3 @@
-import type { RecentActions } from './recent-learning.tsx';
 import type { ProfileActions } from './learning-profile.tsx';
 import type { KnowledgeGeneration } from '../knowledge/schema.ts';
 import type { TutoringSelection } from '../tutoring/schema.ts';
@@ -9,7 +8,6 @@ import type { OpenmaicPlaybackResult } from '../openmaic/playback.ts';
 import type { Translate } from './locales.ts';
 import type { VocabularyActions } from './vocabulary-actions.ts';
 export type Playback = {
-    recentActions?: RecentActions;
     profileActions: ProfileActions;
     submitCourse: (sessionId: StudentSessionId, selection: KnowledgeGeneration, requestId: string) => Promise<void>;
     notify: (message: string, success: boolean) => void;

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
@@ -36,6 +36,8 @@ type Props = PropsRuntime<'conversation.chat.user.before'> & PropsLocale<typeof 
 function TutoringAudio({ source, sessionId, useResource, t, readTranscript, submit, confirmReceipt, checkReading, openKnowledgeLesson, synthesizeSpeech }: Props) {
   const [load, setLoad] = useState(0), [ready, setReady] = useState(false)
   const [transcript, setTranscript] = useState<AudioTranscript | null>(null), [error, setError] = useState('')
+  const loadGen = useRef(0), alive = useRef(true)
+  useEffect(() => { alive.current = true; return () => { alive.current = false; loadGen.current += 1 } }, [])
   const selection = audioSource.safeParse(source).data
   const binding = selection ? { bookId: selection.studentAudio.bookId, audioId: selection.studentAudio.audioId, sha256: selection.studentAudio.sha256 } : undefined
   const address = binding && load ? knowledgeAddress(sessionId, { kind: 'audio', ...binding }, load) : ''
@@ -44,8 +46,11 @@ function TutoringAudio({ source, sessionId, useResource, t, readTranscript, subm
   const resumeIndex = selection && resume && resume.audioId === binding!.audioId && resume.sha256 === binding!.sha256 && resume.revision === (transcript?.revision ?? 0) ? resume.index : undefined
   function loadMaterial() {
     if (!selection) return
+    const current = ++loadGen.current
     setLoad(value => value + 1); setError(''); setReady(false)
-    void readTranscript(sessionId, binding!).then(value => { setTranscript(value); setReady(true) }).catch(reason => setError(reason instanceof Error ? reason.message : t('tutoringFailed')))
+    void readTranscript(sessionId, binding!)
+      .then(value => { if (alive.current && loadGen.current === current) { setTranscript(value); setReady(true) } })
+      .catch(reason => { if (alive.current && loadGen.current === current) setError(reason instanceof Error ? reason.message : t('tutoringFailed')) })
   }
   useEffect(() => {
     if (selection && takeAudioAutoOpen(selection.rpcId)) loadMaterial()

@@ -25,18 +25,32 @@ export function mistakeProvider(remote: Pick<Context['remote']['student'], 'mist
       }
       const rows = new Map<string, MistakeRow>()
       let cursor = 0
+      let failures = 0
       while (!signal.aborted) {
         let more = true
+        let failed = false
         while (more) {
           const result = await remote.mistakes(session, { action: 'changes', after: cursor }, signal)
-          if (!result.ok) { yield result; return }
+          if (!result.ok) { yield result; failed = true; failures = Math.min(failures + 1, 4); break }
           for (const row of result.value.rows) { if (row.value) rows.set(row.key, row); else rows.delete(row.key) }
           cursor = result.value.cursor; more = result.value.more
         }
-        yield { ok: true, value: { rows: [...rows.values()], links: [] } }
+        if (!failed) {
+          failures = 0
+          yield { ok: true, value: { rows: [...rows.values()], links: [] } }
+        }
+        const delay = failed ? Math.min(30000, 3000 * 2 ** (failures - 1)) : 5000
         await new Promise<void>(resolve => {
-          const end = () => { clearTimeout(timer); signal.removeEventListener('abort', end); resolve() }
-          const timer = setTimeout(end, 5000)
+          let timer: ReturnType<typeof setTimeout> | undefined
+          const end = () => {
+            if (timer) clearTimeout(timer)
+            signal.removeEventListener('abort', end)
+            if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisible)
+            resolve()
+          }
+          const onVisible = () => { if (typeof document !== 'undefined' && !document.hidden) end() }
+          if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisible)
+          timer = setTimeout(() => { if (typeof document !== 'undefined' && document.hidden) return; end() }, delay)
           signal.addEventListener('abort', end, { once: true })
           if (signal.aborted) end()
         })

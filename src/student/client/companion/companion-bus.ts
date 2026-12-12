@@ -176,9 +176,22 @@ export function subscribeCompanionBus(listener: () => void): () => void {
   return () => { listeners.delete(listener) }
 }
 
+/** Read the last assistant turn automatically spoken for this session across dock switches. */
+export function getCompanionLastSpokenTurn(sessionId: string): number {
+  return spokenTurns.get(sessionId) ?? -1
+}
+
+/** Record the last assistant turn automatically spoken for this session. */
+export function setCompanionLastSpokenTurn(sessionId: string, turn: number): void {
+  spokenTurns.set(sessionId, turn)
+}
+
+const spokenTurns = new Map<string, number>()
+
 /** Clear all stored companion signals, context and cached preferences (used by tests). */
 export function clearCompanionBus(): void {
   stateBySession.clear()
+  spokenTurns.clear()
   cachedPrefs = undefined
   liveContext = undefined
   examQuiet = false

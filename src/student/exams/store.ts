@@ -1,13 +1,13 @@
 /** Protected SQLite owner for Study papers, attempts, source photos and corrections. */
 import type { DatabaseSync } from 'node:sqlite'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
-import { mkdirSync, lstatSync, writeFileSync, renameSync, readFileSync, rmSync, readdirSync } from 'node:fs'
-import { join } from 'node:path'
+import { mkdirSync, lstatSync, realpathSync, writeFileSync, renameSync, readFileSync, rmSync, readdirSync } from 'node:fs'
+import { join, sep } from 'node:path'
 import sharp from 'sharp'
 import { textbookId } from '../textbooks/schema.ts'
 import { scoreExamAnswer } from './scoring.ts'
 import { captureSchema, mistakeSchema, type Capture, type Mistake } from '../mistakes/schema.ts'
-import { examCommandSchema, examPhotoSchema, examVersionSchema, type ExamAttemptView, type ExamCommand, type ExamCommandResult, type ExamPaperCard, type ExamPhoto, type ExamVersion, type ExamVersionReceipt, type ReviewedAnswer } from './schema.ts'
+import { QUESTIONS_PER_EXAM_PAGE, examCommandSchema, examPhotoSchema, examVersionSchema, type ExamAttemptView, type ExamCommand, type ExamCommandResult, type ExamPaperCard, type ExamPhoto, type ExamVersion, type ExamVersionReceipt, type ReviewedAnswer } from './schema.ts'
 
 export class ExamError extends Error {
   constructor(readonly code: 'invalid' | 'missing' | 'conflict' | 'unavailable', message: string) { super(message) }
@@ -67,19 +67,23 @@ export class ExamStore {
     return row
   }
   private toAttempt(row: Record<string, unknown>): ExamAttemptView {
+    const attemptId = String(row.attempt_id)
     const version = this.version(String(row.version_id)), result = row.result_json ? JSON.parse(String(row.result_json)) : undefined
+    const hintCounts = new Map<string, number>()
+    for (const hintRow of this.db.prepare('SELECT question_id,COUNT(*) AS n FROM exam_hints WHERE attempt_id=? GROUP BY question_id').all(attemptId) as { question_id: string; n: number }[]) hintCounts.set(String(hintRow.question_id), Number(hintRow.n))
+    const parsedAnswers = JSON.parse(String(row.answers_json)) as import('./schema.ts').ExamAnswerInput[]
     return {
-      id: String(row.attempt_id), paperId: String(row.paper_id), versionId: String(row.version_id),
+      id: attemptId, paperId: String(row.paper_id), versionId: String(row.version_id),
       code: String(row.attempt_code), expectedPageCount: this.pageCount(version.body),
       versionNumber: Number(version.version_number), title: version.body.title, subject: version.body.subject,
       scopeTitle: version.body.scopeTitle, mode: row.mode as ExamAttemptView['mode'], state: row.state as ExamAttemptView['state'],
       startedAt: Number(row.started_at), ...(row.submitted_at == null ? {} : { submittedAt: Number(row.submitted_at) }),
       ...(row.actual_date == null ? {} : { actualDate: String(row.actual_date) }),
       ...(row.duration_minutes == null ? {} : { durationMinutes: Number(row.duration_minutes) }),
-      answers: (JSON.parse(String(row.answers_json)) as import('./schema.ts').ExamAnswerInput[]).map(answer => ({ ...answer, hintCount: Number(this.db.prepare('SELECT COUNT(*) AS n FROM exam_hints WHERE attempt_id=? AND question_id=?').get(String(row.attempt_id), answer.questionId)!.n) })),
-      ...(row.mode === 'online' && row.state === 'in-progress' && version.body.rules.feedback === 'per-question' ? { feedback: (JSON.parse(String(row.answers_json)) as import('./schema.ts').ExamAnswerInput[]).map(answer => scoreExamAnswer(version.body.questions.find(question => question.id === answer.questionId)!, answer.response)) } : {}),
+      answers: parsedAnswers.map(answer => ({ ...answer, hintCount: hintCounts.get(answer.questionId) ?? 0 })),
+      ...(row.mode === 'online' && row.state === 'in-progress' && version.body.rules.feedback === 'per-question' ? { feedback: parsedAnswers.map(answer => scoreExamAnswer(version.body.questions.find(question => question.id === answer.questionId)!, answer.response)) } : {}),
       review: JSON.parse(String(row.review_json)),
-      photos: this.photos(String(row.attempt_id)), ...(result ? { result } : {}), rowRevision: Number(row.row_revision),
+      photos: this.photos(attemptId), ...(result ? { result } : {}), rowRevision: Number(row.row_revision),
     }
   }
   list(owner: string) {
@@ -192,6 +196,10 @@ export class ExamStore {
       this.db.prepare("UPDATE exam_generations SET state='complete',result_json=?,created_at=? WHERE request_id=? AND state='running'").run(json(result), Date.now(), requestId)
       return result
     })
+  }
+  /** Mark a failed or canceled generation reservation so callers can distinguish aborted work from live runs. */
+  failGeneration(requestId: string): void {
+    this.db.prepare("UPDATE exam_generations SET result_json=?,created_at=? WHERE request_id=? AND state='running'").run(json({ failed: true, at: Date.now() }), Date.now(), requestId)
   }
   beginTranscription(owner: string, requestId: string, attemptId: string, revision: number, allowRetry = false): { cached?: ExamAttemptView; version: ExamVersion; photos: ExamPhoto[] } {
     return this.transaction(() => {
@@ -338,6 +346,8 @@ export class ExamStore {
         if (row.confirm_hash !== digest) throw new ExamError('conflict', '相同确认编号不能用于不同内容')
         return this.getAttempt(attemptId)
       }
+      const priorOp = this.db.prepare('SELECT input_hash FROM exam_operations WHERE request_id=?').get(requestId)
+      if (priorOp) throw new ExamError('conflict', '同一请求编号不能用于不同内容')
       if (row.state !== 'review' || Number(row.row_revision) !== revision) throw new ExamError('conflict', '作答已变化，请刷新后核验')
       const version = this.version(String(row.version_id)).body, review = JSON.parse(String(row.review_json)) as ReviewedAnswer[]
       this.assertReview(version, review)
@@ -363,7 +373,7 @@ export class ExamStore {
       const score = answers.reduce((sum, item) => sum + (item.score ?? 0), 0)
       this.db.prepare('INSERT INTO exam_corrections VALUES(?,?,?,?,?,?,?,?)').run(randomUUID(), requestId, attemptId, input.questionId, json(previous), json(input), reviewer, now)
       this.db.prepare('UPDATE exam_attempts SET review_json=?,result_json=?,row_revision=row_revision+1 WHERE attempt_id=?').run(json(answers), json({ score, totalPoints: version.totalPoints, confirmedAt: now, reviewerSessionId: reviewer }), attemptId)
-      this.writeMistakeAssociations(attemptId, version, answers, now)
+      this.writeMistakeAssociations(attemptId, version, answers, now, input.questionId)
       return this.getAttempt(attemptId)
     })
   }
@@ -407,7 +417,7 @@ export class ExamStore {
       if (Number(row.row_revision) !== revision || !['awaiting-pages','in-progress','review'].includes(String(row.state))) throw new ExamError('conflict', '作答页面已变化，请刷新')
       if (!this.db.prepare('SELECT 1 FROM exam_photos WHERE attempt_id=? AND page_number=? AND photo_id=?').get(attemptId, page, photoId)) throw new ExamError('missing', '照片候选不存在')
       if (row.state === 'review') {
-        const version = this.version(String(row.version_id)).body, affected = new Set(version.questions.slice((page - 1) * 3, page * 3).map(question => question.id))
+        const version = this.version(String(row.version_id)).body, affected = new Set(version.questions.slice((page - 1) * QUESTIONS_PER_EXAM_PAGE, page * QUESTIONS_PER_EXAM_PAGE).map(question => question.id))
         const review = (JSON.parse(String(row.review_json)) as ReviewedAnswer[]).map(answer => affected.has(answer.questionId) ? { ...answer, status: 'pending', score: null, reason: '照片已更换，请重新核验' } : answer)
         this.db.prepare('UPDATE exam_attempts SET review_json=? WHERE attempt_id=?').run(json(review), attemptId)
       }
@@ -423,7 +433,12 @@ export class ExamStore {
     const file = join(this.workspace, String(row.relative_path))
     const study = join(this.workspace, '.study'), root = join(study, 'exam-sources'), pages = join(root, attemptId, 'pages')
     for (const path of [study, root, join(root, attemptId), pages, file]) if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) throw new ExamError('invalid', '试卷照片目录不能是符号链接')
-    const bytes = readFileSync(file)
+    const info = lstatSync(file, { throwIfNoEntry: false })
+    if (!info?.isFile()) throw new ExamError('missing', '试卷照片不存在')
+    if (info.size > 20 * 1024 * 1024) throw new ExamError('invalid', '试卷照片超过 20 MB 上限')
+    const realRoot = realpathSync(this.workspace), realFile = realpathSync(file)
+    if (realFile !== realRoot && !realFile.startsWith(realRoot + sep)) throw new ExamError('invalid', '试卷照片超出工作区范围')
+    const bytes = readFileSync(realFile)
     if (hash(bytes) !== row.sha256) throw new ExamError('conflict', '试卷照片已改变，请重新同步')
     return { bytes, sha256: String(row.sha256), mediaType: String(row.media_type) }
   }
@@ -434,7 +449,7 @@ export class ExamStore {
     const version = this.version(attempt.versionId).body, index = version.questions.findIndex(question => question.id === source.questionId)
     const answer = attempt.review.find(row => row.questionId === source.questionId)
     if (index < 0 || !answer || !['incorrect', 'partial', 'blank'].includes(answer.status)) throw new ExamError('invalid', '这道题没有已确认的错题结果')
-    const expectedPhotos = attempt.mode === 'paper' ? attempt.photos.filter(photo => photo.state === 'selected' && photo.pageNumber === Math.floor(index / 3) + 1).map(photo => photo.id) : []
+    const expectedPhotos = attempt.mode === 'paper' ? attempt.photos.filter(photo => photo.state === 'selected' && photo.pageNumber === Math.floor(index / QUESTIONS_PER_EXAM_PAGE) + 1).map(photo => photo.id) : []
     if (JSON.stringify(source.photos) !== JSON.stringify(expectedPhotos)) throw new ExamError('invalid', '错题来源照片与已确认试卷不匹配')
     return { attempt, question: version.questions[index]!, answer, number: String(index + 1) }
   }
@@ -444,7 +459,7 @@ export class ExamStore {
       state: row.selected ? 'selected' : 'received', createdAt: row.created_at,
     }))
   }
-  pageCount(version: ExamVersion) { return Math.max(1, Math.ceil(version.questions.length / 3)) }
+  pageCount(version: ExamVersion) { return Math.max(1, Math.ceil(version.questions.length / QUESTIONS_PER_EXAM_PAGE)) }
   private assertReview(version: ExamVersion, answers: ReviewedAnswer[], complete = true) {
     if (answers.length !== version.questions.length || new Set(answers.map(item => item.questionId)).size !== answers.length) throw new ExamError('invalid', '核验必须包含每一道题')
     for (const item of answers) {
@@ -460,7 +475,7 @@ export class ExamStore {
       if (item.status === 'partial' && !(item.score > 0 && item.score < question.maxPoints)) throw new ExamError('invalid', '部分正确的得分必须介于 0 和满分之间')
     }
   }
-  private writeMistakeAssociations(attemptId: string, version: ExamVersion, answers: ReviewedAnswer[], at: number) {
+  private writeMistakeAssociations(attemptId: string, version: ExamVersion, answers: ReviewedAnswer[], at: number, onlyQuestionId?: string) {
     const attempt = this.attemptRow(attemptId)
     const selectedPhotos = String(attempt.mode) === 'paper' ? this.photos(attemptId).filter(photo => photo.state === 'selected') : []
     const batch: Capture = captureSchema.parse({ id: attemptId, title: version.title, subject: version.subject, date: String(attempt.actual_date ?? ''), closed: true, pages: [] })
@@ -475,15 +490,24 @@ export class ExamStore {
       const question = version.questions.find(item => item.id === answer.questionId)!
       const mistakeId = hash(attemptId + '/' + question.id).slice(0, 40), key = 'question/' + mistakeId
       active.add(mistakeId)
+      if (onlyQuestionId && question.id !== onlyQuestionId) continue
+      const existingRow = this.db.prepare('SELECT body FROM mistake_current WHERE key=? AND body IS NOT NULL').get(key) as { body: string } | undefined
+      let existing: Mistake | undefined
+      if (existingRow) { try { existing = mistakeSchema.parse(JSON.parse(existingRow.body)) } catch { /* replace malformed body */ } }
+      const defaultLinks = question.concepts.flatMap(concept => concept.pageId && concept.contentSha256 ? [{
+        bookId: concept.bookId, pageId: concept.pageId, lessonId: concept.lessonId, conceptId: concept.conceptId,
+        indexSha256: concept.indexSha256, contentSha256: concept.contentSha256, label: concept.conceptTitle,
+      }] : [])
+      const mergedLinks = existing?.links.length
+        ? [...existing.links, ...defaultLinks.filter(link => !existing.links.some(old => old.bookId === link.bookId && old.pageId === link.pageId && old.lessonId === link.lessonId && old.conceptId === link.conceptId))].slice(0, 20)
+        : defaultLinks
       const mistake: Mistake = mistakeSchema.parse({
         id: mistakeId, batchId: attemptId, number: String(version.questions.indexOf(question) + 1), stem: question.prompt,
         answer: answer.response, reference: question.acceptedAnswers.join(' / '), note: (answer.status === 'blank' ? '确认未作答 · ' : '') + answer.reason,
+        ...(existing?.errorTags?.length ? { errorTags: existing.errorTags } : {}),
         judgment: answer.status === 'partial' ? 'partial' : 'wrong', grading: 'parent', confirmed: true,
-        regions: [], examSource: { paperId: version.paperId, versionId: String(attempt.version_id), attemptId, questionId: question.id, photos: selectedPhotos.filter(photo => photo.pageNumber === Math.floor(version.questions.indexOf(question) / 3) + 1).map(photo => photo.id) },
-        links: question.concepts.flatMap(concept => concept.pageId && concept.contentSha256 ? [{
-          bookId: concept.bookId, pageId: concept.pageId, lessonId: concept.lessonId, conceptId: concept.conceptId,
-          indexSha256: concept.indexSha256, contentSha256: concept.contentSha256, label: concept.conceptTitle,
-        }] : []),
+        regions: existing?.regions ?? [], examSource: { paperId: version.paperId, versionId: String(attempt.version_id), attemptId, questionId: question.id, photos: selectedPhotos.filter(photo => photo.pageNumber === Math.floor(version.questions.indexOf(question) / QUESTIONS_PER_EXAM_PAGE) + 1).map(photo => photo.id) },
+        links: mergedLinks,
       })
       this.db.exec('UPDATE mistake_clock SET value=value+1 WHERE id=1')
       const revision = Number((this.db.prepare('SELECT value FROM mistake_clock WHERE id=1').get() as Record<string, unknown>).value)
@@ -494,6 +518,7 @@ export class ExamStore {
       try {
         const value = JSON.parse(String(old.body)) as Mistake
         if (value.examSource?.attemptId !== attemptId || active.has(value.id)) continue
+        if (onlyQuestionId && value.examSource.questionId !== onlyQuestionId) continue
         this.db.exec('UPDATE mistake_clock SET value=value+1 WHERE id=1')
         const revision = Number((this.db.prepare('SELECT value FROM mistake_clock WHERE id=1').get() as Record<string, unknown>).value)
         this.db.prepare('UPDATE mistake_current SET revision=?,operation_id=?,operation_hash=?,body=NULL WHERE key=?').run(revision, 'exam-result-' + attemptId, hash(json({ deleted: value.id, at })), String(old.key))

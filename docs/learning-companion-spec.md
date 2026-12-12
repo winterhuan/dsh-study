@@ -8,7 +8,7 @@ English | [中文](learning-companion-spec.zh.md)
 
 ## Summary
 
-This specification defines the interactive learning companion mounted at the top of the right learning workbench. Built on a pluggable renderer contract, it ships with four layered animated SVG personas—a cartoon tutor plus the three adventure characters (otter, fox and astronaut)—that react to live session, listening, practice and reward states with one-click guidance actions. Speech playback supports local offline synthesis, optional external OpenAI-compatible speech APIs with real-time audio RMS lip-sync, and automatic browser SpeechSynthesis fallback.
+This specification defines the interactive learning companion (Study Companion), which defaults to a draggable bottom-right floating overlay and can also dock at the bottom-left or top of the right learning workbench. Built on a pluggable renderer contract, it ships with four switchable personas—a cartoon tutor plus the three adventure characters (otter, fox and astronaut)—rendered by default as Three.js 3D figurines with automatic 2D SVG fallback, reacting to live session, listening, practice and reward states with one-click guidance actions. Speech playback supports local offline synthesis, optional external OpenAI-compatible or MiMo speech APIs with real-time audio RMS lip-sync, and automatic browser SpeechSynthesis fallback.
 
 ## Table of Contents
 
