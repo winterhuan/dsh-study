@@ -1,6 +1,8 @@
 import type { KnowledgeBook } from '../types.ts';
 import type { ExamGenerationRequest, ExamQuestion, ExamVersion } from '../types.ts';
 import type { ExamTranslate } from './exams-copy.ts';
+import type { StudentSessionId } from '../types.ts';
+import type { AudioActions } from './knowledge/audio.tsx';
 export declare const examKindKeys: {
     readonly 'single-choice': "singleChoice";
     readonly 'true-false': "trueFalse";
@@ -24,7 +26,9 @@ export declare function questionAnswerRules(question: ExamQuestion): {
     contractionInsensitive: boolean;
 };
 /** All answer and rule edits appear exclusively in the scoring-guide tab. */
-export declare function ExamDraftEditor({ version, book, change, t, disabled }: {
+export declare function ExamDraftEditor({ version, book, change, t, disabled, sessionId, transcript }: {
+    sessionId?: StudentSessionId;
+    transcript?: AudioActions['transcript'];
     version: ExamVersion;
     book?: KnowledgeBook;
     change(value: ExamVersion): void;

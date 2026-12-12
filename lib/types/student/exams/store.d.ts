@@ -82,6 +82,23 @@ export declare class ExamStore {
                     ignoreHyphen: boolean;
                     contractionInsensitive: boolean;
                 } | undefined;
+                audio?: {
+                    bookId: string;
+                    audioId: string;
+                    sha256: string;
+                    title: string;
+                    segmentStart?: number | undefined;
+                    segmentEnd?: number | undefined;
+                } | undefined;
+                audioPrompt?: {
+                    kind: "recording" | "tts";
+                    showText: boolean;
+                    audioId?: string | undefined;
+                    sha256?: string | undefined;
+                    startSeconds?: number | undefined;
+                    endSeconds?: number | undefined;
+                    text?: string | undefined;
+                } | undefined;
             }[];
             totalPoints: number;
         };
@@ -155,6 +172,23 @@ export declare class ExamStore {
                 ignorePunctuation: boolean;
                 ignoreHyphen: boolean;
                 contractionInsensitive: boolean;
+            } | undefined;
+            audio?: {
+                bookId: string;
+                audioId: string;
+                sha256: string;
+                title: string;
+                segmentStart?: number | undefined;
+                segmentEnd?: number | undefined;
+            } | undefined;
+            audioPrompt?: {
+                kind: "recording" | "tts";
+                showText: boolean;
+                audioId?: string | undefined;
+                sha256?: string | undefined;
+                startSeconds?: number | undefined;
+                endSeconds?: number | undefined;
+                text?: string | undefined;
             } | undefined;
         };
         answer: {

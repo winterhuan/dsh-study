@@ -56,6 +56,9 @@ it('mounts VocabularyPanel from the workbench, filters, edits, deletes and start
     if (request.action === 'remove') return { removed: request.id }
     return {}
   })
+  vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined)
+  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
+  const synthesizeSpeech = vi.fn(async () => ({ mode: 'audio' as const, mediaType: 'audio/wav', data: 'YQ==', cached: false }))
   const startTutoring = vi.fn(async () => {})
   saveListeningResume({ sessionId, bookId: 'en-book', lessonId: 'u1', indexSha256: indexSha, audioId: 'aud1', sha256: 'f'.repeat(64), title: 'At the zoo', revision: 1, index: 2, updatedAt: 100 })
   const dossier: LearningProfileView = {
@@ -69,7 +72,7 @@ it('mounts VocabularyPanel from the workbench, filters, edits, deletes and start
     if (address.includes('student-knowledge')) return { status: 'live', value: { kind: 'catalog', books: [englishBook] } }
     return { status: 'live', value: { status: 'valid', data: { learnerId: 's', termId: 't', catalog: { lessons: [{ id: 'en-course', learnerId: 's', termId: 't', title: 'Unit 1 Zoo', subject: 'english', audioTitles: ['Dialogue 1'], status: 'ready', createdAt: '2026-12-10T00:00:00Z', updatedAt: '2026-12-10T00:00:00Z', requirement: 'Zoo' }] } } } }
   }
-  render(<LearningSidebar sessionId={sessionId} visible pending={false} running={false} t={t} useResource={useResource as never} rewardCommand={vi.fn()} startTutoring={startTutoring} submitCourse={vi.fn()} notify={vi.fn()} openLesson={vi.fn()} prepareLesson={vi.fn()} openKnowledge={vi.fn()} openKnowledgeLesson={vi.fn()} draftTutoring={vi.fn()} vocabulary={{ command }} profileActions={{ update: vi.fn(), openSession: vi.fn() }} />)
+  render(<LearningSidebar synthesizeSpeech={synthesizeSpeech} sessionId={sessionId} visible pending={false} running={false} t={t} useResource={useResource as never} rewardCommand={vi.fn()} startTutoring={startTutoring} submitCourse={vi.fn()} notify={vi.fn()} openLesson={vi.fn()} prepareLesson={vi.fn()} openKnowledge={vi.fn()} openKnowledgeLesson={vi.fn()} draftTutoring={vi.fn()} vocabulary={{ command }} profileActions={{ update: vi.fn(), openSession: vi.fn() }} />)
 
   expect(screen.getByText(en.wbCourseAudio.replace('{n}', '1'))).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: new RegExp(en.listeningResume.replace('{n}', '3')) }))
@@ -77,6 +80,12 @@ it('mounts VocabularyPanel from the workbench, filters, edits, deletes and start
 
   fireEvent.click(screen.getByRole('button', { name: new RegExp(en.wordsTitle) }))
   await screen.findByText('elephant')
+  fireEvent.click(screen.getAllByRole('button', { name: en.speechRead })[0]!)
+  await waitFor(() => expect(synthesizeSpeech).toHaveBeenLastCalledWith(sessionId, { text: 'elephant', language: 'en', rate: 1 }, expect.any(AbortSignal)))
+  fireEvent.click(screen.getAllByRole('button', { name: en.speechSlow })[0]!)
+  await waitFor(() => expect(synthesizeSpeech).toHaveBeenLastCalledWith(sessionId, { text: 'elephant', language: 'en', rate: 0.72 }, expect.any(AbortSignal)))
+  fireEvent.click(screen.getAllByRole('button', { name: en.speechExample })[0]!)
+  await waitFor(() => expect(synthesizeSpeech).toHaveBeenLastCalledWith(sessionId, { text: 'Look at the elephant.', language: 'en', rate: 1 }, expect.any(AbortSignal)))
   expect(screen.getByText(en.wordsMeaningEmpty)).toBeTruthy()
   expect(screen.getByText(en.wordsStale)).toBeTruthy()
 
@@ -186,4 +195,36 @@ it('guards unsubmitted listening drafts on sentence/mode switches and uses clear
   expect(screen.getByText(en.listeningSwitchWarn)).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: en.listeningSwitchConfirm }))
   expect((screen.getByLabelText(en.listeningHeard) as HTMLTextAreaElement).value).toBe('')
+})
+
+it('reads selected English sentences and still captures valid vocabulary without changing the capture label', async () => {
+  vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined)
+  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
+  const synthesizeSpeech = vi.fn(async () => ({ mode: 'audio' as const, mediaType: 'audio/wav', data: 'YQ==', cached: false }))
+  const command = vi.fn(async () => ({}))
+  const useResource = (address: string): ResourceSnapshot<KnowledgeResource> => {
+    if (!address) return { status: 'idle', value: undefined, failure: undefined }
+    const query = JSON.parse(new URL(address).searchParams.get('query')!)
+    return query.kind === 'page' ? { status: 'live', value: { kind: 'page', markdown: 'Look at the elephant. How are you today?' }, failure: undefined } : { status: 'idle', value: undefined, failure: undefined }
+  }
+  render(<KnowledgeContent books={[englishBook]} sessionId={sessionId} useResource={useResource} synthesizeSpeech={synthesizeSpeech} vocabulary={{ command }} t={kt} refresh={0} retry={vi.fn()} />)
+  fireEvent.click(screen.getByRole('button', { name: /English 3A/ }))
+  const paragraph = await screen.findByText('Look at the elephant. How are you today?')
+  const select = (start: number, end: number) => {
+    const range = document.createRange()
+    range.setStart(paragraph.firstChild!, start); range.setEnd(paragraph.firstChild!, end)
+    window.getSelection()!.removeAllRanges(); window.getSelection()!.addRange(range)
+    fireEvent.mouseUp(paragraph)
+  }
+  select(0, 21)
+  fireEvent.click(screen.getByRole('button', { name: knowledgeEn.speechRead }))
+  await waitFor(() => expect(synthesizeSpeech).toHaveBeenLastCalledWith(sessionId, { text: 'Look at the elephant.', language: 'en', rate: 1 }, expect.any(AbortSignal)))
+  fireEvent.click(screen.getByRole('button', { name: knowledgeEn.speechStop }))
+  expect(synthesizeSpeech.mock.calls[0]![2].aborted).toBe(true)
+  fireEvent.click(screen.getByRole('button', { name: knowledgeEn.speechSlow }))
+  await waitFor(() => expect(synthesizeSpeech).toHaveBeenLastCalledWith(sessionId, { text: 'Look at the elephant.', language: 'en', rate: 0.72 }, expect.any(AbortSignal)))
+  select(12, 20)
+  expect(screen.getByRole('region', { name: knowledgeEn.wordAdd })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: knowledgeEn.wordAdd }))
+  await waitFor(() => expect(command).toHaveBeenCalledWith(sessionId, expect.objectContaining({ action: 'add', term: 'elephant' })))
 })

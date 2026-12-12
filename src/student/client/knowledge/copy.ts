@@ -1,6 +1,24 @@
 /** Library chrome; textbook excerpts keep their source language. */
 export const NS = 'studentKnowledge' as const
 export const zh = {
+  phonics: '自然拼读', phonicsPattern: '字母组合', phonicsVowel: '元音', phonicsConsonant: '辅音', phonicsOther: '其他字符',
+  roleplay: '英语角色对话', roleplayScript: '角色对话（看原文）', roleplayBlind: '角色对话（隐藏原文）',
+  playlistTitle: "磨耳朵连播",
+  playlistDisclaimer: "日常泛听（磨耳朵），不计为作答成绩或学习时长",
+  playlistSelectAll: "全选音频",
+  playlistMode: "播放模式",
+  playlistOrder: "顺序播放",
+  playlistLoop: "列表循环",
+  playlistTimer: "定时关闭",
+  playlistTimerOff: "关闭",
+  playlistMinutes: "{n} 分钟",
+  playlistPlay: "开始连播",
+  playlistPause: "暂停连播",
+  playlistStop: "停止连播",
+
+  audioQuickText: '本句原文', audioCheckNext: '核对下一句', audioCheckProgress: '已核对 {m} / {n} 句',
+  speechRead: '朗读', speechSlow: '慢速读', speechStop: '停止朗读', speechExample: '读例句', speechFailed: '暂时无法朗读，请检查语音设置后重试',
+
   audioAbort: '取消操作',
   audioGenerate: '生成逐句草稿', audioGenerateHelp: '默认使用 DSH 本地语音模型，按停顿生成待核对草稿；已有编辑请先保存。仅配置外部模式时会上传音频并可能计费', audioPreview: '试听分句', audioMarkStart: '这里开始', audioMarkEnd: '这里结束',
   audioStart: '在会话中听读', audioTranscript: '核对逐句文本', audioTranscriptFormat: '每行填写开始秒数 | 结束秒数 | 原文',
@@ -49,6 +67,25 @@ export const zh = {
   copy: '复制', copied: '已复制',
 }
 export const en: Record<keyof typeof zh, string> = {
+  phonics: 'Phonics', phonicsPattern: 'Letter pattern', phonicsVowel: 'Vowel', phonicsConsonant: 'Consonant', phonicsOther: 'Other character',
+  roleplay: 'English role-play', roleplayScript: 'Role-play (with script)', roleplayBlind: 'Role-play (from memory)',
+  playlistTitle: "English listening playlist",
+  playlistDisclaimer: "Casual listening only; does not count as answer scores or study time",
+  playlistSelectAll: "Select all recordings",
+  playlistMode: "Playback mode",
+  playlistOrder: "Play in order",
+  playlistLoop: "Loop playlist",
+  playlistTimer: "Sleep timer",
+  playlistTimerOff: "Off",
+  playlistMinutes: "{n} minutes",
+  playlistPlay: "Play playlist",
+  playlistPause: "Pause playlist",
+  playlistStop: "Stop playlist",
+
+
+  audioQuickText: 'Sentence text', audioCheckNext: 'Check and play next', audioCheckProgress: 'Checked {m} / {n} sentences',
+  speechRead: 'Read aloud', speechSlow: 'Read slowly', speechStop: 'Stop reading', speechExample: 'Read example', speechFailed: 'Speech is unavailable. Please check voice settings and try again.',
+
   audioAbort: 'Cancel operation',
   audioGenerate: 'Generate sentence draft', audioGenerateHelp: 'Uses DSH local speech by default, with draft boundaries based on pauses. Save edits first and review the result. External mode uploads audio and may incur charges.', audioPreview: 'Preview sentence', audioMarkStart: 'Start here', audioMarkEnd: 'End here',
 

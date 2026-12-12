@@ -34,6 +34,7 @@ export type { AudioUpload, LessonAudio } from './knowledge/audio-schema.ts'
 export type { OpenmaicCredentialField, OpenmaicCredentialSettings } from './openmaic/settings.ts'
 
 export type { MistakeCommand, MistakeReply, MistakeRow, Mistake, MistakeLink, Capture, SourcePage, ErrorTag } from './mistakes/schema.ts'
+export type { ExtractedVocabularyCandidate } from './vocabulary/extract.ts'
 export type { VocabularyEntry, VocabularySource, VocabularyCommand, VocabularyReply } from './vocabulary/schema.ts'
 export type { TranscriptCommand, AudioTranscript } from './knowledge/transcript.ts'
 export type { TutoringSelection } from './tutoring/schema.ts'

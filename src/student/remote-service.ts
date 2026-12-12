@@ -30,7 +30,8 @@ import { generateExamQuestions } from './exams/generate.ts'
 import { readKnowledge, selectedGenerationScope } from './knowledge/read.ts'
 import type { KnowledgeRequest, KnowledgeReply } from './knowledge/schema.ts'
 import { audioUploadSchema, type AudioUpload, type LessonAudio } from './knowledge/audio-schema.ts'
-import { vocabularyCommandSchema, type VocabularyCommand, type VocabularyReply } from './vocabulary/schema.ts'
+import { extractVocabularyFromMarkdown } from './vocabulary/extract.ts'
+import { normalizeVocabularyTerm, vocabularyCommandSchema, type VocabularyCommand, type VocabularyReply } from './vocabulary/schema.ts'
 import { selectedKnowledgeLesson } from './knowledge/read.ts'
 import type { StudyFiles } from './files/read.ts'
 import type {} from '@deepseek-ai/dsh-session-persistence'
@@ -288,6 +289,12 @@ export class StudentRemote extends TypertRemoteService {
         if (catalog.kind !== 'catalog') throw new RemoteError('gateway/bad-request', '请先读取教材目录', {})
         const book = catalog.books.find(item => item.book.id === version.bookId)
         if (!book?.index || book.indexState !== 'current') throw new RemoteError('gateway/bad-request', '教材目录已变化或尚未确认，请刷新后选择知识点', {})
+        for (const question of version.questions) {
+          const bindings = [question.audio, question.audioPrompt?.kind === 'recording' ? question.audioPrompt : undefined]
+          for (const binding of bindings) if (binding && !book.audio?.some(audio => audio.id === binding.audioId && audio.sha256 === binding.sha256)) {
+            throw new RemoteError('gateway/bad-request', '听力音频已变化或不属于当前教材，请重新绑定', {})
+          }
+        }
         for (const question of version.questions) for (const reference of question.concepts) {
           const concept = reference.bookId === book.book.id && reference.indexSha256 === book.index.review.candidateSha256
             ? book.index.concepts.find(item => item.id === reference.conceptId && item.name === reference.conceptTitle)
@@ -483,8 +490,8 @@ export class StudentRemote extends TypertRemoteService {
       : material.kind === 'mistakes' ? '错题专项 · ' + material.questions.length
       : await this.knowledge(sessionId, { kind: 'catalog' }, signal).then(catalog => {
         if (catalog.kind !== 'catalog') return ''
-        const { lesson } = selectedKnowledgeLesson(catalog.books, material, { allowSupplemental: material.kind !== 'passage' })
-        return material.kind === 'vocabulary' ? '生词复习 · ' + lesson.title : lesson.title
+        const { lesson } = selectedKnowledgeLesson(catalog.books, material, { allowSupplemental: material.kind !== 'passage' && material.kind !== 'roleplay' })
+        return material.kind === 'roleplay' ? '角色对话 · ' + lesson.title : material.kind === 'vocabulary' ? '生词复习 · ' + lesson.title : lesson.title
       })
     return this.submitPanel(agent, requestId, hash, signal, async () => {
       const store = agent.ctx.get('studentRecords')!.current(agent.session.header.cwd!)
@@ -586,7 +593,7 @@ export class StudentRemote extends TypertRemoteService {
 
   /** Read or mutate the learner's vocabulary notebook in the authorized workspace.
    * @param sessionId - Authorized main Session that owns the workspace notebook.
-   * @param request - List, add, update or remove command; mutations carry a request ID and revision.
+   * @param request - Read, extract, add, batch, update or remove command; mutations carry a request ID and revision.
    * @param signal - Cancellation while resolving the Session or validating a textbook source.
    * @returns Matching entries, the saved entry or a removal receipt; stale sources and revisions reject.
    */
@@ -594,6 +601,34 @@ export class StudentRemote extends TypertRemoteService {
   async vocabulary(sessionId: StudentSessionId, request: VocabularyCommand, signal: AbortSignal): Promise<VocabularyReply> {
     const command = vocabularyCommandSchema.parse(request), agent = await this.textbookAgent(sessionId, signal)
     const records = this.ctx.get('studentRecords')!, workspace = agent.session.header.cwd!
+    if (command.action === 'extract') {
+      const catalog = await this.knowledge(sessionId, { kind: 'catalog' }, signal)
+      const book = catalog.kind === 'catalog' ? catalog.books.find(item => item.book.id === command.bookId) : undefined
+      if (!book || book.book.enabled === false || book.book.subject !== 'english' || book.indexState !== 'current' || !book.index) throw new RemoteError('gateway/bad-request', '请先启用英语课本并发布已校对目录', {})
+      const lessons = book.index.lessons.filter(lesson => !command.lessonId || lesson.id === command.lessonId)
+      if (!lessons.length) throw new RemoteError('gateway/bad-request', '课文不存在', {})
+      const candidates = new Map<string, import('./vocabulary/extract.ts').ExtractedVocabularyCandidate>()
+      let confirmed = false
+      for (const lesson of lessons) for (const pageId of lesson.pageIds) {
+        const page = book.pages.find(item => item.id === pageId)
+        if (!page || page.status !== 'confirmed' || !page.hasContent || !page.contentSha256) continue
+        confirmed = true
+        const reply = await this.knowledge(sessionId, { kind: 'page', bookId: book.book.id, pageId, revision: page.revision }, signal)
+        if (reply.kind !== 'page') continue
+        for (const candidate of extractVocabularyFromMarkdown(reply.markdown, { bookId: book.book.id, lessonId: lesson.id, pageId, contentSha256: page.contentSha256, indexSha256: book.index.review.candidateSha256 })) {
+          const key = normalizeVocabularyTerm(candidate.term)
+          if (!candidates.has(key) && candidates.size < 100) candidates.set(key, candidate)
+        }
+      }
+      if (!confirmed) throw new RemoteError('gateway/bad-request', '请先校对课文页面', {})
+      return this.wire(await records.run(workspace, async () => {
+        signal.throwIfAborted()
+        const store = records.current(workspace), owner = JSON.stringify(store.courseOwner())
+        const saved = new Set(store.vocabulary.list(owner).map(entry => entry.normalized))
+        return { candidates: [...candidates.values()].map(candidate => ({ ...candidate, alreadySaved: saved.has(normalizeVocabularyTerm(candidate.term)) })) }
+      }))
+    }
+    if (command.action === 'add-batch') for (const item of command.items) await this.validateVocabularySource(sessionId, item.source, signal)
     if (command.action === 'add') await this.validateVocabularySource(sessionId, command.source, signal)
     return this.wire(await records.run(workspace, async () => {
       signal.throwIfAborted()
@@ -608,7 +643,7 @@ export class StudentRemote extends TypertRemoteService {
     const catalog = await this.knowledge(sessionId, { kind: 'catalog' }, signal)
     if (catalog.kind !== 'catalog') throw new RemoteError('gateway/bad-request', '请先刷新教材目录', {})
     const book = catalog.books.find(item => item.book.id === source.bookId), page = book?.pages.find(item => item.id === source.pageId)
-    if (!book || !page || page.status !== 'confirmed' || !page.hasContent || page.contentSha256 !== source.contentSha256) throw new RemoteError('gateway/bad-request', '生词来源已变化，请刷新课页后重试', {})
+    if (!book || book.book.enabled === false || book.book.subject !== 'english' || book.indexState !== 'current' || !page || page.status !== 'confirmed' || !page.hasContent || page.contentSha256 !== source.contentSha256) throw new RemoteError('gateway/bad-request', '生词来源已变化，请刷新课页后重试', {})
     if (source.indexSha256 && book.index?.review.candidateSha256 !== source.indexSha256) throw new RemoteError('gateway/bad-request', '课文目录已变化，请刷新后重试', {})
     if (!book.index?.lessons.some(lesson => lesson.id === source.lessonId && lesson.pageIds.includes(source.pageId))) throw new RemoteError('gateway/bad-request', '生词必须来自当前课页', {})
     if (source.sentence) {

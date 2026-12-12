@@ -66,3 +66,7 @@
 .loading > span { width: 20px; height: 20px; border: 2px solid var(--dsw-alias-border-l2); border-top-color: var(--dsw-alias-label-primary); border-radius: 50%; animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .loading > span { animation: none; } }
+
+.phonics [data-kind="vowel"] { color: var(--dsw-alias-state-warn-primary); background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 15%, var(--dsw-alias-bg-base)); }
+.phonics [data-kind="digraph"] { color: var(--dsw-alias-state-business-primary); background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 14%, var(--dsw-alias-bg-base)); }
+.phonics [data-kind="consonant"] { color: var(--dsw-alias-label-secondary); background: var(--dsw-alias-bg-layer-2); }

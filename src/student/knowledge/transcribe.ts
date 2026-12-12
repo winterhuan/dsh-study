@@ -13,6 +13,7 @@ import type { LessonAudio } from './audio-schema.ts'
 type SpeechRecording = Pick<LessonAudio, 'id' | 'title' | 'filename' | 'mediaType' | 'duration' | 'sha256'>
 
 import type { SpeechConfig } from './speech-config.ts'
+import { alignSegmentsWithReference } from './align-transcript.ts'
 import { localSpeech } from './local-speech.ts'
 /** Decode segment timing without inventing alignment from text length.
  * @param value - Untrusted verbose transcription response.
@@ -60,8 +61,9 @@ export async function transcribe(ctx: Context, agent: Agent, audio: SpeechRecord
     handle.agent.session.append('tool/call', { turn: 1, step: 0, callId, name: 'study_transcribe', arguments: JSON.stringify(local?.arguments ?? { mode: 'external', model: config.model, response_format: 'verbose_json', timestamp_granularities: ['segment'] }) })
     called = true
     const value = local ? await local.run(bytes, audio, signal) : await externalSpeech(ctx, audio, bytes, reference, config, signal)
-    const segments = transcriptionSegments(value, audio)
+    let segments = transcriptionSegments(value, audio)
     if (local) for (const segment of segments) segment.note = '本地转写，按音频停顿分段；连续语音最多 30 秒一段，请核对文字和边界'
+    if (reference.trim()) segments = alignSegmentsWithReference(segments, reference)
     handle.agent.session.append('tool/result', { turn: 1, step: 0, message: createToolResultMessage({ callId, content: [{ type: 'text', text: JSON.stringify(value) }], isError: false }) }, { surfaceOp: 'append' })
     called = false
     signal.throwIfAborted()

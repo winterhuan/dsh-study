@@ -45,7 +45,7 @@ export interface LearningTopic {
   evidenceCount: number; latestAt: number | null; selection: TutoringSelection | null; conceptId?: string
 }
 /** Descriptive English totals; they never represent mastery or study time. */
-export interface EnglishLearningSummary { listeningAttempts: number; listeningLessons: number; vocabulary: number }
+export interface EnglishLearningSummary { listeningAttempts: number; listeningLessons: number; vocabulary: number; vocabularyStates?: Record<string, LearningStatus> }
 /** Authorized topic summary and one page of original answer evidence. */
 export interface LearningProfileView {
   profile: PersonalProfile; topics: LearningTopic[]; evidence: LearningEvidence[]

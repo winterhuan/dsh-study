@@ -11,6 +11,7 @@ import { isStudentTaskSession } from '../task-session.ts'
 import { practiceContext, weeklyReview } from './review.ts'
 import type { TutoringSelection } from '../tutoring/schema.ts'
 import { learningTopics, evidenceForTopic } from './derive.ts'
+import { vocabularyReviewStates } from '../vocabulary/review-state.ts'
 import { examEvidence } from '../exams/evidence.ts'
 import { setTimeout } from 'node:timers/promises'
 
@@ -112,7 +113,8 @@ export class StudentProfile extends TypertRemoteService {
     const offset = input.offset ?? 0
     const englishBooks = new Set(catalog.kind === 'catalog' ? catalog.books.filter(book => book.book.subject === 'english').map(book => book.book.id) : [])
     const listening = authorized.filter(row => row.selection?.kind === 'audio' && englishBooks.has(row.selection.bookId))
-    const english = { listeningAttempts: listening.length, listeningLessons: new Set(listening.flatMap(row => row.selection && 'lessonId' in row.selection ? [row.selection.lessonId] : [])).size, vocabulary: store.vocabulary.count(ownerKey) }
+    const vocabularyStates = Object.fromEntries(Object.entries(vocabularyReviewStates(store.vocabulary.list(ownerKey), authorized, Date.now())).filter(([, state]) => state !== 'unknown'))
+    const english = { vocabularyStates, listeningAttempts: listening.length, listeningLessons: new Set(listening.flatMap(row => row.selection && 'lessonId' in row.selection ? [row.selection.lessonId] : [])).size, vocabulary: store.vocabulary.count(ownerKey) }
     const value = { ...(input.weekly ? { weekly: weeklyReview(topics, authorized, Date.now()) } : {}), profile: store.learningProfile.read(ownerKey), topics, evidence: evidence.slice(offset, offset + 30), total: evidence.length, offset, partial, rewards: store.learningRewards.view(ownerKey, authorized, id => this.ctx.remoteAccess.allows({ kind: 'session', id }), Date.now(), input.rewardOffset), english }
     if (Buffer.byteLength(JSON.stringify(value)) > this.config.maxWireBytes) throw new Error('档案内容较多，请缩小学习材料范围')
     return value

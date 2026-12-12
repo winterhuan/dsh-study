@@ -31,7 +31,7 @@ export function registerLearningFeedback(ctx: Context): void {
         const selection = attempt.material.selection
         const catalog = await agent.ctx.get('student')!.knowledge(agent.session.id, { kind: 'catalog' }, exec.signal)
         const concepts = 'bookId' in selection && catalog.kind === 'catalog'
-          ? (() => { const { lesson } = selectedKnowledgeLesson(catalog.books, { bookId: selection.bookId, lessonId: selection.lessonId, indexSha256: selection.indexSha256 }, { allowSupplemental: selection.kind !== 'passage' }); return catalog.books.find(book => book.book.id === selection.bookId)!.index!.concepts.filter(item => item.sources.some(source => source.lessonId === lesson.id)).map(item => ({ id: item.id, name: item.name })) })()
+          ? (() => { const { lesson } = selectedKnowledgeLesson(catalog.books, { bookId: selection.bookId, lessonId: selection.lessonId, indexSha256: selection.indexSha256 }, { allowSupplemental: selection.kind !== 'passage' && selection.kind !== 'roleplay' }); return catalog.books.find(book => book.book.id === selection.bookId)!.index!.concepts.filter(item => item.sources.some(source => source.lessonId === lesson.id)).map(item => ({ id: item.id, name: item.name })) })()
           : []
         if (!args.outcome) return z.json().parse({ question: attempt.question, answer: attempt.answer, recording: attempt.recording, concepts, existing: store.learningProfile.assessment(JSON.stringify(owner), agent.session.id, attempt.id) ?? null })
         const assessment = assessmentSchema.parse(args)

@@ -1,5 +1,33 @@
 /** Copy for the compact workbench and evidence-oriented profile. */
 export declare const workbenchZh: {
+    roleplay: string;
+    roleplayScript: string;
+    roleplayBlind: string;
+    wordsImport: string;
+    wordsImportHelp: string;
+    wordsImportBook: string;
+    wordsImportLesson: string;
+    wordsChooseBook: string;
+    wordsExtract: string;
+    wordsImportSelected: string;
+    wordsAlreadySaved: string;
+    wordsCandidatesEmpty: string;
+    wordsUnknown: string;
+    wordsWeak: string;
+    wordsAssisted: string;
+    wordsUncertain: string;
+    wordsReview: string;
+    wordsProgress: string;
+    wordsStable: string;
+    wordsDaily: string;
+    wordsDailyHelp: string;
+    wordsDailyStart: string;
+    listeningSlow: string;
+    listeningAB: string;
+    listeningABStop: string;
+    listeningABOriginal: string;
+    listeningABMine: string;
+    listeningPlaybackFailed: string;
     wkTab: string;
     rrTitle: string;
     rrHelp: string;

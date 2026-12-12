@@ -1,5 +1,26 @@
 export declare const EXAM_NS = "studentExams";
 export declare const examZh: {
+    readonly listeningSlow: "慢速朗读";
+    readonly listeningOptional: "听力音频（可选）";
+    readonly listeningKind: "音频类型";
+    readonly listeningTts: "TTS 朗读文本";
+    readonly listeningRecording: "课本录音";
+    readonly listeningStart: "开始秒数";
+    readonly listeningEnd: "结束秒数";
+    readonly listeningText: "朗读文本";
+    readonly listeningShowText: "对学生显示朗读文本";
+    readonly listeningMarker: "[听力题]";
+    readonly listeningMaterial: "听力材料";
+    readonly listeningBind: "绑定示范音频";
+    readonly listeningNone: "不绑定音频";
+    readonly listeningClear: "清除音频绑定";
+    readonly listeningSegment: "已核对分句";
+    readonly listeningWhole: "整段音频";
+    readonly listeningPlay: "播放听力";
+    readonly listeningPause: "暂停听力";
+    readonly listeningReplay: "重听";
+    readonly listeningSpeed: "听力速度";
+    readonly listeningLoadFailed: "无法加载听力音频或分句，请检查教材音频后重试";
     readonly selectPhoto: "选用这张照片";
     readonly manualReview: "手动核验";
     readonly transcribe: "识别答案草稿";

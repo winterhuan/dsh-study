@@ -259,7 +259,7 @@ function Workbench(props: Props) {
       if (input.action === 'claim' && result.added) reportCompanionSignal(sessionId, 'celebrating')
       return result
     }} evidence={id => { setEvidenceId(id); setTopicId(''); setEvidenceCourseId(''); setPage(0); navigate('profile') }} home={() => navigate('home')} refresh={() => setRefresh(value => value + 1)} page={rewardPage} setPage={setRewardPage} notify={props.notify} t={t} /></div>}
-    {wordsOpened && props.vocabulary && <div hidden={route !== 'words'}><VocabularyPanel useResource={useResource} sessionId={sessionId} visible={visible} active={route === 'words'} actions={props.vocabulary} {...(props.startTutoring ? { startTutoring: props.startTutoring } : {})} {...(props.openKnowledgeLesson ? { openKnowledgeLesson: props.openKnowledgeLesson } : {})} notify={props.notify} t={t} /></div>}
+    {wordsOpened && props.vocabulary && <div hidden={route !== 'words'}><VocabularyPanel states={profile?.english?.vocabularyStates} synthesizeSpeech={props.synthesizeSpeech} useResource={useResource} sessionId={sessionId} visible={visible} active={route === 'words'} actions={props.vocabulary} {...(props.startTutoring ? { startTutoring: props.startTutoring } : {})} {...(props.openKnowledgeLesson ? { openKnowledgeLesson: props.openKnowledgeLesson } : {})} notify={props.notify} t={t} /></div>}
     {working && <p className={css.notice} role="status">{t('contentPreparing')}</p>}
     {courseResource.failure && <p role="alert">{courseResource.failure.message}</p>}
     {!data && courseResource.status === 'live' && <p role="alert">{t(courseResource.value?.status === 'missing' ? 'setupFirst' : 'contentInvalid')}</p>}

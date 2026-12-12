@@ -124,6 +124,8 @@ Each question retains only its latest confirmed content, necessary source photos
 
 Recognition uses restricted native sessions. DSH still manages request-image attachment caches; business cleanup does not remove shared attachments that other sessions may reference. Each intake supports 40 photos of up to 20 MB and 60 megapixels, with up to 20 source regions and 20 textbook links per question. Human review is required. Failed or interrupted recognition needs explicit retry and may incur another model charge.
 
+English vocabulary cards and reading selections show letter patterns for ASCII words up to 40 letters. Reviewed English lessons support role-play with visible or hidden hints. Teaching-aid answers can include a recorded response for replay and submission; only actual attempts are retained, with no invented pronunciation scores or mastery rates. English questions can use TTS or a verified textbook recording segment. Read-aloud text is hidden from students by default and visible during parent review; printed student sheets only mark listening questions.
+
 <a id="create-exams-and-quizzes"></a>
 ### Create exams and quizzes
 

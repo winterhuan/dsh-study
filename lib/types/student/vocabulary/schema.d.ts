@@ -1,5 +1,6 @@
 /** English vocabulary entries bound to reviewed textbook sources. */
 import { z } from 'zod';
+import type { ExtractedVocabularyCandidate } from './extract.ts';
 /** A textbook page and the sentence a captured term came from. */
 export declare const vocabularySourceSchema: z.ZodObject<{
     bookId: z.ZodString;
@@ -35,6 +36,27 @@ export declare const vocabularyEntrySchema: z.ZodObject<{
 export type VocabularyEntry = z.infer<typeof vocabularyEntrySchema>;
 /** Validated notebook read or mutation; mutations carry a retry identity. */
 export declare const vocabularyCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
+    action: z.ZodLiteral<"extract">;
+    bookId: z.ZodString;
+    lessonId: z.ZodOptional<z.ZodString>;
+}, z.core.$strict>, z.ZodObject<{
+    action: z.ZodLiteral<"add-batch">;
+    requestId: z.ZodString;
+    items: z.ZodArray<z.ZodObject<{
+        term: z.ZodString;
+        reading: z.ZodOptional<z.ZodString>;
+        meaning: z.ZodOptional<z.ZodString>;
+        note: z.ZodOptional<z.ZodString>;
+        source: z.ZodObject<{
+            bookId: z.ZodString;
+            pageId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodOptional<z.ZodString>;
+            contentSha256: z.ZodString;
+            sentence: z.ZodOptional<z.ZodString>;
+        }, z.core.$strict>;
+    }, z.core.$strict>>;
+}, z.core.$strict>, z.ZodObject<{
     action: z.ZodLiteral<"list">;
     bookId: z.ZodOptional<z.ZodString>;
     lessonId: z.ZodOptional<z.ZodString>;
@@ -74,6 +96,8 @@ export interface VocabularyReply {
     entries?: VocabularyEntry[];
     entry?: VocabularyEntry;
     removed?: string;
+    candidates?: ExtractedVocabularyCandidate[];
+    addedCount?: number;
 }
 /** Normalize case, apostrophes, hyphens and repeated spaces for one stable entry. */
 export declare function normalizeVocabularyTerm(term: string): string;

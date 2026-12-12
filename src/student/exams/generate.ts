@@ -22,7 +22,7 @@ export function parseExamQuestions(value: unknown, input: ExamGenerationRequest,
   return candidate.questions.map(({ conceptId, ...question }, index) => examQuestionSchema.parse({
     id: `q${index + 1}`, ...question,
     maxPoints: index === candidate.questions.length - 1 ? Math.round((input.totalPoints - basePoints * index) * 100) / 100 : basePoints,
-    normalizeSpaces: true, caseSensitive: false, answerRules: { caseSensitive: false, ignoreSpaces: true, ignorePunctuation: false, ignoreHyphen: false, contractionInsensitive: false }, concepts: [concepts.get(conceptId)!.reference],
+    normalizeSpaces: true, caseSensitive: false, answerRules: { caseSensitive: false, ignoreSpaces: true, ignorePunctuation: input.subject === 'english', ignoreHyphen: input.subject === 'english', contractionInsensitive: input.subject === 'english' }, concepts: [concepts.get(conceptId)!.reference],
   }))
 }
 

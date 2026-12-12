@@ -3,7 +3,11 @@ import type { SnapshotStore } from '@deepseek-ai/dsh-client-store';
 import type { StudentSessionId } from '../types.ts';
 import type { ExamCommand, ExamCommandResult, ExamGenerationRequest, ExamAttemptView, ExamVersionReceipt, TextbookPairing } from '../types.ts';
 import { EXAM_NS } from './exams-copy.ts';
+import type { AudioActions } from './knowledge/audio.tsx';
+import type { SpeakEnglish } from './english-speech.ts';
 export interface ExamActions {
+    synthesizeSpeech?: SpeakEnglish;
+    transcript?: AudioActions['transcript'];
     command(sessionId: StudentSessionId, request: ExamCommand): Promise<ExamCommandResult>;
     generate(sessionId: StudentSessionId, request: ExamGenerationRequest): Promise<ExamVersionReceipt>;
     pair(sessionId: StudentSessionId): Promise<TextbookPairing>;

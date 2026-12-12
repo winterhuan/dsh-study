@@ -1,6 +1,34 @@
 /** Library chrome; textbook excerpts keep their source language. */
 export declare const NS: "studentKnowledge";
 export declare const zh: {
+    phonics: string;
+    phonicsPattern: string;
+    phonicsVowel: string;
+    phonicsConsonant: string;
+    phonicsOther: string;
+    roleplay: string;
+    roleplayScript: string;
+    roleplayBlind: string;
+    playlistTitle: string;
+    playlistDisclaimer: string;
+    playlistSelectAll: string;
+    playlistMode: string;
+    playlistOrder: string;
+    playlistLoop: string;
+    playlistTimer: string;
+    playlistTimerOff: string;
+    playlistMinutes: string;
+    playlistPlay: string;
+    playlistPause: string;
+    playlistStop: string;
+    audioQuickText: string;
+    audioCheckNext: string;
+    audioCheckProgress: string;
+    speechRead: string;
+    speechSlow: string;
+    speechStop: string;
+    speechExample: string;
+    speechFailed: string;
     audioAbort: string;
     audioGenerate: string;
     audioGenerateHelp: string;

@@ -69,6 +69,8 @@ The workbench vocabulary notebook shows each term, meaning, reading, source less
 
 Entries live in `vocabulary_entries` and request receipts in `vocabulary_receipts` inside the protected workspace database; see [Student storage](storage-v2.md). Each learner keeps at most 2000 entries; each term is 1–80 characters, a meaning 1000, a reading 120, a source sentence 500, and each entry keeps at most 20 sources. Deletion is permanent. When the source textbook or page changes, the entry remains and is marked Source changed; review requires checking it again.
 
+The Host computes vocabulary states from all authorized answers, independently of evidence pagination and subject ordering; a missing summary means unknown. For a multi-word review, an answer belongs to an entry only when its question or answer mentions the whole term, ignoring case; a single-word review can be attributed directly. Unattributed answers leave the state unknown. Reference prefilling removes Chinese glosses and parenthetical spans containing Chinese, keeping the first occurrence of each sentence. Successful teaching-aid submissions clear their recording before the next question. English speakers interrupt each other. Playlist pause retains the current track and position; stop and the sleep timer reset playback.
+
 <a id="course-and-workbench"></a>
 ## Courses, workbench and profile
 

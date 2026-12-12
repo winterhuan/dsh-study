@@ -64,6 +64,15 @@ export declare const attemptMaterialSchema: z.ZodObject<{
         bookId: z.ZodString;
         lessonId: z.ZodString;
         indexSha256: z.ZodString;
+        kind: z.ZodLiteral<"roleplay">;
+        mode: z.ZodDefault<z.ZodEnum<{
+            script: "script";
+            blind: "blind";
+        }>>;
+    }, z.core.$strict>, z.ZodObject<{
+        bookId: z.ZodString;
+        lessonId: z.ZodString;
+        indexSha256: z.ZodString;
         kind: z.ZodLiteral<"audio">;
         audioId: z.ZodString;
         sha256: z.ZodString;
@@ -163,6 +172,7 @@ export interface EnglishLearningSummary {
     listeningAttempts: number;
     listeningLessons: number;
     vocabulary: number;
+    vocabularyStates?: Record<string, LearningStatus>;
 }
 /** Authorized topic summary and one page of original answer evidence. */
 export interface LearningProfileView {

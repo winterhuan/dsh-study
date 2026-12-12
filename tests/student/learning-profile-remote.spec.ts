@@ -162,3 +162,29 @@ it('awards native answers through the authorized Remote and keeps filtered evide
   expect((await ctx.studentProfile.read(session.id, {}, signal)).rewards.count).toBe(0)
   await expect(ctx.studentProfile.reward(session.id, { action: 'claim', evidenceId }, signal)).rejects.toThrow()
 })
+
+it('computes sparse vocabulary states from all authorized evidence before mixed-subject pagination', async () => {
+  const { ctx, cwd, session, signal } = await fixture()
+  const { source } = await import('./english-p1-fixtures.ts')
+  const store = ctx.studentRecords.current(cwd), owner = store.courseOwner(), ownerKey = JSON.stringify(owner)
+  const apple = store.vocabulary.command(ownerKey, { action: 'add', requestId: 'apple', term: 'apple', source }, 1).entry!
+  const banana = store.vocabulary.command(ownerKey, { action: 'add', requestId: 'banana', term: 'banana', source }, 1).entry!
+  const append = (target: typeof session, id: string, vocabulary: boolean) => {
+    const selection = vocabulary ? { kind: 'vocabulary' as const, bookId: source.bookId, lessonId: source.lessonId, indexSha256: source.indexSha256!, entryIds: [apple.id, banana.id] } : { kind: 'passage' as const, bookId: 'math', lessonId: 'math', indexSha256: source.indexSha256! }
+    const message = createUserMessage({ source: { kind: 'user', rpcId: id, studentRequestHash: id, studentAttempt: { question: vocabulary ? 'Spell apple' : '1 + 1?', answer: vocabulary ? 'apple' : '2', recording: false, material: { owner, selection } } }, content: [{ type: 'text', text: 'answer' }] })
+    target.append('agent/inbox/spliced', { target: 'next-turn', start: 0, inserted: [message] })
+  }
+  append(session, 'old-apple', true)
+  store.learningProfile.assess(ownerKey, session.id, { attemptId: 'old-apple', outcome: 'incorrect', hint: 'independent', reason: 'Needs another try' })
+  for (let i = 0; i < 35; i++) append(session, 'math-' + i, false)
+  const denied = await createSessionFixture(ctx, 'denied-vocabulary', { cwd })
+  append(denied, 'private-word', true)
+  store.learningProfile.assess(ownerKey, denied.id, { attemptId: 'private-word', outcome: 'correct', hint: 'independent', reason: 'Correct' })
+  vi.spyOn(ctx.remoteAccess, 'allows').mockImplementation(resource => resource.kind !== 'session' || resource.id !== denied.id)
+  const first = await ctx.studentProfile.read(session.id, {}, signal)
+  expect(first.evidence).toHaveLength(30)
+  expect(first.evidence.some(row => row.id.endsWith('/old-apple'))).toBe(false)
+  expect(first.english?.vocabularyStates).toEqual({ [apple.id]: 'weak' })
+  const second = await ctx.studentProfile.read(session.id, { offset: 30 }, signal)
+  expect(second.english?.vocabularyStates).toEqual(first.english?.vocabularyStates)
+})

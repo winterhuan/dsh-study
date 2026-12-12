@@ -51,7 +51,7 @@ export function LearningPanel({ sessionId, visible, useResource, startTutoring, 
     const signature = JSON.stringify(value)
     if (request.current?.key !== signature) request.current = { key: signature, id: crypto.randomUUID() }
     try {
-      if ('mode' in value) await submitCourse(sessionId, value, request.current.id)
+      if (!('kind' in value)) await submitCourse(sessionId, value, request.current.id)
       else await startTutoring(sessionId, value, request.current.id)
       request.current = undefined; notify(t('wbSent'), true); done()
     } catch (reason) { setError(reason instanceof Error ? reason.message : t('menuUnavailable')) }
@@ -100,6 +100,7 @@ export function LearningPanel({ sessionId, visible, useResource, startTutoring, 
         <Button variant="primary" type="submit" disabled={disabled || !valid}>{t('wbSubmitCourse')}</Button>
       </form> : <div className={css.stack}>
         <Button className={css.choice + ' ' + css.choiceRecommended} variant="outline" disabled={disabled || !valid} onClick={() => { if (selection) void start({ kind: 'passage', ...selection }) }}><span className={css.badge}>{t('wbRecommended')}</span><strong>{t('wbInteractive')}</strong><small>{t('wbInteractiveHelpDetail')}</small></Button>
+        {book?.book.subject === 'english' && valid && lesson && !lesson.supplemental && lesson.pageIds.length > 0 && lesson.pageIds.length <= 20 && <section aria-label={t('roleplay')}><h3>{t('roleplay')}</h3>{(['script', 'blind'] as const).map(mode => <Button key={mode} variant="outline" disabled={disabled} onClick={() => { if (selection) void start({ kind: 'roleplay', mode, ...selection }) }}>{t(mode === 'script' ? 'roleplayScript' : 'roleplayBlind')}</Button>)}</section>}
         <Button className={css.choice} variant="outline" disabled={disabled || !valid} onClick={() => setGeneration(true)}><strong>{t('wbGenerate')}</strong><small>{t('wbGenerateHelpDetail')}</small></Button>
       </div>}
       {!!book?.courses?.some(course => course.chapterId === lessonId) && <section className={css.stack}><h3>{t('wbExisting')}</h3>{book.courses.filter(course => course.chapterId === lessonId).map(course => <Button key={course.id} variant="ghost" onClick={() => openCourse(course.id)}>{course.title}</Button>)}</section>}

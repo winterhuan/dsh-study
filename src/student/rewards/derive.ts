@@ -7,6 +7,7 @@ function material(row: LearningEvidence): string | null {
   if (!selection && row.courseMaterial) return JSON.stringify(['unit', row.courseMaterial.bookId, row.courseMaterial.unit])
   if (!selection) return row.courseId ? JSON.stringify(['course', row.courseId]) : null
   switch (selection.kind) {
+    case 'roleplay':
     case 'passage': return JSON.stringify(['lesson', selection.bookId, selection.lessonId])
     case 'audio': return JSON.stringify(['audio', selection.bookId, selection.lessonId, selection.audioId])
     case 'mistake': return JSON.stringify(['mistake', selection.mistakeId])

@@ -2,7 +2,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { createHash } from 'node:crypto'
 import { TextbookError } from '../textbooks/schema.ts'
-import { normalizeVocabularyTerm, validVocabularyTerm, vocabularyEntrySchema, type VocabularyCommand, type VocabularyEntry, type VocabularyReply, type VocabularySource } from './schema.ts'
+import { normalizeVocabularyTerm, validVocabularyTerm, vocabularyEntrySchema, vocabularyCommandSchema, type VocabularyCommand, type VocabularyEntry, type VocabularyReply, type VocabularySource } from './schema.ts'
 
 const hash = (value: string) => createHash('sha256').update(value).digest('hex')
 const json = JSON.stringify
@@ -44,20 +44,28 @@ export class VocabularyStore {
     return ids.flatMap(id => rows.get(id) ?? [])
   }
 
-  /** Apply one mutation with a retry receipt; list is read outside this owner. */
+  /** Apply a validated mutation atomically with an owner-scoped retry receipt. */
   command(owner: string, input: VocabularyCommand, now: number): VocabularyReply {
+    const request = vocabularyCommandSchema.parse(input)
+    if (request.action === 'list') return { entries: this.list(owner, request.bookId, request.lessonId) }
+    if (request.action === 'extract') throw new TextbookError('invalid', '请从教材读取候选词')
     return this.transaction(() => {
-      const request = input as Exclude<VocabularyCommand, { action: 'list' }>
       const digest = hash(json(request))
       const prior = this.db.prepare('SELECT hash,result FROM vocabulary_receipts WHERE owner=? AND request_id=?').get(owner, request.requestId) as Record<string, unknown> | undefined
       if (prior) {
         if (prior.hash !== digest) throw new TextbookError('conflict', '同一请求编号不能用于不同的生词操作')
         return JSON.parse(String(prior.result)) as VocabularyReply
       }
-      const result = request.action === 'add' ? this.add(owner, request, now) : request.action === 'update' ? this.update(owner, request, now) : this.remove(owner, request)
+      const result = request.action === 'add-batch' ? this.addBatch(owner, request, now) : request.action === 'add' ? this.add(owner, request, now) : request.action === 'update' ? this.update(owner, request, now) : this.remove(owner, request)
       this.db.prepare('INSERT INTO vocabulary_receipts VALUES(?,?,?,?)').run(owner, request.requestId, digest, json(result))
       return result
     })
+  }
+
+  private addBatch(owner: string, request: Extract<VocabularyCommand, { action: 'add-batch' }>, now: number): VocabularyReply {
+    const before = this.count(owner)
+    const ids = request.items.map(item => this.add(owner, { ...item, action: 'add', requestId: request.requestId }, now).entry!.id)
+    return { entries: this.byIds(owner, [...new Set(ids)]), addedCount: this.count(owner) - before }
   }
 
   private add(owner: string, request: Extract<VocabularyCommand, { action: 'add' }>, now: number): VocabularyReply {

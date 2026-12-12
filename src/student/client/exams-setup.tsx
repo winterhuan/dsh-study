@@ -1,10 +1,13 @@
 /** Parent-selected textbook scope and editable question drafts. */
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { KnowledgeBook } from '../types.ts'
 import type { ExamGenerationRequest, ExamQuestion, ExamVersion } from '../types.ts'
 import type { ExamTranslate } from './exams-copy.ts'
+import type { StudentSessionId } from '../types.ts'
+import type { AudioActions } from './knowledge/audio.tsx'
 import css from './exams.module.css'
+import type { AudioTranscript } from '../knowledge/transcript.ts'
 
 export const examKindKeys = { 'single-choice': 'singleChoice', 'true-false': 'trueFalse', fill: 'fill', calculation: 'calculation' } as const
 /** Build a complete request from the confirmed index shown to the parent. */
@@ -51,7 +54,7 @@ export function questionAnswerRules(question: ExamQuestion) {
   return question.answerRules ?? { caseSensitive: question.caseSensitive, ignoreSpaces: question.normalizeSpaces, ignorePunctuation: false, ignoreHyphen: false, contractionInsensitive: false }
 }
 /** All answer and rule edits appear exclusively in the scoring-guide tab. */
-export function ExamDraftEditor({ version, book, change, t, disabled = false }: { version: ExamVersion; book?: KnowledgeBook; change(value: ExamVersion): void; t: ExamTranslate; disabled?: boolean }) {
+export function ExamDraftEditor({ version, book, change, t, disabled = false, sessionId, transcript }: { sessionId?: StudentSessionId; transcript?: AudioActions['transcript']; version: ExamVersion; book?: KnowledgeBook; change(value: ExamVersion): void; t: ExamTranslate; disabled?: boolean }) {
   const update = (question: ExamQuestion) => {
     const questions = version.questions.map(item => item.id === question.id ? question : item)
     change({ ...version, questions, totalPoints: Math.round(questions.reduce((sum, item) => sum + item.maxPoints, 0) * 100) / 100 })
@@ -64,6 +67,7 @@ export function ExamDraftEditor({ version, book, change, t, disabled = false }: 
     const rules = questionAnswerRules(question)
     return <article className={css.question} key={question.id}>
     <h3>{t('question')} {index + 1} · {t(examKindKeys[question.kind])}</h3>
+    {version.subject === 'english' && book && <QuestionAudioBinding key={question.id} question={question} book={book} update={update} t={t} disabled={disabled} sessionId={sessionId} transcript={transcript} />}
     <label>{t('prompt')}<textarea disabled={disabled} rows={3} value={question.prompt} maxLength={4000} onChange={event => update({ ...question, prompt: event.target.value })} /></label>
     {question.kind === 'single-choice' && <label>{t('options')}<textarea disabled={disabled} rows={4} value={question.options.join('\n')} onChange={event => update({ ...question, options: event.target.value.split('\n') })} /></label>}
     <div className={css.fields}><label>{t('answer')}<textarea disabled={disabled} rows={2} value={question.acceptedAnswers.join('\n')} onChange={event => update({ ...question, acceptedAnswers: event.target.value.split('\n') })} /></label><label>{t('points')}<input disabled={disabled} type="number" min={0.01} max={1000} step={0.01} value={question.maxPoints} onChange={event => update({ ...question, maxPoints: Number(event.target.value) })} /></label></div>
@@ -81,4 +85,49 @@ export function ExamDraftEditor({ version, book, change, t, disabled = false }: 
     }}>{book?.index?.concepts.map(concept => <option key={concept.id} value={concept.id}>{concept.name}</option>) ?? <option value={question.concepts[0]!.conceptId}>{question.concepts[0]!.conceptTitle}</option>}</select></label>
   </article>
   })}</div>
+}
+
+/** Optional English listening prompt, edited only in the parent draft. */
+function QuestionAudioBinding({ question, book, update, t, disabled, sessionId, transcript }: {
+  question: ExamQuestion; book: KnowledgeBook; update(question: ExamQuestion): void; t: ExamTranslate; disabled: boolean;
+  sessionId: StudentSessionId | undefined; transcript: AudioActions['transcript'];
+}) {
+  const legacy = question.audio
+  const prompt = question.audioPrompt ?? (legacy ? { kind: 'recording' as const, audioId: legacy.audioId, sha256: legacy.sha256, startSeconds: legacy.segmentStart, endSeconds: legacy.segmentEnd, showText: false } : undefined)
+  const recordings = book.audio ?? []
+  const recording = recordings.find(row => row.id === prompt?.audioId && row.sha256 === prompt.sha256)
+  const [reviewed, setReviewed] = useState<AudioTranscript | null>(null), [error, setError] = useState('')
+  useEffect(() => {
+    setReviewed(null); setError('')
+    if (!recording || !sessionId || !transcript) return
+    const controller = new AbortController()
+    void transcript(sessionId, { action: 'read', bookId: book.book.id, audioId: recording.id, sha256: recording.sha256 }, controller.signal).then(value => {
+      if (!controller.signal.aborted && value?.state === 'reviewed' && value.audioId === recording.id && value.sha256 === recording.sha256) setReviewed(value)
+    }).catch(() => { if (!controller.signal.aborted) setError(t('listeningLoadFailed')) })
+    return () => controller.abort()
+  }, [recording, sessionId, transcript, book.book.id, t])
+  function change(audioPrompt: ExamQuestion['audioPrompt']) {
+    const { audio: _audio, audioPrompt: _prompt, ...rest } = question
+    update({ ...rest, ...(audioPrompt ? { audioPrompt } : {}) })
+  }
+  return <fieldset><legend>{t('listeningOptional')}</legend>
+    <label>{t('listeningKind')}<select disabled={disabled} value={prompt?.kind ?? ''} onChange={event => {
+      if (event.target.value === 'tts') change({ kind: 'tts', text: '', showText: false })
+      else if (event.target.value === 'recording') change({ kind: 'recording', showText: false })
+      else change(undefined)
+    }}><option value="">{t('listeningNone')}</option><option value="tts">{t('listeningTts')}</option><option value="recording">{t('listeningRecording')}</option></select></label>
+    {prompt?.kind === 'recording' && <>
+      <label>{t('listeningBind')}<select disabled={disabled} value={prompt.audioId ?? ''} onChange={event => {
+        const selected = recordings.find(row => row.id === event.target.value)
+        change({ ...prompt, audioId: selected?.id, sha256: selected?.sha256 })
+      }}><option value="">{t('choose')}</option>{recordings.map(row => <option key={row.id} value={row.id}>{row.title}</option>)}</select></label>
+      {reviewed && <label>{t('listeningSegment')}<select disabled={disabled} value={reviewed.segments.find(row => row.start === prompt.startSeconds && row.end === prompt.endSeconds)?.id ?? ''} onChange={event => {
+        const segment = reviewed.segments.find(row => row.id === event.target.value)
+        change({ ...prompt, startSeconds: segment?.start, endSeconds: segment?.end })
+      }}><option value="">{t('listeningWhole')}</option>{reviewed.segments.map(row => <option key={row.id} value={row.id}>{row.start}–{row.end}s · {row.text}</option>)}</select></label>}
+      {(['startSeconds', 'endSeconds'] as const).map(field => <label key={field}>{t(field === 'startSeconds' ? 'listeningStart' : 'listeningEnd')}<input type="number" min={0} step={0.1} disabled={disabled} value={prompt[field] ?? ''} onChange={event => change({ ...prompt, [field]: event.target.value === '' ? undefined : Number(event.target.value) })} /></label>)}
+    </>}
+    {error && <p role="alert">{error}</p>}
+    {prompt && <><label>{t('listeningText')}<textarea disabled={disabled} maxLength={1200} value={prompt.text ?? ''} onChange={event => change({ ...prompt, text: event.target.value || undefined })} /></label><label><input type="checkbox" disabled={disabled} checked={prompt.showText} onChange={event => change({ ...prompt, showText: event.target.checked })} />{t('listeningShowText')}</label></>}
+  </fieldset>
 }

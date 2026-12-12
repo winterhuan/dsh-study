@@ -141,7 +141,12 @@ export async function apply(context: Context): Promise<void> {
   }), 'student: sidebar')
   context.inject(['remote.student', 'remote.studentOpenmaicPlayback', 'remote.studentProfile'], scope => {
     registerTeachingAids(scope)
-    registerTutoringAudio(scope)
+    const synthesizeSpeech = async (sessionId: StudentSessionId, request: import('../tts/config.ts').TtsRequest, signal: AbortSignal) => {
+      const result = await scope.remote.student.synthesizeSpeech(sessionId, request, signal)
+      if (!result.ok) throw new Error(result.error.message)
+      return result.value
+    }
+    registerTutoringAudio(scope, synthesizeSpeech)
     const mistakeNotice = createSnapshotStore<{ id: number; message: string; success: boolean } | undefined>(undefined)
     const examNavigation = createSnapshotStore<ExamNavigation>({ sequence: 0 })
     let noticeId = 0
@@ -155,6 +160,12 @@ export async function apply(context: Context): Promise<void> {
     }
     const { openLesson, openKnowledge, draftTutoring, startTutoring, mistakeActions, textbookActions, openSession, vocabulary, openKnowledgeLesson } = studentCallbacks(scope, notifyMistake, openExamAttempt)
     const examActions: ExamActions = {
+      synthesizeSpeech,
+      async transcript(sessionId, command, signal = new AbortController().signal) {
+        const result = await scope.remote.student.learningTranscript(sessionId, command, signal)
+        if (!result.ok) throw new Error(result.error.message)
+        return result.value
+      },
       async command(sessionId, command) { const result = await scope.remote.student.exams(sessionId, command, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value },
       async generate(sessionId, request) { const result = await scope.remote.student.generateExam(sessionId, request, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value },
       async pair(sessionId) { const result = await scope.remote.student.examPair(sessionId, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value },
@@ -190,7 +201,7 @@ export async function apply(context: Context): Promise<void> {
       async remove(sessionId, bookId, audioId) { const result = await scope.remote.student.textbookAudioRemove(sessionId, bookId, audioId, new AbortController().signal); if (!result.ok) throw new Error(result.error.message) },
       notify: notifyMistake,
     }
-    scope.slots.inject('student.knowledge.textbooks', () => scope.slots.register({ name: 'student.knowledge.textbooks', locale: knowledgeNS, inject: () => ({ embedded: true, generation, vocabulary, startLesson: (sessionId: StudentSessionId, selection: import('../knowledge/schema.ts').KnowledgeLessonSelection, requestId: string) => startTutoring(sessionId, { kind: 'passage', ...selection }, requestId), audioActions, async setBookEnabled(id: StudentSessionId, book: import('../types.ts').Textbook) {
+    scope.slots.inject('student.knowledge.textbooks', () => scope.slots.register({ name: 'student.knowledge.textbooks', locale: knowledgeNS, inject: () => ({ embedded: true, startTutoring, generation, vocabulary, synthesizeSpeech, startLesson: (sessionId: StudentSessionId, selection: import('../knowledge/schema.ts').KnowledgeLessonSelection, requestId: string) => startTutoring(sessionId, { kind: 'passage', ...selection }, requestId), audioActions, async setBookEnabled(id: StudentSessionId, book: import('../types.ts').Textbook) {
       await textbookActions(id).command({ action: 'set-enabled', bookId: book.id, revision: book.revision, enabled: book.enabled === false })
     }, async pairPhone(id: StudentSessionId) {
       const result = await scope.remote.student.mistakePair(id, new AbortController().signal)
@@ -203,11 +214,7 @@ export async function apply(context: Context): Promise<void> {
       open: openSession,
       async read(sessionId: StudentSessionId, signal: AbortSignal) { const result = await scope.remote.student.recentLearning(sessionId, signal); if (!result.ok) throw new Error(result.error.message); return result.value },
     }
-    scope.slots.inject('student.desk', () => scope.slots.register({ name: 'student.desk', locale: NS, inject: () => ({ recentActions, submitCourse: generation.submit, notify: notifyMistake, openExams: () => scope.layout.selectPanel(examPanel), openExamAttempt, synthesizeSpeech: async (sessionId: StudentSessionId, request: import('../tts/config.ts').TtsRequest, signal: AbortSignal) => {
-      const result = await scope.remote.student.synthesizeSpeech(sessionId, request, signal)
-      if (!result.ok) throw new Error(result.error.message)
-      return result.value
-    }, rewardCommand: async (sessionId: StudentSessionId, command: import('../rewards/schema.ts').RewardCommand) => {
+    scope.slots.inject('student.desk', () => scope.slots.register({ name: 'student.desk', locale: NS, inject: () => ({ recentActions, submitCourse: generation.submit, notify: notifyMistake, openExams: () => scope.layout.selectPanel(examPanel), openExamAttempt, synthesizeSpeech, rewardCommand: async (sessionId: StudentSessionId, command: import('../rewards/schema.ts').RewardCommand) => {
       const result = await scope.remote.studentProfile.reward(sessionId, command, new AbortController().signal)
       if (!result.ok) throw new Error(result.error.message)
       return result.value

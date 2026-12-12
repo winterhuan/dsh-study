@@ -262,7 +262,7 @@ export declare class StudentRemote extends TypertRemoteService {
     private submitPanel;
     /** Read or mutate the learner's vocabulary notebook in the authorized workspace.
      * @param sessionId - Authorized main Session that owns the workspace notebook.
-     * @param request - List, add, update or remove command; mutations carry a request ID and revision.
+     * @param request - Read, extract, add, batch, update or remove command; mutations carry a request ID and revision.
      * @param signal - Cancellation while resolving the Session or validating a textbook source.
      * @returns Matching entries, the saved entry or a removal receipt; stale sources and revisions reject.
      */

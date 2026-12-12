@@ -30,6 +30,15 @@ declare const entry: z.ZodObject<{
             bookId: z.ZodString;
             lessonId: z.ZodString;
             indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"roleplay">;
+            mode: z.ZodDefault<z.ZodEnum<{
+                script: "script";
+                blind: "blind";
+            }>>;
+        }, z.core.$strict>, z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
             kind: z.ZodLiteral<"audio">;
             audioId: z.ZodString;
             sha256: z.ZodString;
@@ -109,6 +118,12 @@ export declare class StudentRecent extends Service {
             practice?: {
                 conceptId?: string | undefined;
             } | undefined;
+        } | {
+            bookId: string;
+            lessonId: string;
+            indexSha256: string;
+            kind: "roleplay";
+            mode: "script" | "blind";
         } | {
             bookId: string;
             lessonId: string;

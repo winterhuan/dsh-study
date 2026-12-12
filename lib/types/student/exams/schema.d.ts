@@ -18,6 +18,26 @@ export declare const answerRulesSchema: z.ZodObject<{
     contractionInsensitive: z.ZodDefault<z.ZodBoolean>;
 }, z.core.$strict>;
 export type AnswerRules = z.infer<typeof answerRulesSchema>;
+export declare const examAudioPromptSchema: z.ZodObject<{
+    kind: z.ZodEnum<{
+        recording: "recording";
+        tts: "tts";
+    }>;
+    audioId: z.ZodOptional<z.ZodString>;
+    sha256: z.ZodOptional<z.ZodString>;
+    startSeconds: z.ZodOptional<z.ZodNumber>;
+    endSeconds: z.ZodOptional<z.ZodNumber>;
+    text: z.ZodOptional<z.ZodString>;
+    showText: z.ZodDefault<z.ZodBoolean>;
+}, z.core.$strict>;
+export declare const examQuestionAudioSchema: z.ZodObject<{
+    bookId: z.ZodString;
+    audioId: z.ZodString;
+    sha256: z.ZodString;
+    title: z.ZodString;
+    segmentStart: z.ZodOptional<z.ZodNumber>;
+    segmentEnd: z.ZodOptional<z.ZodNumber>;
+}, z.core.$strict>;
 export declare const examQuestionSchema: z.ZodObject<{
     id: z.ZodString;
     kind: z.ZodEnum<{
@@ -39,6 +59,26 @@ export declare const examQuestionSchema: z.ZodObject<{
         ignorePunctuation: z.ZodDefault<z.ZodBoolean>;
         ignoreHyphen: z.ZodDefault<z.ZodBoolean>;
         contractionInsensitive: z.ZodDefault<z.ZodBoolean>;
+    }, z.core.$strict>>;
+    audio: z.ZodOptional<z.ZodObject<{
+        bookId: z.ZodString;
+        audioId: z.ZodString;
+        sha256: z.ZodString;
+        title: z.ZodString;
+        segmentStart: z.ZodOptional<z.ZodNumber>;
+        segmentEnd: z.ZodOptional<z.ZodNumber>;
+    }, z.core.$strict>>;
+    audioPrompt: z.ZodOptional<z.ZodObject<{
+        kind: z.ZodEnum<{
+            recording: "recording";
+            tts: "tts";
+        }>;
+        audioId: z.ZodOptional<z.ZodString>;
+        sha256: z.ZodOptional<z.ZodString>;
+        startSeconds: z.ZodOptional<z.ZodNumber>;
+        endSeconds: z.ZodOptional<z.ZodNumber>;
+        text: z.ZodOptional<z.ZodString>;
+        showText: z.ZodDefault<z.ZodBoolean>;
     }, z.core.$strict>>;
     rubric: z.ZodString;
     concepts: z.ZodArray<z.ZodObject<{
@@ -118,6 +158,26 @@ export declare const examVersionSchema: z.ZodObject<{
             ignorePunctuation: z.ZodDefault<z.ZodBoolean>;
             ignoreHyphen: z.ZodDefault<z.ZodBoolean>;
             contractionInsensitive: z.ZodDefault<z.ZodBoolean>;
+        }, z.core.$strict>>;
+        audio: z.ZodOptional<z.ZodObject<{
+            bookId: z.ZodString;
+            audioId: z.ZodString;
+            sha256: z.ZodString;
+            title: z.ZodString;
+            segmentStart: z.ZodOptional<z.ZodNumber>;
+            segmentEnd: z.ZodOptional<z.ZodNumber>;
+        }, z.core.$strict>>;
+        audioPrompt: z.ZodOptional<z.ZodObject<{
+            kind: z.ZodEnum<{
+                recording: "recording";
+                tts: "tts";
+            }>;
+            audioId: z.ZodOptional<z.ZodString>;
+            sha256: z.ZodOptional<z.ZodString>;
+            startSeconds: z.ZodOptional<z.ZodNumber>;
+            endSeconds: z.ZodOptional<z.ZodNumber>;
+            text: z.ZodOptional<z.ZodString>;
+            showText: z.ZodDefault<z.ZodBoolean>;
         }, z.core.$strict>>;
         rubric: z.ZodString;
         concepts: z.ZodArray<z.ZodObject<{
@@ -287,6 +347,26 @@ export declare const examCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
                 ignorePunctuation: z.ZodDefault<z.ZodBoolean>;
                 ignoreHyphen: z.ZodDefault<z.ZodBoolean>;
                 contractionInsensitive: z.ZodDefault<z.ZodBoolean>;
+            }, z.core.$strict>>;
+            audio: z.ZodOptional<z.ZodObject<{
+                bookId: z.ZodString;
+                audioId: z.ZodString;
+                sha256: z.ZodString;
+                title: z.ZodString;
+                segmentStart: z.ZodOptional<z.ZodNumber>;
+                segmentEnd: z.ZodOptional<z.ZodNumber>;
+            }, z.core.$strict>>;
+            audioPrompt: z.ZodOptional<z.ZodObject<{
+                kind: z.ZodEnum<{
+                    recording: "recording";
+                    tts: "tts";
+                }>;
+                audioId: z.ZodOptional<z.ZodString>;
+                sha256: z.ZodOptional<z.ZodString>;
+                startSeconds: z.ZodOptional<z.ZodNumber>;
+                endSeconds: z.ZodOptional<z.ZodNumber>;
+                text: z.ZodOptional<z.ZodString>;
+                showText: z.ZodDefault<z.ZodBoolean>;
             }, z.core.$strict>>;
             rubric: z.ZodString;
             concepts: z.ZodArray<z.ZodObject<{

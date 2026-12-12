@@ -12,6 +12,15 @@ export declare const tutoringSelectionSchema: z.ZodDiscriminatedUnion<[z.ZodObje
     bookId: z.ZodString;
     lessonId: z.ZodString;
     indexSha256: z.ZodString;
+    kind: z.ZodLiteral<"roleplay">;
+    mode: z.ZodDefault<z.ZodEnum<{
+        script: "script";
+        blind: "blind";
+    }>>;
+}, z.core.$strict>, z.ZodObject<{
+    bookId: z.ZodString;
+    lessonId: z.ZodString;
+    indexSha256: z.ZodString;
     kind: z.ZodLiteral<"audio">;
     audioId: z.ZodString;
     sha256: z.ZodString;

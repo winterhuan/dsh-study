@@ -12,8 +12,9 @@ export declare class VocabularyStore {
     count(owner: string): number;
     /** Read exact entries in request order; missing or foreign entries are omitted. */
     byIds(owner: string, ids: readonly string[]): VocabularyEntry[];
-    /** Apply one mutation with a retry receipt; list is read outside this owner. */
+    /** Apply a validated mutation atomically with an owner-scoped retry receipt. */
     command(owner: string, input: VocabularyCommand, now: number): VocabularyReply;
+    private addBatch;
     private add;
     private update;
     private remove;

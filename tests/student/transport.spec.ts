@@ -11,14 +11,14 @@ import RemoteAccessService from '@deepseek-ai/dsh-api-remote-access'
 import TypertGatewayService from '@deepseek-ai/dsh-api-gateway'
 import { Peer } from '@deepseek-ai/dsh-client-connection'
 import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import StudentRemote from '../../src/student/remote-service.ts'
 import { StudentMistakes } from '../../src/student/mistakes/service.ts'
 import { createSessionFixture, mountSessionFixture } from './session-fixtures.ts'
 
-async function fixture(maxWireBytes = 1_048_576, child = false, refreshIntervalMs = 3000, useRecords = false) {
+async function fixture(maxWireBytes = 1_048_576, child = false, refreshIntervalMs = 3000, useRecords = false, privateRoot?: string) {
   const cwd = await mkdtemp(join(tmpdir(), 'student-transport-'))
   onTestFinished(() => rm(cwd, { recursive: true, force: true }))
   const ctx = new Context()
@@ -42,7 +42,7 @@ async function fixture(maxWireBytes = 1_048_576, child = false, refreshIntervalM
   vi.spyOn(new StudentMistakes(ctx), 'command').mockResolvedValue({ workspaceId: 'test', rows: [], cursor: 0, more: false })
   ctx.provide('studentTextbooks', { command: vi.fn(async () => ({ books: [] })) } as Context['studentTextbooks'])
   ctx.typert.lookups.register('agent', { parameter: 'agent', wire: 'agentId', resource: 'session', hostTypeSymbol: '@deepseek-ai/dsh-agent#Agent', wireTypeSymbol: '@deepseek-ai/dsh-session#SessionId', resolve })
-  await ctx.plugin(StudentRecords, { root: join(cwd, 'records') })
+  await ctx.plugin(StudentRecords, { root: privateRoot ?? join(cwd, 'records') })
   ctx.provide('sessionTitle', { rename: vi.fn() } as Context['sessionTitle'])
   ctx.provide('credentials', { resolve: vi.fn() } as Context['credentials'])
   ctx.provide('attachments', { admitPromptContent: async (parts: unknown) => parts } as Context['attachments'])
@@ -242,4 +242,35 @@ it('admits historical practice through the gateway without a circular required p
   expect(JSON.stringify(agent.session.snapshotEvents())).toContain('历史练习参考：先前回答 34')
   expect(await ctx.typertGateway.invoke({ peer, namespace: 'student', method: 'startTutoring', args })).toEqual({ accepted: true })
   expect(context).toHaveBeenCalledOnce()
+})
+
+it('validates P2 recording identities again at both draft save and seal', async () => {
+  const privateRoot = await mkdtemp(join(homedir(), '.cache', 'study-p2-records-'))
+  const { ctx, id, signal, agent, cwd } = await fixture(1_048_576, false, 3000, true, privateRoot)
+  onTestFinished(async () => { await ctx.fiber.dispose(); await rm(privateRoot, { recursive: true, force: true }) })
+  const get = agent.ctx.get.bind(agent.ctx)
+  vi.spyOn(agent.ctx, 'get').mockImplementation((name: string) => name === 'sandboxPolicy' ? { resolve: () => ({ mode: 'workspace-write', workspaceRoot: cwd }) } : get(name))
+  const { book, source, recording } = await import('./english-p1-fixtures.ts')
+  const current = { ...book(), audio: [recording('one')] }
+  current.index!.concepts = [{ id: 'c1', name: 'Words', definition: '', examples: [], sources: [{ lessonId: source.lessonId, pageId: source.pageId }] }] as never
+  vi.spyOn(ctx.student, 'knowledge').mockResolvedValue({ kind: 'catalog', books: [current] })
+  const version = {
+    paperId: 'paper-audio', title: 'Listening', subject: 'english' as const, bookId: source.bookId, firstMode: 'online' as const, scopeTitle: 'Unit 1',
+    rules: { kind: 'exam' as const, feedback: 'after-submit' as const, hintsAllowed: false, timeLimitMinutes: null }, totalPoints: 10,
+    questions: [{ id: 'q1', kind: 'fill' as const, prompt: 'Listen.', options: [], acceptedAnswers: ['hello'], hint: '', rubric: 'Matches', normalizeSpaces: true, caseSensitive: false, maxPoints: 10,
+      audioPrompt: { kind: 'recording' as const, audioId: 'one', sha256: 'c'.repeat(64), showText: false },
+      concepts: [{ bookId: source.bookId, indexSha256: source.indexSha256!, conceptId: 'c1', conceptTitle: 'Words', lessonId: source.lessonId }],
+    }],
+  }
+  for (const patch of [{ audioId: 'another-book' }, { sha256: 'd'.repeat(64) }]) {
+    const invalid = { ...version, questions: version.questions.map(question => ({ ...question, audioPrompt: { ...question.audioPrompt, ...patch } })) }
+    await expect(ctx.student.exams(id, { action: 'save-draft', requestId: crypto.randomUUID(), version: invalid }, signal)).rejects.toThrow('听力音频')
+  }
+  const saved = await ctx.student.exams(id, { action: 'save-draft', requestId: 'valid-audio', version }, signal)
+  if (!('versionId' in saved)) throw new Error('Expected saved version')
+  current.audio = []
+  await expect(ctx.student.exams(id, { action: 'seal', requestId: 'stale-audio', paperId: version.paperId, versionId: saved.versionId, revision: saved.revision }, signal)).rejects.toThrow('听力音频')
+  current.audio = [recording('one')]
+  const sealed = await ctx.student.exams(id, { action: 'seal', requestId: 'current-audio', paperId: version.paperId, versionId: saved.versionId, revision: saved.revision }, signal)
+  expect(sealed).toMatchObject({ sealed: true })
 })

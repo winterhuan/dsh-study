@@ -1,5 +1,6 @@
 /** English vocabulary entries bound to reviewed textbook sources. */
 import { z } from 'zod'
+import type { ExtractedVocabularyCandidate } from './extract.ts'
 import { textbookId } from '../textbooks/schema.ts'
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/u)
@@ -31,6 +32,8 @@ export const vocabularyEntrySchema = z.object({
 export type VocabularyEntry = z.infer<typeof vocabularyEntrySchema>
 /** Validated notebook read or mutation; mutations carry a retry identity. */
 export const vocabularyCommandSchema = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('extract'), bookId: textbookId, lessonId: textbookId.optional() }).strict(),
+  z.object({ action: z.literal('add-batch'), requestId: textbookId, items: z.array(z.object({ term: z.string().trim().min(1).max(80), reading: z.string().trim().max(120).optional(), meaning: z.string().trim().max(1000).optional(), note: z.string().trim().max(1000).optional(), source: vocabularySourceSchema }).strict()).min(1).max(50) }).strict(),
   z.object({ action: z.literal('list'), bookId: textbookId.optional(), lessonId: textbookId.optional() }).strict(),
   z.object({ action: z.literal('add'), requestId: textbookId, term: z.string().trim().min(1).max(80), reading: z.string().trim().max(120).optional(), meaning: z.string().trim().max(1000).optional(), note: z.string().trim().max(1000).optional(), source: vocabularySourceSchema }).strict(),
   z.object({ action: z.literal('update'), requestId: textbookId, id: textbookId, revision: z.number().int().positive(), reading: z.string().trim().max(120).optional(), meaning: z.string().trim().max(1000).optional(), note: z.string().trim().max(1000).optional() }).strict(),
@@ -39,7 +42,7 @@ export const vocabularyCommandSchema = z.discriminatedUnion('action', [
 /** Notebook command; every mutation is idempotent by request identity. */
 export type VocabularyCommand = z.infer<typeof vocabularyCommandSchema>
 /** Bounded notebook reply; list returns entries and mutations return one entry or a deletion. */
-export interface VocabularyReply { entries?: VocabularyEntry[]; entry?: VocabularyEntry; removed?: string }
+export interface VocabularyReply { entries?: VocabularyEntry[]; entry?: VocabularyEntry; removed?: string; candidates?: ExtractedVocabularyCandidate[]; addedCount?: number }
 /** Normalize case, apostrophes, hyphens and repeated spaces for one stable entry. */
 export function normalizeVocabularyTerm(term: string): string {
   return term.normalize('NFKC').trim().replace(/’/gu, "'").replace(/[‐‑‒–—]/gu, '-').replace(/\s+/gu, ' ').toLowerCase()

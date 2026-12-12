@@ -1,6 +1,9 @@
+import { readRecording } from './recording.ts'
 import { ReadingReview, type CheckReading } from './reading-review.tsx'
 import { readListeningDraft, saveListeningDraft } from './listening-draft.ts'
 import { diffWords } from 'diff'
+import { useEnglishSpeaker } from './english-speech.ts'
+import type { TtsRequest, TtsReply } from '../tts/config.ts'
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { AudioTranscript } from '../knowledge/transcript.ts'
@@ -10,29 +13,21 @@ import type { Translate } from './locales.ts'
 import css from './learning.module.css'
 
 type Recording = NonNullable<TutoringAnswer['recording']>
-const mediaTypes = ['audio/webm', 'audio/ogg', 'audio/mp4', 'audio/wav', 'audio/mpeg'] as const
 const maxBytes = 6 * 1024 * 1024
 function formatClock(seconds: number): string {
   const clamped = Math.max(0, Math.floor(seconds))
   return `${String(Math.floor(clamped / 60)).padStart(2, '0')}:${String(clamped % 60).padStart(2, '0')}`
-}
-async function readRecording(blob: Blob): Promise<Recording> {
-  const mediaType = mediaTypes.find(type => blob.type.split(';')[0] === type)
-  if (!mediaType || !blob.size || blob.size > maxBytes) throw new Error('recording')
-  const data = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result.slice(reader.result.indexOf(',') + 1)) : reject(reader.error)
-    reader.onerror = () => reject(reader.error)
-    reader.readAsDataURL(blob)
-  })
-  return { mediaType, data }
 }
 
 /** Listen to reviewed segments and submit actual text or audio to the owning conversation.
  * @param props - Original recording, reviewed timing, native message identity and admission.
  * @returns Sequential listening controls with explicit microphone use and upload fallback.
  */
-export function ListeningPractice({ src, transcript, requestId, submit, t, storageKey, confirmReceipt, checkReading, resumeIndex, onResume, onRecordingChange, onSubmitted, title, openReview }: { title?: string | undefined; openReview?: (() => void) | undefined; checkReading?: CheckReading; storageKey?: string; confirmReceipt?(id: string): Promise<boolean>; resumeIndex?: number | undefined; onResume?(index: number): void; onRecordingChange?(active: boolean): void; onSubmitted?(): void; src: string; transcript: AudioTranscript | null; requestId: string; submit: SubmitTutoringAnswer; t: Translate }) {
+export function ListeningPractice({ synthesize, src, transcript, requestId, submit, t, storageKey, confirmReceipt, checkReading, resumeIndex, onResume, onRecordingChange, onSubmitted, title, openReview }: { synthesize?: ((request: TtsRequest, signal: AbortSignal) => Promise<TtsReply>) | undefined; title?: string | undefined; openReview?: (() => void) | undefined; checkReading?: CheckReading; storageKey?: string; confirmReceipt?(id: string): Promise<boolean>; resumeIndex?: number | undefined; onResume?(index: number): void; onRecordingChange?(active: boolean): void; onSubmitted?(): void; src: string; transcript: AudioTranscript | null; requestId: string; submit: SubmitTutoringAnswer; t: Translate }) {
+  const speech = useEnglishSpeaker(synthesize)
+  const [speed, setSpeed] = useState(1), [comparison, setComparison] = useState<'original' | 'mine' | null>(null)
+  const comparisonPhase = useRef<'original' | 'mine' | null>(null), comparisonCleanup = useRef<(() => void) | undefined>(undefined)
+  const mine = useRef<HTMLAudioElement | null>(null)
   const segments = transcript?.state === 'reviewed' ? transcript.segments : []
   const [restored] = useState(() => { try { return { draft: storageKey ? readListeningDraft(storageKey) : undefined, failed: false } } catch { return { draft: undefined, failed: true } } })
   const staleDraft = !!restored.draft && restored.draft.revision !== (transcript?.revision ?? 0)
@@ -76,6 +71,7 @@ export function ListeningPractice({ src, transcript, requestId, submit, t, stora
   const alive = useRef(true), busy = useRef(false), acquiring = useRef(false), timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const request = useRef<{ payload: string; id: string } | undefined>(!staleDraft ? restored.draft?.request : undefined)
   function replaceRecording(value: Recording | undefined) {
+    stopComparison()
     setChecking(false); setPrevious(value ? recording : undefined); setRecording(value); setReview(undefined); setRecordingVersion(version => version + 1)
   }
   useEffect(() => {
@@ -117,7 +113,48 @@ export function ListeningPractice({ src, transcript, requestId, submit, t, stora
       stream.current?.getTracks().forEach(track => track.stop())
     }
   }, [])
+  function stopComparison() {
+    comparisonCleanup.current?.(); comparisonCleanup.current = undefined
+    comparisonPhase.current = null; setComparison(null)
+    player.current?.pause(); mine.current?.pause()
+  }
+  function compareRecording() {
+    if (comparisonPhase.current) { stopComparison(); return }
+    const original = player.current, recorded = mine.current
+    if (!original || !recorded) return
+    speech.stop(); stopComparison(); setError('')
+    let active = true
+    const failed = () => { if (active) { stopComparison(); setError(t('listeningPlaybackFailed')) } }
+    const playMine = () => {
+      if (comparisonPhase.current !== 'original') return
+      original.pause(); comparisonPhase.current = 'mine'; setComparison('mine')
+      recorded.currentTime = 0
+      void recorded.play().catch(failed)
+    }
+    const atBoundary = () => { if (segment && original.currentTime >= segment.end) playMine() }
+    original.addEventListener('timeupdate', atBoundary)
+    original.addEventListener('ended', playMine)
+    original.addEventListener('error', failed)
+    recorded.addEventListener('ended', stopComparison)
+    recorded.addEventListener('error', failed)
+    comparisonCleanup.current = () => {
+      active = false
+      original.pause(); recorded.pause()
+      original.removeEventListener('timeupdate', atBoundary); original.removeEventListener('ended', playMine); original.removeEventListener('error', failed)
+      recorded.removeEventListener('ended', stopComparison); recorded.removeEventListener('error', failed)
+    }
+    comparisonPhase.current = 'original'; setComparison('original')
+    original.loop = false
+    original.currentTime = segment?.start ?? 0
+    void original.play().catch(failed)
+  }
+  useEffect(() => {
+    stopComparison(); speech.stop()
+    const original = player.current, recorded = mine.current
+    return () => { stopComparison(); original?.pause(); recorded?.pause() }
+  }, [index, whole, src, recording])
   async function record() {
+    stopComparison(); speech.stop()
     if (acquiring.current || busy.current) return
     if (recorder.current?.state === 'recording') { recorder.current.stop(); return }
     acquiring.current = true; setAsking(true); setError('')
@@ -165,19 +202,22 @@ export function ListeningPractice({ src, transcript, requestId, submit, t, stora
       <Button size="sm" variant={whole ? 'outline' : 'primary'} aria-pressed={!whole} onClick={() => chooseWhole(false)}>{t('listeningSentenceMode')}</Button>
       <Button size="sm" variant={whole ? 'primary' : 'outline'} aria-pressed={whole} onClick={() => chooseWhole(true)}>{t('listeningWholeMode')}</Button>
     </div>}
-    <audio ref={player} className={css.tutoringAudio} controls src={src} preload="metadata" aria-label={t('learningRecording')} loop={loop && !segment} onPlay={event => { if (segment && (event.currentTarget.currentTime < segment.start || event.currentTarget.currentTime >= segment.end)) event.currentTarget.currentTime = segment.start }} onTimeUpdate={event => {
+    <audio ref={player} className={css.tutoringAudio} controls src={src} preload="metadata" aria-label={t('learningRecording')} loop={loop && !segment && !comparison} onPlay={event => { if (segment && (event.currentTarget.currentTime < segment.start || event.currentTarget.currentTime >= segment.end)) event.currentTarget.currentTime = segment.start }} onTimeUpdate={event => {
       setTime(event.currentTarget.currentTime)
+      if (comparisonPhase.current) return
       if (!segment || event.currentTarget.currentTime < segment.end) return
       if (!loop) event.currentTarget.pause()
       event.currentTarget.currentTime = segment.start
     }} />
     <div className={css.actions + ' ' + css.listeningControls}>
-      <label>{t('listeningSpeed')}<select defaultValue="1" onChange={event => { if (player.current) player.current.playbackRate = Number(event.target.value) }}>{[0.5, 0.75, 1, 1.25, 1.5, 2].map(rate => <option key={rate} value={rate}>{rate}×</option>)}</select></label>
+      <label>{t('listeningSpeed')}<select value={speed} onChange={event => { const rate = Number(event.target.value); setSpeed(rate); if (player.current) player.current.playbackRate = rate }}>{[0.5, 0.75, 1, 1.25, 1.5, 2].map(rate => <option key={rate} value={rate}>{rate}×</option>)}</select></label>
+      <Button size="sm" variant="outline" aria-pressed={speed === 0.75} onClick={() => { const rate = speed === 0.75 ? 1 : 0.75; setSpeed(rate); if (player.current) player.current.playbackRate = rate }}>{t('listeningSlow')}</Button>
       <label><input type="checkbox" checked={loop} onChange={event => setLoop(event.target.checked)} />{t('listeningLoop')}</label>
       {!!segments.length && !whole && <><Button size="sm" variant="outline" disabled={locked || index === 0} onClick={() => chooseSentence(index - 1)}>{t('listeningPrevious')}</Button><label>{t('listeningSentence')}<select value={index} disabled={locked || (!!answer || !!recording) && !sent} onChange={event => chooseSentence(Number(event.target.value))}>{segments.map((item, number) => <option key={item.id} value={number}>{number + 1} · {item.start}–{item.end}s{completed.includes(item.id) ? ' ✓' : ''}</option>)}</select></label><Button size="sm" variant="outline" onClick={() => setHidden(value => !value)}>{t(hidden ? 'listeningShow' : 'listeningHide')}</Button></>}
     </div>
     {pendingSwitch && <div className={css.switchNotice} role="alert"><p>{t('listeningSwitchWarn')}</p><div className={css.actions}><Button size="sm" variant="outline" onClick={() => pendingSwitch.kind === 'whole' ? applyWhole(pendingSwitch.next) : applySentence(pendingSwitch.next)}>{t('listeningSwitchConfirm')}</Button><Button size="sm" variant="ghost" onClick={() => setPendingSwitch(undefined)}>{t('listeningSwitchStay')}</Button></div></div>}
-    {segment && !hidden && <p>{segment.text}</p>}
+    {segment && !hidden && <p>{segment.words?.length ? segment.text : segment.text.split(/([A-Za-z]+(?:['’][A-Za-z]+)*)/u).map((word, number) => /[a-z]/iu.test(word) ? <button key={number} type="button" className={css.word} aria-pressed={speech.playingKey === segment.id + ':' + number} onClick={() => { stopComparison(); player.current?.pause(); void speech.speak(segment.id + ':' + number, word) }}>{word}</button> : word)}</p>}
+    {speech.error && <p role="alert">{t('speechFailed')}</p>}
     {segment?.words?.length && !hidden ? <p className={css.words} aria-label={t('listeningReference')}>{segment.words.map((word, number) => <button key={number} type="button" className={time >= word.start && time < word.end ? css.wordActive : css.word} onClick={() => { if (player.current) { player.current.currentTime = word.start; void player.current.play().catch(() => {}) } }}>{word.text}</button>)}</p> : null}
     <div className={css.listeningGroup}>
       <h3>{t('listeningStepListen')}</h3>
@@ -196,7 +236,7 @@ export function ListeningPractice({ src, transcript, requestId, submit, t, stora
         }} /></label>
         {segment && checkReading && <label><input type="checkbox" checked={autoCheck} onChange={event => setAutoCheck(event.target.checked)} />{t('listeningAutoCheck')}</label>}
       </div>
-      {recording && <><audio className={css.tutoringAudio} controls src={`data:${recording.mediaType};base64,${recording.data}`} aria-label={t('listeningReplay')} /><Button size="sm" variant="ghost" disabled={locked} onClick={() => { replaceRecording(undefined); setSent(false); receipt.current = undefined }}>{t('listeningDiscard')}</Button></>}
+      {recording && <><audio ref={mine} className={css.tutoringAudio} controls src={`data:${recording.mediaType};base64,${recording.data}`} aria-label={t('listeningReplay')} /><Button size="sm" variant="ghost" disabled={locked} onClick={() => { replaceRecording(undefined); setSent(false); receipt.current = undefined }}>{t('listeningDiscard')}</Button><Button size="sm" variant="outline" disabled={locked && !comparison} onClick={compareRecording}>{t(comparison ? 'listeningABStop' : 'listeningAB')}</Button>{comparison && <p role="status">{t(comparison === 'original' ? 'listeningABOriginal' : 'listeningABMine')}</p>}</>}
       {previous && <audio className={css.tutoringAudio} controls src={`data:${previous.mediaType};base64,${previous.data}`} aria-label={t('rrPrevious')} />}
       {recording && segment && checkReading && <ReadingReview key={recordingVersion} input={{ source: { kind: 'listening', requestId, segmentId: segment.id, transcriptRevision: transcript!.revision }, answer: '', recording }} check={checkReading} checking={setChecking} auto={autoCheck} confirm={value => { setReview(value); setSent(false); receipt.current = undefined }} disabled={locked || sent} t={t} />}
     </div>

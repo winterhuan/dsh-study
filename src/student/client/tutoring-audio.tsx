@@ -15,6 +15,7 @@ import { readListeningResume, saveListeningResume } from './listening-resume.ts'
 import { reportCompanionListening, reportCompanionSignal } from './companion/companion-bus.ts'
 import type { AudioTranscript } from '../knowledge/transcript.ts'
 import type { SubmitTutoringAnswer } from './tutoring-answer.tsx'
+import type { SpeakEnglish } from './english-speech.ts'
 import css from './learning.module.css'
 
 const audioSource = z.object({
@@ -23,6 +24,7 @@ const audioSource = z.object({
   studentAudio: z.object({ bookId: z.string(), audioId: z.string(), sha256: z.string(), lessonId: z.string().optional(), indexSha256: z.string().optional() }),
 })
 type Props = PropsRuntime<'conversation.chat.user.before'> & PropsLocale<typeof NS> & {
+  synthesizeSpeech: SpeakEnglish
   checkReading(sessionId: PropsRuntime<'conversation.chat.user.before'>['sessionId'], ...args: Parameters<CheckReading>): ReturnType<CheckReading>
   readTranscript(sessionId: PropsRuntime<'conversation.chat.user.before'>['sessionId'], selection: z.infer<typeof audioSource>['studentAudio']): Promise<AudioTranscript | null>
   confirmReceipt(sessionId: PropsRuntime<'conversation.chat.user.before'>['sessionId'], id: string): Promise<boolean>
@@ -31,7 +33,7 @@ type Props = PropsRuntime<'conversation.chat.user.before'> & PropsLocale<typeof 
 }
 
 /** Load original audio and reviewed timing automatically for a new listening message. */
-function TutoringAudio({ source, sessionId, useResource, t, readTranscript, submit, confirmReceipt, checkReading, openKnowledgeLesson }: Props) {
+function TutoringAudio({ source, sessionId, useResource, t, readTranscript, submit, confirmReceipt, checkReading, openKnowledgeLesson, synthesizeSpeech }: Props) {
   const [load, setLoad] = useState(0), [ready, setReady] = useState(false)
   const [transcript, setTranscript] = useState<AudioTranscript | null>(null), [error, setError] = useState('')
   const selection = audioSource.safeParse(source).data
@@ -51,7 +53,7 @@ function TutoringAudio({ source, sessionId, useResource, t, readTranscript, subm
   if (!selection) return null
   if (audio.value?.kind === 'audio' && ready) return <>
     {selection.studentAudio.lessonId && openKnowledgeLesson && <div className={css.actions}><Button size="sm" variant="ghost" onClick={() => openKnowledgeLesson(sessionId, selection.studentAudio.bookId, selection.studentAudio.lessonId!)}>{t('listeningBackLesson')}</Button></div>}
-    <ListeningPractice key={sessionId + selection.rpcId + (transcript?.revision ?? 0)} title={selection.studentLearning?.title} openReview={selection.studentAudio.lessonId && openKnowledgeLesson ? () => openKnowledgeLesson(sessionId, selection.studentAudio.bookId, selection.studentAudio.lessonId!) : undefined} checkReading={(answer, signal) => checkReading(sessionId, answer, signal)} storageKey={'study-listening:' + sessionId + ':' + selection.rpcId + ':' + binding!.sha256} confirmReceipt={id => confirmReceipt(sessionId, id)} src={`data:${audio.value.mediaType};base64,${audio.value.data}`} transcript={transcript} requestId={selection.rpcId} submit={(answer, requestId) => submit(sessionId, answer, requestId)} resumeIndex={resumeIndex} onRecordingChange={active => reportCompanionListening(sessionId, active)} onSubmitted={() => reportCompanionSignal(sessionId, 'encouraging')} onResume={index => { if (selection.studentAudio.lessonId) saveListeningResume({ sessionId, bookId: binding!.bookId, lessonId: selection.studentAudio.lessonId, ...(selection.studentAudio.indexSha256 ? { indexSha256: selection.studentAudio.indexSha256 } : {}), audioId: binding!.audioId, sha256: binding!.sha256, ...(selection.studentLearning?.title ? { title: selection.studentLearning.title } : {}), revision: transcript?.revision ?? 0, index, updatedAt: Date.now() }) }} t={t} />
+    <ListeningPractice synthesize={(request, signal) => synthesizeSpeech(sessionId, request, signal)} key={sessionId + selection.rpcId + (transcript?.revision ?? 0)} title={selection.studentLearning?.title} openReview={selection.studentAudio.lessonId && openKnowledgeLesson ? () => openKnowledgeLesson(sessionId, selection.studentAudio.bookId, selection.studentAudio.lessonId!) : undefined} checkReading={(answer, signal) => checkReading(sessionId, answer, signal)} storageKey={'study-listening:' + sessionId + ':' + selection.rpcId + ':' + binding!.sha256} confirmReceipt={id => confirmReceipt(sessionId, id)} src={`data:${audio.value.mediaType};base64,${audio.value.data}`} transcript={transcript} requestId={selection.rpcId} submit={(answer, requestId) => submit(sessionId, answer, requestId)} resumeIndex={resumeIndex} onRecordingChange={active => reportCompanionListening(sessionId, active)} onSubmitted={() => reportCompanionSignal(sessionId, 'encouraging')} onResume={index => { if (selection.studentAudio.lessonId) saveListeningResume({ sessionId, bookId: binding!.bookId, lessonId: selection.studentAudio.lessonId, ...(selection.studentAudio.indexSha256 ? { indexSha256: selection.studentAudio.indexSha256 } : {}), audioId: binding!.audioId, sha256: binding!.sha256, ...(selection.studentLearning?.title ? { title: selection.studentLearning.title } : {}), revision: transcript?.revision ?? 0, index, updatedAt: Date.now() }) }} t={t} />
   </>
   return <div className={css.actions}>
     <Button size="sm" variant="outline" disabled={!!load && !audio.failure && !error} onClick={() => loadMaterial()}>{t(load && !audio.failure && !error ? 'learningLoadingRecording' : 'learningLoadRecording')}</Button>
@@ -60,11 +62,12 @@ function TutoringAudio({ source, sessionId, useResource, t, readTranscript, subm
 }
 
 /** Mount listening practice on messages carrying verified listening material. */
-export function registerTutoringAudio(context: Context): void {
+export function registerTutoringAudio(context: Context, synthesizeSpeech: SpeakEnglish): void {
   context.slots.inject('conversation.chat.user.before', () => context.slots.register({
     name: 'conversation.chat.user.before', registrant: 'student-tutoring-audio', priority: -10, locale: NS,
     select: ({ source }) => audioSource.safeParse(source).success ? {} : null,
     inject: () => ({
+      synthesizeSpeech,
       checkReading: async (sessionId: Props['sessionId'], answer: Parameters<CheckReading>[0], signal: AbortSignal) => {
         const result = await context.remote.student.checkReading(sessionId, answer, signal)
         if (!result.ok) throw new Error(result.error.message)
