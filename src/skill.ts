@@ -86,7 +86,8 @@ export const openmaicSkillProvider: SkillProvider = {
   name: PROVIDER_NAME,
   list: () => Promise.resolve(CANDIDATES),
   async get(candidate): Promise<SkillDefinition> {
-    const match = CANDIDATES.find(c => c.name === candidate.name) ?? CANDIDATES[0]!
+    const match = CANDIDATES.find(c => c.name === candidate.name)
+    if (!match) throw new Error(`Unknown OpenMAIC skill: ${candidate.name}`)
     return {
       name: match.name,
       description: match.description,

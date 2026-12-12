@@ -58,7 +58,10 @@ export declare class OpenmaicConnection {
     private renewal;
     private loaded?;
     private accessCookie;
-    constructor(config: OpenmaicConnectionConfig, store: OpenmaicSecretStore, network?: OpenmaicNetwork);
+    private readonly disposeSignal;
+    constructor(config: OpenmaicConnectionConfig, store: OpenmaicSecretStore, network?: OpenmaicNetwork & {
+        disposeSignal?: AbortSignal;
+    });
     private wire;
     private body;
     private account;
@@ -67,6 +70,7 @@ export declare class OpenmaicConnection {
     private renew;
     private loading;
     private waitFor;
+    private backgroundSignal;
     private ensureLoaded;
     private auth;
     /**

@@ -8,7 +8,7 @@
  * @module @openmaic/dsh-openmaic/client/SlideCard
  */
 
-import { Suspense, lazy, useState, type CSSProperties } from 'react'
+import { Component, Suspense, lazy, useState, type CSSProperties, type ReactNode } from 'react'
 import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import css from './teaching-card.module.css'
 import type { ToolCallViewProps } from '@deepseek-ai/dsh-client-ui-tool/client'
@@ -18,6 +18,12 @@ import type { Slide } from '@openmaic/dsl'
 import { slideMetaFrom } from '../slide-meta.ts'
 
 const LazySlideCanvas = lazy(() => import('@openmaic/renderer').then(mod => ({ default: mod.SlideCanvas })))
+
+class SlideChunkBoundary extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
+  override state = { failed: false }
+  static getDerivedStateFromError(): { failed: boolean } { return { failed: true } }
+  override render(): ReactNode { return this.state.failed ? this.props.fallback : this.props.children }
+}
 
 const SLIDE_HEIGHT = 480
 
@@ -62,15 +68,19 @@ function Frame({ slide, title, t }: { t: Translate; slide: Slide; title: string 
         <Button type="button" size="sm" variant="outline" style={{ marginLeft: 'auto' }} onClick={() => setExpanded(true)}>{t('openmaicExpand')}</Button>
       </div>
       <div style={canvasWrapStyle}>
-        <Suspense fallback={<div style={headerStyle}>{t('openmaicRenderingSlide')}</div>}>
-          <LazySlideCanvas slide={slide} />
-        </Suspense>
-      </div>
-      <Modal open={expanded} onClose={() => setExpanded(false)} title={title} closeLabel={t('openmaicClose')} className={css.modal}>
-        <div className={css.content}>
+        <SlideChunkBoundary fallback={<div style={headerStyle}>{t('openmaicSlideFailed')}</div>}>
           <Suspense fallback={<div style={headerStyle}>{t('openmaicRenderingSlide')}</div>}>
             <LazySlideCanvas slide={slide} />
           </Suspense>
+        </SlideChunkBoundary>
+      </div>
+      <Modal open={expanded} onClose={() => setExpanded(false)} title={title} closeLabel={t('openmaicClose')} className={css.modal}>
+        <div className={css.content}>
+          <SlideChunkBoundary fallback={<div style={headerStyle}>{t('openmaicSlideFailed')}</div>}>
+            <Suspense fallback={<div style={headerStyle}>{t('openmaicRenderingSlide')}</div>}>
+              <LazySlideCanvas slide={slide} />
+            </Suspense>
+          </SlideChunkBoundary>
         </div>
       </Modal>
     </div>

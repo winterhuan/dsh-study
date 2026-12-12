@@ -133,12 +133,30 @@ it('reserves generation attempts across restart and commits one fixed draft', as
   const inputHash = 'c'.repeat(64)
   expect(f.store.reserveGeneration('generation', inputHash)).toBeUndefined()
   expect(() => f.store.beginGeneration('generation', inputHash)).toThrow('结果未知')
-  f.store.failGeneration('generation')
-  expect(() => f.store.beginGeneration('generation', inputHash)).toThrow('结果未知')
   const saved = f.store.commitGeneratedDraft(f.owner, 'generation', inputHash, f.version)
   expect(saved.sealed).toBe(false)
   expect(f.store.beginGeneration('generation', inputHash)).toEqual(saved)
   expect(() => f.store.beginGeneration('generation', 'd'.repeat(64))).toThrow('不能用于不同试卷要求')
+  // A failed generation reservation rejects both silent reuse and late commits.
+  expect(f.store.reserveGeneration('generation-failed', inputHash)).toBeUndefined()
+  f.store.failGeneration('generation-failed')
+  expect(() => f.store.beginGeneration('generation-failed', inputHash)).toThrow('已失败')
+  expect(() => f.store.commitGeneratedDraft(f.owner, 'generation-failed', inputHash, f.version)).toThrow('已失效')
+})
+
+it('marks online hinted-but-blank answers as assisted rather than independent', async () => {
+  const f = await fixture()
+  const draft = f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'save-draft', requestId: 'draft', version: f.version }) as { versionId: string; revision: number }
+  f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'seal', requestId: 'seal', paperId: 'paper', versionId: draft.versionId, revision: draft.revision })
+  const started = f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'start', requestId: 'start-online', paperId: 'paper', versionId: draft.versionId, mode: 'online' }) as { id: string }
+  // Request hint on q2 without submitting an answer for q2; answer q1 without hint.
+  f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'hint', requestId: 'hint-q2', attemptId: started.id, questionId: 'q2' })
+  f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'answer', requestId: 'a1', attemptId: started.id, answer: { questionId: 'q1', response: '35', hintCount: 0, updatedAt: 100 } })
+  const submitted = f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'submit', requestId: 'submit-online', attemptId: started.id }) as { rowRevision: number }
+  f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'confirm', requestId: 'confirm-online', attemptId: started.id, revision: submitted.rowRevision })
+  const evidence = examEvidence(f.store, f.owner)
+  expect(evidence.find(item => item.exam?.questionId === 'q1')?.hint).toBe('independent')
+  expect(evidence.find(item => item.exam?.questionId === 'q2')?.hint).toBe('assisted')
 })
 
 it('preserves parent edits on untouched mistakes during regrade and marks online unassisted answers independent', async () => {

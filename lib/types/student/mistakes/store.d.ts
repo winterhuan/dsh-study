@@ -36,6 +36,11 @@ export declare class MistakeStore {
         bytes: Buffer<ArrayBufferLike>;
         mediaType: "image/jpeg" | "image/png" | "image/webp";
     };
+    /** Asynchronously read an intake original photo without blocking the event loop. */
+    imageAsync(batchId: string, pageId: string): Promise<{
+        bytes: Buffer<ArrayBufferLike>;
+        mediaType: "image/jpeg" | "image/png" | "image/webp";
+    }>;
     /** Share bounded, orientation-correct previews without persisting another source image.
      * @param batchId - Owning intake identity.
      * @param pageId - Retained source identity.

@@ -51,6 +51,8 @@ export declare class StudentRecordStore {
     /** All cached classroom evidence for the active learner; sidebar card limits do not discard history. */
     interactiveEvidence(): Record<string, import("node:sqlite").SQLOutputValue>[];
     saveInteractive(id: string, column: 'lesson' | 'result', value: unknown): void;
+    /** Drop cached upload image payloads once a course has reached ready state. */
+    clearInteractiveImages(id: string): void;
     close(): void;
     verifyIntegrity(): void;
     get initialized(): boolean;
@@ -58,6 +60,8 @@ export declare class StudentRecordStore {
     job(id: string, payload?: unknown): unknown;
     /** Claim the original question capture once for its course. */
     questionCapture(key: string, payload?: unknown): unknown;
+    /** Lightweight change token reflecting both local and cross-connection SQLite commits. */
+    changeToken(): string;
     read(path: string): Row | undefined;
     rows(prefix?: string): Row[];
     private transaction;

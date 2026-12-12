@@ -16,6 +16,8 @@ export declare class LessonAudioStore {
     remove(bookId: string, id: string): void;
     /** Read the exact retained original and reject file replacement or path escape. */
     bytes(recording: LessonAudio): Buffer;
+    /** Asynchronously read the exact retained original without blocking the event loop. */
+    bytesAsync(recording: LessonAudio): Promise<Buffer>;
     /** Read the latest transcript for this recording, marking a replaced source stale. */
     transcript(audioId: string, sha256: string): AudioTranscript | undefined;
     /** Summarize transcript readiness for catalog rendering without transferring transcript text. */

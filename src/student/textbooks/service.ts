@@ -97,7 +97,7 @@ export class StudentTextbooks extends Service {
     return { workspace, sessionId: agent.id }
   }
 
-  private store(agent: Agent) { return new TextbookStore(this.owner(agent).workspace, applicationStudyFiles({ agent, signal: this.shutdown.signal })) }
+  private store(agent: Agent) { return new TextbookStore(this.owner(agent).workspace, applicationStudyFiles({ agent, signal: this.shutdown.signal }), this.shutdown.signal) }
 
   private async serialize<T>(workspace: string, action: () => Promise<T>): Promise<T> {
     const previous = this.operations.get(workspace) ?? Promise.resolve()

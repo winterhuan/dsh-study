@@ -12,7 +12,6 @@ import { organizationKey, organizedPages, validateOrganization, type Organizatio
 
 const root = '.study/textbooks'
 const maxPhotoBytes = 20 * 1024 * 1024
-const signal = () => new AbortController().signal
 const hash = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest('hex')
 const bookPath = (id: string) => `${root}/${textbookId.parse(id)}`
 const pagePath = (bookId: string, pageId: string) => `${bookPath(bookId)}/pages/${textbookId.parse(pageId)}`
@@ -21,13 +20,14 @@ const replacements = new Set<string>()
 /** A workspace-bound store. Metadata writes use the existing DSH filesystem CAS. */
 export class TextbookStore {
   private replacing = false
-  constructor(readonly workspace: string, private readonly files: StudyFiles) {}
+  constructor(readonly workspace: string, private readonly files: StudyFiles, private readonly defaultSignal?: AbortSignal) {}
+  private opSignal(): AbortSignal { return this.defaultSignal ?? new AbortController().signal }
 
   /** Read contained processing metadata together with its CAS observation. */
   async record<T>(path: string, parse: (input: unknown) => T) {
     if (!/^\.study\/textbooks\/[a-zA-Z0-9_./-]+$/u.test(path) || path.split('/').includes('..')) throw new TextbookError('invalid', '非法课本记录路径')
-    const observed = await this.files.stat(path, signal())
-    return { observed, value: observed ? parse(JSON.parse(Buffer.from(await this.files.read(path, signal(), 2 * 1024 * 1024)).toString('utf8'))) : undefined }
+    const observed = await this.files.stat(path, this.opSignal())
+    return { observed, value: observed ? parse(JSON.parse(Buffer.from(await this.files.read(path, this.opSignal(), 2 * 1024 * 1024)).toString('utf8'))) : undefined }
   }
 
   /** Publish processing metadata against the exact observed file; stale writers must reread. */
@@ -36,7 +36,7 @@ export class TextbookStore {
     if (!this.files.write) throw new TextbookError('unavailable', '课本工作区不可写')
     const text = JSON.stringify(value, null, 2) + '\n'
     if (Buffer.byteLength(text) > 2 * 1024 * 1024) throw new TextbookError('invalid', '课本记录超过 2 MB')
-    await this.files.write(path, text, observed ? { kind: 'replaceIfVersion', version: observed.version } : { kind: 'createIfAbsent' }, signal())
+    await this.files.write(path, text, observed ? { kind: 'replaceIfVersion', version: observed.version } : { kind: 'createIfAbsent' }, this.opSignal())
   }
 
   /** Current processing task, including failures retained across restarts. */
@@ -53,21 +53,21 @@ export class TextbookStore {
   }
 
   private async load<T>(path: string, parse: (input: unknown) => T) {
-    const observed = await this.files.stat(path, signal())
+    const observed = await this.files.stat(path, this.opSignal())
     if (!observed) return undefined
-    const bytes = await this.files.read(path, signal(), 2 * 1024 * 1024)
+    const bytes = await this.files.read(path, this.opSignal(), 2 * 1024 * 1024)
     return { value: parse(JSON.parse(Buffer.from(bytes).toString('utf8'))), version: observed.version }
   }
 
   private async write(path: string, value: Textbook | TextbookPage, version?: Awaited<ReturnType<StudyFiles['stat']>>) {
     if (!this.files.write) throw new TextbookError('unavailable', '课本工作区不可写。')
-    try { await this.files.write(path, JSON.stringify(value, null, 2) + '\n', version ? { kind: 'replaceIfVersion', version: version.version } : { kind: 'createIfAbsent' }, signal()) }
+    try { await this.files.write(path, JSON.stringify(value, null, 2) + '\n', version ? { kind: 'replaceIfVersion', version: version.version } : { kind: 'createIfAbsent' }, this.opSignal()) }
     catch (error) { if (error instanceof Error && 'code' in error && ['FS_STALE_VERSION', 'FS_NOT_OBSERVED'].includes(String(error.code))) throw new TextbookError('conflict', '内容已更新，请刷新后重试。'); throw error }
   }
 
   private async updateBook(book: Textbook, expected: number) {
     const path = `${bookPath(book.id)}/book.json`
-    const observed = await this.files.stat(path, signal())
+    const observed = await this.files.stat(path, this.opSignal())
     const current = await this.book(book.id)
     if (!observed || current.revision !== expected) throw new TextbookError('conflict', '课本信息已更新，请刷新。')
     await this.write(path, { ...book, revision: expected + 1 }, observed)
@@ -99,7 +99,7 @@ export class TextbookStore {
 
   /** List committed books; temporary/orphaned files are not records. */
   async books(): Promise<Textbook[]> {
-    const entries = await this.files.list(root, signal())
+    const entries = await this.files.list(root, this.opSignal())
     const books: Textbook[] = []
     for (const entry of entries) if (entry.type === 'directory' && textbookId.safeParse(entry.name).success) {
       const record = await this.load(`${bookPath(entry.name)}/book.json`, bookSchema.parse)
@@ -114,7 +114,7 @@ export class TextbookStore {
   /** List committed pages in capture order; unnumbered pages have their own positions. */
   async pages(bookId: string): Promise<TextbookPage[]> {
     await this.book(bookId)
-    const entries = await this.files.list(`${bookPath(bookId)}/pages`, signal())
+    const entries = await this.files.list(`${bookPath(bookId)}/pages`, this.opSignal())
     const pages = await Promise.all(entries.filter(entry => entry.type === 'directory' && textbookId.safeParse(entry.name).success).map(async entry => {
       const path = `${pagePath(bookId, entry.name)}/page.json`
       const record = await this.load(path, pageSchema.parse)
@@ -171,7 +171,7 @@ export class TextbookStore {
   /** Update one record with a caller-observed revision and filesystem version. */
   async savePage(page: TextbookPage, expected: number): Promise<TextbookPage> {
     const path = `${pagePath(page.bookId, page.id)}/page.json`
-    const observed = await this.files.stat(path, signal())
+    const observed = await this.files.stat(path, this.opSignal())
     const current = await this.page(page.bookId, page.id)
     if (!observed || current.revision !== expected) throw new TextbookError('conflict', '页面已有新修订，手机上的修改已保留，请核对后再保存。')
     const next = pageSchema.parse({ ...page, revision: expected + 1, updatedAt: Date.now() })
@@ -197,13 +197,13 @@ export class TextbookStore {
     const values = [{ path: `${bookPath(book.id)}/book.json`, value: book }, ...pages.map(page => ({ path: `${pagePath(book.id, page.id)}/page.json`, value: pageSchema.parse({ ...page, revision: page.revision + 1, updatedAt: Date.now() }) }))]
     const changes = []
     for (const item of values) {
-      const observed = await this.files.stat(item.path, signal())
+      const observed = await this.files.stat(item.path, this.opSignal())
       if (!observed) throw new TextbookError('conflict', '整理期间课本记录已改变')
       const latest = item.path.endsWith('/book.json') ? await this.book(book.id) : await this.page(book.id, item.value.id)
       if (latest.revision !== item.value.revision - 1) throw new TextbookError('conflict', '整理期间课本记录已改变')
       changes.push({ path: item.path, body: JSON.stringify(item.value), expected: String(observed.version) })
     }
-    await this.files.writeBatch(changes, signal())
+    await this.files.writeBatch(changes, this.opSignal())
   }
 
   /** Receive original bytes idempotently; decoding precedes durable acceptance. */

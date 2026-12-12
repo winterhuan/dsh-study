@@ -75,25 +75,30 @@ export class OpenmaicFeedback {
    * @returns Original scenes and their complete content fingerprint.
    */
   async content(owner: OpenmaicLessonOwner, signal: AbortSignal): Promise<{ contentHash: string; scenes: z.infer<typeof documentSchema>['scenes'] }> {
-    const cacheKey = `${owner.base}\0${owner.learnerKey}\0${owner.classroomId}`
-    const cached = this.contentCache.get(cacheKey)
-    if (cached && Date.now() - cached.at < 30_000) return cached.value
-    const value = await boundedOpenmaicOperation(signal, this.connection.operationTimeoutMs, async signal => {
+    return boundedOpenmaicOperation(signal, this.connection.operationTimeoutMs, async signal => {
+      signal.throwIfAborted()
       await this.authorize(owner, signal)
+      const cacheKey = `${owner.base}\0${owner.learnerKey}\0${owner.learnerId}\0${owner.termId}\0${owner.blockId}\0${owner.classroomId}`
+      const cached = this.contentCache.get(cacheKey)
+      if (cached && Date.now() - cached.at < 30_000) {
+        this.contentCache.delete(cacheKey)
+        this.contentCache.set(cacheKey, cached)
+        return cached.value
+      }
       const before = await this.manifest(owner.classroomId, signal)
       const document = parseSource(documentSchema, await this.connection.read(`/api/persistence/documents/${part(owner.classroomId)}`, signal))
       const after = await this.manifest(owner.classroomId, signal)
       if (canonical(before) !== canonical(after)) throw new OpenmaicError('service-unavailable')
       if (document.stage.id !== owner.classroomId || document.scenes.some(scene => scene.stageId !== owner.classroomId) || new Set(document.scenes.map(scene => scene.id)).size !== document.scenes.length) throw new OpenmaicError('invalid-response')
-      return { contentHash: digest(document), scenes: document.scenes }
+      const value = { contentHash: digest(document), scenes: document.scenes }
+      this.contentCache.delete(cacheKey)
+      this.contentCache.set(cacheKey, { at: Date.now(), value })
+      if (this.contentCache.size > 8) {
+        const oldest = this.contentCache.keys().next().value
+        if (oldest !== undefined) this.contentCache.delete(oldest)
+      }
+      return value
     })
-    this.contentCache.delete(cacheKey)
-    this.contentCache.set(cacheKey, { at: Date.now(), value })
-    if (this.contentCache.size > 8) {
-      const oldest = this.contentCache.keys().next().value
-      if (oldest !== undefined) this.contentCache.delete(oldest)
-    }
-    return value
   }
   /**
    * Capture the original generated classroom before playback; an existing partition keeps its owner and capture.

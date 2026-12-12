@@ -2,6 +2,12 @@
 import type { DatabaseSync } from 'node:sqlite';
 /** Read a registered file without following symlinks outside the owning workspace. */
 export declare function materialBytes(workspace: string, path: string): Buffer;
+/** Asynchronously read a registered file without blocking the event loop or following symlinks.
+ * @param workspace - Owning workspace directory.
+ * @param path - Workspace-relative material file path.
+ * @returns Contained file bytes up to 20 MB.
+ */
+export declare function materialBytesAsync(workspace: string, path: string): Promise<Buffer>;
 /** Project existing textbook transport shapes from their entity tables. */
 export declare class TextbookRecords {
     private readonly db;

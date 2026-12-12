@@ -194,25 +194,50 @@ async function runCourseCommand(exec: Execution, command: CourseCommand, approve
   if (lesson.jobId && requirement !== lesson.requirement) throw new Error('This course already has a generation job. Resume with the original instructions.')
   const prepared = await records.run(workspace, async () => {
     const store = records.ensure(exec)
-    if (!lesson.jobId && lesson.approvedRequirementHash !== recordHash(requirement)) {
+    const latestRow = store.interactive(request.id)
+    if (!latestRow) throw new Error('Select an existing textbook course.')
+    const latestLesson = lessonSchema.parse(JSON.parse(String(latestRow.lesson)))
+    if (command.action === 'retry' && !command.elementId && (latestLesson.status !== 'failed' || latestLesson.retryable === false)) throw new Error('Only a paused generation step can be retried.')
+    if (command.action === 'retry' && !latestLesson.jobId) throw new Error('The course has no accepted job to retry.')
+    if (latestLesson.status === 'ready' && command.action !== 'retry') return { kind: 'ready' as const, lesson: latestLesson }
+    if (approved !== undefined && (approved !== latestLesson.requirement || approved !== requirement)) throw new Error('制课要求已更新，请查看并确认最新版本。')
+    if (latestLesson.jobId && requirement !== latestLesson.requirement) throw new Error('This course already has a generation job. Resume with the original instructions.')
+    if (!latestLesson.jobId && latestLesson.approvedRequirementHash !== recordHash(requirement)) {
       if (approved === undefined) {
-        store.saveInteractive(request.id, 'lesson', { ...lesson, requirement, approvedRequirementHash: undefined })
-        return { kind: 'review' as const, reviewRequirement: requirement, title: lesson.title, audioTitles: (request.audio ?? []).map(item => item.title) }
+        store.saveInteractive(request.id, 'lesson', { ...latestLesson, requirement, approvedRequirementHash: undefined })
+        return { kind: 'review' as const, reviewRequirement: requirement, title: latestLesson.title, audioTitles: (request.audio ?? []).map(item => item.title) }
       }
-      lesson.approvedRequirementHash = recordHash(requirement)
-      store.saveInteractive(request.id, 'lesson', lesson)
+      latestLesson.approvedRequirementHash = recordHash(requirement)
+      store.saveInteractive(request.id, 'lesson', latestLesson)
     }
-    const audio = !lesson.jobId && request.audio?.length ? request.audio.map(item => ({ filename: item.filename, mediaType: item.mediaType, data: store.audio.bytes(item).toString('base64') })) : undefined
-    return { kind: 'run' as const, audio }
+    const audio = !latestLesson.jobId && request.audio?.length ? await Promise.all(request.audio.map(async item => ({ filename: item.filename, mediaType: item.mediaType, data: (await store.audio.bytesAsync(item)).toString('base64') }))) : undefined
+    return { kind: 'run' as const, lesson: latestLesson, source: String(latestRow.source), images: String(latestRow.images ?? '[]'), audio }
   })
+  if (prepared.kind === 'ready') return z.json().parse(prepared.lesson)
   if (prepared.kind === 'review') return { reviewRequirement: prepared.reviewRequirement, title: prepared.title, audioTitles: prepared.audioTitles }
+  const activeLesson = prepared.lesson
   try {
-    const result = await provider.generation(workspace).run({ ...owner, ...(lesson.jobId ? { jobId: lesson.jobId, ...(command.action === 'retry' ? { retry: { elementId: command.elementId } } : {}) } : { requirement, material: { filename: request.title.slice(0, 100) + '.md', text: String(row.source), images: z.array(z.object({ filename: z.string(), data: z.string() })).parse(JSON.parse(String(row.images ?? '[]'))), ...(prepared.audio ? { audio: prepared.audio } : {}) } }) }, exec.signal)
-    const updated = lessonSchema.parse({ ...lesson, ...owner, requirement, status: result.status, jobId: result.jobId, classroomId: result.classroomId, url: result.url, learnerKey: result.learnerKey, error: result.error?.slice(0, 500), warning: result.warning?.slice(0, 1000), retryable: result.retryable, pollUrl: result.pollUrl, runId: result.jobId, updatedAt: new Date().toISOString() })
-    await records.run(workspace, async () => { records.ensure(exec).saveInteractive(request.id, 'lesson', updated) })
-    return z.json().parse(JSON.parse(JSON.stringify(updated)))
+    const result = await provider.generation(workspace).run({ ...owner, ...(activeLesson.jobId ? { jobId: activeLesson.jobId, ...(command.action === 'retry' ? { retry: { elementId: command.elementId } } : {}) } : { requirement, material: { filename: request.title.slice(0, 100) + '.md', text: prepared.source, images: z.array(z.object({ filename: z.string(), data: z.string() })).parse(JSON.parse(prepared.images)), ...(prepared.audio ? { audio: prepared.audio } : {}) } }) }, exec.signal)
+    return await records.run(workspace, async () => {
+      const store = records.ensure(exec)
+      const latestRow = store.interactive(request.id)
+      const latestLesson = latestRow ? lessonSchema.parse(JSON.parse(String(latestRow.lesson))) : activeLesson
+      if (latestLesson.status === 'ready' && result.status !== 'ready' && command.action !== 'retry') return z.json().parse(JSON.parse(JSON.stringify(latestLesson)))
+      const updated = lessonSchema.parse({ ...latestLesson, ...owner, requirement, status: result.status, jobId: result.jobId, classroomId: result.classroomId, url: result.url, learnerKey: result.learnerKey, error: result.error?.slice(0, 500), warning: result.warning?.slice(0, 1000), retryable: result.retryable, pollUrl: result.pollUrl, runId: result.jobId, updatedAt: new Date().toISOString() })
+      store.saveInteractive(request.id, 'lesson', updated)
+      if (updated.status === 'ready') store.clearInteractiveImages(request.id)
+      return z.json().parse(JSON.parse(JSON.stringify(updated)))
+    })
   } catch (error) {
-    await records.run(workspace, async () => { records.ensure(exec).saveInteractive(request.id, 'lesson', { ...lesson, requirement, error: String(error instanceof Error ? error.message : error).slice(0, 500) }) }).catch(() => undefined)
+    await records.run(workspace, async () => {
+      const store = records.ensure(exec)
+      const latestRow = store.interactive(request.id)
+      if (!latestRow) return
+      const latestLesson = lessonSchema.parse(JSON.parse(String(latestRow.lesson)))
+      // Never overwrite a classroom that concurrently reached ready or acquired a newer job.
+      if (latestLesson.status === 'ready' || (latestLesson.jobId && !activeLesson.jobId)) return
+      store.saveInteractive(request.id, 'lesson', { ...latestLesson, requirement, error: String(error instanceof Error ? error.message : error).slice(0, 500) })
+    }).catch(() => undefined)
     throw error
   }
 }

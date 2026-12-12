@@ -1,6 +1,7 @@
 /** Relational textbook metadata; images and Markdown remain contained workspace files. */
 import type { DatabaseSync } from 'node:sqlite'
 import { lstatSync, readFileSync, realpathSync } from 'node:fs'
+import { lstat, readFile, realpath } from 'node:fs/promises'
 import { join, relative, isAbsolute } from 'node:path'
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
@@ -22,13 +23,37 @@ export function materialBytes(workspace: string, path: string): Buffer {
   if (!stat.isFile() || stat.size > 20 * 1024 * 1024) throw new Error('Invalid or oversized material file.')
   return readFileSync(target)
 }
+/** Asynchronously read a registered file without blocking the event loop or following symlinks.
+ * @param workspace - Owning workspace directory.
+ * @param path - Workspace-relative material file path.
+ * @returns Contained file bytes up to 20 MB.
+ */
+export async function materialBytesAsync(workspace: string, path: string): Promise<Buffer> {
+  if (isAbsolute(path) || path.split('/').some(part => !part || part === '..' || part === '.') || path.includes('\\')) throw new Error('Invalid material path.')
+  const root = await realpath(workspace)
+  let target = root
+  for (const part of path.split('/')) { target = join(target, part); if ((await lstat(target)).isSymbolicLink()) throw new Error('Material paths cannot contain symbolic links.') }
+  const local = relative(root, await realpath(target))
+  if (local.startsWith('..') || isAbsolute(local)) throw new Error('Material is outside the workspace.')
+  const stat = await lstat(target)
+  if (!stat.isFile() || stat.size > 20 * 1024 * 1024) throw new Error('Invalid or oversized material file.')
+  return readFile(target)
+}
 /** Project existing textbook transport shapes from their entity tables. */
 export class TextbookRecords {
   private readonly artifacts = new Map<string, Map<string, unknown>>()
   /** Discard decoded artifacts after the owning database connection observes a change. */
   clearReadCache(): void { this.artifacts.clear() }
-  constructor(private readonly db: DatabaseSync, private readonly workspace: string) {}
+  constructor(private readonly db: DatabaseSync, private readonly workspace: string) {
+    db.exec('CREATE TABLE IF NOT EXISTS textbook_review_ledger (singleton INTEGER PRIMARY KEY CHECK(singleton = 1), body TEXT NOT NULL CHECK(json_valid(body))) STRICT')
+  }
   read(path: string): unknown {
+    if (path === '.study/textbooks/.review/ledger.json') {
+      const row = this.db.prepare('SELECT body FROM textbook_review_ledger WHERE singleton=1').get() as { body: string } | undefined
+      if (row) return JSON.parse(String(row.body))
+      // Seamlessly inherit a pre-migration workspace ledger once so prior workspace spend is never lost.
+      try { return JSON.parse(materialBytes(this.workspace, path).toString('utf8')) } catch { return undefined }
+    }
     const artifact = /^\.study\/textbooks\/([^/]+)\/(?:processing|reviews)\/.+\.json$/u.exec(path)
     if (artifact) {
       const bookId = artifact[1]!
@@ -66,6 +91,10 @@ export class TextbookRecords {
     return id
   }
   write(path: string, raw: unknown): void {
+    if (path === '.study/textbooks/.review/ledger.json') {
+      this.db.prepare('INSERT INTO textbook_review_ledger(singleton,body) VALUES(1,?) ON CONFLICT(singleton) DO UPDATE SET body=excluded.body').run(json(raw))
+      return
+    }
     const artifact = /^\.study\/textbooks\/([a-zA-Z0-9_-]+)\/(processing\/([a-zA-Z0-9_-]+)|reviews)\/[a-zA-Z0-9_.-]+\.json$/u.exec(path)
     if (artifact) {
       const job = artifact[3] ? `${artifact[1]}:${artifact[3]}` : this.db.prepare("SELECT job_id FROM textbook_jobs WHERE book_id=? AND kind='index' ORDER BY created_at DESC,rowid DESC LIMIT 1").get(artifact[1]!)?.job_id

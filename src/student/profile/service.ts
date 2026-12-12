@@ -23,7 +23,11 @@ const querySchema = z.object({ weekly: z.boolean().optional(), offset: z.number(
 /** Profile Remote owns evidence aggregation and explicit user edits independently of material actions. */
 export class StudentProfile extends TypertRemoteService {
   static inject = ['typert', 'agents', 'sessions', 'sessionQuery', 'remoteAccess', 'studentRecords', 'studentRecent', 'student']
-  constructor(ctx: Context, private readonly config: StudentTransportConfig) { super(ctx, 'studentProfile') }
+  private sessionEventTick = 0
+  constructor(ctx: Context, private readonly config: StudentTransportConfig) {
+    super(ctx, 'studentProfile')
+    ctx.on('session/event', () => { this.sessionEventTick += 1 })
+  }
 
   private async agent(sessionId: StudentSessionId, signal: AbortSignal) {
     signal.throwIfAborted()
@@ -175,6 +179,18 @@ export class StudentProfile extends TypertRemoteService {
     })
   }
 
+  private async watchFingerprint(sessionId: StudentSessionId, signal: AbortSignal): Promise<string> {
+    const agent = await this.agent(sessionId, signal)
+    const cwd = agent.session.header.cwd!
+    const store = this.ctx.studentRecords.current(cwd)
+    const sessions = (await this.ctx.sessionQuery.listSessions(signal))
+      .filter(({ header }) => header.cwd === cwd && !header.parentSession && header.origin !== 'subagent' && !isStudentTaskSession(header.id) && this.ctx.remoteAccess.allows({ kind: 'session', id: header.id }))
+      .map(item => `${item.header.id}:${item.live ? 1 : 0}:${item.persisted ? 1 : 0}`)
+      .sort()
+      .join(',')
+    return `${this.sessionEventTick}|${store.changeToken()}|${sessions}`
+  }
+
   /** Follow profile evidence while the resource is visible; no external learning actions occur.
    * @param sessionId - Authorized workspace session.
    * @param query - Evidence selection.
@@ -184,13 +200,25 @@ export class StudentProfile extends TypertRemoteService {
   @Remote({ mode: 'stream', resources: { session: sessionId => sessionId } })
   async *watch(sessionId: StudentSessionId, query: ProfileQuery, signal: AbortSignal): AsyncIterable<{ value: LearningProfileView } | { error: string }> {
     let prior = ''
+    let lastFingerprint = ''
+    let idleTicks = 0
     while (!signal.aborted) {
       try {
-        const value = await this.read(sessionId, query, signal), current = JSON.stringify(value)
-        if (current !== prior) { yield { value }; prior = current }
+        const fingerprint = await this.watchFingerprint(sessionId, signal)
+        // Skip full session-event replay when neither SQLite nor session headers changed, with a periodic 10-tick safety refresh.
+        if (prior && fingerprint === lastFingerprint && idleTicks < 10) {
+          idleTicks += 1
+        } else {
+          idleTicks = 0
+          const value = await this.read(sessionId, query, signal), current = JSON.stringify(value)
+          lastFingerprint = fingerprint
+          if (current !== prior) { yield { value }; prior = current }
+        }
       } catch (error) {
         if (signal.aborted) return
         prior = ''
+        lastFingerprint = ''
+        idleTicks = 0
         yield { error: error instanceof Error ? error.message : '学习档案暂时无法读取' }
       }
       try { await setTimeout(this.config.refreshIntervalMs, undefined, { signal }) } catch (error) { if (signal.aborted) return; throw error }

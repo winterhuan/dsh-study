@@ -25,42 +25,42 @@ export function examProvider(remote: Pick<Context['remote']['student'], 'exams' 
       const url = new URL(address)
       if (url.protocol !== 'dsh-resource:' || url.hostname !== 'student-exams' || url.pathname.split('/').length !== 2) throw new Error('Invalid exam address')
       const session = brandString<StudentSessionId>(decodeURIComponent(url.pathname.slice(1))), query = querySchema.parse(JSON.parse(url.searchParams.get('query') ?? '{}'))
+      let failures = 0
       do {
+        let failed = false
         try {
           if (query.kind === 'image') { const result = await remote.examImage(session, query.id, query.photoId, signal); if (!signal.aborted) yield result.ok ? { ok: true, value: { image: result.value } } : result; return }
           const result = await remote.exams(session, query.kind === 'list' ? { action: 'list' } : query.kind === 'version' ? { action: 'get-version', versionId: query.id } : { action: 'get-attempt', attemptId: query.id }, signal)
           if (signal.aborted) return
-          if (!result.ok) yield result
-          else if ('papers' in result.value) yield { ok: true, value: result.value }
-          else if ('version' in result.value) yield { ok: true, value: { version: result.value } }
+          if (!result.ok) { failed = true; failures = Math.min(failures + 1, 4); yield result }
+          else if ('papers' in result.value) { failures = 0; yield { ok: true, value: result.value } }
+          else if ('version' in result.value) { failures = 0; yield { ok: true, value: { version: result.value } } }
           else if ('answers' in result.value) {
             const version = await remote.exams(session, { action: 'get-version', versionId: result.value.versionId }, signal)
             if (signal.aborted) return
-            if (!version.ok) yield version
-            else if ('version' in version.value) yield { ok: true, value: { attempt: result.value, version: version.value } }
+            if (!version.ok) { failed = true; failures = Math.min(failures + 1, 4); yield version }
+            else if ('version' in version.value) { failures = 0; yield { ok: true, value: { attempt: result.value, version: version.value } } }
           }
-        } catch (error) { if (!signal.aborted) yield { ok: false, error: new RemoteError('student/unavailable', error instanceof Error ? error.message : 'Exams unavailable', {}) } }
+        } catch (error) {
+          failed = true; failures = Math.min(failures + 1, 4)
+          if (!signal.aborted) yield { ok: false, error: new RemoteError('student/unavailable', error instanceof Error ? error.message : 'Exams unavailable', {}) }
+        }
         if (query.kind === 'version') return
+        const delay = failed ? Math.min(30000, 3000 * 2 ** (failures - 1)) : 3000
         await new Promise<void>(resolve => {
           let timer: ReturnType<typeof setTimeout> | undefined
+          let ready = false
           const end = () => {
             if (timer) clearTimeout(timer)
             signal.removeEventListener('abort', end)
             if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisible)
             resolve()
           }
-          const schedule = () => {
-            if (timer) clearTimeout(timer)
-            timer = setTimeout(() => {
-              if (typeof document !== 'undefined' && document.hidden) return
-              end()
-            }, 3000)
-          }
-          const onVisible = () => { if (typeof document !== 'undefined' && !document.hidden) end() }
+          const onVisible = () => { if (typeof document !== 'undefined' && !document.hidden && (!failed || ready)) end() }
           if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisible)
+          timer = setTimeout(() => { ready = true; if (typeof document !== 'undefined' && document.hidden) return; end() }, delay)
           signal.addEventListener('abort', end, { once: true })
           if (signal.aborted) end()
-          else schedule()
         })
       } while (!signal.aborted)
     } catch (error) { if (!signal.aborted) yield { ok: false, error: new RemoteError('student/unavailable', error instanceof Error ? error.message : 'Exams unavailable', {}) } }

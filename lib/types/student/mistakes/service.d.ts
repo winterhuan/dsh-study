@@ -31,6 +31,11 @@ export declare class StudentMistakes extends Service {
         bytes: Buffer<ArrayBufferLike>;
         mediaType: "image/jpeg" | "image/png" | "image/webp";
     };
+    /** Asynchronously read an intake photo without blocking the event loop. */
+    imageAsync(agent: Agent, batchId: string, pageId: string): Promise<{
+        bytes: Buffer<ArrayBufferLike>;
+        mediaType: "image/jpeg" | "image/png" | "image/webp";
+    }>;
     /** Read a bounded preview through the same workspace and source checks as originals.
      * @param agent - Session authorizing workspace access.
      * @param batchId - Owning intake identity.

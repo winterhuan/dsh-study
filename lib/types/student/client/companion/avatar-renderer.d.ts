@@ -14,6 +14,10 @@ export interface AvatarProps {
     mouthOpenRef?: {
         readonly current: number;
     };
+    /** Notifies the stage when a 3D renderer mounts cleanly so it can skip React mouth re-renders. */
+    onReady?: () => void;
+    /** Notifies the stage when a 3D renderer falls back to 2D SVG so React mouth updates resume. */
+    onFallback?: () => void;
     speaking: boolean;
     label: string;
 }

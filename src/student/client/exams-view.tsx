@@ -10,6 +10,7 @@ import { examAddress } from './exams-resource.ts'
 import { useLibraryWorkspace } from './knowledge/library.tsx'
 import { ExamDraftEditor, ExamSetup, questionAnswerRules } from './exams-setup.tsx'
 import { ExamPaper, printExam } from './exams-paper.tsx'
+import { QUESTIONS_PER_EXAM_PAGE } from '../exams/schema.ts'
 import type { ExamCommand, ExamCommandResult, ExamGenerationRequest, ExamAttemptView, ExamPaperCard, ExamVersion, ExamVersionReceipt, ExamQuestion, ReviewedAnswer, TextbookPairing } from '../types.ts'
 import { EXAM_NS, type ExamTranslate } from './exams-copy.ts'
 import { setCompanionExamQuiet } from './companion/companion-bus.ts'
@@ -150,36 +151,46 @@ function ExamsWorkspace({ props, session, workspaces, selectWorkspace, initialAt
     setView(value.state === 'confirmed' ? 'result' : value.mode === 'paper' && value.state === 'in-progress' ? 'print' : value.state === 'review' || value.state === 'submitted' || value.mode === 'paper' ? 'review' : 'attempt')
   }
   const loadedNavigation = useRef(-1)
+  const attemptRef = useRef(attempt)
+  attemptRef.current = attempt
+  const answerDraftsRef = useRef(answerDrafts)
+  answerDraftsRef.current = answerDrafts
+  const dirtyQuestions = useRef(new Set<string>())
+  useEffect(() => { dirtyQuestions.current.clear() }, [attempt?.id])
   useEffect(() => {
     if (!initialAttemptId || loadedNavigation.current === navigationSequence) return
     loadedNavigation.current = navigationSequence
     void run(() => loadAttempt(initialAttemptId))
   }, [initialAttemptId, navigationSequence, session.id])
-  async function submitAnswer(question: ExamQuestion, response = answerDrafts[question.id] ?? '') {
-    if (!attempt) return
-    const key = `answer:${attempt.id}:${question.id}:${response}`
+  async function submitAnswer(question: ExamQuestion, response = answerDraftsRef.current[question.id] ?? '') {
+    const currentAttempt = attemptRef.current
+    if (!currentAttempt) return
+    const key = `answer:${currentAttempt.id}:${question.id}:${response}`
     let receipt = answerRequests.current.get(key)
     if (!receipt) {
-      receipt = { requestId: crypto.randomUUID(), answer: { questionId: question.id, response, hintCount: attempt.answers.find(answer => answer.questionId === question.id)?.hintCount ?? 0, updatedAt: Date.now() } }
+      receipt = { requestId: crypto.randomUUID(), answer: { questionId: question.id, response, hintCount: currentAttempt.answers.find(answer => answer.questionId === question.id)?.hintCount ?? 0, updatedAt: Date.now() } }
       answerRequests.current.set(key, receipt)
     }
-    const result = await examActions.command(session.id, { action: 'answer', requestId: receipt.requestId, attemptId: attempt.id, answer: receipt.answer })
+    const result = await examActions.command(session.id, { action: 'answer', requestId: receipt.requestId, attemptId: currentAttempt.id, answer: receipt.answer })
     if (!isAttempt(result)) throw new Error(t('failed'))
     answerRequests.current.delete(key)
+    attemptRef.current = result
+    if ((answerDraftsRef.current[question.id] ?? '') === response) dirtyQuestions.current.delete(question.id)
     setAttempt(result)
   }
   async function submitAttempt() {
-    if (!session || !attempt) return
+    if (!session || !attemptRef.current) return
     for (const timer of answerTimers.current.values()) clearTimeout(timer)
     answerTimers.current.clear()
     await answerQueue.current
-    const saved = new Map(attempt.answers.map(item => [item.questionId, item.response]))
+    const currentAttempt = attemptRef.current
+    const saved = new Map(currentAttempt.answers.map(item => [item.questionId, item.response]))
     for (const question of version?.questions ?? []) {
-      const response = answerDrafts[question.id] ?? ''
-      if (saved.get(question.id) !== response) await submitAnswer(question, response)
+      const response = answerDraftsRef.current[question.id] ?? ''
+      if ((saved.get(question.id) ?? '') !== response) await submitAnswer(question, response)
     }
-    const key = `submit:${attempt.id}`
-    const result = await examActions.command(session.id, { action: 'submit', requestId: requestId(key), attemptId: attempt.id })
+    const key = `submit:${currentAttempt.id}`
+    const result = await examActions.command(session.id, { action: 'submit', requestId: requestId(key), attemptId: currentAttempt.id })
     if (!isAttempt(result)) throw new Error(t('failed'))
     requestIds.current.delete(key)
     setAttempt(result); setReview(result.review); setView('review')
@@ -247,9 +258,9 @@ function ExamsWorkspace({ props, session, workspaces, selectWorkspace, initialAt
       setAnswerDrafts(current => {
         const next: Record<string, string> = {}
         for (const answer of latest.answers) next[answer.questionId] = answer.response
-        // Preserve in-progress local edits that have not flushed past the debounce timer.
+        // Preserve in-progress local edits (including reverting back to an earlier value) until flushed.
         for (const [questionId, value] of Object.entries(current)) {
-          if (value !== (prevSaved.get(questionId) ?? '')) next[questionId] = value
+          if (dirtyQuestions.current.has(questionId) || value !== (prevSaved.get(questionId) ?? '')) next[questionId] = value
         }
         return next
       })
@@ -281,10 +292,11 @@ function ExamsWorkspace({ props, session, workspaces, selectWorkspace, initialAt
       for (const timer of answerTimers.current.values()) clearTimeout(timer)
       answerTimers.current.clear()
       await answerQueue.current
-      const saved = new Map(attempt.answers.map(item => [item.questionId, item.response]))
+      const latestAttempt = attemptRef.current ?? attempt
+      const saved = new Map(latestAttempt.answers.map(item => [item.questionId, item.response]))
       for (const question of version.questions) {
-        const response = answerDrafts[question.id] ?? ''
-        if (saved.get(question.id) !== response) await submitAnswer(question, response)
+        const response = answerDraftsRef.current[question.id] ?? ''
+        if ((saved.get(question.id) ?? '') !== response) await submitAnswer(question, response)
       }
     } else if (view === 'review' && attempt && version && (JSON.stringify(review) !== JSON.stringify(attempt.review) || dateDraft !== (attempt.actualDate ?? '') || durationDraft !== (attempt.durationMinutes?.toString() ?? ''))) await saveReview()
     else if (view === 'paper' && version && !sealed) await saveDraft()
@@ -327,7 +339,7 @@ function ExamsWorkspace({ props, session, workspaces, selectWorkspace, initialAt
         <div className={css.progressTrack} role="progressbar" aria-label={t('answeredProgress').replace('{done}', String(answeredCount)).replace('{total}', String(version.questions.length))} aria-valuemin={0} aria-valuemax={version.questions.length} aria-valuenow={answeredCount}><span style={{ width: `${version.questions.length ? Math.round(answeredCount / version.questions.length * 100) : 0}%` }} /></div>
       </div>
       {version.questions.map((question, index) => <article className={css.question} key={question.id}><div className={css.between}><h3>{index + 1}. {question.prompt}</h3><ExamListeningPrompt question={question} bookId={version.bookId} sessionId={session.id} useResource={useResource<'student-knowledge'>} synthesizeSpeech={examActions.synthesizeSpeech} t={t} /><small>{question.maxPoints} {t('points')}</small></div>
-        {question.kind === 'single-choice' || question.kind === 'true-false' ? <div className={css.choice}>{(question.kind === 'single-choice' ? question.options : trueFalseOptions(question, t)).map((option, optionIndex) => <label key={`${optionIndex}:${option}`}><input type="radio" name={question.id} checked={(answerDrafts[question.id] ?? answers.get(question.id) ?? '') === option} onChange={() => { setConfirmSubmit(false); setAnswerDrafts(value => ({ ...value, [question.id]: option })) }} />{option}</label>)}</div> : <label>{t('answerInput')}<input value={answerDrafts[question.id] ?? answers.get(question.id) ?? ''} onChange={event => { setConfirmSubmit(false); setAnswerDrafts(value => ({ ...value, [question.id]: event.target.value })) }} onBlur={() => { const response = answerDrafts[question.id] ?? ''; answerQueue.current = answerQueue.current.then(() => submitAnswer(question, response)).catch(reason => setError(reason instanceof Error ? reason.message : t('failed'))) }} /></label>}
+        {question.kind === 'single-choice' || question.kind === 'true-false' ? <div className={css.choice}>{(question.kind === 'single-choice' ? question.options : trueFalseOptions(question, t)).map((option, optionIndex) => <label key={`${optionIndex}:${option}`}><input type="radio" name={question.id} checked={(answerDrafts[question.id] ?? answers.get(question.id) ?? '') === option} onChange={() => { setConfirmSubmit(false); dirtyQuestions.current.add(question.id); setAnswerDrafts(value => ({ ...value, [question.id]: option })) }} />{option}</label>)}</div> : <label>{t('answerInput')}<input value={answerDrafts[question.id] ?? answers.get(question.id) ?? ''} onChange={event => { setConfirmSubmit(false); dirtyQuestions.current.add(question.id); setAnswerDrafts(value => ({ ...value, [question.id]: event.target.value })) }} onBlur={() => { const response = answerDraftsRef.current[question.id] ?? ''; answerQueue.current = answerQueue.current.then(() => submitAnswer(question, response)).catch(reason => setError(reason instanceof Error ? reason.message : t('failed'))) }} /></label>}
         {version.rules.hintsAllowed && <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(async () => { const key = `hint:${attempt.id}:${question.id}:${attempt.rowRevision}`; const result = await examActions.command(session.id, { action: 'hint', requestId: requestId(key), attemptId: attempt.id, questionId: question.id }); if (!('hint' in result)) throw new Error(t('failed')); requestIds.current.delete(key); setHints(value => ({ ...value, [question.id]: result.hint })); setRefresh(value => value + 1) })}>{t('useHint')}</Button>}{hints[question.id] && <p className={css.note}>{hints[question.id]}</p>}
         {attempt.feedback?.find(item => item.questionId === question.id) && <p className={css.note}>{t(attempt.feedback.find(item => item.questionId === question.id)!.status)} · {attempt.feedback.find(item => item.questionId === question.id)!.reason}</p>}
       </article>)}
@@ -347,7 +359,7 @@ function ExamsWorkspace({ props, session, workspaces, selectWorkspace, initialAt
         {attempt.photos.filter(photo => photo.state === 'selected').length < attempt.expectedPageCount && <p className={css.note}>{t('missingPages').replace('{n}', String(attempt.expectedPageCount - new Set(attempt.photos.filter(photo => photo.state === 'selected').map(photo => photo.pageNumber)).size))}</p>}
       </section>}
       <div className={css.fields}><label>{t('date')}<input type="date" value={dateDraft} onChange={event => setDateDraft(event.target.value)} /></label>{attempt.mode === 'paper' && <label>{t('duration')}<input type="number" min={0} max={600} value={durationDraft} onChange={event => setDurationDraft(event.target.value)} /></label>}</div>
-      {version.questions.map((question, index) => { const answer = review.find(row => row.questionId === question.id) ?? { questionId: question.id, response: '', status: 'pending' as const, score: null, reason: '' }; return <article className={css.question} key={question.id}><div className={css.between}><h3>{index + 1}. {question.prompt}</h3><ExamListeningPrompt question={question} bookId={version.bookId} sessionId={session.id} useResource={useResource<'student-knowledge'>} synthesizeSpeech={examActions.synthesizeSpeech} parent t={t} /><small>{question.maxPoints} {t('points')}</small></div><ConceptLine question={question} t={t} /><AnswerRulesLine question={question} t={t} />{attempt.mode === 'paper' && photoByPage.get(Math.floor(index / 3) + 1) && <ExamImage actions={examActions} sessionId={session.id} attemptId={attempt.id} photoId={photoByPage.get(Math.floor(index / 3) + 1)!.id} t={t} />}
+      {version.questions.map((question, index) => { const answer = review.find(row => row.questionId === question.id) ?? { questionId: question.id, response: '', status: 'pending' as const, score: null, reason: '' }; return <article className={css.question} key={question.id}><div className={css.between}><h3>{index + 1}. {question.prompt}</h3><ExamListeningPrompt question={question} bookId={version.bookId} sessionId={session.id} useResource={useResource<'student-knowledge'>} synthesizeSpeech={examActions.synthesizeSpeech} parent t={t} /><small>{question.maxPoints} {t('points')}</small></div><ConceptLine question={question} t={t} /><AnswerRulesLine question={question} t={t} />{attempt.mode === 'paper' && photoByPage.get(Math.floor(index / QUESTIONS_PER_EXAM_PAGE) + 1) && <ExamImage actions={examActions} sessionId={session.id} attemptId={attempt.id} photoId={photoByPage.get(Math.floor(index / QUESTIONS_PER_EXAM_PAGE) + 1)!.id} t={t} />}
         <div className={css.fields}><label>{t('response')}<textarea rows={2} value={answer.response} onChange={event => setReview(value => value.map(row => row.questionId === question.id ? { ...row, response: event.target.value, status: 'pending', score: null } : row))} /></label><label>{t('status')}<select value={answer.status} onChange={event => { const status = event.target.value as ReviewedAnswer['status']; setReview(value => value.map(row => row.questionId === question.id ? { ...row, status, score: status === 'correct' ? question.maxPoints : status === 'incorrect' || status === 'blank' ? 0 : null, response: status === 'blank' ? '' : row.response } : row)) }}>{(['pending', 'unreadable', 'correct', 'incorrect', 'partial', 'blank'] as const).map(status => <option key={status} value={status}>{t(status)}</option>)}</select></label><label>{t('score')}<input type="number" min={0} max={question.maxPoints} step={0.5} value={answer.score ?? ''} onChange={event => setReview(value => value.map(row => row.questionId === question.id ? { ...row, score: event.target.value === '' ? null : Number(event.target.value) } : row))} /></label></div>
         <label>{t('reason')}<textarea rows={2} value={answer.reason} onChange={event => setReview(value => value.map(row => row.questionId === question.id ? { ...row, reason: event.target.value } : row))} /></label>
       </article>})}

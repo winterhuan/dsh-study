@@ -24,6 +24,7 @@ export interface ProfileQuery {
 export declare class StudentProfile extends TypertRemoteService {
     private readonly config;
     static inject: string[];
+    private sessionEventTick;
     constructor(ctx: Context, config: StudentTransportConfig);
     private agent;
     private evidence;
@@ -55,6 +56,7 @@ export declare class StudentProfile extends TypertRemoteService {
      * @returns Current rewards and the original receipt for an idempotent retry.
      */
     reward(sessionId: StudentSessionId, command: RewardCommand, signal: AbortSignal): Promise<RewardResult>;
+    private watchFingerprint;
     /** Follow profile evidence while the resource is visible; no external learning actions occur.
      * @param sessionId - Authorized workspace session.
      * @param query - Evidence selection.

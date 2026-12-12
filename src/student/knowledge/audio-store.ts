@@ -1,10 +1,10 @@
 /** Protected audio associations and immutable workspace originals used by course snapshots. */
 import type { DatabaseSync } from 'node:sqlite'
 import { createHash, randomUUID } from 'node:crypto'
-import { lstatSync, mkdirSync, writeFileSync, linkSync, unlinkSync } from 'node:fs'
+import { lstat, mkdir, writeFile, link, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { parseBuffer } from 'music-metadata'
-import { materialBytes } from '../records/textbooks.ts'
+import { materialBytes, materialBytesAsync } from '../records/textbooks.ts'
 import { textbookId, TextbookError } from '../textbooks/schema.ts'
 import { MAX_AUDIO_BYTES, lessonAudioSchema, type LessonAudio, type AudioUpload } from './audio-schema.ts'
 import type { KnowledgeLesson, TranscriptSummary } from './schema.ts'
@@ -43,16 +43,16 @@ export class LessonAudioStore {
     let directory = this.workspace
     for (const segment of path.split('/').slice(0, -1)) {
       directory = join(directory, segment)
-      try { mkdirSync(directory) } catch (error) { if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) throw error }
-      const stat = lstatSync(directory)
+      try { await mkdir(directory) } catch (error) { if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) throw error }
+      const stat = await lstat(directory)
       if (!stat.isDirectory() || stat.isSymbolicLink()) throw new TextbookError('invalid', '音频目录必须位于当前学习工作区')
     }
     const temporary = join(directory, randomUUID() + '.tmp')
-    writeFileSync(temporary, bytes, { flag: 'wx', mode: 0o600 })
-    try { try { linkSync(temporary, join(this.workspace, path)) } catch (error) { if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) throw error } }
-    finally { unlinkSync(temporary) }
+    await writeFile(temporary, bytes, { flag: 'wx', mode: 0o600 })
+    try { try { await link(temporary, join(this.workspace, path)) } catch (error) { if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) throw error } }
+    finally { await unlink(temporary).catch(() => undefined) }
     const recording = lessonAudioSchema.parse({ id, bookId: input.bookId, lessonId: lesson.id, pageIds: lesson.pageIds, title: input.title, description: input.description, filename: input.filename, path, sha256: digest, mediaType, byteLength: bytes.length, duration, createdAt: Date.now() })
-    this.bytes(recording)
+    await this.bytesAsync(recording)
     this.db.prepare('INSERT OR IGNORE INTO textbook_audio VALUES(?,?,?)').run(id, input.bookId, JSON.stringify(recording))
     return this.list(input.bookId).find(item => item.id === id)!
   }
@@ -64,6 +64,13 @@ export class LessonAudioStore {
   bytes(recording: LessonAudio): Buffer {
     if (!recording.path.startsWith(`.study/textbooks/${textbookId.parse(recording.bookId)}/audio/${recording.sha256}.`)) throw new TextbookError('invalid', '音频来源与课本不一致')
     const bytes = materialBytes(this.workspace, recording.path)
+    if (bytes.length !== recording.byteLength || hash(bytes) !== recording.sha256) throw new TextbookError('conflict', '音频原文件已改变，请重新导入')
+    return bytes
+  }
+  /** Asynchronously read the exact retained original without blocking the event loop. */
+  async bytesAsync(recording: LessonAudio): Promise<Buffer> {
+    if (!recording.path.startsWith(`.study/textbooks/${textbookId.parse(recording.bookId)}/audio/${recording.sha256}.`)) throw new TextbookError('invalid', '音频来源与课本不一致')
+    const bytes = await materialBytesAsync(this.workspace, recording.path)
     if (bytes.length !== recording.byteLength || hash(bytes) !== recording.sha256) throw new TextbookError('conflict', '音频原文件已改变，请重新导入')
     return bytes
   }

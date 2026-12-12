@@ -13,11 +13,14 @@ import css from './openmaic-settings.module.css'
 export function JevSettings({ form, t, notify }: PropsLocale<typeof NS> & { form: ConfigPageForm | undefined; notify: (saved: boolean) => void }) {
   const textbooks = form?.state.value?.textbooks
   const storedUrl = typeof textbooks === 'object' && textbooks !== null && 'jevBaseUrl' in textbooks && typeof textbooks.jevBaseUrl === 'string' ? textbooks.jevBaseUrl : 'https://api.typesafe.ai'
+  const storedKeyPresent = typeof textbooks === 'object' && textbooks !== null && 'jevApiKey' in textbooks && typeof textbooks.jevApiKey === 'string' && textbooks.jevApiKey.trim().length > 0
   const [urlDraft, setUrlDraft] = useState<string | undefined>(undefined)
   const [key, setKey] = useState('')
+  const [savedKey, setSavedKey] = useState(false)
   const [saving, setSaving] = useState(false)
   const [failed, setFailed] = useState(false)
   const inFlight = useRef(false)
+  const keyConfigured = storedKeyPresent || savedKey
   const url = urlDraft ?? storedUrl
   const invalid = !/^https?:\/\/[^/?#@\s]+(?:\/[^?#\s]*)?$/u.test(url.trim())
   const available = form?.state.status === 'ready'
@@ -33,9 +36,10 @@ export function JevSettings({ form, t, notify }: PropsLocale<typeof NS> & { form
     try {
       const ops: Parameters<ConfigPageForm['mutate']>[0][number][] = []
       if (urlChanged) ops.push({ op: 'set', path: ['textbooks', 'jevBaseUrl'], value: url.trim() })
-      if (key.trim()) ops.push({ op: 'set', path: ['textbooks', 'jevApiKey'], value: key.trim() })
+      const hadKey = !!key.trim()
+      if (hadKey) ops.push({ op: 'set', path: ['textbooks', 'jevApiKey'], value: key.trim() })
       saved = await form.mutate(ops, form.state.revision)
-      if (saved) { setUrlDraft(undefined); setKey('') }
+      if (saved) { setUrlDraft(undefined); setKey(''); if (hadKey) setSavedKey(true) }
     } catch { saved = false }
     finally { inFlight.current = false; setSaving(false); setFailed(!saved); notify(saved) }
   }
@@ -48,7 +52,7 @@ export function JevSettings({ form, t, notify }: PropsLocale<typeof NS> & { form
         text={url} overridden={false} invalid={invalid} overriddenLabel={t('configured')} resetLabel={t('reset')} invalidLabel={t('jevUrlInvalid')}
         disabled={!writable || saving} onEdit={value => { setUrlDraft(value); setFailed(false) }} onReset={() => setUrlDraft('https://api.typesafe.ai')} />
       <SettingsSecretField id="student-jev-api-key" label={t('jevApiKey')} hint={t('jevApiKeyHint')}
-        text={key} configured={false} stateLabel={t('writeOnly')} disabled={!writable || saving}
+        text={key} configured={keyConfigured} stateLabel={t(keyConfigured ? 'configured' : 'writeOnly')} disabled={!writable || saving}
         onEdit={value => { setKey(value); setFailed(false) }} />
     </SettingsForm>
   </section>

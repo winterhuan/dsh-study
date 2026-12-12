@@ -5,8 +5,10 @@ import { type OrganizationInput, type OrganizationPlan } from './organization.ts
 export declare class TextbookStore {
     readonly workspace: string;
     private readonly files;
+    private readonly defaultSignal?;
     private replacing;
-    constructor(workspace: string, files: StudyFiles);
+    constructor(workspace: string, files: StudyFiles, defaultSignal?: AbortSignal | undefined);
+    private opSignal;
     /** Read contained processing metadata together with its CAS observation. */
     record<T>(path: string, parse: (input: unknown) => T): Promise<{
         observed: import("../files/read.ts").FileObservation | undefined;

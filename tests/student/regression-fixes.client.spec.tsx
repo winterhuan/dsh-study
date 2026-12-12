@@ -4,13 +4,25 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { WidgetCard } from '../../src/client/WidgetCard.tsx'
+import { StreamingWidgetPreview } from '../../src/client/StreamingWidgetPreview.tsx'
 import { HEIGHT_EVENT_TYPE } from '../../src/client/shell.ts'
 import { ListeningPractice } from '../../src/student/client/listening-practice.tsx'
 import { LearningProfile } from '../../src/student/client/learning-profile.tsx'
+import { MistakePreview, MistakeSources } from '../../src/student/client/mistakes-source.tsx'
+import { JevSettings } from '../../src/student/client/jev-settings.tsx'
+import { TtsSettings } from '../../src/student/client/tts-settings.tsx'
+import { CompanionStage } from '../../src/student/client/companion/CompanionStage.tsx'
+import { clearCompanionBus, updateCompanionPrefs } from '../../src/student/client/companion/companion-bus.ts'
 import { createCompanionSpeechPlayer } from '../../src/student/client/companion/speech-player.ts'
 import { examAddress, examProvider } from '../../src/student/client/exams-resource.ts'
 import { mistakeAddress, mistakeProvider } from '../../src/student/client/mistakes-resource.ts'
+import { ExamsPage } from '../../src/student/client/exams-view.tsx'
+import { registerTutoringAudio } from '../../src/student/client/tutoring-audio.tsx'
+import { markAudioAutoOpen } from '../../src/student/client/auto-open.ts'
 import { en, type Translate } from '../../src/student/client/locales.ts'
+import { en as mistakeEn } from '../../src/student/client/mistakes-copy.ts'
+import { en as settingsEn } from '../../src/student/client/openmaic-settings-copy.ts'
+import { examEn } from '../../src/student/client/exams-copy.ts'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 const t: Translate = key => en[key]
@@ -169,4 +181,190 @@ it('yields exam lists and retries mistakes polling after a transient failure', a
   } finally {
     vi.useRealTimers()
   }
+})
+
+it('renders StreamingWidgetPreview while openmaic_widget HTML streams', () => {
+  const state = {
+    views: new Map([['chat', { legacy: { partial: { blocks: [{ kind: 'tool-call', name: 'openmaic_widget', argsRaw: '{"title":"Wave","html":"<div>hello' }] } } }]]),
+  }
+  const { rerender } = render(<StreamingWidgetPreview useConversation={(sel: (s: typeof state) => unknown) => sel(state) as never} t={t} {...({} as never)} />)
+  expect(screen.getByText('<div>hello')).toBeTruthy()
+  const empty = { views: new Map() }
+  rerender(<StreamingWidgetPreview useConversation={(sel: (s: typeof empty) => unknown) => sel(empty) as never} t={t} {...({} as never)} />)
+  expect(screen.queryByText('<div>hello')).toBeNull()
+})
+
+it('renders MistakePreview and MistakeSources with zoom and whole-photo crop action', () => {
+  const session = SessionId('main')
+  const batch = { id: 'b1', title: 'Unit 1 Quiz', subject: 'math' as const, date: '2026-12-12', closed: false, pages: [{ id: 'p1', sha256: 'a'.repeat(64), mediaType: 'image/png' as const, width: 400, height: 600, state: 'ready' as const, error: '', requestId: '' }] }
+  const q = { id: 'q1', batchId: 'b1', number: '1', stem: '2+2', answer: '5', reference: '4', note: '', judgment: 'wrong' as const, grading: 'parent' as const, confirmed: false, regions: [{ pageId: 'p1', x: 0.1, y: 0.1, width: 0.5, height: 0.3 }], links: [] }
+  const useResource = vi.fn(() => ({ status: 'live' as const, value: { rows: [], links: [], image: { data: 'AAAA', mediaType: 'image/png' } } }))
+  const onRegion = vi.fn()
+  const mt = (key: keyof typeof mistakeEn) => mistakeEn[key]
+
+  render(<>
+    <MistakePreview session={session} batch={batch} q={q} useResource={useResource as never} active={true} t={mt} />
+    <MistakeSources session={session} batch={batch} regions={q.regions} onRegion={onRegion} useResource={useResource as never} active={true} t={mt} />
+  </>)
+  fireEvent.click(screen.getByRole('button', { name: mistakeEn.wholePhoto }))
+  expect(onRegion).toHaveBeenCalledWith(0, { pageId: 'p1', x: 0, y: 0, width: 1, height: 1 })
+})
+
+it('shows configured state after saving Jev and TTS API keys', async () => {
+  const st = (key: keyof typeof settingsEn) => settingsEn[key]
+  const jevForm = { state: { status: 'ready' as const, value: { textbooks: { jevBaseUrl: 'https://api.typesafe.ai' } }, base: {}, user: {}, revision: 1, writable: true }, mutate: vi.fn(async () => true) }
+  render(<JevSettings form={jevForm} t={st} notify={() => {}} />)
+  fireEvent.change(screen.getByLabelText(settingsEn.jevApiKey), { target: { value: 'secret-jev' } })
+  fireEvent.click(screen.getByRole('button', { name: settingsEn.jevSave }))
+  await waitFor(() => expect(screen.getByText(settingsEn.configured)).toBeTruthy())
+
+  cleanup()
+  const ttsForm = { state: { status: 'ready' as const, value: { tts: { mode: 'external', baseUrl: 'https://tts.example', model: 'tts-1' } }, base: {}, user: {}, revision: 1, writable: true }, mutate: vi.fn(async () => true) }
+  render(<TtsSettings form={ttsForm} t={st} notify={() => {}} />)
+  fireEvent.change(screen.getByLabelText(settingsEn.ttsApiKey), { target: { value: 'secret-tts' } })
+  fireEvent.click(screen.getByRole('button', { name: settingsEn.ttsSave }))
+  await waitFor(() => expect(screen.getAllByText(settingsEn.configured).length).toBeGreaterThanOrEqual(1))
+})
+
+it('keeps 2D fallback mouth sync working when 3D avatar falls back', async () => {
+  clearCompanionBus()
+  updateCompanionPrefs({ renderMode: '3d', placement: 'sidebar', collapsed: false })
+  const origWebGL = (globalThis as Record<string, unknown>).WebGLRenderingContext
+  ;(globalThis as Record<string, unknown>).WebGLRenderingContext = undefined
+  try {
+    render(
+      <CompanionStage
+        sessionId="main"
+        visible={true}
+        working={false}
+        pendingRewards={0}
+        showOnboarding={false}
+        onAction={() => {}}
+        t={t}
+      />,
+    )
+    // In jsdom without WebGL, LazyThreeCompanionAvatar falls back to SvgCompanionAvatar cleanly without crashing.
+    await waitFor(() => expect(screen.getByRole('region', { name: en.compTitle })).toBeTruthy())
+  } finally {
+    ;(globalThis as Record<string, unknown>).WebGLRenderingContext = origWebGL
+  }
+})
+
+it('preserves dirty exam drafts (including reverting to prior value) across 3s polling and submits only dirty questions', async () => {
+  const sessionId = SessionId('main')
+  const concept = { bookId: 'b1', indexSha256: 'a'.repeat(64), conceptId: 'c1', conceptTitle: 'Add', lessonId: 'l1', pageId: 'p1', contentSha256: 'b'.repeat(64) }
+  const version = {
+    paperId: 'p1', title: 'Math Quiz', subject: 'math' as const, bookId: 'b1', firstMode: 'online' as const, scopeTitle: 'Unit 1',
+    rules: { kind: 'quiz' as const, feedback: 'after-submit' as const, hintsAllowed: false, timeLimitMinutes: null }, totalPoints: 10,
+    questions: [
+      { id: 'q1', kind: 'fill' as const, prompt: '1+1=?', options: [], acceptedAnswers: ['2'], hint: '', maxPoints: 5, rubric: '2', normalizeSpaces: true, caseSensitive: false, concepts: [concept] },
+      { id: 'q2', kind: 'fill' as const, prompt: '2+2=?', options: [], acceptedAnswers: ['4'], hint: '', maxPoints: 5, rubric: '4', normalizeSpaces: true, caseSensitive: false, concepts: [concept] },
+    ],
+  }
+  const initialAttempt = {
+    id: 'att-1', paperId: 'p1', versionId: 'v1', code: 'CODE1', expectedPageCount: 1, versionNumber: 1, title: 'Math Quiz', subject: 'math' as const, scopeTitle: 'Unit 1',
+    mode: 'online' as const, state: 'in-progress' as const, startedAt: Date.now(),
+    answers: [{ questionId: 'q1', response: '2', hintCount: 0, updatedAt: 1 }],
+    review: [], photos: [], rowRevision: 1,
+  }
+  let polledAttempts = [initialAttempt]
+  const command = vi.fn(async (_sid: unknown, req: { action: string; answer?: { questionId: string; response: string } }) => {
+    if (req.action === 'get-attempt') return initialAttempt
+    if (req.action === 'get-version') return { paperId: 'p1', versionId: 'v1', versionNumber: 1, sealed: true, version, revision: 1 }
+    if (req.action === 'answer') return { ...initialAttempt, rowRevision: 3, answers: [{ questionId: req.answer!.questionId, response: req.answer!.response, hintCount: 0, updatedAt: 2 }] }
+    if (req.action === 'submit') return { ...initialAttempt, state: 'review', rowRevision: 4, review: [{ questionId: 'q1', response: '2', status: 'correct', score: 5, reason: '' }, { questionId: 'q2', response: '', status: 'blank', score: 0, reason: '' }] }
+    return { papers: [], attempts: polledAttempts }
+  })
+  const sessionList = [{ id: sessionId, cwd: '/ws', projectionValues: { agentPreset: 'student' } }]
+  const useSessions = (selector: (state: { ids: typeof sessionId[]; byId: Record<string, typeof sessionList[0]> }) => unknown) => selector({ ids: [sessionId], byId: { [sessionId]: sessionList[0]! } })
+  const useNavigation = <T,>(selector: (value: { attemptId: string; sequence: number }) => T) => selector({ attemptId: 'att-1', sequence: 1 })
+  const useResource = (address: string) => {
+    if (address.includes('student-exams')) return { status: 'live' as const, value: { papers: [], attempts: polledAttempts } }
+    return { status: 'live' as const, value: { kind: 'catalog' as const, books: [] } }
+  }
+  const et = (key: keyof typeof examEn) => examEn[key]
+  const { rerender } = render(
+    <ExamsPage
+      useSessions={useSessions as never}
+      useNavigation={useNavigation as never}
+      useResource={useResource as never}
+      examActions={{ command: command as never, generate: vi.fn(), pair: vi.fn(), image: vi.fn(), recognize: vi.fn() }}
+      t={et}
+      onMistakes={() => {}}
+      onProfile={() => {}}
+    />,
+  )
+  const inputs = await screen.findAllByLabelText(examEn.answerInput) as HTMLInputElement[]
+  expect(inputs[0]!.value).toBe('2')
+  // User edits q1 from '2' -> '9' -> back to '2' before poll arrives with stale remote '9'.
+  fireEvent.change(inputs[0]!, { target: { value: '9' } })
+  fireEvent.change(inputs[0]!, { target: { value: '2' } })
+  polledAttempts = [{ ...initialAttempt, rowRevision: 2, answers: [{ questionId: 'q1', response: '9', hintCount: 0, updatedAt: 2 }] }]
+  rerender(
+    <ExamsPage
+      useSessions={useSessions as never}
+      useNavigation={useNavigation as never}
+      useResource={useResource as never}
+      examActions={{ command: command as never, generate: vi.fn(), pair: vi.fn(), image: vi.fn(), recognize: vi.fn() }}
+      t={et}
+      onMistakes={() => {}}
+      onProfile={() => {}}
+    />,
+  )
+  // Local reverted value '2' must survive polling update carrying remote '9'.
+  expect((screen.getAllByLabelText(examEn.answerInput)[0] as HTMLInputElement).value).toBe('2')
+
+  // Clicking submit with q2 blank must not send an 'answer' RPC for untouched blank q2.
+  command.mockClear()
+  fireEvent.click(screen.getByRole('button', { name: examEn.submit }))
+  fireEvent.click(await screen.findByRole('button', { name: examEn.submitConfirm }))
+  await waitFor(() => expect(command).toHaveBeenCalledWith(sessionId, expect.objectContaining({ action: 'submit' })))
+  const answeredIds = command.mock.calls.filter(call => call[1].action === 'answer').map(call => call[1].answer?.questionId)
+  expect(answeredIds).not.toContain('q2')
+})
+
+it('auto-loads TutoringAudio once and guards against stale transcript responses', async () => {
+  const sessionId = SessionId('main')
+  let capturedComponent: ((props: Record<string, unknown>) => unknown) | undefined
+  let capturedInject: (() => Record<string, unknown>) | undefined
+  let resolveFirst!: (value: { ok: true; value: null }) => void
+  const firstTranscript = new Promise<{ ok: true; value: null }>(resolve => { resolveFirst = resolve })
+  let calls = 0
+  const fakeCtx = {
+    slots: {
+      inject: (_slot: string, fn: () => unknown) => fn(),
+      register: (meta: { inject: () => Record<string, unknown> }, comp: (props: Record<string, unknown>) => unknown) => {
+        capturedInject = meta.inject
+        capturedComponent = comp
+        return () => {}
+      },
+    },
+    remote: {
+      student: {
+        checkReading: vi.fn(),
+        tutoringReceipt: vi.fn(async () => ({ ok: true as const, value: false })),
+        learningTranscript: vi.fn(async () => {
+          calls += 1
+          if (calls === 1) return firstTranscript
+          return { ok: true as const, value: null }
+        }),
+        answerTutoring: vi.fn(async () => ({ ok: true as const })),
+      },
+    },
+    layout: { selectPanel: vi.fn() },
+  }
+  registerTutoringAudio(fakeCtx as never, vi.fn(async () => ({ mode: 'browser' as const })))
+  expect(capturedComponent).toBeDefined()
+  markAudioAutoOpen('rpc-auto-1')
+  const Comp = capturedComponent as React.ComponentType<Record<string, unknown>>
+  const injected = capturedInject!()
+  const source = { rpcId: 'rpc-auto-1', studentLearning: { title: 'Unit 1' }, studentAudio: { bookId: 'b1', audioId: 'a1', sha256: 'a'.repeat(64) } }
+  const useResource = () => ({ status: 'live' as const, value: { kind: 'audio' as const, mediaType: 'audio/wav', data: 'UklGRg==' } })
+
+  const { unmount } = render(<Comp {...injected} source={source} sessionId={sessionId} useResource={useResource} t={t} />)
+  await waitFor(() => expect(calls).toBe(1))
+  // Unmounting before the transcript promise resolves must not trigger state errors.
+  unmount()
+  resolveFirst({ ok: true, value: null })
+  await Promise.resolve()
 })

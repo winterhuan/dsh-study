@@ -53,11 +53,14 @@ export function reviewScores(request: ReviewRequest, input: unknown) {
 
 function trimLedger(ledger: z.infer<typeof ledgerSchema>, keepId: string): void {
   const limit = 1_500_000
-  if (Buffer.byteLength(JSON.stringify(ledger)) <= limit) return
+  let total = Buffer.byteLength(JSON.stringify(ledger))
+  if (total <= limit) return
   for (const [key, entry] of Object.entries(ledger.requests)) {
     if (key === keepId || entry.state !== 'done') continue
+    const entryBytes = Buffer.byteLength(JSON.stringify(entry)) + key.length + 6
     delete ledger.requests[key]
-    if (Buffer.byteLength(JSON.stringify(ledger)) <= limit) return
+    total -= entryBytes
+    if (total <= limit) break
   }
 }
 

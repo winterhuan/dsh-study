@@ -28,15 +28,18 @@ export function TtsSettings({ form, t, notify }: PropsLocale<typeof NS> & { form
   const storedUrl = readString(tts, 'baseUrl', '')
   const storedModel = readString(tts, 'model', 'tts-1')
   const storedVoice = readString(tts, 'voice', '')
+  const storedKeyPresent = readString(tts, 'apiKey', '').trim().length > 0
 
   const [modeDraft, setModeDraft] = useState<ResolvedTtsConfig['mode'] | undefined>(undefined)
   const [urlDraft, setUrlDraft] = useState<string | undefined>(undefined)
   const [modelDraft, setModelDraft] = useState<string | undefined>(undefined)
   const [voiceDraft, setVoiceDraft] = useState<string | undefined>(undefined)
   const [apiKey, setApiKey] = useState('')
+  const [savedKey, setSavedKey] = useState(false)
   const [saving, setSaving] = useState(false)
   const [failed, setFailed] = useState(false)
   const inFlight = useRef(false)
+  const keyConfigured = storedKeyPresent || savedKey
 
   const mode = modeDraft ?? storedMode
   const baseUrl = urlDraft ?? storedUrl
@@ -60,9 +63,10 @@ export function TtsSettings({ form, t, notify }: PropsLocale<typeof NS> & { form
       if (baseUrl.trim() !== storedUrl) ops.push({ op: 'set', path: ['tts', 'baseUrl'], value: baseUrl.trim() })
       if (model.trim() !== storedModel) ops.push({ op: 'set', path: ['tts', 'model'], value: model.trim() || 'tts-1' })
       if (voice.trim() !== storedVoice) ops.push({ op: 'set', path: ['tts', 'voice'], value: voice.trim() })
-      if (apiKey.trim()) ops.push({ op: 'set', path: ['tts', 'apiKey'], value: apiKey.trim() })
+      const hadKey = !!apiKey.trim()
+      if (hadKey) ops.push({ op: 'set', path: ['tts', 'apiKey'], value: apiKey.trim() })
       saved = await form.mutate(ops, form.state.revision)
-      if (saved) { setModeDraft(undefined); setUrlDraft(undefined); setModelDraft(undefined); setVoiceDraft(undefined); setApiKey('') }
+      if (saved) { setModeDraft(undefined); setUrlDraft(undefined); setModelDraft(undefined); setVoiceDraft(undefined); setApiKey(''); if (hadKey) setSavedKey(true) }
     } catch { saved = false }
     finally { inFlight.current = false; setSaving(false); setFailed(!saved); notify(saved) }
   }
@@ -101,7 +105,7 @@ export function TtsSettings({ form, t, notify }: PropsLocale<typeof NS> & { form
           text={model} overridden={model !== 'tts-1'} invalid={false} overriddenLabel={t('configured')} resetLabel={t('reset')} invalidLabel=""
           disabled={!writable || saving} onEdit={value => { setModelDraft(value); setFailed(false) }} onReset={() => setModelDraft('tts-1')} />
         <SettingsSecretField id="student-tts-api-key" label={t('ttsApiKey')} hint={t('ttsApiKeyHint')}
-          text={apiKey} configured={false} stateLabel={t('writeOnly')} disabled={!writable || saving}
+          text={apiKey} configured={keyConfigured} stateLabel={t(keyConfigured ? 'configured' : 'writeOnly')} disabled={!writable || saving}
           onEdit={value => { setApiKey(value); setFailed(false) }} />
       </>}
     </SettingsForm>

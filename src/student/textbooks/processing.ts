@@ -32,15 +32,24 @@ const adjudicationCheckpoint = z.object({ attempts: z.number().int().positive(),
 export async function processTextbook(store: TextbookStore, original: TextbookProcessing, deps: ProcessingDependencies): Promise<void> {
   let job = original
   const base = `.study/textbooks/${job.bookId}`
+  let verifiedRevisionKey = ''
   async function update(patch: Partial<TextbookProcessing>) { job = { ...job, ...patch }; await deps.commit(() => store.saveProcessing(job)) }
-  async function current() {
+  async function revisionKey() {
+    const [b, ps] = await Promise.all([store.book(job.bookId), store.pages(job.bookId)])
+    return `${b.revision}:${ps.map(p => `${p.id}@${p.revision}:${p.excluded ? 1 : 0}:${p.status}:${p.content?.path ?? ''}`).join(',')}`
+  }
+  async function current(forceHash = false) {
     deps.signal.throwIfAborted()
     if ((await store.processing(job.bookId))?.id !== job.id) throw new ProcessingError('stale', '处理任务已被替换。')
+    const rev = await revisionKey()
+    if (!forceHash && rev === verifiedRevisionKey) return
     if ((await textbookSnapshot(store, job.bookId)).sourceKey !== job.sourceKey) throw new ProcessingError('stale', '原页或校对内容已改变，请重新处理。')
+    verifiedRevisionKey = rev
   }
   try {
     const snapshot = await textbookSnapshot(store, job.bookId)
     if (job.sourceKey && job.sourceKey !== snapshot.sourceKey) throw new ProcessingError('stale', '原页或校对内容已改变，请重新处理。')
+    verifiedRevisionKey = await revisionKey()
     await update({ sourceKey: snapshot.sourceKey, totalPages: snapshot.pages.length, completedPages: 0, state: 'reviewing', message: undefined })
     const { pages, texts, book } = snapshot
     const canonical = pages.filter(page => !page.duplicateOf)
@@ -188,11 +197,15 @@ export async function processTextbook(store: TextbookStore, original: TextbookPr
     index.review = { ...index.review, requests, minimumScore: Math.min(...scores), ...(adjudications.length ? { uncontestedMinimumScore: Math.min(...uncontestedScores), adjudications } : {}), at: new Date().toISOString() }
     knowledgeIndexSchema.parse(index)
     await deps.commit(async () => {
-      await current()
+      await current(true)
       const path = `${base}/knowledge.json`, old = await store.record(path, value => value)
-      for (const page of pages) if (page.status !== 'confirmed') await store.savePage({ ...page, status: 'confirmed' }, page.revision)
       await store.saveRecord(path, index, old.observed)
-      if (job.automatic && !book.confirmedAt) await store.command({ action: 'complete', bookId: book.id, revision: book.revision }, job.model)
+      for (const page of pages) {
+        const latestPage = await store.page(page.bookId, page.id)
+        if (latestPage.status !== 'confirmed') await store.savePage({ ...latestPage, status: 'confirmed' }, latestPage.revision)
+      }
+      const latestBook = await store.book(book.id)
+      if (job.automatic && !latestBook.confirmedAt) await store.command({ action: 'complete', bookId: latestBook.id, revision: latestBook.revision }, job.model)
       job = { ...job, state: 'ready', sourceKey: (await textbookSnapshot(store, book.id)).sourceKey, message: undefined }
       await store.saveProcessing(job)
     })

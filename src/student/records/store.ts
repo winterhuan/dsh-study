@@ -67,6 +67,7 @@ export class StudentRecordStore {
     } catch (error) { this.db.close(); throw error }
     this.db.exec("CREATE TABLE IF NOT EXISTS interactive_courses (id TEXT PRIMARY KEY, admission TEXT NOT NULL, source TEXT NOT NULL, lesson TEXT NOT NULL, job TEXT, result TEXT, capture_key TEXT UNIQUE, capture TEXT) STRICT")
     if (!this.db.prepare('PRAGMA table_info(interactive_courses)').all().some(row => row.name === 'images')) this.db.exec("ALTER TABLE interactive_courses ADD COLUMN images TEXT NOT NULL DEFAULT '[]'")
+    this.db.exec("CREATE INDEX IF NOT EXISTS interactive_courses_owner ON interactive_courses(json_extract(admission,'$.learnerId'), json_extract(admission,'$.termId'))")
     this.documents = new StudentDocuments(this.db, workspace)
     this.mistakes = new MistakeStore(this.db, workspace)
     this.audio = new LessonAudioStore(this.db, workspace)
@@ -141,6 +142,10 @@ export class StudentRecordStore {
   saveInteractive(id: string, column: 'lesson' | 'result', value: unknown) {
     if (!this.db.prepare(`UPDATE interactive_courses SET ${column}=? WHERE id=?`).run(json(value), id).changes) throw new Error('Course not found.')
   }
+  /** Drop cached upload image payloads once a course has reached ready state. */
+  clearInteractiveImages(id: string): void {
+    this.db.prepare("UPDATE interactive_courses SET images='[]' WHERE id=?").run(id)
+  }
   close(): void { this.db.close() }
   verifyIntegrity(): void {
     if (this.db.prepare('PRAGMA integrity_check').get()?.integrity_check !== 'ok' || this.db.prepare('PRAGMA foreign_key_check').all().length) throw new Error('Student database integrity check failed.')
@@ -169,9 +174,13 @@ export class StudentRecordStore {
     if (current) return JSON.parse(String(current.capture))
     return undefined
   }
+  /** Lightweight change token reflecting both local and cross-connection SQLite commits. */
+  changeToken(): string {
+    return `${this.db.prepare('PRAGMA data_version').get()?.data_version}:${this.db.prepare('SELECT total_changes() AS changes').get()?.changes}`
+  }
   read(path: string): Row | undefined {
     // Both this connection's writes and commits from other connections invalidate projections.
-    const version = `${this.db.prepare('PRAGMA data_version').get()?.data_version}:${this.db.prepare('SELECT total_changes() AS changes').get()?.changes}`
+    const version = this.changeToken()
     if (version !== this.readVersion) {
       this.readVersion = version
       this.readCache.clear()
@@ -266,5 +275,5 @@ export class StudentRecordStore {
 export function recordHash(body: string): string { return createHash('sha256').update(body).digest('hex') }
 /** Only entity metadata enters SQLite; textbook bytes remain workspace files. */
 export function formalRecordPath(path: string): boolean {
-  return /^\.study\/(?:openmaic-lessons\.json|(?:blocks|requests|activity-context)\/.*|textbooks\/[^/]+\/(?:(?:book|knowledge|processing)\.json|pages\/[^/]+\/page\.json|(?:processing|reviews)\/[a-zA-Z0-9_./-]+\.json))$/u.test(path)
+  return /^\.study\/(?:openmaic-lessons\.json|(?:blocks|requests|activity-context)\/.*|textbooks\/(?:\.review\/ledger\.json|[^/]+\/(?:(?:book|knowledge|processing)\.json|pages\/[^/]+\/page\.json|(?:processing|reviews)\/[a-zA-Z0-9_./-]+\.json)))$/u.test(path)
 }

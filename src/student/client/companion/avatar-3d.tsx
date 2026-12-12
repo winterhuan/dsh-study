@@ -11,16 +11,27 @@ import css from './companion.module.css'
  * @returns Live 3D canvas or 2D SVG fallback.
  */
 export function ThreeCompanionAvatar(props: AvatarProps) {
-  const { character, mood, mouthOpen, mouthOpenRef, speaking, label } = props
+  const { character, mood, mouthOpen, mouthOpenRef, onReady, onFallback, speaking, label } = props
   const hostRef = useRef<HTMLDivElement>(null)
   const [fallback, setFallback] = useState(() => typeof WebGLRenderingContext === 'undefined')
   const stateRef = useRef({ mood, mouthOpen, mouthOpenRef, speaking, pointerX: 0, pointerY: 0 })
   const drawNowRef = useRef<(() => void) | undefined>(undefined)
+  const onReadyRef = useRef(onReady)
+  const onFallbackRef = useRef(onFallback)
+  onReadyRef.current = onReady
+  onFallbackRef.current = onFallback
   stateRef.current.mood = mood
   stateRef.current.mouthOpen = mouthOpen
   stateRef.current.mouthOpenRef = mouthOpenRef
   stateRef.current.speaking = speaking
-  drawNowRef.current?.()
+
+  useEffect(() => {
+    if (fallback) onFallbackRef.current?.()
+  }, [fallback])
+
+  useEffect(() => {
+    drawNowRef.current?.()
+  }, [mood, speaking, mouthOpen])
 
   useEffect(() => {
     const container = hostRef.current
@@ -47,6 +58,7 @@ export function ThreeCompanionAvatar(props: AvatarProps) {
       container.replaceChildren(canvas)
 
       rig = createCompanionRig(character)
+      onReadyRef.current?.()
 
       const reducedQuery = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-reduced-motion: reduce)') : undefined
       let last = performance.now()
@@ -92,6 +104,8 @@ export function ThreeCompanionAvatar(props: AvatarProps) {
         rafId = requestAnimationFrame(renderFrame)
       }
       drawNowRef.current = schedule
+      const onReducedChange = () => { schedule() }
+      reducedQuery?.addEventListener?.('change', onReducedChange)
 
       const renderFrame = (now: number) => {
         rafId = 0
@@ -109,6 +123,7 @@ export function ThreeCompanionAvatar(props: AvatarProps) {
         disposed = true
         drawNowRef.current = undefined
         if (rafId) cancelAnimationFrame(rafId)
+        reducedQuery?.removeEventListener?.('change', onReducedChange)
         observer?.disconnect()
         canvas?.removeEventListener('webglcontextlost', onContextLost)
         rig?.dispose()

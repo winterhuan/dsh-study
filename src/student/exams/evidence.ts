@@ -5,16 +5,20 @@ import type { ExamStore } from './store.ts'
 
 /** Regrades replace the same evidence identity; paper upload time is never an answer time. */
 export function examEvidence(store: ExamStore, owner: string): LearningEvidence[] {
-  return store.confirmed(owner).flatMap(({ attempt, sourceSessionId, version }) => attempt.review.map(answer => {
-    const question = version.questions.find(item => item.id === answer.questionId)!, concept = question.concepts[0]!
-    const at = attempt.mode === 'online' ? attempt.submittedAt ?? null : attempt.actualDate ? Date.parse(attempt.actualDate + 'T12:00:00') : null
-    return {
-      id: 'exam/' + attempt.id + '/' + question.id, at, sessionId: SessionId(sourceSessionId), title: concept.conceptTitle,
-      question: question.prompt, answer: answer.response, feedback: answer.reason, recording: false, source: 'exam',
-      outcome: answer.status === 'correct' ? 'correct' : answer.status === 'partial' || answer.status === 'unreadable' ? 'unknown' : 'incorrect',
-      hint: attempt.answers.some(item => item.questionId === answer.questionId && item.hintCount > 0) ? 'assisted' : attempt.mode === 'online' ? 'independent' : 'unknown',
-      grade: answer.score, exam: { attemptId: attempt.id, questionId: question.id, versionId: attempt.versionId, paperId: attempt.paperId, bookId: concept.bookId, ...(concept.pageId ? { pageId: concept.pageId } : {}), ...(concept.contentSha256 ? { contentSha256: concept.contentSha256 } : {}), code: attempt.code, maxPoints: question.maxPoints, conceptId: concept.conceptId, lessonId: concept.lessonId, indexSha256: concept.indexSha256, conceptTitle: concept.conceptTitle },
-      conceptId: concept.conceptId, selection: { kind: 'passage', bookId: concept.bookId, lessonId: concept.lessonId, indexSha256: concept.indexSha256 },
-    } satisfies LearningEvidence
-  }))
+  return store.confirmed(owner).flatMap(({ attempt, sourceSessionId, version }) => {
+    const hinted = store.hintedQuestionIds(attempt.id)
+    return attempt.review.map(answer => {
+      const question = version.questions.find(item => item.id === answer.questionId)!, concept = question.concepts[0]!
+      const at = attempt.mode === 'online' ? attempt.submittedAt ?? null : attempt.actualDate ? Date.parse(attempt.actualDate + 'T12:00:00') : null
+      const usedHint = hinted.has(answer.questionId) || attempt.answers.some(item => item.questionId === answer.questionId && item.hintCount > 0)
+      return {
+        id: 'exam/' + attempt.id + '/' + question.id, at, sessionId: SessionId(sourceSessionId), title: concept.conceptTitle,
+        question: question.prompt, answer: answer.response, feedback: answer.reason, recording: false, source: 'exam',
+        outcome: answer.status === 'correct' ? 'correct' : answer.status === 'partial' || answer.status === 'unreadable' ? 'unknown' : 'incorrect',
+        hint: usedHint ? 'assisted' : attempt.mode === 'online' ? 'independent' : 'unknown',
+        grade: answer.score, exam: { attemptId: attempt.id, questionId: question.id, versionId: attempt.versionId, paperId: attempt.paperId, bookId: concept.bookId, ...(concept.pageId ? { pageId: concept.pageId } : {}), ...(concept.contentSha256 ? { contentSha256: concept.contentSha256 } : {}), code: attempt.code, maxPoints: question.maxPoints, conceptId: concept.conceptId, lessonId: concept.lessonId, indexSha256: concept.indexSha256, conceptTitle: concept.conceptTitle },
+        conceptId: concept.conceptId, selection: { kind: 'passage', bookId: concept.bookId, lessonId: concept.lessonId, indexSha256: concept.indexSha256 },
+      } satisfies LearningEvidence
+    })
+  })
 }

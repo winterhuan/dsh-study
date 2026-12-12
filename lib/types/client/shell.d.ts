@@ -36,15 +36,6 @@ export interface FrameDocOptions {
  * @returns the HTML document string for the iframe's `srcDoc`.
  */
 export declare function buildFrameDoc(options: FrameDocOptions): string;
-/**
- * Mount a complete widget document for the sandboxed frame: inject the answer
- * bridge early and the height reporter before `</body>` so the card can capture
- * answers and size the iframe to the widget's full document height.
- * @param html - the complete HTML document produced by @openmaic/generation.
- * @param answerToken - correlation token echoed in answer bridge messages.
- * @param heightToken - optional separate token for height reports (prevents modal/inline crosstalk).
- * @returns the document string for the iframe's `srcDoc`.
- */
 export declare function buildWidgetDoc(html: string, answerToken: string, heightToken?: string): string;
 /**
  * Keep one bridged palette value inert inside a style block: resolved

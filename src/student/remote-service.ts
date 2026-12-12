@@ -397,7 +397,7 @@ export class StudentRemote extends TypertRemoteService {
     if (attempt.mode !== 'paper') throw new Error('只能转写纸面作答')
     const prepared = await records.run(workspace, async () => store.exams.beginTranscription(owner, requestId, attemptId, revision, allowRetry))
     if (prepared.cached) return prepared.cached
-    const photos = prepared.photos.map(photo => ({ metadata: photo, bytes: store.exams.photo(attemptId, photo.id).bytes }))
+    const photos = await Promise.all(prepared.photos.map(async photo => ({ metadata: photo, bytes: (await store.exams.photoAsync(attemptId, photo.id)).bytes })))
     const lifetime = AbortSignal.any([signal, this.shutdown.signal])
     const task = recognizeExam(this.ctx, agent, prepared.version, photos, this.config.assistanceTimeoutMs ?? 120000, lifetime)
     this.jobs.add(task)
@@ -422,7 +422,7 @@ export class StudentRemote extends TypertRemoteService {
     const agent = await this.textbookAgent(sessionId, signal), store = this.ctx.studentRecords!.current(agent.session.header.cwd!).exams
     const owner = JSON.stringify(this.ctx.studentRecords!.current(agent.session.header.cwd!).courseOwner())
     store.getAttempt(attemptId, owner)
-    const image = store.photo(attemptId, photoId)
+    const image = await store.photoAsync(attemptId, photoId)
     signal.throwIfAborted()
     return { data: image.bytes.toString('base64'), mediaType: image.mediaType }
   }
@@ -435,7 +435,8 @@ export class StudentRemote extends TypertRemoteService {
    */
   @Remote({ resources: { session: sessionId => sessionId } })
   async mistakeImage(sessionId: StudentSessionId, batchId: string, pageId: string, signal: AbortSignal): Promise<{ data: string; mediaType: string }> {
-    const result = this.ctx.studentMistakes.image(await this.textbookAgent(sessionId, signal), batchId, pageId)
+    const result = await this.ctx.studentMistakes.imageAsync(await this.textbookAgent(sessionId, signal), batchId, pageId)
+    signal.throwIfAborted()
     return { data: result.bytes.toString('base64'), mediaType: result.mediaType }
   }
 

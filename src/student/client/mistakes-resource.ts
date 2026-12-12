@@ -29,11 +29,19 @@ export function mistakeProvider(remote: Pick<Context['remote']['student'], 'mist
       while (!signal.aborted) {
         let more = true
         let failed = false
-        while (more) {
-          const result = await remote.mistakes(session, { action: 'changes', after: cursor }, signal)
-          if (!result.ok) { yield result; failed = true; failures = Math.min(failures + 1, 4); break }
-          for (const row of result.value.rows) { if (row.value) rows.set(row.key, row); else rows.delete(row.key) }
-          cursor = result.value.cursor; more = result.value.more
+        try {
+          while (more) {
+            const result = await remote.mistakes(session, { action: 'changes', after: cursor }, signal)
+            if (signal.aborted) return
+            if (!result.ok) { yield result; failed = true; failures = Math.min(failures + 1, 4); break }
+            for (const row of result.value.rows) { if (row.value) rows.set(row.key, row); else rows.delete(row.key) }
+            cursor = result.value.cursor; more = result.value.more
+          }
+        } catch (error) {
+          if (signal.aborted) return
+          failed = true
+          failures = Math.min(failures + 1, 4)
+          yield { ok: false, error: new RemoteError('student/unavailable', error instanceof Error ? error.message : 'Mistakes unavailable', {}) }
         }
         if (!failed) {
           failures = 0
@@ -42,15 +50,17 @@ export function mistakeProvider(remote: Pick<Context['remote']['student'], 'mist
         const delay = failed ? Math.min(30000, 3000 * 2 ** (failures - 1)) : 5000
         await new Promise<void>(resolve => {
           let timer: ReturnType<typeof setTimeout> | undefined
+          let ready = false
           const end = () => {
             if (timer) clearTimeout(timer)
             signal.removeEventListener('abort', end)
             if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisible)
             resolve()
           }
-          const onVisible = () => { if (typeof document !== 'undefined' && !document.hidden) end() }
+          // Do not bypass error backoff on rapid tab switches; only wake immediately once the backoff window has elapsed or on healthy polls.
+          const onVisible = () => { if (typeof document !== 'undefined' && !document.hidden && (!failed || ready)) end() }
           if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisible)
-          timer = setTimeout(() => { if (typeof document !== 'undefined' && document.hidden) return; end() }, delay)
+          timer = setTimeout(() => { ready = true; if (typeof document !== 'undefined' && document.hidden) return; end() }, delay)
           signal.addEventListener('abort', end, { once: true })
           if (signal.aborted) end()
         })

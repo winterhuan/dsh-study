@@ -1,7 +1,8 @@
 /** Protected SQLite owner for Study papers, attempts, source photos and corrections. */
 import type { DatabaseSync } from 'node:sqlite'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
-import { mkdirSync, lstatSync, realpathSync, writeFileSync, renameSync, readFileSync, rmSync, readdirSync } from 'node:fs'
+import { lstatSync, realpathSync, readFileSync, rmSync, readdirSync } from 'node:fs'
+import { mkdir, lstat, realpath, writeFile, rename, readFile, rm } from 'node:fs/promises'
 import { join, sep } from 'node:path'
 import sharp from 'sharp'
 import { textbookId } from '../textbooks/schema.ts'
@@ -171,11 +172,20 @@ export class ExamStore {
       const saved = this.db.prepare('SELECT row_revision FROM exam_versions WHERE version_id=?').get(versionId) as Record<string, unknown>
       return { paperId: version.paperId, versionId, versionNumber: number, sealed: false, version, revision: Number(saved.row_revision) }
   }
+  /** Return the set of question IDs for which the learner requested at least one hint in this attempt. */
+  hintedQuestionIds(attemptId: string): Set<string> {
+    const rows = this.db.prepare('SELECT DISTINCT question_id FROM exam_hints WHERE attempt_id=?').all(attemptId) as { question_id: string }[]
+    return new Set(rows.map(row => String(row.question_id)))
+  }
   beginGeneration(requestId: string, inputHash: string): ExamVersionReceipt | undefined {
     const saved = this.db.prepare('SELECT input_hash,state,result_json FROM exam_generations WHERE request_id=?').get(requestId) as Record<string, unknown> | undefined
     if (!saved) return undefined
     if (saved.input_hash !== inputHash) throw new ExamError('conflict', '同一生成编号不能用于不同试卷要求')
-    if (saved.state !== 'complete') throw new ExamError('conflict', '上次出题请求的结果未知。请刷新试卷列表，确认没有草稿后再明确重试。')
+    if (saved.state !== 'complete') {
+      const meta = (() => { try { return JSON.parse(String(saved.result_json)) as { failed?: boolean } } catch { return {} } })()
+      if (meta.failed) throw new ExamError('conflict', '上次出题请求已失败且结果未知。请刷新试卷列表，确认没有草稿后发起新的出题请求。')
+      throw new ExamError('conflict', '上次出题请求的结果未知。请刷新试卷列表，确认没有草稿后再明确重试。')
+    }
     return JSON.parse(String(saved.result_json)) as ExamVersionReceipt
   }
   reserveGeneration(requestId: string, inputHash: string): ExamVersionReceipt | undefined {
@@ -188,10 +198,11 @@ export class ExamStore {
   }
   commitGeneratedDraft(owner: string, requestId: string, inputHash: string, input: ExamVersion): ExamVersionReceipt {
     return this.transaction(() => {
-      const reservation = this.db.prepare('SELECT state,input_hash FROM exam_generations WHERE request_id=?').get(requestId) as Record<string, unknown> | undefined
+      const reservation = this.db.prepare('SELECT state,input_hash,result_json FROM exam_generations WHERE request_id=?').get(requestId) as Record<string, unknown> | undefined
       if (!reservation || reservation.input_hash !== inputHash) throw new ExamError('conflict', '出题请求没有有效预留')
-      if (reservation.state === 'complete') return JSON.parse(String((this.db.prepare('SELECT result_json FROM exam_generations WHERE request_id=?').get(requestId) as Record<string, unknown>).result_json)) as ExamVersionReceipt
-      if (reservation.state !== 'running') throw new ExamError('conflict', '出题请求没有有效预留')
+      if (reservation.state === 'complete') return JSON.parse(String(reservation.result_json)) as ExamVersionReceipt
+      const meta = (() => { try { return JSON.parse(String(reservation.result_json)) as { failed?: boolean } } catch { return {} } })()
+      if (reservation.state !== 'running' || meta.failed) throw new ExamError('conflict', '出题请求已失效，请发起新的出题请求')
       const result = this.persistDraft(owner, examVersionSchema.parse(input))
       this.db.prepare("UPDATE exam_generations SET state='complete',result_json=?,created_at=? WHERE request_id=? AND state='running'").run(json(result), Date.now(), requestId)
       return result
@@ -395,11 +406,14 @@ export class ExamStore {
     await sharp(bytes, { limitInputPixels: 60_000_000 }).resize({ width: 1, height: 1 }).toBuffer()
     const target = this.photoPath(attemptId, photoId), directory = join(this.workspace, '.study', 'exam-sources', attemptId, 'pages')
     for (const path of [join(this.workspace, '.study'), join(this.workspace, '.study', 'exam-sources'), join(this.workspace, '.study', 'exam-sources', attemptId), directory]) {
-      if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) throw new ExamError('invalid', '试卷照片目录不能是符号链接')
-      mkdirSync(path, { recursive: true, mode: 0o700 })
+      const info = await lstat(path).catch(() => undefined)
+      if (info?.isSymbolicLink()) throw new ExamError('invalid', '试卷照片目录不能是符号链接')
+      await mkdir(path, { recursive: true, mode: 0o700 })
     }
-    if ([target, target + '.upload'].some(path => lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink())) throw new ExamError('invalid', '试卷照片不能是符号链接')
-    writeFileSync(target + '.upload', bytes, { mode: 0o600, flush: true }); renameSync(target + '.upload', target)
+    for (const path of [target, target + '.upload']) {
+      if ((await lstat(path).catch(() => undefined))?.isSymbolicLink()) throw new ExamError('invalid', '试卷照片不能是符号链接')
+    }
+    await writeFile(target + '.upload', bytes, { mode: 0o600, flush: true }); await rename(target + '.upload', target)
     try {
       return this.transaction(() => {
         const current = this.attemptRow(attemptId)
@@ -409,7 +423,7 @@ export class ExamStore {
         this.db.prepare("UPDATE exam_attempts SET state=CASE WHEN state='in-progress' THEN 'awaiting-pages' ELSE state END,row_revision=row_revision+1 WHERE attempt_id=?").run(attemptId)
         return this.photos(attemptId)
       })
-    } catch (error) { rmSync(target, { force: true }); throw error }
+    } catch (error) { await rm(target, { force: true }).catch(() => undefined); throw error }
   }
   selectPhoto(owner: string, requestId: string, attemptId: string, page: number, photoId: string, revision: number): ExamAttemptView {
     return this.run(owner, requestId, { action: 'select-photo', attemptId, page, photoId, revision }, () => {
@@ -439,6 +453,24 @@ export class ExamStore {
     const realRoot = realpathSync(this.workspace), realFile = realpathSync(file)
     if (realFile !== realRoot && !realFile.startsWith(realRoot + sep)) throw new ExamError('invalid', '试卷照片超出工作区范围')
     const bytes = readFileSync(realFile)
+    if (hash(bytes) !== row.sha256) throw new ExamError('conflict', '试卷照片已改变，请重新同步')
+    return { bytes, sha256: String(row.sha256), mediaType: String(row.media_type) }
+  }
+  /** Asynchronously read a retained exam photo without blocking the event loop. */
+  async photoAsync(attemptId: string, photoId: string) {
+    const row = this.db.prepare('SELECT relative_path,sha256,media_type FROM exam_photos WHERE attempt_id=? AND photo_id=?').get(attemptId, photoId)
+    if (!row) throw new ExamError('missing', '试卷照片不存在')
+    const file = join(this.workspace, String(row.relative_path))
+    const study = join(this.workspace, '.study'), root = join(study, 'exam-sources'), pages = join(root, attemptId, 'pages')
+    for (const path of [study, root, join(root, attemptId), pages, file]) {
+      if ((await lstat(path).catch(() => undefined))?.isSymbolicLink()) throw new ExamError('invalid', '试卷照片目录不能是符号链接')
+    }
+    const info = await lstat(file).catch(() => undefined)
+    if (!info?.isFile()) throw new ExamError('missing', '试卷照片不存在')
+    if (info.size > 20 * 1024 * 1024) throw new ExamError('invalid', '试卷照片超过 20 MB 上限')
+    const realRoot = await realpath(this.workspace), realFile = await realpath(file)
+    if (realFile !== realRoot && !realFile.startsWith(realRoot + sep)) throw new ExamError('invalid', '试卷照片超出工作区范围')
+    const bytes = await readFile(realFile)
     if (hash(bytes) !== row.sha256) throw new ExamError('conflict', '试卷照片已改变，请重新同步')
     return { bytes, sha256: String(row.sha256), mediaType: String(row.media_type) }
   }

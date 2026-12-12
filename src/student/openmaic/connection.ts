@@ -50,7 +50,8 @@ export class OpenmaicConnection {
   private renewal: Promise<z.infer<typeof authSchema>> | undefined
   private loaded?: z.infer<typeof authSchema>
   private accessCookie = ''
-  constructor(private readonly config: OpenmaicConnectionConfig, private readonly store: OpenmaicSecretStore, private readonly network: OpenmaicNetwork = {}) {
+  private readonly disposeSignal: AbortSignal | undefined
+  constructor(private readonly config: OpenmaicConnectionConfig, private readonly store: OpenmaicSecretStore, private readonly network: OpenmaicNetwork & { disposeSignal?: AbortSignal } = {}) {
     const base = normalizeOpenmaicBase(config.baseUrl)
     const account = normalizeOpenmaicBase(config.accountBaseUrl)
     if (!base || !account) throw new OpenmaicError('unsafe-origin')
@@ -59,6 +60,7 @@ export class OpenmaicConnection {
     this.external = network.fetch ?? fetch
     this.now = network.now ?? Date.now
     this.operationTimeoutMs = config.operationTimeoutMs ?? 120000
+    this.disposeSignal = network.disposeSignal
   }
   private async wire<T>(url: string, init: RequestInit, signal: AbortSignal, consume: (response: Response) => Promise<T>): Promise<T> {
     return boundedOpenmaicOperation(signal, this.config.requestTimeoutMs ?? 30000, async signal => {
@@ -154,6 +156,10 @@ export class OpenmaicConnection {
       )
     })
   }
+  private backgroundSignal(): AbortSignal {
+    const timeout = AbortSignal.timeout(this.operationTimeoutMs)
+    return this.disposeSignal ? AbortSignal.any([timeout, this.disposeSignal]) : timeout
+  }
   private async ensureLoaded(): Promise<void> {
     if (this.loaded) return
     if (this.loading) { await this.loading; return }
@@ -167,7 +173,8 @@ export class OpenmaicConnection {
         const token = await this.store.resolve(this.config.tokenRef)
         if (token) {
           try {
-            const learnerKey = await this.learner(token, AbortSignal.timeout(this.operationTimeoutMs))
+            const learnerKey = await this.learner(token, this.backgroundSignal())
+            if (this.disposeSignal?.aborted) return
             this.loaded = { token, learnerKey, accountId: learnerKey.slice(5), expiresAt: this.expires(token), baseUrl: this.baseUrl, accountBaseUrl: this.accountBaseUrl }
           } catch (error) {
             if (!(error instanceof OpenmaicError) || error.code !== 'login-required') throw error
@@ -184,7 +191,7 @@ export class OpenmaicConnection {
     if (this.renewal) return this.waitFor(this.renewal, signal)
     const tokenOnly = !!this.config.tokenRef && !this.config.accountRef && !this.config.passwordRef
     if (!force && this.loaded && this.loaded.expiresAt - this.now() >= (tokenOnly ? 60_000 : 86400000)) return this.loaded
-    const renewal = this.renew(AbortSignal.timeout(this.operationTimeoutMs))
+    const renewal = this.renew(this.backgroundSignal())
     this.renewal = renewal
     const clear = () => { if (this.renewal === renewal) this.renewal = undefined }
     renewal.then(clear, clear)

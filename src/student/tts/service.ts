@@ -106,6 +106,7 @@ function runProcess(command: string, args: string[], signal: AbortSignal, timeou
     const onAbort = () => {
       child.kill('SIGTERM')
       killTimer = setTimeout(() => { try { child.kill('SIGKILL') } catch { /* already exited */ } }, 1500)
+      killTimer.unref?.()
       child.once('close', () => finish(new Error('Aborted')))
     }
     signal.addEventListener('abort', onAbort, { once: true })
@@ -241,11 +242,17 @@ async function synthesizeExternal(
       signal: controller.signal,
       redirect: 'error',
     })
-    if (!response.ok) throw new RemoteError('gateway/bad-request', `外部语音服务返回错误（HTTP ${response.status}）`, {})
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => {})
+      throw new RemoteError('gateway/bad-request', `外部语音服务返回错误（HTTP ${response.status}）`, {})
+    }
     const contentType = response.headers.get('content-type')?.split(';')[0]?.trim() ?? ''
     if (chatAudio || contentType.includes('application/json')) {
       const raw = await readBoundedResponse(response, MAX_AUDIO_BYTES * 2)
-      const json: unknown = JSON.parse(raw.toString('utf8'))
+      let json: unknown
+      try { json = JSON.parse(raw.toString('utf8')) } catch {
+        throw new RemoteError('gateway/bad-request', '外部语音服务返回了无法解析的 JSON 响应', {})
+      }
       const data = extractChatAudioData(json)
       if (!data || Buffer.byteLength(data, 'base64') > MAX_AUDIO_BYTES) {
         throw new RemoteError('gateway/bad-request', '语音响应中未包含有效音频数据或超过大小限制', {})

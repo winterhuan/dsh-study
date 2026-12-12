@@ -1,5 +1,5 @@
 /** Interactive learning companion stage supporting bottom-right/bottom-left floating dock, drag repositioning, and sidebar embedding. */
-import { Suspense, lazy, useEffect, useRef, useState, type PointerEvent } from 'react'
+import { Component, Suspense, lazy, useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { TtsReply, TtsRequest } from '../../tts/config.ts'
 import type { RewardTheme } from '../../rewards/schema.ts'
@@ -22,6 +22,13 @@ import { createCompanionSpeechPlayer, type CompanionSpeechPlayer, type SpeechEng
 import css from './companion.module.css'
 
 const LazyThreeCompanionAvatar = lazy(() => import('./avatar-3d.tsx').then(mod => ({ default: mod.ThreeCompanionAvatar })))
+
+class AvatarChunkBoundary extends Component<{ fallback: ReactNode; onError: () => void; children: ReactNode }, { failed: boolean }> {
+  override state = { failed: false }
+  static getDerivedStateFromError(): { failed: boolean } { return { failed: true } }
+  override componentDidCatch(): void { this.props.onError() }
+  override render(): ReactNode { return this.state.failed ? this.props.fallback : this.props.children }
+}
 
 const CHARACTERS: readonly CompanionCharacter[] = ['teacher', 'otter', 'fox', 'astronaut']
 const PLACEMENTS: readonly CompanionPlacement[] = ['bottom-right', 'bottom-left', 'sidebar']
@@ -89,6 +96,8 @@ export function CompanionStage({
   const [bus, setBus] = useState<CompanionBusState>(() => readCompanionBus(sessionId))
   const [pulseMood, setPulseMood] = useState<Extract<CompanionMood, 'encouraging' | 'celebrating'> | undefined>(undefined)
   const [dragOffset, setDragOffset] = useState<{ x: number; y: number } | undefined>(undefined)
+  const [avatar3dReady, setAvatar3dReady] = useState(false)
+  const [avatar3dFallback, setAvatar3dFallback] = useState(false)
 
   const stageRef = useRef<HTMLElement>(null)
   const dragAnchor = useRef<{ pointerId: number; startX: number; startY: number; baseX: number; baseY: number } | undefined>(undefined)
@@ -102,7 +111,11 @@ export function CompanionStage({
   const character = prefs.character ?? defaultCharacterForTheme(rewardTheme)
   const { collapsed, autoSpeak, rate, renderMode, placement } = prefs
   const direct3dMouthRef = useRef(false)
-  direct3dMouthRef.current = !renderer && !collapsed && renderMode === '3d'
+  direct3dMouthRef.current = !renderer && !collapsed && renderMode === '3d' && avatar3dReady && !avatar3dFallback
+
+  useEffect(() => {
+    if (renderMode !== '3d') { setAvatar3dReady(false); setAvatar3dFallback(false) }
+  }, [renderMode])
 
   useEffect(() => {
     const sync = () => {
@@ -169,7 +182,7 @@ export function CompanionStage({
 
   useEffect(() => {
     if (!floating || typeof window === 'undefined') return
-    const onResize = () => {
+    const clampCurrent = () => {
       const current = readCompanionPrefs()
       if (current.offsetX === 0 && current.offsetY === 0) return
       const clamped = clampOffset(current.offsetX, current.offsetY)
@@ -177,9 +190,10 @@ export function CompanionStage({
         updateCompanionPrefs({ offsetX: clamped.x, offsetY: clamped.y })
       }
     }
-    window.addEventListener('resize', onResize)
-    return () => window.removeEventListener('resize', onResize)
-  }, [floating, placement])
+    clampCurrent()
+    window.addEventListener('resize', clampCurrent)
+    return () => window.removeEventListener('resize', clampCurrent)
+  }, [floating, placement, collapsed])
 
   function chooseCharacter(next: CompanionCharacter): void {
     updateCompanionPrefs({ character: next })
@@ -242,12 +256,19 @@ export function CompanionStage({
 
   const personaLabel = t(CHARACTER_LABELS[character])
   const placementLabel = t(PLACEMENT_LABELS[placement])
-  const avatarProps = { character, mood: guide.mood, mouthOpen, mouthOpenRef, speaking, label: personaLabel }
+  const avatarProps = {
+    character, mood: guide.mood, mouthOpen, mouthOpenRef, speaking, label: personaLabel,
+    onReady: () => { setAvatar3dReady(true); setAvatar3dFallback(false) },
+    onFallback: () => { setAvatar3dReady(false); setAvatar3dFallback(true) },
+  }
+  const svgFallback = <SvgCompanionAvatar character={character} mood={guide.mood} mouthOpen={mouthOpen} speaking={speaking} label={personaLabel} />
   const avatarNode = renderer
     ? renderer(avatarProps)
-    : renderMode === '3d'
-      ? <Suspense fallback={<SvgCompanionAvatar {...avatarProps} />}><LazyThreeCompanionAvatar {...avatarProps} /></Suspense>
-      : <SvgCompanionAvatar {...avatarProps} />
+    : renderMode === '3d' && !avatar3dFallback
+      ? <AvatarChunkBoundary fallback={svgFallback} onError={() => { setAvatar3dReady(false); setAvatar3dFallback(true) }}>
+          <Suspense fallback={svgFallback}><LazyThreeCompanionAvatar {...avatarProps} /></Suspense>
+        </AvatarChunkBoundary>
+      : svgFallback
   const effectiveOffset = dragOffset ?? { x: prefs.offsetX, y: prefs.offsetY }
   const floatingStyle = floating && (effectiveOffset.x !== 0 || effectiveOffset.y !== 0)
     ? { transform: `translate3d(${effectiveOffset.x}px, ${effectiveOffset.y}px, 0)` }

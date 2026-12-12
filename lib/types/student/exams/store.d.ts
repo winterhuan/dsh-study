@@ -106,6 +106,8 @@ export declare class ExamStore {
     command(owner: string, learnerId: string, termId: string, sourceSessionId: string, reviewer: string, input: ExamCommand): ExamCommandResult;
     private saveDraft;
     private persistDraft;
+    /** Return the set of question IDs for which the learner requested at least one hint in this attempt. */
+    hintedQuestionIds(attemptId: string): Set<string>;
     beginGeneration(requestId: string, inputHash: string): ExamVersionReceipt | undefined;
     reserveGeneration(requestId: string, inputHash: string): ExamVersionReceipt | undefined;
     commitGeneratedDraft(owner: string, requestId: string, inputHash: string, input: ExamVersion): ExamVersionReceipt;
@@ -139,6 +141,12 @@ export declare class ExamStore {
         sha256: string;
         mediaType: string;
     };
+    /** Asynchronously read a retained exam photo without blocking the event loop. */
+    photoAsync(attemptId: string, photoId: string): Promise<{
+        bytes: NonSharedBuffer;
+        sha256: string;
+        mediaType: string;
+    }>;
     /** Validate a structured mistake source against the confirmed attempt's current paper record. */
     validateMistakeSource(owner: string, source: {
         paperId: string;

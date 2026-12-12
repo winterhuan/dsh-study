@@ -103,19 +103,24 @@ export class OpenmaicGeneration {
         const filename = pages.length === 1 ? image.filename : pages.map(page => page.filename.replace(/\.webp$/u, '')).join('_') + '.webp'
         let bytes: Buffer<ArrayBuffer>
         if (pages.length === 1) {
-          bytes = buffers[0]!
+          const single = buffers[0]!
+          const meta = await sharp(single).rotate().metadata().catch(() => undefined)
+          const w = meta?.width ?? 0, h = meta?.height ?? 0
+          bytes = w > 16000 || h > 16000
+            ? Buffer.from(await sharp(single).rotate().resize({ width: 16000, height: 16000, fit: 'inside', withoutEnlargement: true }).webp({ quality: 90 }).toBuffer())
+            : single
         } else {
-          // WebP dimensions cap at 16,383 px; scale tall stacked groups proportionally before joining.
-          const metas = await Promise.all(buffers.map(buf => sharp(buf).metadata()))
-          const totalHeight = metas.reduce((sum, meta) => sum + (meta.height ?? 0), 0)
-          const joined = totalHeight > 16000
-            ? await Promise.all(buffers.map((buf, index) => {
-              const scale = 16000 / totalHeight
-              const width = Math.max(1, Math.floor((metas[index]?.width ?? 1000) * scale))
-              const height = Math.max(1, Math.floor((metas[index]?.height ?? 1000) * scale))
-              return sharp(buf).resize({ width, height, fit: 'inside', withoutEnlargement: true }).toBuffer()
-            }))
-            : buffers
+          // WebP dimensions cap at 16,383 px in both axes; orient and scale oversized groups before joining.
+          const upright = await Promise.all(buffers.map(async buf => {
+            const { data, info } = await sharp(buf).rotate().toBuffer({ resolveWithObject: true })
+            return { data, width: info.width, height: info.height }
+          }))
+          const totalHeight = upright.reduce((sum, item) => sum + item.height, 0)
+          const maxWidth = upright.reduce((max, item) => Math.max(max, item.width), 0)
+          const scale = Math.min(1, totalHeight > 16000 ? 16000 / totalHeight : 1, maxWidth > 16000 ? 16000 / maxWidth : 1)
+          const joined = scale < 1
+            ? await Promise.all(upright.map(item => sharp(item.data).resize({ width: Math.max(1, Math.floor(item.width * scale)), height: Math.max(1, Math.floor(item.height * scale)), fit: 'inside', withoutEnlargement: true }).toBuffer()))
+            : upright.map(item => item.data)
           bytes = Buffer.from(await sharp(joined, { join: { across: 1, background: 'white' } }).webp({ quality: 90 }).toBuffer())
         }
         const uploaded = z.object({ materialId: id }).parse(await this.connection.request('/api/materials', { method: 'POST', headers: { 'content-type': 'image/webp', 'x-material-filename': encodeURIComponent(filename), 'x-request-id': request.blockId }, body: bytes }, signal))

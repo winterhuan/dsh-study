@@ -174,11 +174,38 @@ function heightReporter(reportToken: string): string {
  * @param heightToken - optional separate token for height reports (prevents modal/inline crosstalk).
  * @returns the document string for the iframe's `srcDoc`.
  */
+const WIDGET_CSP = [
+  "default-src 'none'",
+  `script-src 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' https://cdn.tailwindcss.com ${RESOURCE_SOURCES}`,
+  `style-src 'unsafe-inline' ${RESOURCE_SOURCES}`,
+  `img-src ${RESOURCE_SOURCES}`,
+  `font-src ${RESOURCE_SOURCES}`,
+  `media-src ${RESOURCE_SOURCES}`,
+  'worker-src blob:',
+  `connect-src blob: data: ${RESOURCE_ORIGINS.join(' ')}`,
+  "frame-src 'none'",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'none'",
+].join('; ')
+
 export function buildWidgetDoc(html: string, answerToken: string, heightToken = answerToken): string {
+  const cspMeta = `<meta http-equiv="Content-Security-Policy" content="${WIDGET_CSP}">`
+  // Always inject our CSP meta (browsers intersect multiple CSPs, preventing comment or lax-meta bypass).
+  const openHead = /<head\b[^>]*>/iu
+  const openHtml = /<html\b[^>]*>/iu
+  const doctype = /<!doctype\b[^>]*>/iu
+  const withCsp = openHead.test(html)
+    ? html.replace(openHead, match => `${match}${cspMeta}`)
+    : openHtml.test(html)
+      ? html.replace(openHtml, match => `${match}<head>${cspMeta}</head>`)
+      : doctype.test(html)
+        ? html.replace(doctype, match => `${match}<head>${cspMeta}</head>`)
+        : `${cspMeta}${html}`
   const bridge = `<script>${answerBridge(answerToken)}</script>`
   const reporter = `<script>${heightReporter(heightToken)}</script>`
   const openBody = /<body\b[^>]*>/iu
-  const withBridge = openBody.test(html) ? html.replace(openBody, match => `${match}${bridge}`) : `${bridge}${html}`
+  const withBridge = openBody.test(withCsp) ? withCsp.replace(openBody, match => `${match}${bridge}`) : `${bridge}${withCsp}`
   const closeBody = /<\/body\s*>/iu
   if (closeBody.test(withBridge)) return withBridge.replace(closeBody, `${reporter}</body>`)
   return `${withBridge}${reporter}`
