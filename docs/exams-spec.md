@@ -39,6 +39,8 @@ A quiz may offer hints and per-question feedback; the Host records hint use with
 
 A paper can be reused. Starting an online sitting, printing for a sitting, or explicitly retaking creates one attempt bound to the selected sealed version. Reprinting the same sitting reuses its attempt ID; it does not create another result. A retake creates a new ID and preserves earlier answers and corrections.
 
+Recent attempts offer Continue answering, Review manually, View returned pages or View result according to state. Opening a record keeps its attempt ID. Starting an online or paper attempt or a retake requires confirmation; before confirming, you can cancel or resume an in-progress attempt for the same version and mode.
+
 The attempt records its learner, term, version, mode, start and submit times, and the source session. Paper attempts also record the actual date and duration when the parent supplies them. Upload time is never substituted for the time the learner answered.
 
 An attempt progresses through draft or in-progress, submitted or awaiting pages, review, and confirmed. A paper attempt with a missing page cannot reach confirmed. Repeated uploads and confirmation requests with the same identity and content return the original outcome.
@@ -64,7 +66,7 @@ The Host uses the sealed version to identify question regions and transcribe vis
 <a id="parent-review-and-confirmation"></a>
 ## Parent review and confirmation
 
-Review places the source image, editable transcription, suggested score and scoring reason together. The parent can correct transcription and score every item, including items the system suggests are correct. Editing an answer invalidates any score suggestion based on the old answer.
+Review shows accepted answers, scoring guides, the source image, editable transcription, suggested score and scoring reason together. The parent can correct transcription and score every item, including items the system suggests are correct. Editing an answer invalidates any score suggestion based on the old answer.
 
 Each item is correct, incorrect, partially correct, confirmed blank, unreadable or pending judgment. Only a visible blank answer area can be confirmed as unanswered and receive zero. Unreadable and pending items have no score; the review shows verified points and unresolved item count instead of a final total.
 

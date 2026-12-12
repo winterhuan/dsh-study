@@ -34,6 +34,7 @@ export const examZh = {
   unansweredWarn: '还有 {n} 题未作答，确定现在交卷吗？', submitConfirm: '确定交卷', continueAnswering: '继续作答',
   savedDraftNotice: '试卷草稿已保存', sealedNotice: '试卷版本已固定，可以开始作答', reviewSavedNotice: '核验进度已保存',
   focusExitHint: '离开会自动保存当前已填答案', studentSection: '学生作答与成绩', parentSection: '家长出卷与管理', openManageBooks: '去知识库导入或确认教材',
+  confirmStart: '确认新建作答', cancel: '取消', viewUploads: '查看收卷', saveReview: '保存核验进度',
   paperStats: '{n} 题 · {p} 分',
 } as const
 export const examEn: Record<keyof typeof examZh, string> = {
@@ -69,6 +70,7 @@ export const examEn: Record<keyof typeof examZh, string> = {
   unansweredWarn: '{n} questions are still unanswered. Submit anyway?', submitConfirm: 'Submit now', continueAnswering: 'Keep answering',
   savedDraftNotice: 'Draft saved', sealedNotice: 'Version sealed and ready for attempts', reviewSavedNotice: 'Review progress saved',
   focusExitHint: 'Leaving now saves your current answers', studentSection: 'Student attempts and results', parentSection: 'Parent authoring and management', openManageBooks: 'Import or confirm textbooks in Library',
+  confirmStart: 'Create new attempt', cancel: 'Cancel', viewUploads: 'View returned pages', saveReview: 'Save review progress',
   paperStats: '{n} Qs · {p} pts',
 }
 declare module '@deepseek-ai/dsh-client-ui-slots' { interface LocaleNamespaceMap { studentExams: keyof typeof examZh } }

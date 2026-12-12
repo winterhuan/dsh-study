@@ -70,15 +70,20 @@ it('shows sealed answer rules on the review page and invalidates score suggestio
   const sessions = [{ id: sessionId, cwd: '/workspace/study', projectionValues: { agentPreset: 'student' } }]
   const useSessions = (selector: (state: { ids: typeof sessionId[]; byId: Record<string, typeof sessions[0]> }) => unknown) => selector({ ids: [sessionId], byId: { [sessionId]: sessions[0]! } })
   const useResource = (address: string) => {
-    if (address.includes('student-exams')) return { status: 'live', value: { workspaceId: 'ws-1', papers: [], attempts: [reviewAttempt] } }
+    if (address.includes('student-exams')) return { status: 'failed', failure: { message: 'Records temporarily unavailable' }, value: { workspaceId: 'ws-1', papers: [], attempts: [reviewAttempt] } }
     return { status: 'live', value: { kind: 'catalog', books: [] } }
   }
 
   const useNavigation = <T,>(selector: (value: { sequence: number }) => T) => selector({ sequence: 0 })
   render(<ExamsPage t={t} useNavigation={useNavigation as never} useSessions={useSessions as never} useResource={useResource as never} examActions={{ command, generate: vi.fn(), recognize: vi.fn(), image: vi.fn(), pair: vi.fn() }} onMistakes={vi.fn()} onProfile={vi.fn()} />)
-  fireEvent.click(screen.getByRole('button', { name: examEn.start }))
+  expect(screen.getByRole('alert').textContent).toBe('Records temporarily unavailable')
+  expect(screen.queryByText(examEn.empty)).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: examEn.manualReview }))
   await screen.findByText(examEn.reviewTitle)
 
+  expect(screen.getByText(`Accepted answer: ${sealedVersion.questions[0]!.acceptedAnswers.join(' / ')}`)).toBeTruthy()
+  expect(screen.getByText(`Scoring guide: ${sealedVersion.questions[0]!.rubric}`)).toBeTruthy()
+  expect(command.mock.calls.some(([, request]) => request.action === 'start')).toBe(false)
   expect(screen.getByText(new RegExp(`${examEn.answerRules}:.*${examEn.ruleIgnorePunctuation}.*${examEn.ruleIgnoreContractions}`))).toBeTruthy()
   const confirmButton = screen.getByRole('button', { name: examEn.confirm }) as HTMLButtonElement
   expect(confirmButton.disabled).toBe(false)
@@ -126,10 +131,20 @@ it('renders true-false choices as radios, tracks progress with unanswered submit
   fireEvent.click(screen.getByRole('button', { name: examEn.preview }))
   await screen.findByText(examEn.studentPrint)
   expect(screen.getByRole('tab', { name: examEn.studentPaper }).getAttribute('aria-selected')).toBe('true')
+  fireEvent.click(screen.getByRole('button', { name: examEn.startOnline }))
+  expect(screen.getByText(examEn.retakeHelp)).toBeTruthy()
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: examEn.confirmStart }))
+  expect(command.mock.calls.some(([, request]) => request.action === 'start')).toBe(false)
+  fireEvent.click(screen.getByRole('button', { name: examEn.cancel }))
+  expect(screen.queryByText(examEn.retakeHelp)).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: examEn.startOnline }))
+  fireEvent.click(screen.getByRole('button', { name: `${examEn.continueAnswering} · ${activeAttempt.code}` }))
+  await screen.findByText(examEn.timeLimitHint.replace('{n}', '15'))
+  expect(command.mock.calls.some(([, request]) => request.action === 'start')).toBe(false)
   fireEvent.click(screen.getByRole('button', { name: examEn.back }))
 
   // Online attempt renders true-false radios, progress, and suggested time limit copy
-  const startButton = await screen.findByRole('button', { name: examEn.start })
+  const startButton = await screen.findByRole('button', { name: examEn.continueAnswering })
   await waitFor(() => expect((startButton as HTMLButtonElement).disabled).toBe(false))
   fireEvent.click(startButton)
   await screen.findByText(examEn.timeLimitHint.replace('{n}', '15'))
@@ -142,7 +157,7 @@ it('renders true-false choices as radios, tracks progress with unanswered submit
   expect(screen.getByText(examEn.unansweredWarn.replace('{n}', '1'))).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: examEn.submitConfirm }))
   await screen.findByText(examEn.reviewTitle)
-  fireEvent.click(screen.getByRole('button', { name: examEn.save }))
+  fireEvent.click(screen.getByRole('button', { name: examEn.saveReview }))
   await waitFor(() => expect(notify).toHaveBeenCalledWith(examEn.reviewSavedNotice, true))
 })
 
@@ -152,4 +167,30 @@ it('offers a direct textbook-management recovery action in ExamSetup when no con
   expect(screen.getByText(examEn.noBook)).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: examEn.openManageBooks }))
   expect(onManageBooks).toHaveBeenCalledOnce()
+})
+
+it('creates an attempt only after explicit confirmation, including a paper sitting', async () => {
+  const attempt: ExamAttemptView = {
+    id: 'new-attempt', code: 'NEW123', paperId: 'paper-1', versionId: 'ver-1', versionNumber: 1,
+    title: baseVersion.title, subject: 'english', scopeTitle: 'Unit 1', mode: 'paper', state: 'in-progress',
+    startedAt: Date.now(), submittedAt: null, expectedPageCount: 1, answers: [], review: [], photos: [], rowRevision: 1,
+  }
+  const command = vi.fn(async (_id, request) => request.action === 'get-version'
+    ? { paperId: 'paper-1', versionId: 'ver-1', versionNumber: 1, sealed: true, version: baseVersion, revision: 1 }
+    : attempt)
+  const session = { id: sessionId, cwd: '/workspace/study', projectionValues: { agentPreset: 'student' } }
+  const useSessions = (selector: (state: { ids: typeof sessionId[]; byId: Record<string, typeof session> }) => unknown) => selector({ ids: [sessionId], byId: { [sessionId]: session } })
+  const useResource = (address: string) => address.includes('student-exams')
+    ? { status: 'live', value: { workspaceId: 'ws-1', attempts: [], papers: [{ id: 'paper-1', title: baseVersion.title, subject: 'english', bookId: 'en-book', versionId: 'ver-1', versionNumber: 1, sealed: true, questionCount: 1, totalPoints: 10 }] } }
+    : { status: 'live', value: { kind: 'catalog', books: [] } }
+  const useNavigation = <T,>(selector: (value: { sequence: number }) => T) => selector({ sequence: 0 })
+  render(<ExamsPage t={t} useNavigation={useNavigation as never} useSessions={useSessions as never} useResource={useResource as never} examActions={{ command, generate: vi.fn(), recognize: vi.fn(), image: vi.fn(), pair: vi.fn() }} onMistakes={vi.fn()} onProfile={vi.fn()} />)
+  fireEvent.click(screen.getByRole('button', { name: examEn.preview }))
+  await screen.findByText(examEn.studentPrint)
+  fireEvent.click(screen.getByRole('button', { name: examEn.startPaper }))
+  expect(command.mock.calls.filter(([, request]) => request.action === 'start')).toHaveLength(0)
+  fireEvent.click(screen.getByRole('button', { name: examEn.confirmStart }))
+  await screen.findByText(examEn.printHelp)
+  expect(command.mock.calls.filter(([, request]) => request.action === 'start')).toEqual([[sessionId, expect.objectContaining({ paperId: 'paper-1', versionId: 'ver-1', mode: 'paper' })]])
+  expect(screen.queryByRole('button', { name: examEn.confirmStart })).toBeNull()
 })
