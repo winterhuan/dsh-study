@@ -1,6 +1,9 @@
 import { Context } from '@deepseek-ai/cordis'
 import { SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
+import { Session } from '@deepseek-ai/dsh-session-store'
+import type { SessionStoredStateRows } from '@deepseek-ai/dsh-session-data'
 import SessionProjections from '@deepseek-ai/dsh-session-projection'
+import type { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SessionQuery from '@deepseek-ai/dsh-session-query'
 import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import RemoteAccessService from '@deepseek-ai/dsh-api-remote-access'
@@ -82,13 +85,21 @@ it('restores original aid material after a different selection enters the inbox'
   session.append('agent/inbox/spliced', { target: 'next-turn', start: 0, inserted: [message] })
   session.append('user/message', message, { surfaceOp: 'append' })
   session.append('tool/call', { callId: ToolCallId('aid'), name: 'openmaic_render', arguments: '{}', turn: 1, step: 0 })
-  const checkpoint = ctx.sessionProjections.checkpoint(session)
+  const snap = session.readonlyView().getState('studentRecent')!
+  const checkpoint: SessionStoredStateRows = {
+    studentRecent: { ver: snap.meta.stateVersion, seq: snap.meta.seq, val: structuredClone(snap.value) },
+  }
   const later = createUserMessage({ source: { kind: 'user', rpcId: 'later', studentRequestHash: 'hash2', studentLearning: { title: 'Other', selection: { ...material.selection, lessonId: 'other' }, material: { ...material, selection: { ...material.selection, lessonId: 'other' } } } }, content: [{ type: 'text', text: 'Other' }] })
   session.append('agent/inbox/spliced', { target: 'next-turn', start: 0, inserted: [later] })
   expect(ctx.studentRecent.materialFor(session, { kind: 'aid', callId: 'aid' })).toEqual(material)
   const events = session.snapshotEvents()
-  const replay = ctx.sessionProjections.restore(checkpoint, events, SessionLogOffset(0), session.header, SessionLogOffset(0))
-  expect(replay.checkpoint).toEqual(ctx.sessionProjections.checkpoint(session))
+  const replayedData = (ctx.sessionData as MemorySessionDataService).replayDecodedLog(
+    { header: session.header, events, inheritedEventCount: SessionLogOffset(0), eventState: 'snapshot' },
+    { checkpoint },
+  )
+  const prepared = Session.fromData(replayedData, { mode: 'restore' })
+  expect(ctx.studentRecent.materialFor(prepared, { kind: 'aid', callId: 'aid' })).toEqual(material)
+  expect(prepared.readonlyView().getState('studentRecent')?.value).toEqual(session.readonlyView().getState('studentRecent')?.value)
 })
 
 it('keeps older course evidence beyond the card limit and filters one course without a latest-page lookup', async () => {

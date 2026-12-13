@@ -46,7 +46,7 @@ async function fixture() {
   await ctx.plugin(StudentRecords, { root: join(cwd, 'records') })
   ctx.provide('studentOpenmaic', { connection: { baseUrl: 'https://class.test' }, pollIntervalMs: 5000, maxWaitMs: 600000 })
   await ctx.plugin(JsonlPersistence, { root: join(cwd, 'history'), compression: 'zstd' })
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop)
   const adapter = new Replies()
   ctx.llm.registerAdapter(['native-fixture'], adapter)
   const handle = await ctx.agents.create({ sessionId: SessionId('native-main'), agentOptions: { provider: 'native-fixture', model: 'native-fixture' }, meta: { cwd }, setup: async agentCtx => { await agentCtx.plugin(Student) } })

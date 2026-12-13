@@ -23,7 +23,7 @@ it('isolates domain capabilities from Standard and sibling modes, including nati
   await ctx.plugin(Loader)
   await mountAgentLoopTestDependencies(ctx)
   await ctx.plugin(SkillRegistry)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop)
   await ctx.plugin(AgentPresets, { default: 'standard' })
   type Internal = NonNullable<typeof ctx.loader.internal>
   ctx.loader.internal = { version: 'v2', async import(name: string) {

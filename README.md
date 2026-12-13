@@ -26,7 +26,7 @@ Select confirmed textbook pages, generate an interactive OpenMAIC course, and re
 <a id="use-this-package"></a>
 ## Use this package
 
-Build the checkout and install the package into an isolated DSH `0.2.3-alpha.4` profile from the repository root:
+Build the checkout and install the package into an isolated DSH `0.3.0-rc.1` profile from the repository root:
 
 ```sh
 pnpm run build

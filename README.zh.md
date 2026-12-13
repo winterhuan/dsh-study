@@ -26,7 +26,7 @@ kind: "package-bundle"
 <a id="use-this-package"></a>
 ## 使用此包
 
-在仓库根目录构建后，将包安装到独立的 DSH `0.2.3-alpha.4` profile：
+在仓库根目录构建后，将包安装到独立的 DSH `0.3.0-rc.1` profile：
 
 ```sh
 pnpm run build

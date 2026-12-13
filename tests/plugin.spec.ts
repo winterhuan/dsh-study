@@ -15,7 +15,7 @@ async function setup() {
   await mountAgentLoopTestDependencies(ctx)
   await ctx.plugin(SkillRegistry)
   ctx.provide('studentOpenmaic', { maxWaitMs: 600000, pollIntervalMs: 5000 })
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop)
   const { agent } = await ctx.agents.create({ sessionId: SessionId('openmaic'), meta: { cwd: '/work' }, setup: async scope => { await scope.plugin(Openmaic) } })
   return { ctx, agent }
 }
