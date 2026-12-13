@@ -7,6 +7,8 @@ import type { StudentJsonValue, StudentSessionId } from '../types.ts';
 import type { OpenmaicPlaybackResult } from '../openmaic/playback.ts';
 import type { Translate } from './locales.ts';
 import type { VocabularyActions } from './vocabulary-actions.ts';
+import type { ChineseWordbookActions } from './chinese-wordbook-actions.ts';
+import type { MathNotebookActions } from './math-notebook-actions.ts';
 export type Playback = {
     profileActions: ProfileActions;
     submitCourse: (sessionId: StudentSessionId, selection: KnowledgeGeneration, requestId: string) => Promise<void>;
@@ -18,6 +20,8 @@ export type Playback = {
     openKnowledge: () => void;
     openKnowledgeLesson?: (sessionId: StudentSessionId, bookId: string, lessonId: string) => void;
     vocabulary?: VocabularyActions;
+    chineseWordbook?: ChineseWordbookActions;
+    mathNotebook?: MathNotebookActions;
     draftTutoring: (sessionId: StudentSessionId, prompt: string) => void;
 };
 export declare function LearningContentView({ sessionId, data, available, working, t, openLesson, prepareLesson, readResult, draftTutoring, notify, showEvidence }: Playback & {

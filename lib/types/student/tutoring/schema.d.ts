@@ -21,6 +21,26 @@ export declare const tutoringSelectionSchema: z.ZodDiscriminatedUnion<[z.ZodObje
     bookId: z.ZodString;
     lessonId: z.ZodString;
     indexSha256: z.ZodString;
+    kind: z.ZodLiteral<"recitation">;
+}, z.core.$strict>, z.ZodObject<{
+    bookId: z.ZodString;
+    lessonId: z.ZodString;
+    indexSha256: z.ZodString;
+    kind: z.ZodLiteral<"writing">;
+}, z.core.$strict>, z.ZodObject<{
+    bookId: z.ZodString;
+    lessonId: z.ZodString;
+    indexSha256: z.ZodString;
+    kind: z.ZodLiteral<"math-example">;
+}, z.core.$strict>, z.ZodObject<{
+    bookId: z.ZodString;
+    lessonId: z.ZodString;
+    indexSha256: z.ZodString;
+    kind: z.ZodLiteral<"math-variant">;
+}, z.core.$strict>, z.ZodObject<{
+    bookId: z.ZodString;
+    lessonId: z.ZodString;
+    indexSha256: z.ZodString;
     kind: z.ZodLiteral<"audio">;
     audioId: z.ZodString;
     sha256: z.ZodString;
@@ -41,6 +61,28 @@ export declare const tutoringSelectionSchema: z.ZodDiscriminatedUnion<[z.ZodObje
     lessonId: z.ZodString;
     indexSha256: z.ZodString;
     entryIds: z.ZodArray<z.ZodString>;
+}, z.core.$strict>, z.ZodObject<{
+    kind: z.ZodLiteral<"chinese-wordbook">;
+    bookId: z.ZodString;
+    lessonId: z.ZodString;
+    indexSha256: z.ZodString;
+    entryIds: z.ZodArray<z.ZodString>;
+    mode: z.ZodDefault<z.ZodEnum<{
+        sentence: "sentence";
+        recognize: "recognize";
+        dictate: "dictate";
+    }>>;
+}, z.core.$strict>, z.ZodObject<{
+    kind: z.ZodLiteral<"math-notebook">;
+    bookId: z.ZodString;
+    lessonId: z.ZodString;
+    indexSha256: z.ZodString;
+    entryIds: z.ZodArray<z.ZodString>;
+    mode: z.ZodDefault<z.ZodEnum<{
+        recall: "recall";
+        flaw: "flaw";
+        apply: "apply";
+    }>>;
 }, z.core.$strict>, z.ZodObject<{
     kind: z.ZodLiteral<"mistake">;
     mistakeId: z.ZodString;

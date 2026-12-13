@@ -1,7 +1,7 @@
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots';
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store';
 import type { StudentSessionId } from '../types.ts';
-import type { ExamCommand, ExamCommandResult, ExamGenerationRequest, ExamAttemptView, ExamVersionReceipt, TextbookPairing } from '../types.ts';
+import type { ChineseDictationPaperRequest, ChineseWordEntry, ExamCommand, ExamCommandResult, ExamGenerationRequest, ExamAttemptView, ExamVersionReceipt, RecitationSegment, TextbookPairing } from '../types.ts';
 import { EXAM_NS } from './exams-copy.ts';
 import type { AudioActions } from './knowledge/audio.tsx';
 import type { SpeakEnglish } from './english-speech.ts';
@@ -10,6 +10,9 @@ export interface ExamActions {
     transcript?: AudioActions['transcript'];
     command(sessionId: StudentSessionId, request: ExamCommand): Promise<ExamCommandResult>;
     generate(sessionId: StudentSessionId, request: ExamGenerationRequest): Promise<ExamVersionReceipt>;
+    createChineseSheet?(sessionId: StudentSessionId, request: ChineseDictationPaperRequest): Promise<ExamVersionReceipt>;
+    listChineseWordbook?(sessionId: StudentSessionId, bookId: string): Promise<ChineseWordEntry[]>;
+    listChinesePassages?(sessionId: StudentSessionId, bookId: string, lessonId: string): Promise<RecitationSegment[]>;
     pair(sessionId: StudentSessionId): Promise<TextbookPairing>;
     image(sessionId: StudentSessionId, attemptId: string, photoId: string): Promise<{
         data: string;

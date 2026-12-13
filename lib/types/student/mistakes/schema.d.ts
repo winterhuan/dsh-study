@@ -16,15 +16,40 @@ export declare const mistakeLinkSchema: z.ZodObject<{
     contentSha256: z.ZodString;
     label: z.ZodString;
 }, z.core.$strict>;
+/** Parent-confirmed English mistake error categories. */
+export declare const ENGLISH_ERROR_TAGS: readonly ["spelling", "grammar", "vocabulary", "comprehension", "listening"];
+/** Parent-confirmed Chinese mistake error categories. */
+export declare const CHINESE_ERROR_TAGS: readonly ["pinyin", "typo", "polyphone", "word-usage", "recitation", "sentence", "reading"];
+/** Parent-confirmed Math mistake error categories. */
+export declare const MATH_ERROR_TAGS: readonly ["calculation", "concept", "reading-condition", "modeling", "unit-format", "geometry-visual", "verification"];
+/** Optional parent-confirmed English, Chinese or Math error categories; never inferred as a grade. */
 export declare const errorTagSchema: z.ZodEnum<{
+    polyphone: "polyphone";
+    sentence: "sentence";
+    pinyin: "pinyin";
+    recitation: "recitation";
     vocabulary: "vocabulary";
     listening: "listening";
+    concept: "concept";
+    calculation: "calculation";
     spelling: "spelling";
     grammar: "grammar";
     comprehension: "comprehension";
+    typo: "typo";
+    "word-usage": "word-usage";
+    reading: "reading";
+    "reading-condition": "reading-condition";
+    modeling: "modeling";
+    "unit-format": "unit-format";
+    "geometry-visual": "geometry-visual";
+    verification: "verification";
 }>;
-/** Optional parent-confirmed English error categories; never inferred as a grade. */
+/** One parent-confirmed error category tag. */
 export type ErrorTag = z.infer<typeof errorTagSchema>;
+/** One parent-confirmed Chinese error category tag. */
+export type ChineseErrorTag = (typeof CHINESE_ERROR_TAGS)[number];
+/** One parent-confirmed Math error category tag. */
+export type MathErrorTag = (typeof MATH_ERROR_TAGS)[number];
 export declare const mistakeSchema: z.ZodObject<{
     id: z.ZodString;
     batchId: z.ZodString;
@@ -45,11 +70,25 @@ export declare const mistakeSchema: z.ZodObject<{
     }>;
     confirmed: z.ZodBoolean;
     errorTags: z.ZodDefault<z.ZodArray<z.ZodEnum<{
+        polyphone: "polyphone";
+        sentence: "sentence";
+        pinyin: "pinyin";
+        recitation: "recitation";
         vocabulary: "vocabulary";
         listening: "listening";
+        concept: "concept";
+        calculation: "calculation";
         spelling: "spelling";
         grammar: "grammar";
         comprehension: "comprehension";
+        typo: "typo";
+        "word-usage": "word-usage";
+        reading: "reading";
+        "reading-condition": "reading-condition";
+        modeling: "modeling";
+        "unit-format": "unit-format";
+        "geometry-visual": "geometry-visual";
+        verification: "verification";
     }>>>;
     regions: z.ZodDefault<z.ZodArray<z.ZodObject<{
         pageId: z.ZodString;
@@ -192,11 +231,25 @@ export declare const mistakeCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject<
         }>;
         confirmed: z.ZodBoolean;
         errorTags: z.ZodDefault<z.ZodArray<z.ZodEnum<{
+            polyphone: "polyphone";
+            sentence: "sentence";
+            pinyin: "pinyin";
+            recitation: "recitation";
             vocabulary: "vocabulary";
             listening: "listening";
+            concept: "concept";
+            calculation: "calculation";
             spelling: "spelling";
             grammar: "grammar";
             comprehension: "comprehension";
+            typo: "typo";
+            "word-usage": "word-usage";
+            reading: "reading";
+            "reading-condition": "reading-condition";
+            modeling: "modeling";
+            "unit-format": "unit-format";
+            "geometry-visual": "geometry-visual";
+            verification: "verification";
         }>>>;
         regions: z.ZodDefault<z.ZodArray<z.ZodObject<{
             pageId: z.ZodString;

@@ -4,6 +4,8 @@ import type { TutoringAnswer } from '../tutoring/answer.ts'
 import type { Translate } from './locales.ts'
 import css from './learning.module.css'
 import { readRecording } from './recording.ts'
+import { MathSymbolBar } from './math-symbol-bar.tsx'
+import { MathWorkAttachment, type WorkImageAttachment } from './math-scratchpad.tsx'
 
 /** Authorized admission supplied by the slot registration. */
 export type SubmitTutoringAnswer = (answer: TutoringAnswer, requestId: string) => Promise<void>
@@ -14,9 +16,11 @@ export type SubmitTutoringAnswer = (answer: TutoringAnswer, requestId: string) =
  */
 export function TutoringAnswerForm({ callId, children, submit, t, defaultCollapsed = false, autoSubmitFromFrame = false }: { callId: string; children: ReactNode; submit?: SubmitTutoringAnswer; t: Translate; defaultCollapsed?: boolean; autoSubmitFromFrame?: boolean }) {
   const container = useRef<HTMLDivElement>(null)
+  const answerInputRef = useRef<HTMLTextAreaElement>(null)
   const submitButton = useRef<HTMLButtonElement>(null)
   const [answer, setAnswer] = useState(''), [question, setQuestion] = useState('')
   const [recording, setRecording] = useState<TutoringAnswer['recording']>(undefined)
+  const [workImage, setWorkImage] = useState<WorkImageAttachment | undefined>(undefined)
   const [recordingNow, setRecordingNow] = useState(false), [asking, setAsking] = useState(false)
   const recorder = useRef<MediaRecorder | undefined>(undefined), stream = useRef<MediaStream | undefined>(undefined)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined), alive = useRef(true), acquiring = useRef(false)
@@ -29,13 +33,13 @@ export function TutoringAnswerForm({ callId, children, submit, t, defaultCollaps
 
   function sendAnswer(nextQuestion: string, nextAnswer: string, expandOnError = false) {
     const fn = submitRef.current
-    if (!fn || busy.current || recorder.current?.state === 'recording' || acquiring.current || (!nextAnswer.trim() && !recording)) return
-    const input: TutoringAnswer = { source: { kind: 'aid', callId, question: nextQuestion }, answer: nextAnswer.trim(), ...(recording ? { recording } : {}) }
+    if (!fn || busy.current || recorder.current?.state === 'recording' || acquiring.current || (!nextAnswer.trim() && !recording && !workImage)) return
+    const input: TutoringAnswer = { source: { kind: 'aid', callId, question: nextQuestion }, answer: nextAnswer.trim(), ...(recording ? { recording } : {}), ...(workImage ? { workImage } : {}) }
     const payload = JSON.stringify(input)
     if (request.current?.payload !== payload) request.current = { payload, id: crypto.randomUUID() }
     busy.current = true; setPending(true); setError('')
     void fn(input, request.current.id)
-      .then(() => { if (!alive.current) return; setRecording(undefined); setSent(true); if (autoSubmitFromFrame && defaultCollapsed) setOpen(false) })
+      .then(() => { if (!alive.current) return; setRecording(undefined); setWorkImage(undefined); setSent(true); if (autoSubmitFromFrame && defaultCollapsed) setOpen(false) })
       .catch(reason => {
         if (!alive.current) return
         setError(reason instanceof Error ? reason.message : t('tutoringFailed'))
@@ -118,10 +122,12 @@ export function TutoringAnswerForm({ callId, children, submit, t, defaultCollaps
     sendAnswer(question, answer)
   }}>
     {question && <p className={css.listeningMeta}>{question}</p>}
-    <label>{t('tutoringAnswer')}<textarea maxLength={8000} value={answer} disabled={pending} onChange={event => { setAnswer(event.target.value); setSent(false) }} /></label>
+    <label>{t('tutoringAnswer')}<textarea ref={answerInputRef} maxLength={8000} value={answer} disabled={pending} onChange={event => { setAnswer(event.target.value); setSent(false) }} /></label>
+    <MathSymbolBar targetRef={answerInputRef} value={answer} onChange={next => { setAnswer(next); setSent(false) }} toggleLabel={t('mathSymbolsToggle')} toolbarLabel={t('mathSymbolsLabel')} disabled={pending} />
     <div className={css.actions}><Button type="button" size="sm" variant="outline" disabled={pending || asking} onClick={() => void record()}>{t(recordingNow ? 'listeningStop' : 'tutoringRecord')}</Button></div>
+    <MathWorkAttachment value={workImage} onChange={next => { setWorkImage(next); setSent(false) }} onError={setError} disabled={pending || asking} labels={{ openScratchpad: t('mathScratchpadOpen'), closeScratchpad: t('mathScratchpadClose'), uploadPhoto: t('mathWorkPhotoUpload'), clearCanvas: t('mathScratchpadClear'), useDrawing: t('mathScratchpadUse'), discardImage: t('mathWorkPhotoDiscard'), previewAlt: t('mathWorkPhotoPreview'), canvasTitle: t('mathScratchpadTitle') }} />
     {recording && <><audio controls src={'data:' + recording.mediaType + ';base64,' + recording.data} aria-label={t('listeningReplay')} /><Button type="button" size="sm" variant="ghost" disabled={pending || recordingNow} onClick={() => { setRecording(undefined); setSent(false) }}>{t('listeningDiscard')}</Button></>}
-    <div className={css.actions}><Button ref={submitButton} type="submit" size="sm" variant={sent ? 'outline' : 'primary'} disabled={pending || asking || recordingNow || sent || (!answer.trim() && !recording)}>{t(pending ? 'tutoringSending' : sent ? 'tutoringSent' : 'tutoringSend')}</Button>{defaultCollapsed && !answer.trim() && !recording && !recordingNow && !asking && <Button type="button" size="sm" variant="ghost" disabled={pending} onClick={() => setOpen(false)}>{t('tutoringHideAnswer')}</Button>}</div>
+    <div className={css.actions}><Button ref={submitButton} type="submit" size="sm" variant={sent ? 'outline' : 'primary'} disabled={pending || asking || recordingNow || sent || (!answer.trim() && !recording && !workImage)}>{t(pending ? 'tutoringSending' : sent ? 'tutoringSent' : 'tutoringSend')}</Button>{defaultCollapsed && !answer.trim() && !recording && !workImage && !recordingNow && !asking && <Button type="button" size="sm" variant="ghost" disabled={pending} onClick={() => setOpen(false)}>{t('tutoringHideAnswer')}</Button>}</div>
     {sent && <p role="status">{t('tutoringSaved')}</p>}{error && <p role="alert">{error}</p>}
   </form> : <div className={css.actions} style={{ marginTop: 8 }}>
     {pending && <span className={css.listeningMeta} role="status">{t('tutoringSending')}</span>}

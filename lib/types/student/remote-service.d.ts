@@ -5,6 +5,7 @@ import { type LinkSuggestion } from './mistakes/suggestions.ts';
 import { type Mistake } from './mistakes/schema.ts';
 import type { RecentEntry } from './tutoring/recent.ts';
 import { type TutoringAnswer } from './tutoring/answer.ts';
+import { type RecitationSegment } from './tutoring/recitation.ts';
 import { type TutoringAudioSelection, type TutoringSelection } from './tutoring/schema.ts';
 import { type TranscriptCommand, type AudioTranscript } from './knowledge/transcript.ts';
 import { type CourseCommand } from './records/courses.ts';
@@ -13,10 +14,12 @@ import type { StudentPanelRequest, StudentPanelReply } from './types.ts';
 import type { MistakeCommand, MistakeReply } from './mistakes/schema.ts';
 import type { TextbookCommand, TextbookReply } from './textbooks/schema.ts';
 import type { TextbookDevice, TextbookPairing } from './textbooks/service.ts';
-import { type ExamCommand, type ExamCommandResult, type ExamGenerationRequest, type ExamVersionReceipt } from './exams/schema.ts';
+import { type ChineseDictationPaperRequest, type ExamCommand, type ExamCommandResult, type ExamGenerationRequest, type ExamVersionReceipt } from './exams/schema.ts';
 import type { KnowledgeRequest, KnowledgeReply } from './knowledge/schema.ts';
 import { type AudioUpload, type LessonAudio } from './knowledge/audio-schema.ts';
 import { type VocabularyCommand, type VocabularyReply } from './vocabulary/schema.ts';
+import { type ChineseWordCommand, type ChineseWordReply } from './chinese-wordbook/schema.ts';
+import { type MathNotebookCommand, type MathNotebookReply } from './math-notebook/schema.ts';
 import type { Context } from '@deepseek-ai/cordis';
 import z from '@deepseek-ai/schemastery';
 import { TypertRemoteService, type Principal } from '@deepseek-ai/dsh-typert-protocol';
@@ -31,6 +34,14 @@ declare module '@deepseek-ai/dsh-llm' {
             studentRequestHash: string;
             studentIntent?: PanelIntent;
             studentAudio?: TutoringAudioSelection;
+            studentRecitation?: {
+                bookId: string;
+                lessonId: string;
+                indexSha256: string;
+                contentSha256: string;
+                title: string;
+                segments: RecitationSegment[];
+            };
             studentLearning?: {
                 title: string;
                 selection: TutoringSelection;
@@ -181,6 +192,21 @@ export declare class StudentRemote extends TypertRemoteService {
      * @returns The persisted draft receipt, or the original receipt for a completed retry.
      */
     generateExam(sessionId: StudentSessionId, request: ExamGenerationRequest, signal: AbortSignal): Promise<ExamVersionReceipt>;
+    /** Deterministically list confirmed Chinese lesson sentences for parent-selected recitation sheets.
+     * @param sessionId - Authorized main Session.
+     * @param bookId - Confirmed Chinese textbook ID.
+     * @param lessonId - Lesson ID inside the current index.
+     * @param signal - Cancellation for textbook page reads.
+     * @returns Ordered deterministic segments stripped of supplementary tables.
+     */
+    chineseLessonPassages(sessionId: StudentSessionId, bookId: string, lessonId: string, signal: AbortSignal): Promise<RecitationSegment[]>;
+    /** Deterministically create an editable Chinese dictation or recitation paper draft without calling a model.
+     * @param sessionId - Authorized main Session.
+     * @param request - Selected Chinese wordbook entries or confirmed lesson sentences and print grid style.
+     * @param signal - Cancellation before saving the draft.
+     * @returns The saved draft receipt, idempotent by requestId.
+     */
+    createChineseDictationPaper(sessionId: StudentSessionId, request: ChineseDictationPaperRequest, signal: AbortSignal): Promise<ExamVersionReceipt>;
     /** Transcribe selected paper photos; revision checks preserve concurrent parent edits.
      * @param sessionId - Authorized main Session that owns the paper attempt.
      * @param attemptId - Paper attempt whose selected page photos will be transcribed.
@@ -268,6 +294,22 @@ export declare class StudentRemote extends TypertRemoteService {
      */
     vocabulary(sessionId: StudentSessionId, request: VocabularyCommand, signal: AbortSignal): Promise<VocabularyReply>;
     private validateVocabularySource;
+    /** Read or mutate protected Chinese wordbook entries separately from English vocabulary.
+     * @param sessionId - Authorized main Session owning the workspace.
+     * @param request - Validated Chinese wordbook read, extraction or idempotent mutation.
+     * @param signal - Cancels reads before committing.
+     * @returns Current entries, extracted candidates or one updated entry.
+     */
+    chineseWordbook(sessionId: StudentSessionId, request: ChineseWordCommand, signal: AbortSignal): Promise<ChineseWordReply>;
+    private validateChineseWordSource;
+    /** Read or mutate protected math formula and method notebook entries separately from language wordbooks.
+     * @param sessionId - Authorized main Session owning the workspace.
+     * @param request - Validated math notebook read, extraction or idempotent mutation.
+     * @param signal - Cancels reads before committing.
+     * @returns Current entries, extracted candidates or one updated entry.
+     */
+    mathNotebook(sessionId: StudentSessionId, request: MathNotebookCommand, signal: AbortSignal): Promise<MathNotebookReply>;
+    private validateMathNotebookSource;
     /**
      * Read a shared validated Student projection without activating an absent Agent.
      * @param sessionId - native Session identity resolved through the registered main Agent lookup.

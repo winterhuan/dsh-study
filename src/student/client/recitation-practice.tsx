@@ -1,0 +1,242 @@
+/** Text-backed Chinese reading, three-tier masked recitation and dictation self-review. */
+import { useEffect, useRef, useState } from 'react'
+import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { TutoringAnswer } from '../tutoring/answer.ts'
+import { maskChineseRecitation, type RecitationMaskMode, type RecitationSegment } from '../tutoring/recitation.ts'
+import type { TtsReply, TtsRequest } from '../tts/config.ts'
+import { useTextSpeaker } from './english-speech.ts'
+import type { Translate } from './locales.ts'
+import { ReadingReview, type CheckReading } from './reading-review.tsx'
+import { readRecording } from './recording.ts'
+import { diffLearnerText } from './text-diff.ts'
+import type { SubmitTutoringAnswer } from './tutoring-answer.tsx'
+import css from './learning.module.css'
+
+type Recording = NonNullable<TutoringAnswer['recording']>
+const MAX_BYTES = 6 * 1024 * 1024
+const MASK_MODES: readonly RecitationMaskMode[] = ['full', 'clue', 'blind']
+const MASK_KEYS = { full: 'reciteMaskFull', clue: 'reciteMaskClue', blind: 'reciteMaskBlind' } as const
+
+function formatClock(seconds: number): string {
+  const clamped = Math.max(0, Math.floor(seconds))
+  return `${String(Math.floor(clamped / 60)).padStart(2, '0')}:${String(clamped % 60).padStart(2, '0')}`
+}
+
+/**
+ * Practice confirmed Chinese passages or poems without requiring uploaded audio.
+ * Supports three deterministic mask levels, optional host TTS read-aloud, local speech self-review and dictation diffing.
+ */
+export function RecitationPractice({
+  title,
+  segments,
+  requestId,
+  contentSha256,
+  submit,
+  checkReading,
+  synthesize,
+  onRecordingChange,
+  onSubmitted,
+  t,
+}: {
+  title?: string | undefined
+  segments: readonly RecitationSegment[]
+  requestId: string
+  contentSha256: string
+  submit: SubmitTutoringAnswer
+  checkReading?: CheckReading | undefined
+  synthesize?: ((request: TtsRequest, signal: AbortSignal) => Promise<TtsReply>) | undefined
+  onRecordingChange?(active: boolean): void
+  onSubmitted?(): void
+  t: Translate
+}) {
+  const speech = useTextSpeaker(synthesize)
+  const [index, setIndex] = useState(0)
+  const [maskMode, setMaskMode] = useState<RecitationMaskMode>('full')
+  const [ignorePunctuation, setIgnorePunctuation] = useState(true)
+  const [completed, setCompleted] = useState<string[]>([])
+  const [answer, setAnswer] = useState('')
+  const [recording, setRecording] = useState<Recording | undefined>(undefined)
+  const [previous, setPrevious] = useState<Recording | undefined>(undefined)
+  const [recordingVersion, setRecordingVersion] = useState(0)
+  const [review, setReview] = useState<TutoringAnswer['readingReview'] | undefined>(undefined)
+  const [checking, setChecking] = useState(false)
+  const [autoCheck, setAutoCheck] = useState(false)
+  const [recordingNow, setRecordingNow] = useState(false)
+  const [recordingSeconds, setRecordingSeconds] = useState(0)
+  const [asking, setAsking] = useState(false)
+  const [pending, setPending] = useState(false)
+  const [sent, setSent] = useState(false)
+  const [error, setError] = useState('')
+  const [pendingNext, setPendingNext] = useState<number | undefined>(undefined)
+
+  const recorder = useRef<MediaRecorder | undefined>(undefined)
+  const stream = useRef<MediaStream | undefined>(undefined)
+  const alive = useRef(true)
+  const busy = useRef(false)
+  const acquiring = useRef(false)
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const request = useRef<{ payload: string; id: string } | undefined>(undefined)
+
+  const segment = segments[index]
+  const reference = segment?.text ?? ''
+
+  function replaceRecording(value: Recording | undefined) {
+    speech.stop()
+    setChecking(false)
+    setPrevious(value ? recording : undefined)
+    setRecording(value)
+    setReview(undefined)
+    setRecordingVersion(version => version + 1)
+  }
+
+  function applySentence(next: number) {
+    setPendingNext(undefined)
+    speech.stop()
+    setIndex(next)
+    setAnswer('')
+    replaceRecording(undefined)
+    setSent(false)
+    request.current = undefined
+  }
+
+  function chooseSentence(next: number) {
+    if ((!!answer.trim() || !!recording) && !sent) { setPendingNext(next); return }
+    applySentence(next)
+  }
+
+  useEffect(() => {
+    onRecordingChange?.(recordingNow)
+    if (!recordingNow) { setRecordingSeconds(0); return }
+    const startedAt = Date.now()
+    setRecordingSeconds(0)
+    const tick = window.setInterval(() => setRecordingSeconds(Math.min(120, Math.floor((Date.now() - startedAt) / 1000))), 1000)
+    return () => { window.clearInterval(tick); onRecordingChange?.(false) }
+  }, [recordingNow])
+
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
+      clearTimeout(timer.current)
+      if (recorder.current?.state === 'recording') recorder.current.stop()
+      stream.current?.getTracks().forEach(track => track.stop())
+      speech.stop()
+    }
+  }, [])
+
+  async function record() {
+    speech.stop()
+    if (acquiring.current || busy.current) return
+    if (recorder.current?.state === 'recording') { recorder.current.stop(); return }
+    acquiring.current = true; setAsking(true); setError('')
+    try {
+      if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') throw new Error('microphone')
+      const input = await navigator.mediaDevices.getUserMedia({ audio: true })
+      if (!alive.current) { input.getTracks().forEach(track => track.stop()); return }
+      stream.current = input
+      const mimeType = ['audio/webm', 'audio/mp4', 'audio/ogg'].find(type => MediaRecorder.isTypeSupported(type))
+      const capture = new MediaRecorder(input, mimeType ? { mimeType } : undefined)
+      recorder.current = capture
+      const chunks: Blob[] = []
+      let bytes = 0
+      capture.ondataavailable = event => {
+        bytes += event.data.size
+        if (bytes <= MAX_BYTES) chunks.push(event.data)
+        else if (capture.state === 'recording') capture.stop()
+      }
+      capture.onerror = () => { input.getTracks().forEach(track => track.stop()); if (alive.current) { setRecordingNow(false); setError(t('listeningMicFailed')) } }
+      capture.onstop = () => {
+        clearTimeout(timer.current)
+        input.getTracks().forEach(track => track.stop())
+        if (!alive.current) return
+        setRecordingNow(false)
+        if (bytes > MAX_BYTES) { setError(t('listeningFileFailed')); return }
+        void readRecording(new Blob(chunks, { type: capture.mimeType }))
+          .then(value => { if (alive.current) { replaceRecording(value); setSent(false) } })
+          .catch(() => { if (alive.current) setError(t('listeningFileFailed')) })
+      }
+      capture.start(1000); setRecordingNow(true); setSent(false)
+      timer.current = setTimeout(() => { if (capture.state === 'recording') capture.stop() }, 120000)
+    } catch {
+      stream.current?.getTracks().forEach(track => track.stop())
+      if (alive.current) setError(t('listeningMicFailed'))
+    } finally { acquiring.current = false; if (alive.current) setAsking(false) }
+  }
+
+  if (!segment) return null
+  const locked = checking || pending || asking || recordingNow
+
+  return <section className={css.card} aria-label={t('recitePractice')}>
+    <div className={css.listeningHeader}>
+      <strong>{t('listeningProgress').replace('{n}', String(index + 1)).replace('{total}', String(segments.length))}</strong>
+      {title && <small>{title}</small>}
+      <small>{t('listeningCompleted').replace('{n}', String(completed.length))}</small>
+    </div>
+    <p className={css.listeningMeta}>{t('reciteHelp')}</p>
+    <div className={css.actions + ' ' + css.listeningControls} role="group" aria-label={t('reciteMaskGroup')}>
+      {MASK_MODES.map(mode => <Button key={mode} size="sm" variant={maskMode === mode ? 'primary' : 'outline'} aria-pressed={maskMode === mode} onClick={() => setMaskMode(mode)}>{t(MASK_KEYS[mode])}</Button>)}
+      {([false, true] as const).map(slow => <Button key={String(slow)} size="sm" variant="outline" aria-pressed={speech.playingKey === segment.id + ':' + slow} onClick={() => void speech.speak(segment.id + ':' + slow, reference, { slow, language: 'zh' })}>{t(speech.playingKey === segment.id + ':' + slow ? 'speechStop' : slow ? 'speechSlow' : 'speechRead')}</Button>)}
+    </div>
+    <div className={css.actions + ' ' + css.listeningControls}>
+      <Button size="sm" variant="outline" disabled={locked || index === 0} onClick={() => chooseSentence(index - 1)}>{t('listeningPrevious')}</Button>
+      <label>{t('listeningSentence')}<select value={index} disabled={locked || (!!answer || !!recording) && !sent} onChange={event => chooseSentence(Number(event.target.value))}>{segments.map((item, number) => <option key={item.id} value={number}>{number + 1}{completed.includes(item.id) ? ' ✓' : ''}</option>)}</select></label>
+    </div>
+    {pendingNext !== undefined && <div className={css.switchNotice} role="alert"><p>{t('listeningSwitchWarn')}</p><div className={css.actions}><Button size="sm" variant="outline" onClick={() => applySentence(pendingNext)}>{t('listeningSwitchConfirm')}</Button><Button size="sm" variant="ghost" onClick={() => setPendingNext(undefined)}>{t('listeningSwitchStay')}</Button></div></div>}
+    <p aria-label={t('recitePromptText')}>{maskChineseRecitation(reference, maskMode)}</p>
+    {speech.error && <p role="alert">{t('speechFailed')}</p>}
+    <div className={css.listeningGroup}>
+      <h3>{t('reciteStepWrite')}</h3>
+      <label className={css.editor}>{t('reciteWriteInput')}<textarea maxLength={8000} disabled={pending} value={answer} onChange={event => { setPendingNext(undefined); setAnswer(event.target.value); setSent(false) }} /></label>
+    </div>
+    <div className={css.listeningGroup}>
+      <h3>{t('reciteStepRead')}</h3>
+      <div className={css.actions + ' ' + css.listeningControls}>
+        <Button size="sm" variant={recordingNow ? 'primary' : 'outline'} disabled={checking || pending || asking} onClick={() => { void record() }}>{recordingNow && <span className={css.recordingDot} aria-hidden="true" />}{recordingNow ? t('listeningRecordingActive').replace('{time}', formatClock(recordingSeconds)) : t(asking ? 'listeningRequesting' : 'listeningRecord')}</Button>
+        <label>{t('listeningUpload')}<input type="file" accept="audio/webm,audio/ogg,audio/mp4,audio/wav,audio/mpeg,.m4a" disabled={locked} onChange={event => {
+          const file = event.target.files?.[0]
+          event.target.value = ''
+          if (!file) return
+          setError(''); setAsking(true); setPendingNext(undefined)
+          void readRecording(file)
+            .then(value => { if (alive.current) { replaceRecording(value); setSent(false) } })
+            .catch(() => { if (alive.current) setError(t('listeningFileFailed')) })
+            .finally(() => { if (alive.current) setAsking(false) })
+        }} /></label>
+        {checkReading && <label><input type="checkbox" checked={autoCheck} onChange={event => setAutoCheck(event.target.checked)} />{t('listeningAutoCheck')}</label>}
+      </div>
+      {recording && <><audio className={css.tutoringAudio} controls src={`data:${recording.mediaType};base64,${recording.data}`} aria-label={t('listeningReplay')} /><Button size="sm" variant="ghost" disabled={locked} onClick={() => { replaceRecording(undefined); setSent(false) }}>{t('listeningDiscard')}</Button></>}
+      {previous && <audio className={css.tutoringAudio} controls src={`data:${previous.mediaType};base64,${previous.data}`} aria-label={t('rrPrevious')} />}
+      {recording && checkReading && <ReadingReview key={recordingVersion} input={{ source: { kind: 'recitation', requestId, segmentId: segment.id, contentSha256 }, answer: '', recording }} check={checkReading} checking={setChecking} auto={autoCheck} confirm={value => { setReview(value); setSent(false) }} disabled={locked || sent} t={t} />}
+    </div>
+    <p className={css.listeningMeta}>{t('reciteDisclaimer')}</p>
+    <div className={css.actions}>
+      <Button size="sm" variant={sent ? 'outline' : 'primary'} disabled={locked || sent || (!answer.trim() && !recording)} onClick={() => {
+        if (busy.current) return
+        const input: TutoringAnswer = {
+          source: { kind: 'recitation', requestId, segmentId: segment.id, contentSha256 },
+          answer: answer.trim(),
+          ...(recording ? { recording } : {}),
+          ...(review ? { readingReview: review } : {}),
+        }
+        const payload = JSON.stringify(input)
+        if (request.current?.payload !== payload) request.current = { payload, id: crypto.randomUUID() }
+        busy.current = true; setPending(true); setError('')
+        void submit(input, request.current.id)
+          .then(() => { if (alive.current) { setSent(true); setCompleted(previous => previous.includes(segment.id) ? previous : [...previous, segment.id]); onSubmitted?.() } })
+          .catch(reason => { if (alive.current) setError(reason instanceof Error ? reason.message : t('tutoringFailed')) })
+          .finally(() => { busy.current = false; if (alive.current) setPending(false) })
+      }}>{t(pending ? 'tutoringSending' : sent ? 'tutoringSent' : 'tutoringSend')}</Button>
+      {index < segments.length - 1 && <Button size="sm" variant={sent ? 'primary' : 'outline'} disabled={!sent || locked} onClick={() => chooseSentence(index + 1)}>{t('listeningNext')}</Button>}
+    </div>
+    {sent && <p role="status">{t('tutoringSaved')}</p>}
+    {sent && <section className={css.compare} aria-label={t('listeningCompare')}>
+      <h3>{t('reciteCompareTitle')}</h3>
+      <p>{t('reciteDisclaimer')}</p>
+      <div className={css.actions + ' ' + css.listeningControls}><label><input type="checkbox" checked={ignorePunctuation} onChange={event => setIgnorePunctuation(event.target.checked)} />{t('reciteIgnorePunct')}</label></div>
+      <label>{t('listeningReference')}<p>{reference}</p></label>
+      <label>{t('listeningMyAnswer')}<p>{answer || (recording ? t('recentRecording') : '')}</p></label>
+      {answer.trim() && <p className={css.diffText} aria-label={t('listeningCompare')}>{diffLearnerText(reference, answer, { ignorePunctuation }).map((part, number) => part.added ? <ins key={number}>{part.value}</ins> : part.removed ? <del key={number}>{part.value}</del> : <span key={number}>{part.value}</span>)}</p>}
+    </section>}
+    {error && <p role="alert">{error}</p>}
+  </section>
+}

@@ -39,6 +39,26 @@ declare const entry: z.ZodObject<{
             bookId: z.ZodString;
             lessonId: z.ZodString;
             indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"recitation">;
+        }, z.core.$strict>, z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"writing">;
+        }, z.core.$strict>, z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"math-example">;
+        }, z.core.$strict>, z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"math-variant">;
+        }, z.core.$strict>, z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
             kind: z.ZodLiteral<"audio">;
             audioId: z.ZodString;
             sha256: z.ZodString;
@@ -59,6 +79,28 @@ declare const entry: z.ZodObject<{
             lessonId: z.ZodString;
             indexSha256: z.ZodString;
             entryIds: z.ZodArray<z.ZodString>;
+        }, z.core.$strict>, z.ZodObject<{
+            kind: z.ZodLiteral<"chinese-wordbook">;
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            entryIds: z.ZodArray<z.ZodString>;
+            mode: z.ZodDefault<z.ZodEnum<{
+                sentence: "sentence";
+                recognize: "recognize";
+                dictate: "dictate";
+            }>>;
+        }, z.core.$strict>, z.ZodObject<{
+            kind: z.ZodLiteral<"math-notebook">;
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            entryIds: z.ZodArray<z.ZodString>;
+            mode: z.ZodDefault<z.ZodEnum<{
+                recall: "recall";
+                flaw: "flaw";
+                apply: "apply";
+            }>>;
         }, z.core.$strict>, z.ZodObject<{
             kind: z.ZodLiteral<"mistake">;
             mistakeId: z.ZodString;
@@ -98,12 +140,15 @@ export declare class StudentRecent extends Service {
      * @returns Detached submitted-answer records required for longitudinal judgments.
      */
     attemptsFromEvents(events: readonly SessionEvent[]): RecentEntry[];
-    /** Resolve material from the original rendered aid or audio request, never from the latest inbox. */
+    /** Resolve material from the original rendered aid, audio or recitation request, never from the latest inbox. */
     materialFor(session: Session, source: {
         kind: 'aid';
         callId: string;
     } | {
         kind: 'listening';
+        requestId: string;
+    } | {
+        kind: 'recitation';
         requestId: string;
     }): {
         owner: {
@@ -128,6 +173,26 @@ export declare class StudentRecent extends Service {
             bookId: string;
             lessonId: string;
             indexSha256: string;
+            kind: "recitation";
+        } | {
+            bookId: string;
+            lessonId: string;
+            indexSha256: string;
+            kind: "writing";
+        } | {
+            bookId: string;
+            lessonId: string;
+            indexSha256: string;
+            kind: "math-example";
+        } | {
+            bookId: string;
+            lessonId: string;
+            indexSha256: string;
+            kind: "math-variant";
+        } | {
+            bookId: string;
+            lessonId: string;
+            indexSha256: string;
             kind: "audio";
             audioId: string;
             sha256: string;
@@ -148,6 +213,20 @@ export declare class StudentRecent extends Service {
             lessonId: string;
             indexSha256: string;
             entryIds: string[];
+        } | {
+            kind: "chinese-wordbook";
+            bookId: string;
+            lessonId: string;
+            indexSha256: string;
+            entryIds: string[];
+            mode: "sentence" | "recognize" | "dictate";
+        } | {
+            kind: "math-notebook";
+            bookId: string;
+            lessonId: string;
+            indexSha256: string;
+            entryIds: string[];
+            mode: "recall" | "flaw" | "apply";
         } | {
             kind: "mistake";
             mistakeId: string;

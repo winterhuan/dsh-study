@@ -57,7 +57,7 @@ export declare class ExamStore {
             };
             questions: {
                 id: string;
-                kind: "fill" | "single-choice" | "true-false" | "calculation";
+                kind: "fill" | "recitation" | "single-choice" | "true-false" | "calculation" | "mental-math" | "written-calculation" | "word-problem" | "dictation";
                 prompt: string;
                 options: string[];
                 maxPoints: number;
@@ -81,6 +81,11 @@ export declare class ExamStore {
                     ignorePunctuation: boolean;
                     ignoreHyphen: boolean;
                     contractionInsensitive: boolean;
+                    normalizeMathOperators?: boolean | undefined;
+                    normalizeTrailingZeros?: boolean | undefined;
+                    normalizeRemainder?: boolean | undefined;
+                    equivalentFractionDecimal?: boolean | undefined;
+                    normalizeUnitAlias?: boolean | undefined;
                 } | undefined;
                 audio?: {
                     bookId: string;
@@ -99,8 +104,28 @@ export declare class ExamStore {
                     endSeconds?: number | undefined;
                     text?: string | undefined;
                 } | undefined;
+                chineseSheet?: {
+                    style: "tianzi" | "pinyin-tianzi" | "recitation-lines";
+                    pinyin?: string | undefined;
+                    cue?: string | undefined;
+                    gridCount?: number | undefined;
+                    wordbookEntryId?: string | undefined;
+                } | undefined;
+                subItems?: {
+                    id: string;
+                    prompt: string;
+                    acceptedAnswers: string[];
+                }[] | undefined;
+                rubricSteps?: {
+                    label: string;
+                    points: number;
+                }[] | undefined;
             }[];
             totalPoints: number;
+            pageRanges?: {
+                start: number;
+                end: number;
+            }[] | undefined;
         };
     }[];
     command(owner: string, learnerId: string, termId: string, sourceSessionId: string, reviewer: string, input: ExamCommand): ExamCommandResult;
@@ -158,7 +183,7 @@ export declare class ExamStore {
         attempt: ExamAttemptView;
         question: {
             id: string;
-            kind: "fill" | "single-choice" | "true-false" | "calculation";
+            kind: "fill" | "recitation" | "single-choice" | "true-false" | "calculation" | "mental-math" | "written-calculation" | "word-problem" | "dictation";
             prompt: string;
             options: string[];
             maxPoints: number;
@@ -182,6 +207,11 @@ export declare class ExamStore {
                 ignorePunctuation: boolean;
                 ignoreHyphen: boolean;
                 contractionInsensitive: boolean;
+                normalizeMathOperators?: boolean | undefined;
+                normalizeTrailingZeros?: boolean | undefined;
+                normalizeRemainder?: boolean | undefined;
+                equivalentFractionDecimal?: boolean | undefined;
+                normalizeUnitAlias?: boolean | undefined;
             } | undefined;
             audio?: {
                 bookId: string;
@@ -200,6 +230,22 @@ export declare class ExamStore {
                 endSeconds?: number | undefined;
                 text?: string | undefined;
             } | undefined;
+            chineseSheet?: {
+                style: "tianzi" | "pinyin-tianzi" | "recitation-lines";
+                pinyin?: string | undefined;
+                cue?: string | undefined;
+                gridCount?: number | undefined;
+                wordbookEntryId?: string | undefined;
+            } | undefined;
+            subItems?: {
+                id: string;
+                prompt: string;
+                acceptedAnswers: string[];
+            }[] | undefined;
+            rubricSteps?: {
+                label: string;
+                points: number;
+            }[] | undefined;
         };
         answer: {
             questionId: string;

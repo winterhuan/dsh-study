@@ -1,8 +1,9 @@
 import { readRecording } from './recording.ts'
 import { ReadingReview, type CheckReading } from './reading-review.tsx'
 import { readListeningDraft, saveListeningDraft } from './listening-draft.ts'
-import { diffWords } from 'diff'
-import { useEnglishSpeaker } from './english-speech.ts'
+import { diffLearnerText, hasChineseText } from './text-diff.ts'
+import { maskChineseRecitation, type RecitationMaskMode } from '../tutoring/recitation.ts'
+import { useTextSpeaker } from './english-speech.ts'
 import type { TtsRequest, TtsReply } from '../tts/config.ts'
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -24,7 +25,7 @@ function formatClock(seconds: number): string {
  * @returns Sequential listening controls with explicit microphone use and upload fallback.
  */
 export function ListeningPractice({ synthesize, src, transcript, requestId, submit, t, storageKey, confirmReceipt, checkReading, resumeIndex, onResume, onRecordingChange, onSubmitted, title, openReview }: { synthesize?: ((request: TtsRequest, signal: AbortSignal) => Promise<TtsReply>) | undefined; title?: string | undefined; openReview?: (() => void) | undefined; checkReading?: CheckReading; storageKey?: string; confirmReceipt?(id: string): Promise<boolean>; resumeIndex?: number | undefined; onResume?(index: number): void; onRecordingChange?(active: boolean): void; onSubmitted?(): void; src: string; transcript: AudioTranscript | null; requestId: string; submit: SubmitTutoringAnswer; t: Translate }) {
-  const speech = useEnglishSpeaker(synthesize)
+  const speech = useTextSpeaker(synthesize)
   const [speed, setSpeed] = useState(1), [comparison, setComparison] = useState<'original' | 'mine' | null>(null)
   const comparisonPhase = useRef<'original' | 'mine' | null>(null), comparisonCleanup = useRef<(() => void) | undefined>(undefined)
   const mine = useRef<HTMLAudioElement | null>(null)
@@ -35,6 +36,7 @@ export function ListeningPractice({ synthesize, src, transcript, requestId, subm
   const [draftError, setDraftError] = useState(restored.failed), [lostRecording, setLostRecording] = useState(!!restored.draft?.hadRecording)
   const receipt = useRef(restored.draft?.receipt)
   const [index, setIndex] = useState(!staleDraft ? Math.min(restored.draft?.index ?? resumeIndex ?? 0, Math.max(0, segments.length - 1)) : 0), [hidden, setHidden] = useState(true), [loop, setLoop] = useState(false)
+  const [maskMode, setMaskMode] = useState<RecitationMaskMode>('full')
   const [whole, setWhole] = useState(segments.length === 0)
   const [completed, setCompleted] = useState<string[]>(!staleDraft ? restored.draft?.completed ?? [] : [])
   const [time, setTime] = useState(0)
@@ -216,7 +218,18 @@ export function ListeningPractice({ synthesize, src, transcript, requestId, subm
       {!!segments.length && !whole && <><Button size="sm" variant="outline" disabled={locked || index === 0} onClick={() => chooseSentence(index - 1)}>{t('listeningPrevious')}</Button><label>{t('listeningSentence')}<select value={index} disabled={locked || (!!answer || !!recording) && !sent} onChange={event => chooseSentence(Number(event.target.value))}>{segments.map((item, number) => <option key={item.id} value={number}>{number + 1} · {item.start}–{item.end}s{completed.includes(item.id) ? ' ✓' : ''}</option>)}</select></label><Button size="sm" variant="outline" onClick={() => setHidden(value => !value)}>{t(hidden ? 'listeningShow' : 'listeningHide')}</Button></>}
     </div>
     {pendingSwitch && <div className={css.switchNotice} role="alert"><p>{t('listeningSwitchWarn')}</p><div className={css.actions}><Button size="sm" variant="outline" onClick={() => pendingSwitch.kind === 'whole' ? applyWhole(pendingSwitch.next) : applySentence(pendingSwitch.next)}>{t('listeningSwitchConfirm')}</Button><Button size="sm" variant="ghost" onClick={() => setPendingSwitch(undefined)}>{t('listeningSwitchStay')}</Button></div></div>}
-    {segment && !hidden && !segment.words?.length && <p>{segment.text.split(/([A-Za-z]+(?:['’][A-Za-z]+)*)/u).map((word, number) => /[a-z]/iu.test(word) ? <button key={number} type="button" className={css.word} aria-pressed={speech.playingKey === segment.id + ':' + number} onClick={() => { stopComparison(); player.current?.pause(); void speech.speak(segment.id + ':' + number, word) }}>{word}</button> : word)}</p>}
+    {segment && !hidden && !segment.words?.length && <>
+      {hasChineseText(segment.text) && <div className={css.actions + ' ' + css.listeningControls} role="group" aria-label={t('reciteMaskGroup')}>
+        {(['full', 'clue', 'blind'] as const).map(mode => <Button key={mode} size="sm" variant={maskMode === mode ? 'primary' : 'outline'} aria-pressed={maskMode === mode} onClick={() => setMaskMode(mode)}>{t(mode === 'full' ? 'reciteMaskFull' : mode === 'clue' ? 'reciteMaskClue' : 'reciteMaskBlind')}</Button>)}
+      </div>}
+      <p>{hasChineseText(segment.text)
+        ? (maskMode === 'full'
+          ? segment.text.split(/([，。！？；：、\n]+)/u).map((clause, number) => hasChineseText(clause)
+            ? <button key={number} type="button" className={css.word} aria-pressed={speech.playingKey === segment.id + ':zh:' + number} onClick={() => { stopComparison(); player.current?.pause(); void speech.speak(segment.id + ':zh:' + number, clause.trim(), { language: 'zh' }) }}>{clause}</button>
+            : clause)
+          : maskChineseRecitation(segment.text, maskMode))
+        : segment.text.split(/([A-Za-z]+(?:['’][A-Za-z]+)*)/u).map((word, number) => /[a-z]/iu.test(word) ? <button key={number} type="button" className={css.word} aria-pressed={speech.playingKey === segment.id + ':' + number} onClick={() => { stopComparison(); player.current?.pause(); void speech.speak(segment.id + ':' + number, word, { language: 'en' }) }}>{word}</button> : word)}</p>
+    </>}
     {speech.error && <p role="alert">{t('speechFailed')}</p>}
     {segment?.words?.length && !hidden ? <p className={css.words} aria-label={t('listeningReference')}>{segment.words.map((word, number) => <button key={number} type="button" className={time >= word.start && time < word.end ? css.wordActive : css.word} onClick={() => { if (player.current) { player.current.currentTime = word.start; void player.current.play().catch(() => {}) } }}>{word.text}</button>)}</p> : null}
     <div className={css.listeningGroup}>
@@ -256,8 +269,8 @@ export function ListeningPractice({ synthesize, src, transcript, requestId, subm
       {segment && index < segments.length - 1 && <Button size="sm" variant={sent ? 'primary' : 'outline'} disabled={!sent || locked} onClick={() => chooseSentence(index + 1)}>{t('listeningNext')}</Button>}
     </div>
     {sent && <p role="status">{t('tutoringSaved')}</p>}
-    {sent && <section className={css.compare} aria-label={t('listeningCompare')}><h3>{t('listeningCompareTitle')}</h3><p>{t('listeningCompareHelp')}</p>
-      {reference ? <><label>{t('listeningReference')}<p>{reference}</p></label><label>{t('listeningMyAnswer')}<p>{answer || (recording ? t('recentRecording') : '')}</p></label><p aria-label={t('listeningCompare')}>{diffWords(reference, answer).map((part, number) => part.added ? <ins key={number}>{part.value}</ins> : part.removed ? <del key={number}>{part.value}</del> : <span key={number}>{part.value}</span>)}</p></> : <p>{t('listeningNoReference')}</p>}
+    {sent && <section className={css.compare} aria-label={t('listeningCompare')}><h3>{t('listeningCompareTitle')}</h3><p>{t(hasChineseText(reference) ? 'reciteDisclaimer' : 'listeningCompareHelp')}</p>
+      {reference ? <><label>{t('listeningReference')}<p>{reference}</p></label><label>{t('listeningMyAnswer')}<p>{answer || (recording ? t('recentRecording') : '')}</p></label><p aria-label={t('listeningCompare')}>{diffLearnerText(reference, answer).map((part, number) => part.added ? <ins key={number}>{part.value}</ins> : part.removed ? <del key={number}>{part.value}</del> : <span key={number}>{part.value}</span>)}</p></> : <p>{t('listeningNoReference')}</p>}
     </section>}
     {storageKey && <p className={css.listeningMeta}>{t('listeningDraftLocal')}</p>}
     {error && <p role="alert">{error}</p>}

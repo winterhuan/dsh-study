@@ -167,6 +167,8 @@ Jev 退回的正文项目会在独立视觉会话中逐项复核原图、稿件�
 - [融合知识库](docs/knowledge-library.zh.md)——一级知识库标签、`knowledge.json` 索引约定与 Jev 审核。
 - [对话辅导与练习](docs/tutoring-spec.zh.md)——教具作答、最近学习、错题辅助与历史指导练习。
 - [听读与英语学习](docs/english-learning-spec.zh.md)——逐句听读、本地跟读自查、分句草稿、英语阅读与生词本。
+- [语文学习](docs/chinese-learning-spec.zh.md)——语文伴读、字词积累本、阶梯背诵与默写自查、写话伴学、错题归因及田字格听写／默写卷（v1 与 v1.1 已落地）。
+- [数学学习](docs/math-learning-spec.zh.md)——数学公式渲染与输入、教材伴读、CPA 对话辅导、错题归因、数学试卷与口算生成及公式方法本。
 - [学习工作台与个人档案](docs/learning-profile-spec.zh.md)——导航、真实作答依据、针对练习与近七天回顾。
 - [学习流程与引导](docs/learning-flow-spec.zh.md)——冷启动引导、模式层级与轻量听读入口。
 - [伴学数字人](docs/learning-companion-spec.zh.md)——悬浮 3D／2D 伴学角色、情境引导与分级 TTS 口型同步。

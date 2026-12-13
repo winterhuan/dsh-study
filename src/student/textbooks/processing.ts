@@ -136,7 +136,7 @@ export async function processTextbook(store: TextbookStore, original: TextbookPr
       let candidate: PageCandidate
       const sessionId = `textbook-knowledge-${randomUUID()}`
       await update({ sessionId, pagePosition: page.position })
-      try { candidate = candidateSchema.parse(await deps.generate({ textbook: book.title, page: { id: page.id, position: page.position, text: texts[i]! }, ...(previous ? { previous: { text: texts[i - 1]!, unit: previous.unit, title: previous.title } } : {}), ...(texts[i + 1] ? { next: texts[i + 1]! } : {}), ...(saved.value?.feedback ? { feedback: saved.value.feedback } : {}) }, sessionId)) }
+      try { candidate = candidateSchema.parse(await deps.generate({ textbook: book.title, subject: book.subject, page: { id: page.id, position: page.position, text: texts[i]! }, ...(previous ? { previous: { text: texts[i - 1]!, unit: previous.unit, title: previous.title } } : {}), ...(texts[i + 1] ? { next: texts[i + 1]! } : {}), ...(saved.value?.feedback ? { feedback: saved.value.feedback } : {}) }, sessionId)) }
       catch { throw new ProcessingError('uncertain', '目录生成未返回完整候选，可能已计费；重新生成可能再次计费。') }
       const pending = await store.record(path, checkpointSchema.parse)
       await store.saveRecord(path, { state: 'done', candidate, attempts }, pending.observed)

@@ -103,8 +103,9 @@ export class StudentMistakes extends Service {
   }
   private async parse(store: MistakeStore, batchId: string, requestId: string, route: { provider: string; model: string }, sessionId: string, title: string, previous: { key: string; revision: number }[]) {
     try {
-      const photos = store.batch(batchId).pages.map(page => ({ id: page.id, bytes: store.image(batchId, page.id).bytes }))
-      const candidates = await recognizeMistakes(this.ctx, store.workspace, sessionId, title, photos, route, AbortSignal.any([this.shutdown.signal, AbortSignal.timeout(600000)]))
+      const batch = store.batch(batchId)
+      const photos = batch.pages.map(page => ({ id: page.id, bytes: store.image(batchId, page.id).bytes }))
+      const candidates = await recognizeMistakes(this.ctx, store.workspace, sessionId, title, photos, route, AbortSignal.any([this.shutdown.signal, AbortSignal.timeout(600000)]), batch.subject)
       const questions = candidates.map((candidate, i) => mistakeSchema.parse({ ...candidate, id: hash(`${requestId}/${i}`).slice(0, 40), batchId, reference: '', note: '', grading: 'teacher', confirmed: false, links: [] }))
       await this.ctx.studentRecords.run(store.workspace, async () => { store.completeRecognition(batchId, requestId, questions, previous) })
     } catch (error) {

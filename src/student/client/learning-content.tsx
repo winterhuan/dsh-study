@@ -18,6 +18,8 @@ import { useLibraryWorkspace } from './knowledge/library.tsx'
 import css from './learning-content.module.css'
 import { tutoringPrompt } from './prompts.ts'
 import type { VocabularyActions } from './vocabulary-actions.ts'
+import type { ChineseWordbookActions } from './chinese-wordbook-actions.ts'
+import type { MathNotebookActions } from './math-notebook-actions.ts'
 
 export type Playback = {
   profileActions: ProfileActions
@@ -30,6 +32,8 @@ export type Playback = {
   openKnowledge: () => void
   openKnowledgeLesson?: (sessionId: StudentSessionId, bookId: string, lessonId: string) => void
   vocabulary?: VocabularyActions
+  chineseWordbook?: ChineseWordbookActions
+  mathNotebook?: MathNotebookActions
   draftTutoring: (sessionId: StudentSessionId, prompt: string) => void
 }
 const statusKeys = { planned: 'courseDraft', unknown: 'openmaicUnknown', generating: 'openmaicGenerating', ready: 'openmaicReady', failed: 'openmaicFailed' } as const

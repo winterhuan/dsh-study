@@ -1,7 +1,7 @@
 /** One right sidebar composes course continuation, evidence-backed practice and material selection. */
 import { z } from 'zod'
 import { useEffect, useRef, useState } from 'react'
-import { Button, IconLayersOutlineRegular, IconPlayOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, IconLayersOutlineRegular, IconPlayOutlineRegular, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { StudentJsonValue } from '../types.ts'
 import type { LearningContent } from '../openmaic.ts'
@@ -14,6 +14,8 @@ import { LearningPanel } from './learning-panel.tsx'
 import { LearningRewards, RewardEntry } from './learning-rewards.tsx'
 import { LearningProfile, statusLabel } from './learning-profile.tsx'
 import { VocabularyPanel } from './vocabulary-panel.tsx'
+import { ChineseWordbookPanel } from './chinese-wordbook-panel.tsx'
+import { MathNotebookPanel } from './math-notebook-panel.tsx'
 import { readListeningResume } from './listening-resume.ts'
 import { requestKnowledgeSection } from './knowledge-intent.ts'
 import { clearWorkbenchRouteIntent, readWorkbenchRouteIntent, subscribeWorkbenchRouteIntent } from './workbench-intent.ts'
@@ -48,6 +50,7 @@ function Workbench(props: Props) {
   const [rewardEntry, setRewardEntry] = useState(0)
   const [rewardOpened, setRewardOpened] = useState(false), [rewardPage, setRewardPage] = useState(0), [evidenceId, setEvidenceId] = useState('')
   const [libraryOpened, setLibraryOpened] = useState(false), [profileOpened, setProfileOpened] = useState(false), [wordsOpened, setWordsOpened] = useState(false)
+  const [wordbookTab, setWordbookTab] = useState<'english' | 'chinese' | 'math'>(props.vocabulary ? 'english' : props.chineseWordbook ? 'chinese' : 'math')
   const [courseId, setCourseId] = useState(''), [evidenceCourseId, setEvidenceCourseId] = useState(''), [topicId, setTopicId] = useState(''), [page, setPage] = useState(0), [refresh, setRefresh] = useState(0)
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [courseMessage, setCourseMessage] = useState(''), [homeResults, setHomeResults] = useState<Record<string, HomeClassroomAnswers>>({}), [companionPlacement, setCompanionPlacement] = useState<CompanionPlacement>(() => readCompanionPrefs().placement), lock = useRef(false), request = useRef<{ key: string; id: string } | undefined>(undefined), routeRef = useRef<Route>(route)
   routeRef.current = route
@@ -248,7 +251,29 @@ function Workbench(props: Props) {
         <Button variant="outline" className={css.choice} onClick={() => navigate('library')}><span><IconLayersOutlineRegular /> {t('wbLibrary')}</span><small>{t('wbMaterials')}</small></Button>
       </section>
       <section className={css.section}><h3>{t('wbExploreSection')}</h3>
-        {props.vocabulary && <Button variant="outline" className={css.choice} onClick={() => navigate('words')}><strong>{t('wordsTitle')}</strong><small>{profile?.english?.vocabulary ? t('wordsCount').replace('{n}', String(profile.english.vocabulary)) : t('wordsHomeHelp')}</small></Button>}
+        {(props.vocabulary || props.chineseWordbook || props.mathNotebook) && <Button variant="outline" className={css.choice} onClick={() => navigate('words')}><strong>{(() => {
+          const count = [props.vocabulary, props.chineseWordbook, props.mathNotebook].filter(Boolean).length
+          if (count > 1) return t('wordbookUnifiedTitle')
+          if (props.mathNotebook) return t('mathNoteTitle')
+          if (props.chineseWordbook) return t('zhWordsTitle')
+          return t('wordsTitle')
+        })()}</strong><small>{(() => {
+          const enCount = profile?.english?.vocabulary ?? 0
+          const zhCount = profile?.chinese?.wordbook ?? 0
+          const mathCount = profile?.math?.notebook ?? 0
+          const count = [props.vocabulary, props.chineseWordbook, props.mathNotebook].filter(Boolean).length
+          if (count > 1) {
+            const parts = [
+              props.vocabulary && enCount ? t('wordsCount').replace('{n}', String(enCount)) : '',
+              props.chineseWordbook && zhCount ? t('zhWordsCount').replace('{n}', String(zhCount)) : '',
+              props.mathNotebook && mathCount ? t('mathNoteCount').replace('{n}', String(mathCount)) : '',
+            ].filter(Boolean)
+            return parts.length ? parts.join(' · ') : t('wordbookUnifiedHelp')
+          }
+          if (props.mathNotebook) return mathCount ? t('mathNoteCount').replace('{n}', String(mathCount)) : t('mathNoteEmpty')
+          if (props.chineseWordbook) return zhCount ? t('zhWordsCount').replace('{n}', String(zhCount)) : t('zhWordsEmpty')
+          return enCount ? t('wordsCount').replace('{n}', String(enCount)) : t('wordsHomeHelp')
+        })()}</small></Button>}
         <Button variant="outline" className={css.choice} onClick={() => props.openExams?.()}><strong>{t('wbExams')}</strong><small>{t('wbExamsHelp')}</small></Button>
       </section>
     </div>}
@@ -262,7 +287,22 @@ function Workbench(props: Props) {
       if (input.action === 'claim' && result.added) reportCompanionSignal(sessionId, 'celebrating')
       return result
     }} evidence={id => { setEvidenceId(id); setTopicId(''); setEvidenceCourseId(''); setPage(0); navigate('profile') }} home={() => navigate('home')} refresh={() => setRefresh(value => value + 1)} page={rewardPage} setPage={setRewardPage} notify={props.notify} t={t} /></div>}
-    {wordsOpened && props.vocabulary && <div hidden={route !== 'words'}><VocabularyPanel states={profile?.english?.vocabularyStates} synthesizeSpeech={props.synthesizeSpeech} useResource={useResource} sessionId={sessionId} visible={visible} active={route === 'words'} actions={props.vocabulary} {...(props.startTutoring ? { startTutoring: props.startTutoring } : {})} {...(props.openKnowledgeLesson ? { openKnowledgeLesson: props.openKnowledgeLesson } : {})} notify={props.notify} t={t} /></div>}
+    {wordsOpened && (props.vocabulary || props.chineseWordbook || props.mathNotebook) && <div hidden={route !== 'words'} className={css.stack}>
+      {(() => {
+        const tabs: Array<{ value: 'english' | 'chinese' | 'math'; label: string }> = [
+          ...(props.vocabulary ? [{ value: 'english' as const, label: t('wordbookTabEnglish') }] : []),
+          ...(props.chineseWordbook ? [{ value: 'chinese' as const, label: t('wordbookTabChinese') }] : []),
+          ...(props.mathNotebook ? [{ value: 'math' as const, label: t('wordbookTabMath') }] : []),
+        ]
+        const activeTab = tabs.some(item => item.value === wordbookTab) ? wordbookTab : tabs[0]!.value
+        return <>
+          {tabs.length > 1 && <SegmentedControl id="workbench-wordbook-tabs" label={t('wordbookUnifiedTitle')} value={activeTab} onChange={setWordbookTab} options={tabs} />}
+          {props.vocabulary && activeTab === 'english' && <VocabularyPanel states={profile?.english?.vocabularyStates} synthesizeSpeech={props.synthesizeSpeech} useResource={useResource} sessionId={sessionId} visible={visible} active={route === 'words' && activeTab === 'english'} actions={props.vocabulary} {...(props.startTutoring ? { startTutoring: props.startTutoring } : {})} {...(props.openKnowledgeLesson ? { openKnowledgeLesson: props.openKnowledgeLesson } : {})} notify={props.notify} t={t} />}
+          {props.chineseWordbook && activeTab === 'chinese' && <ChineseWordbookPanel states={profile?.chinese?.wordbookStates} synthesizeSpeech={props.synthesizeSpeech} useResource={useResource} sessionId={sessionId} visible={visible} active={route === 'words' && activeTab === 'chinese'} actions={props.chineseWordbook} {...(props.startTutoring ? { startTutoring: props.startTutoring } : {})} {...(props.openKnowledgeLesson ? { openKnowledgeLesson: props.openKnowledgeLesson } : {})} notify={props.notify} t={t} />}
+          {props.mathNotebook && activeTab === 'math' && <MathNotebookPanel states={profile?.math?.notebookStates} useResource={useResource} sessionId={sessionId} visible={visible} active={route === 'words' && activeTab === 'math'} actions={props.mathNotebook} {...(props.startTutoring ? { startTutoring: props.startTutoring } : {})} {...(props.openKnowledgeLesson ? { openKnowledgeLesson: props.openKnowledgeLesson } : {})} notify={props.notify} t={t} />}
+        </>
+      })()}
+    </div>}
     {working && <p className={css.notice} role="status">{t('contentPreparing')}</p>}
     {courseResource.failure && <p role="alert">{courseResource.failure.message}</p>}
     {!data && courseResource.status === 'live' && <p role="alert">{t(courseResource.value?.status === 'missing' ? 'setupFirst' : 'contentInvalid')}</p>}

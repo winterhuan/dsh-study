@@ -16,6 +16,11 @@ export declare const answerRulesSchema: z.ZodObject<{
     ignorePunctuation: z.ZodDefault<z.ZodBoolean>;
     ignoreHyphen: z.ZodDefault<z.ZodBoolean>;
     contractionInsensitive: z.ZodDefault<z.ZodBoolean>;
+    normalizeMathOperators: z.ZodOptional<z.ZodBoolean>;
+    normalizeTrailingZeros: z.ZodOptional<z.ZodBoolean>;
+    normalizeRemainder: z.ZodOptional<z.ZodBoolean>;
+    equivalentFractionDecimal: z.ZodOptional<z.ZodBoolean>;
+    normalizeUnitAlias: z.ZodOptional<z.ZodBoolean>;
 }, z.core.$strict>;
 export type AnswerRules = z.infer<typeof answerRulesSchema>;
 export declare const examAudioPromptSchema: z.ZodObject<{
@@ -38,13 +43,63 @@ export declare const examQuestionAudioSchema: z.ZodObject<{
     segmentStart: z.ZodOptional<z.ZodNumber>;
     segmentEnd: z.ZodOptional<z.ZodNumber>;
 }, z.core.$strict>;
+/** Supported question kinds, including math-specific and Chinese dictation/recitation layouts. */
+export declare const examQuestionKindSchema: z.ZodEnum<{
+    fill: "fill";
+    recitation: "recitation";
+    "single-choice": "single-choice";
+    "true-false": "true-false";
+    calculation: "calculation";
+    "mental-math": "mental-math";
+    "written-calculation": "written-calculation";
+    "word-problem": "word-problem";
+    dictation: "dictation";
+}>;
+/** Printable Chinese grid or recitation-line answer style sealed with the paper version. */
+export declare const chineseSheetStyleSchema: z.ZodEnum<{
+    tianzi: "tianzi";
+    "pinyin-tianzi": "pinyin-tianzi";
+    "recitation-lines": "recitation-lines";
+}>;
+/** Printable Chinese sheet style identifier. */
+export type ChineseSheetStyle = z.infer<typeof chineseSheetStyleSchema>;
+/** Optional Chinese dictation/recitation print and wordbook linkage metadata. */
+export declare const chineseSheetMetaSchema: z.ZodObject<{
+    style: z.ZodEnum<{
+        tianzi: "tianzi";
+        "pinyin-tianzi": "pinyin-tianzi";
+        "recitation-lines": "recitation-lines";
+    }>;
+    pinyin: z.ZodOptional<z.ZodString>;
+    cue: z.ZodOptional<z.ZodString>;
+    gridCount: z.ZodOptional<z.ZodNumber>;
+    wordbookEntryId: z.ZodOptional<z.ZodString>;
+}, z.core.$strict>;
+/** Chinese sheet metadata sealed on one dictation or recitation question. */
+export type ChineseSheetMeta = z.infer<typeof chineseSheetMetaSchema>;
+/** One compact sub-item inside a mental-math question group. */
+export declare const mentalMathSubItemSchema: z.ZodObject<{
+    id: z.ZodString;
+    prompt: z.ZodString;
+    acceptedAnswers: z.ZodArray<z.ZodString>;
+}, z.core.$strict>;
+/** One structured partial-credit rubric checkpoint for word problems. */
+export declare const rubricStepSchema: z.ZodObject<{
+    label: z.ZodString;
+    points: z.ZodNumber;
+}, z.core.$strict>;
 export declare const examQuestionSchema: z.ZodObject<{
     id: z.ZodString;
     kind: z.ZodEnum<{
         fill: "fill";
+        recitation: "recitation";
         "single-choice": "single-choice";
         "true-false": "true-false";
         calculation: "calculation";
+        "mental-math": "mental-math";
+        "written-calculation": "written-calculation";
+        "word-problem": "word-problem";
+        dictation: "dictation";
     }>;
     prompt: z.ZodString;
     options: z.ZodDefault<z.ZodArray<z.ZodString>>;
@@ -59,6 +114,11 @@ export declare const examQuestionSchema: z.ZodObject<{
         ignorePunctuation: z.ZodDefault<z.ZodBoolean>;
         ignoreHyphen: z.ZodDefault<z.ZodBoolean>;
         contractionInsensitive: z.ZodDefault<z.ZodBoolean>;
+        normalizeMathOperators: z.ZodOptional<z.ZodBoolean>;
+        normalizeTrailingZeros: z.ZodOptional<z.ZodBoolean>;
+        normalizeRemainder: z.ZodOptional<z.ZodBoolean>;
+        equivalentFractionDecimal: z.ZodOptional<z.ZodBoolean>;
+        normalizeUnitAlias: z.ZodOptional<z.ZodBoolean>;
     }, z.core.$strict>>;
     audio: z.ZodOptional<z.ZodObject<{
         bookId: z.ZodString;
@@ -80,6 +140,26 @@ export declare const examQuestionSchema: z.ZodObject<{
         text: z.ZodOptional<z.ZodString>;
         showText: z.ZodDefault<z.ZodBoolean>;
     }, z.core.$strict>>;
+    chineseSheet: z.ZodOptional<z.ZodObject<{
+        style: z.ZodEnum<{
+            tianzi: "tianzi";
+            "pinyin-tianzi": "pinyin-tianzi";
+            "recitation-lines": "recitation-lines";
+        }>;
+        pinyin: z.ZodOptional<z.ZodString>;
+        cue: z.ZodOptional<z.ZodString>;
+        gridCount: z.ZodOptional<z.ZodNumber>;
+        wordbookEntryId: z.ZodOptional<z.ZodString>;
+    }, z.core.$strict>>;
+    subItems: z.ZodOptional<z.ZodArray<z.ZodObject<{
+        id: z.ZodString;
+        prompt: z.ZodString;
+        acceptedAnswers: z.ZodArray<z.ZodString>;
+    }, z.core.$strict>>>;
+    rubricSteps: z.ZodOptional<z.ZodArray<z.ZodObject<{
+        label: z.ZodString;
+        points: z.ZodNumber;
+    }, z.core.$strict>>>;
     rubric: z.ZodString;
     concepts: z.ZodArray<z.ZodObject<{
         bookId: z.ZodString;
@@ -110,6 +190,11 @@ export declare const attemptModeSchema: z.ZodEnum<{
     online: "online";
     paper: "paper";
 }>;
+/** Explicit inclusive-start, exclusive-end question index slice carried on one printed A4 page. */
+export declare const examPageRangeSchema: z.ZodObject<{
+    start: z.ZodNumber;
+    end: z.ZodNumber;
+}, z.core.$strict>;
 export declare const examVersionSchema: z.ZodObject<{
     paperId: z.ZodString;
     title: z.ZodString;
@@ -141,9 +226,14 @@ export declare const examVersionSchema: z.ZodObject<{
         id: z.ZodString;
         kind: z.ZodEnum<{
             fill: "fill";
+            recitation: "recitation";
             "single-choice": "single-choice";
             "true-false": "true-false";
             calculation: "calculation";
+            "mental-math": "mental-math";
+            "written-calculation": "written-calculation";
+            "word-problem": "word-problem";
+            dictation: "dictation";
         }>;
         prompt: z.ZodString;
         options: z.ZodDefault<z.ZodArray<z.ZodString>>;
@@ -158,6 +248,11 @@ export declare const examVersionSchema: z.ZodObject<{
             ignorePunctuation: z.ZodDefault<z.ZodBoolean>;
             ignoreHyphen: z.ZodDefault<z.ZodBoolean>;
             contractionInsensitive: z.ZodDefault<z.ZodBoolean>;
+            normalizeMathOperators: z.ZodOptional<z.ZodBoolean>;
+            normalizeTrailingZeros: z.ZodOptional<z.ZodBoolean>;
+            normalizeRemainder: z.ZodOptional<z.ZodBoolean>;
+            equivalentFractionDecimal: z.ZodOptional<z.ZodBoolean>;
+            normalizeUnitAlias: z.ZodOptional<z.ZodBoolean>;
         }, z.core.$strict>>;
         audio: z.ZodOptional<z.ZodObject<{
             bookId: z.ZodString;
@@ -179,6 +274,26 @@ export declare const examVersionSchema: z.ZodObject<{
             text: z.ZodOptional<z.ZodString>;
             showText: z.ZodDefault<z.ZodBoolean>;
         }, z.core.$strict>>;
+        chineseSheet: z.ZodOptional<z.ZodObject<{
+            style: z.ZodEnum<{
+                tianzi: "tianzi";
+                "pinyin-tianzi": "pinyin-tianzi";
+                "recitation-lines": "recitation-lines";
+            }>;
+            pinyin: z.ZodOptional<z.ZodString>;
+            cue: z.ZodOptional<z.ZodString>;
+            gridCount: z.ZodOptional<z.ZodNumber>;
+            wordbookEntryId: z.ZodOptional<z.ZodString>;
+        }, z.core.$strict>>;
+        subItems: z.ZodOptional<z.ZodArray<z.ZodObject<{
+            id: z.ZodString;
+            prompt: z.ZodString;
+            acceptedAnswers: z.ZodArray<z.ZodString>;
+        }, z.core.$strict>>>;
+        rubricSteps: z.ZodOptional<z.ZodArray<z.ZodObject<{
+            label: z.ZodString;
+            points: z.ZodNumber;
+        }, z.core.$strict>>>;
         rubric: z.ZodString;
         concepts: z.ZodArray<z.ZodObject<{
             bookId: z.ZodString;
@@ -190,6 +305,10 @@ export declare const examVersionSchema: z.ZodObject<{
             contentSha256: z.ZodOptional<z.ZodString>;
         }, z.core.$strict>>;
     }, z.core.$strict>>;
+    pageRanges: z.ZodOptional<z.ZodArray<z.ZodObject<{
+        start: z.ZodNumber;
+        end: z.ZodNumber;
+    }, z.core.$strict>>>;
     totalPoints: z.ZodNumber;
 }, z.core.$strict>;
 /** Complete content snapshot saved as a draft or sealed Study paper version. */
@@ -330,9 +449,14 @@ export declare const examCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
             id: z.ZodString;
             kind: z.ZodEnum<{
                 fill: "fill";
+                recitation: "recitation";
                 "single-choice": "single-choice";
                 "true-false": "true-false";
                 calculation: "calculation";
+                "mental-math": "mental-math";
+                "written-calculation": "written-calculation";
+                "word-problem": "word-problem";
+                dictation: "dictation";
             }>;
             prompt: z.ZodString;
             options: z.ZodDefault<z.ZodArray<z.ZodString>>;
@@ -347,6 +471,11 @@ export declare const examCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
                 ignorePunctuation: z.ZodDefault<z.ZodBoolean>;
                 ignoreHyphen: z.ZodDefault<z.ZodBoolean>;
                 contractionInsensitive: z.ZodDefault<z.ZodBoolean>;
+                normalizeMathOperators: z.ZodOptional<z.ZodBoolean>;
+                normalizeTrailingZeros: z.ZodOptional<z.ZodBoolean>;
+                normalizeRemainder: z.ZodOptional<z.ZodBoolean>;
+                equivalentFractionDecimal: z.ZodOptional<z.ZodBoolean>;
+                normalizeUnitAlias: z.ZodOptional<z.ZodBoolean>;
             }, z.core.$strict>>;
             audio: z.ZodOptional<z.ZodObject<{
                 bookId: z.ZodString;
@@ -368,6 +497,26 @@ export declare const examCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
                 text: z.ZodOptional<z.ZodString>;
                 showText: z.ZodDefault<z.ZodBoolean>;
             }, z.core.$strict>>;
+            chineseSheet: z.ZodOptional<z.ZodObject<{
+                style: z.ZodEnum<{
+                    tianzi: "tianzi";
+                    "pinyin-tianzi": "pinyin-tianzi";
+                    "recitation-lines": "recitation-lines";
+                }>;
+                pinyin: z.ZodOptional<z.ZodString>;
+                cue: z.ZodOptional<z.ZodString>;
+                gridCount: z.ZodOptional<z.ZodNumber>;
+                wordbookEntryId: z.ZodOptional<z.ZodString>;
+            }, z.core.$strict>>;
+            subItems: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                id: z.ZodString;
+                prompt: z.ZodString;
+                acceptedAnswers: z.ZodArray<z.ZodString>;
+            }, z.core.$strict>>>;
+            rubricSteps: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                label: z.ZodString;
+                points: z.ZodNumber;
+            }, z.core.$strict>>>;
             rubric: z.ZodString;
             concepts: z.ZodArray<z.ZodObject<{
                 bookId: z.ZodString;
@@ -379,6 +528,10 @@ export declare const examCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
                 contentSha256: z.ZodOptional<z.ZodString>;
             }, z.core.$strict>>;
         }, z.core.$strict>>;
+        pageRanges: z.ZodOptional<z.ZodArray<z.ZodObject<{
+            start: z.ZodNumber;
+            end: z.ZodNumber;
+        }, z.core.$strict>>>;
         totalPoints: z.ZodNumber;
     }, z.core.$strict>;
     versionId: z.ZodOptional<z.ZodString>;
@@ -514,13 +667,50 @@ export declare const examGenerationSchema: z.ZodObject<{
     }, z.core.$strict>;
     questionKinds: z.ZodArray<z.ZodEnum<{
         fill: "fill";
+        recitation: "recitation";
         "single-choice": "single-choice";
         "true-false": "true-false";
         calculation: "calculation";
+        "mental-math": "mental-math";
+        "written-calculation": "written-calculation";
+        "word-problem": "word-problem";
+        dictation: "dictation";
     }>>;
     questionCount: z.ZodNumber;
     totalPoints: z.ZodNumber;
 }, z.core.$strict>;
+/** Deterministic request to build a Chinese dictation or recitation paper draft without model calls. */
+export declare const chineseDictationPaperRequestSchema: z.ZodObject<{
+    requestId: z.ZodString;
+    paperId: z.ZodString;
+    title: z.ZodString;
+    bookId: z.ZodString;
+    lessonId: z.ZodString;
+    indexSha256: z.ZodString;
+    source: z.ZodEnum<{
+        wordbook: "wordbook";
+        lesson: "lesson";
+    }>;
+    style: z.ZodEnum<{
+        tianzi: "tianzi";
+        "pinyin-tianzi": "pinyin-tianzi";
+        "recitation-lines": "recitation-lines";
+    }>;
+    firstMode: z.ZodDefault<z.ZodEnum<{
+        online: "online";
+        paper: "paper";
+    }>>;
+    includeAudioPrompt: z.ZodDefault<z.ZodBoolean>;
+    maskMode: z.ZodDefault<z.ZodEnum<{
+        blind: "blind";
+        clue: "clue";
+    }>>;
+    entryIds: z.ZodOptional<z.ZodArray<z.ZodString>>;
+    segmentIndexes: z.ZodOptional<z.ZodArray<z.ZodNumber>>;
+    pointsPerQuestion: z.ZodDefault<z.ZodNumber>;
+}, z.core.$strict>;
+/** Validated request to create a deterministic Chinese dictation or recitation paper draft. */
+export type ChineseDictationPaperRequest = z.infer<typeof chineseDictationPaperRequestSchema>;
 /** Generation constraints tied to a confirmed textbook index and selected concepts. */
 export type ExamGenerationRequest = z.infer<typeof examGenerationSchema>;
 /** Persisted version identity and revision returned after saving or sealing a paper. */
@@ -538,8 +728,15 @@ export interface ExamHintReceipt {
     hintCount: number;
     hint: string;
 }
-/** Number of questions placed on each printed exam page. */
+/** Default number of standard questions placed on each printed exam page when explicit pageRanges are absent. */
 export declare const QUESTIONS_PER_EXAM_PAGE = 3;
+/** Resolve explicit or default question index ranges per printed A4 page. */
+export declare function examPageRanges(version: Pick<ExamVersion, 'questions' | 'pageRanges'>): Array<{
+    start: number;
+    end: number;
+}>;
+/** Return the 1-based printed page number carrying the given 0-based question index. */
+export declare function examQuestionPage(version: Pick<ExamVersion, 'questions' | 'pageRanges'>, questionIndex: number): number;
 /** Reply from a paper command: list, version, attempt or recorded hint. */
 export type ExamCommandResult = {
     papers: ExamPaperCard[];

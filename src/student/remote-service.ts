@@ -11,7 +11,8 @@ import { linkCandidates, parseSuggestions, type LinkSuggestion } from './mistake
 import { knowledgeLinks } from './knowledge/links.ts'
 import { mistakeSchema, mistakeLinkKey, type Mistake } from './mistakes/schema.ts'
 import type { RecentEntry } from './tutoring/recent.ts'
-import { tutoringAnswerSchema, tutoringAnswerContent, listeningSource, type TutoringAnswer } from './tutoring/answer.ts'
+import { tutoringAnswerSchema, tutoringAnswerContent, listeningSource, recitationSource, type TutoringAnswer } from './tutoring/answer.ts'
+import { splitChinesePassages, type RecitationSegment } from './tutoring/recitation.ts'
 import { tutoringSelectionSchema, type TutoringAudioSelection, type TutoringSelection } from './tutoring/schema.ts'
 import { tutoringMaterial } from './tutoring/material.ts'
 import { isStudentTaskSession } from './task-session.ts'
@@ -24,7 +25,8 @@ import type { StudentPanelRequest, StudentPanelReply } from './types.ts'
 import type { MistakeCommand, MistakeReply } from './mistakes/schema.ts'
 import type { TextbookCommand, TextbookReply } from './textbooks/schema.ts'
 import type { TextbookDevice, TextbookPairing } from './textbooks/service.ts'
-import { examCommandSchema, examGenerationSchema, type ExamCommand, type ExamCommandResult, type ExamGenerationRequest, type ExamPaperCard, type ExamVersionReceipt } from './exams/schema.ts'
+import { chineseDictationPaperRequestSchema, examCommandSchema, examGenerationSchema, type ChineseDictationPaperRequest, type ExamCommand, type ExamCommandResult, type ExamGenerationRequest, type ExamPaperCard, type ExamVersionReceipt } from './exams/schema.ts'
+import { buildChineseDictationDraft } from './exams/chinese-dictation.ts'
 import { recognizeExam } from './exams/recognize.ts'
 import { generateExamQuestions } from './exams/generate.ts'
 import { readKnowledge, selectedGenerationScope } from './knowledge/read.ts'
@@ -32,6 +34,10 @@ import type { KnowledgeRequest, KnowledgeReply } from './knowledge/schema.ts'
 import { audioUploadSchema, type AudioUpload, type LessonAudio } from './knowledge/audio-schema.ts'
 import { extractVocabularyFromMarkdown } from './vocabulary/extract.ts'
 import { normalizeVocabularyTerm, vocabularyCommandSchema, type VocabularyCommand, type VocabularyReply } from './vocabulary/schema.ts'
+import { extractChineseWordsFromMarkdown } from './chinese-wordbook/extract.ts'
+import { chineseWordCommandSchema, normalizeChineseTerm, type ChineseWordCommand, type ChineseWordReply } from './chinese-wordbook/schema.ts'
+import { extractMathNotebookFromMarkdown } from './math-notebook/extract.ts'
+import { mathNotebookCommandSchema, normalizeMathNotebookTitle, type MathNotebookCommand, type MathNotebookReply } from './math-notebook/schema.ts'
 import { selectedKnowledgeLesson } from './knowledge/read.ts'
 import type { StudyFiles } from './files/read.ts'
 import type {} from '@deepseek-ai/dsh-session-persistence'
@@ -56,7 +62,7 @@ import type { StudentTransportConfig, StudentQueryRequest, StudentQueryResult, S
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
     /** Authenticated panel input; source metadata is intent, not verified learning evidence. */
-    'student-panel': { kind: 'user'; rpcId: string; principal?: Principal; studentRequestHash: string; studentIntent?: PanelIntent; studentAudio?: TutoringAudioSelection; studentLearning?: { title: string; selection: TutoringSelection; material?: Zod.infer<typeof attemptMaterialSchema> }; studentAttempt?: { question: string; answer: string; recording: boolean; material?: Zod.infer<typeof attemptMaterialSchema> } }
+    'student-panel': { kind: 'user'; rpcId: string; principal?: Principal; studentRequestHash: string; studentIntent?: PanelIntent; studentAudio?: TutoringAudioSelection; studentRecitation?: { bookId: string; lessonId: string; indexSha256: string; contentSha256: string; title: string; segments: RecitationSegment[] }; studentLearning?: { title: string; selection: TutoringSelection; material?: Zod.infer<typeof attemptMaterialSchema> }; studentAttempt?: { question: string; answer: string; recording: boolean; material?: Zod.infer<typeof attemptMaterialSchema> } }
   }
 }
 
@@ -380,6 +386,77 @@ export class StudentRemote extends TypertRemoteService {
     } finally { this.jobs.delete(task) }
   }
 
+  /** Deterministically list confirmed Chinese lesson sentences for parent-selected recitation sheets.
+   * @param sessionId - Authorized main Session.
+   * @param bookId - Confirmed Chinese textbook ID.
+   * @param lessonId - Lesson ID inside the current index.
+   * @param signal - Cancellation for textbook page reads.
+   * @returns Ordered deterministic segments stripped of supplementary tables.
+   */
+  @Remote({ resources: { session: sessionId => sessionId } })
+  async chineseLessonPassages(sessionId: StudentSessionId, bookId: string, lessonId: string, signal: AbortSignal): Promise<RecitationSegment[]> {
+    await this.textbookAgent(sessionId, signal)
+    const catalog = await this.knowledge(sessionId, { kind: 'catalog' }, signal)
+    if (catalog.kind !== 'catalog') throw new RemoteError('gateway/bad-request', '请先读取教材目录', {})
+    const book = catalog.books.find(item => item.book.id === bookId)
+    if (!book?.index || book.indexState !== 'current' || book.book.enabled === false || book.book.subject !== 'chinese') throw new RemoteError('gateway/bad-request', '请选择已启用的语文课本', {})
+    const lesson = book.index.lessons.find(item => item.id === lessonId && !item.supplemental)
+    if (!lesson) throw new RemoteError('gateway/bad-request', '课文不存在', {})
+    const texts: string[] = []
+    for (const pageId of lesson.pageIds) {
+      const page = book.pages.find(item => item.id === pageId && item.status === 'confirmed' && item.hasContent)
+      if (!page) throw new RemoteError('gateway/bad-request', '请先完成本课全部课页校对', {})
+      const reply = await this.knowledge(sessionId, { kind: 'page', bookId: book.book.id, pageId, revision: page.revision }, signal)
+      if (reply.kind !== 'page' || !reply.markdown) throw new RemoteError('gateway/bad-request', '课文内容无法读取，请刷新知识库', {})
+      texts.push(reply.markdown)
+    }
+    return splitChinesePassages(texts)
+  }
+
+  /** Deterministically create an editable Chinese dictation or recitation paper draft without calling a model.
+   * @param sessionId - Authorized main Session.
+   * @param request - Selected Chinese wordbook entries or confirmed lesson sentences and print grid style.
+   * @param signal - Cancellation before saving the draft.
+   * @returns The saved draft receipt, idempotent by requestId.
+   */
+  @Remote({ resources: { session: sessionId => sessionId } })
+  async createChineseDictationPaper(sessionId: StudentSessionId, request: ChineseDictationPaperRequest, signal: AbortSignal): Promise<ExamVersionReceipt> {
+    const input = chineseDictationPaperRequestSchema.parse(request), agent = await this.textbookAgent(sessionId, signal)
+    const records = this.ctx.studentRecords!, workspace = agent.session.header.cwd!, owner = records.current(workspace).courseOwner(), ownerKey = JSON.stringify(owner)
+    const catalog = await this.knowledge(sessionId, { kind: 'catalog' }, signal)
+    if (catalog.kind !== 'catalog') throw new RemoteError('gateway/bad-request', '请先读取教材目录', {})
+    const book = catalog.books.find(item => item.book.id === input.bookId)
+    if (!book?.index || book.indexState !== 'current' || book.book.enabled === false || book.book.subject !== 'chinese' || book.index.review.candidateSha256 !== input.indexSha256) throw new RemoteError('gateway/bad-request', '语文教材目录已变化或尚未确认，请刷新后重新选择', {})
+    const lesson = book.index.lessons.find(item => item.id === input.lessonId && !item.supplemental)
+    if (!lesson) throw new RemoteError('gateway/bad-request', '所选课文不属于当前教材目录', {})
+    const concept = book.index.concepts.find(item => item.sources.some(src => src.lessonId === lesson.id))
+    const conceptSource = concept?.sources.find(src => src.lessonId === lesson.id)
+    const conceptPage = conceptSource ? book.pages.find(page => page.id === conceptSource.pageId && page.status === 'confirmed' && page.hasContent) : book.pages.find(page => lesson.pageIds.includes(page.id) && page.status === 'confirmed' && page.hasContent)
+    if (!concept || !conceptPage?.contentSha256) throw new RemoteError('gateway/bad-request', '所选课文暂无已审核知识点或已确认课页', {})
+    const examConcept = { bookId: book.book.id, indexSha256: input.indexSha256, lessonId: lesson.id, conceptId: concept.id, conceptTitle: concept.name, pageId: conceptPage.id, contentSha256: conceptPage.contentSha256 }
+
+    let version: import('./exams/schema.ts').ExamVersion
+    if (input.source === 'wordbook') {
+      const entries = await records.run(workspace, async () => records.current(workspace).chineseWordbook.byIds(ownerKey, input.entryIds!))
+      if (entries.length !== input.entryIds!.length) throw new RemoteError('gateway/bad-request', '部分语文字词已移除，请刷新后重新选择', {})
+      if (entries.some(entry => !entry.sources.some(src => src.bookId === book.book.id))) throw new RemoteError('gateway/bad-request', '所选语文字词必须来自当前语文课本', {})
+      version = buildChineseDictationDraft(input, { scopeTitle: lesson.title, concept: examConcept }, { entries })
+    } else {
+      const allSegments = await this.chineseLessonPassages(sessionId, book.book.id, lesson.id, signal)
+      const segments = input.segmentIndexes!.map(index => allSegments[index]).filter((item): item is RecitationSegment => !!item)
+      if (segments.length !== input.segmentIndexes!.length) throw new RemoteError('gateway/bad-request', '部分课文句子已变化，请刷新后重新选择', {})
+      version = buildChineseDictationDraft(input, { scopeTitle: lesson.title, concept: examConcept }, { segments })
+    }
+
+    const result = await records.run(workspace, async () => {
+      signal.throwIfAborted()
+      const store = records.ensure({ agent, signal })
+      return store.exams.command(ownerKey, owner.learnerId, owner.termId, sessionId, sessionId, { action: 'save-draft', requestId: input.requestId, version })
+    })
+    if (!('version' in result)) throw new RemoteError('gateway/bad-request', '无法保存听写试卷草稿', {})
+    return result
+  }
+
   /** Transcribe selected paper photos; revision checks preserve concurrent parent edits.
    * @param sessionId - Authorized main Session that owns the paper attempt.
    * @param attemptId - Paper attempt whose selected page photos will be transcribed.
@@ -496,13 +573,41 @@ export class StudentRemote extends TypertRemoteService {
     const agent = await this.textbookAgent(sessionId, signal)
     const hash = createHash('sha256').update(canonical(['tutoring', material])).digest('hex')
     let preloadedCatalog: Extract<KnowledgeReply, { kind: 'catalog' }> | undefined
+    let recitationPayload: { bookId: string; lessonId: string; indexSha256: string; contentSha256: string; title: string; segments: RecitationSegment[] } | undefined
     const title = material.kind === 'mistake' ? mistakeSchema.parse(agent.ctx.get('studentRecords')!.current(agent.session.header.cwd!).mistakes.row('question/' + material.mistakeId)?.value).stem.slice(0, 160)
       : material.kind === 'mistakes' ? '错题专项 · ' + material.questions.length
-      : await this.knowledge(sessionId, { kind: 'catalog' }, signal).then(catalog => {
+      : await this.knowledge(sessionId, { kind: 'catalog' }, signal).then(async catalog => {
         if (catalog.kind !== 'catalog') return ''
         preloadedCatalog = catalog
-        const { lesson } = selectedKnowledgeLesson(catalog.books, material, { allowSupplemental: material.kind !== 'passage' && material.kind !== 'roleplay' })
-        return material.kind === 'roleplay' ? '角色对话 · ' + lesson.title : material.kind === 'vocabulary' ? '生词复习 · ' + lesson.title : lesson.title
+        const { book, lesson, pages } = selectedKnowledgeLesson(catalog.books, material, { allowSupplemental: material.kind !== 'passage' && material.kind !== 'roleplay' && material.kind !== 'recitation' && material.kind !== 'writing' && material.kind !== 'math-example' && material.kind !== 'math-variant' })
+        if (material.kind === 'recitation') {
+          if (book.subject !== 'chinese') throw new RemoteError('gateway/bad-request', '朗读与背诵卡片仅支持语文课本', {})
+          if (book.enabled === false) throw new RemoteError('gateway/bad-request', '这本课本已停用，请选择当前课本', {})
+          const store = agent.ctx.get('studentRecords')!.current(agent.session.header.cwd!)
+          const files = workspaceStudyFiles({ agent, signal })
+          const textbooks = new TextbookStore(store.workspace, store.files(files))
+          const pageTexts: string[] = []
+          for (const expected of pages) {
+            const page = await textbooks.page(book.id, expected.id)
+            if (page.status !== 'confirmed' || page.content?.path !== expected.contentPath || page.sha256 !== expected.sha256) throw new RemoteError('gateway/bad-request', '课文已更新，请刷新后重新选择', {})
+            const bytes = await files.read(expected.contentPath, signal, 49152)
+            if (createHash('sha256').update(bytes).digest('hex') !== expected.contentSha256) throw new RemoteError('gateway/bad-request', '课文已更新，请刷新后重新选择', {})
+            pageTexts.push(Buffer.from(bytes).toString('utf8'))
+          }
+          const segments = splitChinesePassages(pageTexts)
+          if (!segments.length) throw new RemoteError('gateway/bad-request', '本课暂无可切分的中文正文段落', {})
+          const contentSha256 = createHash('sha256').update(JSON.stringify(pages.map(item => item.contentSha256))).digest('hex')
+          recitationPayload = { bookId: book.id, lessonId: lesson.id, indexSha256: material.indexSha256, contentSha256, title: `${book.title} · ${lesson.title}`, segments }
+        }
+        return material.kind === 'roleplay' ? '角色对话 · ' + lesson.title
+          : material.kind === 'recitation' ? '朗读与背诵 · ' + lesson.title
+            : material.kind === 'writing' ? '写话伴学 · ' + lesson.title
+              : material.kind === 'math-example' ? '例题步步推 · ' + lesson.title
+                : material.kind === 'math-variant' ? '变式一练 · ' + lesson.title
+                  : material.kind === 'vocabulary' ? '生词复习 · ' + lesson.title
+                    : material.kind === 'chinese-wordbook' ? '语文字词复习 · ' + lesson.title
+                      : material.kind === 'math-notebook' ? '数学方法本复习 · ' + lesson.title
+                        : lesson.title
       })
     return this.submitPanel(agent, requestId, hash, signal, async () => {
       const store = agent.ctx.get('studentRecords')!.current(agent.session.header.cwd!)
@@ -515,7 +620,7 @@ export class StudentRemote extends TypertRemoteService {
       }
       signal.throwIfAborted()
       return this.ctx.attachments.admitPromptContent(parts)
-    }, { studentLearning: { title, selection: material, material: { title: title.slice(0, 160), owner: this.ctx.studentRecords.current(agent.session.header.cwd!).courseOwner(), selection: material } }, ...(material.kind === 'audio' ? { studentAudio: material } : {}) })
+    }, { studentLearning: { title, selection: material, material: { title: title.slice(0, 160), owner: this.ctx.studentRecords.current(agent.session.header.cwd!).courseOwner(), selection: material } }, ...(material.kind === 'audio' ? { studentAudio: material } : {}), ...(recitationPayload ? { studentRecitation: recitationPayload } : {}) })
   }
 
   /** Recognize one reviewed sentence locally, without admitting an answer or generating a grade.
@@ -527,14 +632,26 @@ export class StudentRemote extends TypertRemoteService {
   @Remote({ resources: { session: sessionId => sessionId } })
   async checkReading(sessionId: StudentSessionId, answer: TutoringAnswer, signal: AbortSignal): Promise<{ reference: string; text: string }> {
     const input = tutoringAnswerSchema.parse(answer), agent = await this.textbookAgent(sessionId, signal)
-    if (input.source.kind !== 'listening' || !input.recording) throw new Error('请先选择已核对的句子并录制跟读')
+    if ((input.source.kind !== 'listening' && input.source.kind !== 'recitation') || !input.recording) throw new Error('请先选择已核对的句子并录制跟读')
     const source = input.source, recording = input.recording
     const store = this.ctx.studentRecords.current(agent.session.header.cwd!)
+    const speech = this.config.speech ?? speechConfig({})
+    const lifetime = AbortSignal.any([signal, this.shutdown.signal, AbortSignal.timeout(this.config.assistanceTimeoutMs ?? 120000)])
+    if (source.kind === 'recitation') {
+      const { segment } = recitationSource(agent, source)
+      const task = readingText(this.ctx, agent, recording, { ...speech, language: 'zh' }, lifetime)
+      this.jobs.add(task)
+      try {
+        const text = await task
+        lifetime.throwIfAborted()
+        const current = recitationSource(agent, source).segment
+        if (current.text !== segment.text) throw new Error('朗读分句已更新，请重新开始')
+        return { reference: segment.text, text }
+      } finally { this.jobs.delete(task) }
+    }
     const { audio, segment } = listeningSource(agent, store, source)
     if (!segment) throw new Error('请先核对逐句文本并选择一句')
     const book = await new TextbookStore(agent.session.header.cwd!, store.files(workspaceStudyFiles({ agent, signal }))).book(audio.bookId).catch(() => undefined)
-    const speech = this.config.speech ?? speechConfig({})
-    const lifetime = AbortSignal.any([signal, this.shutdown.signal, AbortSignal.timeout(this.config.assistanceTimeoutMs ?? 120000)])
     const task = readingText(this.ctx, agent, recording, { ...speech, language: speechLanguage(speech, book?.subject) }, lifetime)
     this.jobs.add(task)
     try {
@@ -560,7 +677,7 @@ export class StudentRemote extends TypertRemoteService {
     const agent = await this.textbookAgent(sessionId, signal)
     const hash = createHash('sha256').update(canonical(['answer', input])).digest('hex')
     const material = this.ctx.studentRecent.materialFor(agent.session, input.source)
-    const studentAttempt = { question: '', answer: input.answer, recording: !!input.recording, ...(material ? { material } : {}) }
+    const studentAttempt = { question: '', answer: input.answer || (input.workImage ? '[演算过程图]' : ''), recording: !!input.recording, ...(material ? { material } : {}) }
     return this.submitPanel(agent, requestId, hash, signal, async () => {
       const store = agent.ctx.get('studentRecords')!.current(agent.session.header.cwd!)
       const { question, parts } = await tutoringAnswerContent(agent, store, this.ctx.attachments, input)
@@ -577,7 +694,7 @@ export class StudentRemote extends TypertRemoteService {
     hash: string,
     signal: AbortSignal,
     prepare: () => Promise<Parameters<typeof createUserMessage>[0]['content']>,
-    details: { studentIntent?: PanelIntent; studentAudio?: TutoringAudioSelection; studentLearning?: { title: string; selection: TutoringSelection; material?: Zod.infer<typeof attemptMaterialSchema> }; studentAttempt?: { question: string; answer: string; recording: boolean; material?: Zod.infer<typeof attemptMaterialSchema> } },
+    details: { studentIntent?: PanelIntent; studentAudio?: TutoringAudioSelection; studentRecitation?: { bookId: string; lessonId: string; indexSha256: string; contentSha256: string; title: string; segments: RecitationSegment[] }; studentLearning?: { title: string; selection: TutoringSelection; material?: Zod.infer<typeof attemptMaterialSchema> }; studentAttempt?: { question: string; answer: string; recording: boolean; material?: Zod.infer<typeof attemptMaterialSchema> } },
   ): Promise<StudentPanelReply> {
     const admitted = () => {
       const prior = agent.session.snapshotEvents().flatMap(event => event.type === 'agent/inbox/spliced' ? event.data.inserted : []).find(message => message.source.kind === 'user' && 'rpcId' in message.source && message.source.rpcId === requestId)
@@ -672,6 +789,152 @@ export class StudentRemote extends TypertRemoteService {
       }
       const normalize = (value: string) => value.normalize('NFKC').replace(/\s+/gu, ' ').trim()
       if (!normalize(body).includes(normalize(source.sentence))) throw new RemoteError('gateway/bad-request', '生词所在句子必须来自当前课页', {})
+    }
+  }
+
+  /** Read or mutate protected Chinese wordbook entries separately from English vocabulary.
+   * @param sessionId - Authorized main Session owning the workspace.
+   * @param request - Validated Chinese wordbook read, extraction or idempotent mutation.
+   * @param signal - Cancels reads before committing.
+   * @returns Current entries, extracted candidates or one updated entry.
+   */
+  @Remote({ resources: { session: sessionId => sessionId } })
+  async chineseWordbook(sessionId: StudentSessionId, request: ChineseWordCommand, signal: AbortSignal): Promise<ChineseWordReply> {
+    const command = chineseWordCommandSchema.parse(request), agent = await this.textbookAgent(sessionId, signal)
+    const records = this.ctx.get('studentRecords')!, workspace = agent.session.header.cwd!
+    if (command.action === 'extract') {
+      const catalog = await this.knowledge(sessionId, { kind: 'catalog' }, signal)
+      const book = catalog.kind === 'catalog' ? catalog.books.find(item => item.book.id === command.bookId) : undefined
+      if (!book || book.book.enabled === false || book.book.subject !== 'chinese' || book.indexState !== 'current' || !book.index) throw new RemoteError('gateway/bad-request', '请先启用语文课本并发布已校对目录', {})
+      const lessons = book.index.lessons.filter(lesson => !command.lessonId || lesson.id === command.lessonId)
+      if (!lessons.length) throw new RemoteError('gateway/bad-request', '课文不存在', {})
+      const candidates = new Map<string, import('./chinese-wordbook/extract.ts').ExtractedChineseWordCandidate>()
+      let confirmed = false
+      for (const lesson of lessons) for (const pageId of lesson.pageIds) {
+        const page = book.pages.find(item => item.id === pageId)
+        if (!page || page.status !== 'confirmed' || !page.hasContent || !page.contentSha256) continue
+        confirmed = true
+        const reply = await this.knowledge(sessionId, { kind: 'page', bookId: book.book.id, pageId, revision: page.revision }, signal)
+        if (reply.kind !== 'page') continue
+        for (const candidate of extractChineseWordsFromMarkdown(reply.markdown, { bookId: book.book.id, lessonId: lesson.id, pageId, contentSha256: page.contentSha256, indexSha256: book.index.review.candidateSha256 })) {
+          const key = `${candidate.category}:${normalizeChineseTerm(candidate.term)}`
+          if (!candidates.has(key) && candidates.size < 100) candidates.set(key, candidate)
+        }
+      }
+      if (!confirmed) throw new RemoteError('gateway/bad-request', '请先校对课文页面', {})
+      return this.wire(await records.run(workspace, async () => {
+        signal.throwIfAborted()
+        const store = records.current(workspace), owner = JSON.stringify(store.courseOwner())
+        const saved = new Set(store.chineseWordbook.list(owner).map(entry => `${entry.category}:${entry.normalized}`))
+        return { candidates: [...candidates.values()].map(candidate => ({ ...candidate, alreadySaved: saved.has(`${candidate.category}:${normalizeChineseTerm(candidate.term)}`) })) }
+      }))
+    }
+    if (command.action === 'add-batch' || command.action === 'add') {
+      const catalog = await this.knowledge(sessionId, { kind: 'catalog' }, signal)
+      if (catalog.kind !== 'catalog') throw new RemoteError('gateway/bad-request', '请先刷新教材目录', {})
+      const pageCache = new Map<string, string>()
+      if (command.action === 'add-batch') for (const item of command.items) await this.validateChineseWordSource(sessionId, item.source, signal, catalog, pageCache)
+      else await this.validateChineseWordSource(sessionId, command.source, signal, catalog, pageCache)
+    }
+    return this.wire(await records.run(workspace, async () => {
+      signal.throwIfAborted()
+      const owner = JSON.stringify(records.current(workspace).courseOwner())
+      if (command.action === 'list') return { entries: records.current(workspace).chineseWordbook.list(owner, command.bookId, command.lessonId, command.category) }
+      const store = records.ensure({ agent, signal })
+      return store.chineseWordbook.command(owner, command, Date.now())
+    }))
+  }
+
+  private async validateChineseWordSource(sessionId: StudentSessionId, source: Extract<ChineseWordCommand, { action: 'add' }>['source'], signal: AbortSignal, catalog?: Extract<KnowledgeReply, { kind: 'catalog' }>, pageCache?: Map<string, string>) {
+    const resolved = catalog ?? await this.knowledge(sessionId, { kind: 'catalog' }, signal)
+    if (resolved.kind !== 'catalog') throw new RemoteError('gateway/bad-request', '请先刷新教材目录', {})
+    const book = resolved.books.find(item => item.book.id === source.bookId), page = book?.pages.find(item => item.id === source.pageId)
+    if (!book || book.book.enabled === false || book.book.subject !== 'chinese' || book.indexState !== 'current' || !page || page.status !== 'confirmed' || !page.hasContent || page.contentSha256 !== source.contentSha256) throw new RemoteError('gateway/bad-request', '语文字词来源已变化，请刷新课页后重试', {})
+    if (source.indexSha256 && book.index?.review.candidateSha256 !== source.indexSha256) throw new RemoteError('gateway/bad-request', '课文目录已变化，请刷新后重试', {})
+    if (!book.index?.lessons.some(lesson => lesson.id === source.lessonId && lesson.pageIds.includes(source.pageId))) throw new RemoteError('gateway/bad-request', '语文字词必须来自当前课页', {})
+    if (source.sentence) {
+      const cacheKey = `${source.bookId}:${source.pageId}:${page.revision}`
+      let body = pageCache?.get(cacheKey)
+      if (body === undefined) {
+        const reply = await this.knowledge(sessionId, { kind: 'page', bookId: source.bookId, pageId: source.pageId, revision: page.revision }, signal)
+        body = reply.kind === 'page' ? reply.markdown : ''
+        pageCache?.set(cacheKey, body)
+      }
+      const normalize = (value: string) => value.normalize('NFKC').replace(/\s+/gu, ' ').trim()
+      if (!normalize(body).includes(normalize(source.sentence))) throw new RemoteError('gateway/bad-request', '字词所在句子必须来自当前课页', {})
+    }
+  }
+
+  /** Read or mutate protected math formula and method notebook entries separately from language wordbooks.
+   * @param sessionId - Authorized main Session owning the workspace.
+   * @param request - Validated math notebook read, extraction or idempotent mutation.
+   * @param signal - Cancels reads before committing.
+   * @returns Current entries, extracted candidates or one updated entry.
+   */
+  @Remote({ resources: { session: sessionId => sessionId } })
+  async mathNotebook(sessionId: StudentSessionId, request: MathNotebookCommand, signal: AbortSignal): Promise<MathNotebookReply> {
+    const command = mathNotebookCommandSchema.parse(request), agent = await this.textbookAgent(sessionId, signal)
+    const records = this.ctx.get('studentRecords')!, workspace = agent.session.header.cwd!
+    if (command.action === 'extract') {
+      const catalog = await this.knowledge(sessionId, { kind: 'catalog' }, signal)
+      const book = catalog.kind === 'catalog' ? catalog.books.find(item => item.book.id === command.bookId) : undefined
+      if (!book || book.book.enabled === false || book.book.subject !== 'math' || book.indexState !== 'current' || !book.index) throw new RemoteError('gateway/bad-request', '请先启用数学课本并发布已校对目录', {})
+      const lessons = book.index.lessons.filter(lesson => !command.lessonId || lesson.id === command.lessonId)
+      if (!lessons.length) throw new RemoteError('gateway/bad-request', '课文不存在', {})
+      const candidates = new Map<string, import('./math-notebook/extract.ts').ExtractedMathNotebookCandidate>()
+      let confirmed = false
+      for (const lesson of lessons) for (const pageId of lesson.pageIds) {
+        const page = book.pages.find(item => item.id === pageId)
+        if (!page || page.status !== 'confirmed' || !page.hasContent || !page.contentSha256) continue
+        confirmed = true
+        const reply = await this.knowledge(sessionId, { kind: 'page', bookId: book.book.id, pageId, revision: page.revision }, signal)
+        if (reply.kind !== 'page') continue
+        for (const candidate of extractMathNotebookFromMarkdown(reply.markdown, { bookId: book.book.id, lessonId: lesson.id, pageId, contentSha256: page.contentSha256, indexSha256: book.index.review.candidateSha256 })) {
+          const key = `${candidate.category}:${normalizeMathNotebookTitle(candidate.title)}`
+          if (!candidates.has(key) && candidates.size < 100) candidates.set(key, candidate)
+        }
+      }
+      if (!confirmed) throw new RemoteError('gateway/bad-request', '请先校对课文页面', {})
+      return this.wire(await records.run(workspace, async () => {
+        signal.throwIfAborted()
+        const store = records.current(workspace), owner = JSON.stringify(store.courseOwner())
+        const saved = new Set(store.mathNotebook.list(owner).map(entry => `${entry.category}:${entry.normalized}`))
+        return { candidates: [...candidates.values()].map(candidate => ({ ...candidate, alreadySaved: saved.has(`${candidate.category}:${normalizeMathNotebookTitle(candidate.title)}`) })) }
+      }))
+    }
+    if (command.action === 'add-batch' || command.action === 'add') {
+      const catalog = await this.knowledge(sessionId, { kind: 'catalog' }, signal)
+      if (catalog.kind !== 'catalog') throw new RemoteError('gateway/bad-request', '请先刷新教材目录', {})
+      const pageCache = new Map<string, string>()
+      if (command.action === 'add-batch') for (const item of command.items) await this.validateMathNotebookSource(sessionId, item.source, signal, catalog, pageCache)
+      else await this.validateMathNotebookSource(sessionId, command.source, signal, catalog, pageCache)
+    }
+    return this.wire(await records.run(workspace, async () => {
+      signal.throwIfAborted()
+      const owner = JSON.stringify(records.current(workspace).courseOwner())
+      if (command.action === 'list') return { entries: records.current(workspace).mathNotebook.list(owner, command.bookId, command.lessonId, command.category) }
+      const store = records.ensure({ agent, signal })
+      return store.mathNotebook.command(owner, command, Date.now())
+    }))
+  }
+
+  private async validateMathNotebookSource(sessionId: StudentSessionId, source: Extract<MathNotebookCommand, { action: 'add' }>['source'], signal: AbortSignal, catalog?: Extract<KnowledgeReply, { kind: 'catalog' }>, pageCache?: Map<string, string>) {
+    const resolved = catalog ?? await this.knowledge(sessionId, { kind: 'catalog' }, signal)
+    if (resolved.kind !== 'catalog') throw new RemoteError('gateway/bad-request', '请先刷新教材目录', {})
+    const book = resolved.books.find(item => item.book.id === source.bookId), page = book?.pages.find(item => item.id === source.pageId)
+    if (!book || book.book.enabled === false || book.book.subject !== 'math' || book.indexState !== 'current' || !page || page.status !== 'confirmed' || !page.hasContent || page.contentSha256 !== source.contentSha256) throw new RemoteError('gateway/bad-request', '数学条目来源已变化，请刷新课页后重试', {})
+    if (source.indexSha256 && book.index?.review.candidateSha256 !== source.indexSha256) throw new RemoteError('gateway/bad-request', '课文目录已变化，请刷新后重试', {})
+    if (!book.index?.lessons.some(lesson => lesson.id === source.lessonId && lesson.pageIds.includes(source.pageId))) throw new RemoteError('gateway/bad-request', '数学条目必须来自当前课页', {})
+    if (source.excerpt) {
+      const cacheKey = `${source.bookId}:${source.pageId}:${page.revision}`
+      let body = pageCache?.get(cacheKey)
+      if (body === undefined) {
+        const reply = await this.knowledge(sessionId, { kind: 'page', bookId: source.bookId, pageId: source.pageId, revision: page.revision }, signal)
+        body = reply.kind === 'page' ? reply.markdown : ''
+        pageCache?.set(cacheKey, body)
+      }
+      const normalize = (value: string) => value.normalize('NFKC').replace(/\s+/gu, ' ').trim()
+      if (!normalize(body).includes(normalize(source.excerpt))) throw new RemoteError('gateway/bad-request', '条目摘录必须来自当前课页', {})
     }
   }
 

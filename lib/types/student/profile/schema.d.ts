@@ -73,6 +73,26 @@ export declare const attemptMaterialSchema: z.ZodObject<{
         bookId: z.ZodString;
         lessonId: z.ZodString;
         indexSha256: z.ZodString;
+        kind: z.ZodLiteral<"recitation">;
+    }, z.core.$strict>, z.ZodObject<{
+        bookId: z.ZodString;
+        lessonId: z.ZodString;
+        indexSha256: z.ZodString;
+        kind: z.ZodLiteral<"writing">;
+    }, z.core.$strict>, z.ZodObject<{
+        bookId: z.ZodString;
+        lessonId: z.ZodString;
+        indexSha256: z.ZodString;
+        kind: z.ZodLiteral<"math-example">;
+    }, z.core.$strict>, z.ZodObject<{
+        bookId: z.ZodString;
+        lessonId: z.ZodString;
+        indexSha256: z.ZodString;
+        kind: z.ZodLiteral<"math-variant">;
+    }, z.core.$strict>, z.ZodObject<{
+        bookId: z.ZodString;
+        lessonId: z.ZodString;
+        indexSha256: z.ZodString;
         kind: z.ZodLiteral<"audio">;
         audioId: z.ZodString;
         sha256: z.ZodString;
@@ -93,6 +113,28 @@ export declare const attemptMaterialSchema: z.ZodObject<{
         lessonId: z.ZodString;
         indexSha256: z.ZodString;
         entryIds: z.ZodArray<z.ZodString>;
+    }, z.core.$strict>, z.ZodObject<{
+        kind: z.ZodLiteral<"chinese-wordbook">;
+        bookId: z.ZodString;
+        lessonId: z.ZodString;
+        indexSha256: z.ZodString;
+        entryIds: z.ZodArray<z.ZodString>;
+        mode: z.ZodDefault<z.ZodEnum<{
+            sentence: "sentence";
+            recognize: "recognize";
+            dictate: "dictate";
+        }>>;
+    }, z.core.$strict>, z.ZodObject<{
+        kind: z.ZodLiteral<"math-notebook">;
+        bookId: z.ZodString;
+        lessonId: z.ZodString;
+        indexSha256: z.ZodString;
+        entryIds: z.ZodArray<z.ZodString>;
+        mode: z.ZodDefault<z.ZodEnum<{
+            recall: "recall";
+            flaw: "flaw";
+            apply: "apply";
+        }>>;
     }, z.core.$strict>, z.ZodObject<{
         kind: z.ZodLiteral<"mistake">;
         mistakeId: z.ZodString;
@@ -145,6 +187,7 @@ export interface LearningEvidence {
         bookId: string;
         pageId?: string;
         contentSha256?: string;
+        wordbookEntryId?: string;
         code: string;
         maxPoints: number;
         conceptId: string;
@@ -167,12 +210,33 @@ export interface LearningTopic {
     selection: TutoringSelection | null;
     conceptId?: string;
 }
+import type { ChineseWordCategory } from '../chinese-wordbook/schema.ts';
+import type { MathNotebookCategory } from '../math-notebook/schema.ts';
+import type { ChineseErrorTag, MathErrorTag } from '../mistakes/schema.ts';
 /** Descriptive English totals; they never represent mastery or study time. */
 export interface EnglishLearningSummary {
     listeningAttempts: number;
     listeningLessons: number;
     vocabulary: number;
     vocabularyStates?: Record<string, LearningStatus>;
+}
+/** Descriptive Chinese totals; they never represent mastery, recitation grades or essay scores. */
+export interface ChineseLearningSummary {
+    readingAttempts: number;
+    readingLessons: number;
+    wordbook: number;
+    wordbookByCategory: Record<ChineseWordCategory, number>;
+    wordbookStates?: Record<string, LearningStatus>;
+    mistakeTags: Partial<Record<ChineseErrorTag, number>>;
+}
+/** Descriptive Math totals; they never represent mastery, calculation speed or aptitude scores. */
+export interface MathLearningSummary {
+    practiceAttempts: number;
+    practiceLessons: number;
+    notebook: number;
+    notebookByCategory: Record<MathNotebookCategory, number>;
+    notebookStates?: Record<string, LearningStatus>;
+    mistakeTags: Partial<Record<MathErrorTag, number>>;
 }
 /** Authorized topic summary and one page of original answer evidence. */
 export interface LearningProfileView {
@@ -185,5 +249,7 @@ export interface LearningProfileView {
     rewards: RewardView;
     weekly?: import('./review.ts').WeeklyReview;
     english?: EnglishLearningSummary;
+    chinese?: ChineseLearningSummary;
+    math?: MathLearningSummary;
 }
 //# sourceMappingURL=schema.d.ts.map

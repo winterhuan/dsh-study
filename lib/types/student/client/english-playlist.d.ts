@@ -7,6 +7,9 @@ export interface EnglishPlaylistProps {
         data: string;
     }>;
     t: Translate;
+    titleKey?: 'playlistTitle' | 'chinesePlaylistTitle';
+    disclaimerKey?: 'playlistDisclaimer' | 'chinesePlaylistDisclaimer';
 }
-export declare function EnglishPlaylist({ recordings, loadAudio, t }: EnglishPlaylistProps): import("react").JSX.Element;
+/** Sequential/looping textbook audio player; casual listening stays separate from learning evidence. */
+export declare function EnglishPlaylist({ recordings, loadAudio, t, titleKey, disclaimerKey }: EnglishPlaylistProps): import("react").JSX.Element;
 //# sourceMappingURL=english-playlist.d.ts.map

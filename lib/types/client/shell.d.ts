@@ -31,6 +31,13 @@ export interface FrameDocOptions {
     reportToken: string;
 }
 /**
+ * Detect whether a teaching-card fragment contains inline or display TeX math
+ * outside an explicit KaTeX bundle, so KaTeX auto-render loads only when needed.
+ * @param fragment - Inline HTML body for one teaching card.
+ * @returns True when `$...$`, `$$...$$`, `\(...\)` or `\[...\]` appears.
+ */
+export declare function fragmentHasMath(fragment: string): boolean;
+/**
  * Assemble the complete srcdoc document for one teaching card frame.
  * @param options - fragment, title, bridged palette, and report token.
  * @returns the HTML document string for the iframe's `srcDoc`.

@@ -9,9 +9,12 @@ export interface EnglishPlaylistProps {
   recordings: LessonAudio[]
   loadAudio(recording: LessonAudio, signal: AbortSignal): Promise<{ mediaType: string; data: string }>
   t: Translate
+  titleKey?: 'playlistTitle' | 'chinesePlaylistTitle'
+  disclaimerKey?: 'playlistDisclaimer' | 'chinesePlaylistDisclaimer'
 }
 
-export function EnglishPlaylist({ recordings, loadAudio, t }: EnglishPlaylistProps) {
+/** Sequential/looping textbook audio player; casual listening stays separate from learning evidence. */
+export function EnglishPlaylist({ recordings, loadAudio, t, titleKey = 'playlistTitle', disclaimerKey = 'playlistDisclaimer' }: EnglishPlaylistProps) {
   const [selected, setSelected] = useState(() => recordings.map(item => item.id))
   const [loop, setLoop] = useState(false), [speed, setSpeed] = useState(1), [minutes, setMinutes] = useState(0)
   const [current, setCurrent] = useState(''), [playing, setPlaying] = useState(false), [loading, setLoading] = useState(false), [error, setError] = useState(false)
@@ -86,8 +89,8 @@ export function EnglishPlaylist({ recordings, loadAudio, t }: EnglishPlaylistPro
     if (recording) void play(recording)
     else stop()
   }
-  return <section className={css.playlist} aria-label={t('playlistTitle')}>
-    <p className={css.note}>{t('playlistDisclaimer')}</p>
+  return <section className={css.playlist} aria-label={t(titleKey)}>
+    <p className={css.note}>{t(disclaimerKey)}</p>
     <div className={css.playlistTracks}>
       <div className={css.audioControls}><Button size="sm" variant="outline" onClick={() => setSelected(recordings.map(item => item.id))}>{t('playlistSelectAll')}</Button></div>
       {recordings.map(item => <label className={css.playlistTrack} key={item.id}><input type="checkbox" checked={selected.includes(item.id)} onChange={event => setSelected(previous => event.target.checked ? [...previous, item.id] : previous.filter(id => id !== item.id))} /><span>{item.title}</span></label>)}
@@ -100,7 +103,7 @@ export function EnglishPlaylist({ recordings, loadAudio, t }: EnglishPlaylistPro
       <Button size="sm" variant="outline" onClick={stop}>{t('playlistStop')}</Button>
     </div>
     {current && <p className={css.note} role="status">{recordings.find(item => item.id === current)?.title}</p>}
-    <audio ref={player} aria-label={t('playlistTitle')} onEnded={next} onError={() => { stop(); setError(true) }} />
+    <audio ref={player} aria-label={t(titleKey)} onEnded={next} onError={() => { stop(); setError(true) }} />
     {error && <p role="alert">{t('audioPlaybackFailed')}</p>}
   </section>
 }

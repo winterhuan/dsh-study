@@ -17,6 +17,7 @@ export declare const candidateSchema: z.ZodObject<{
 export type PageCandidate = z.infer<typeof candidateSchema>;
 export interface CandidateInput {
     textbook: string;
+    subject?: string;
     page: {
         id: string;
         position: number;

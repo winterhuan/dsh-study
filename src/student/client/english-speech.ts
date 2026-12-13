@@ -1,13 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { StudentSessionId } from '../types.ts'
 import type { TtsRequest, TtsReply } from '../tts/config.ts'
+import { hasChineseText } from './text-diff.ts'
 
+/** Cancellable TTS callback scoped to a student session. */
 export type SpeakEnglish = (sessionId: StudentSessionId, request: TtsRequest, signal: AbortSignal) => Promise<TtsReply>
+/** Bilingual TTS callback alias shared by Chinese and English readers. */
+export type SpeakText = SpeakEnglish
 let currentSpeaker: (() => void) | undefined
 
 type State = { playingKey: string | null; error?: string }
 
-/** One cancellable English voice with browser fallback. */
+function resolveLanguage(text: string, requested?: 'zh' | 'en' | 'auto'): 'zh' | 'en' {
+  if (requested === 'zh' || requested === 'en') return requested
+  return hasChineseText(text) ? 'zh' : 'en'
+}
+
+/** One cancellable Chinese/English voice with browser fallback and cross-control interruption. */
 export function createEnglishSpeaker(options: { synthesize?: ((request: TtsRequest, signal: AbortSignal) => Promise<TtsReply>) | undefined; onStateChange?(state: State): void }) {
   let controller: AbortController | undefined, audio: HTMLAudioElement | undefined, utterance: SpeechSynthesisUtterance | undefined
   let playingKey: string | null = null
@@ -18,19 +27,20 @@ export function createEnglishSpeaker(options: { synthesize?: ((request: TtsReque
     if (utterance) { utterance.onend = null; utterance.onerror = null; window.speechSynthesis?.cancel(); utterance = undefined }
     playingKey = null; options.onStateChange?.({ playingKey })
   }
-  function failed() { stop(); options.onStateChange?.({ playingKey: null, error: 'English speech is unavailable. Please try again.' }) }
-  async function speak(key: string, text: string, opts?: { slow?: boolean }) {
+  function failed() { stop(); options.onStateChange?.({ playingKey: null, error: 'Speech is unavailable. Please try again.' }) }
+  async function speak(key: string, text: string, opts?: { slow?: boolean; language?: 'zh' | 'en' | 'auto' }) {
     const same = key === playingKey
     stop()
     if (same) return
     currentSpeaker?.()
     currentSpeaker = stop
     const task = new AbortController(); controller = task
+    const language = resolveLanguage(text, opts?.language)
     playingKey = key; options.onStateChange?.({ playingKey })
     try {
       if (options.synthesize) {
         try {
-          const reply = await options.synthesize({ text, language: 'en', rate: opts?.slow ? 0.72 : 1 }, task.signal)
+          const reply = await options.synthesize({ text, language, rate: opts?.slow ? 0.72 : 1 }, task.signal)
           if (task.signal.aborted) return
           if (reply.mode === 'audio') {
             const player = new Audio('data:' + reply.mediaType + ';base64,' + reply.data); audio = player
@@ -49,8 +59,9 @@ export function createEnglishSpeaker(options: { synthesize?: ((request: TtsReque
       if (audio) { audio.pause(); audio.removeAttribute('src'); audio.onended = null; audio.onerror = null; audio = undefined }
       if (!window.speechSynthesis || typeof SpeechSynthesisUtterance === 'undefined') throw new Error('speech')
       const speech = new SpeechSynthesisUtterance(text); utterance = speech
-      speech.lang = 'en-US'; speech.rate = opts?.slow ? 0.75 : 1
-      speech.voice = window.speechSynthesis.getVoices().find(voice => /^en[-_]/iu.test(voice.lang)) ?? null
+      speech.lang = language === 'zh' ? 'zh-CN' : 'en-US'; speech.rate = opts?.slow ? 0.75 : 1
+      const voicePattern = language === 'zh' ? /^zh[-_]/iu : /^en[-_]/iu
+      speech.voice = window.speechSynthesis.getVoices().find(voice => voicePattern.test(voice.lang)) ?? null
       speech.onend = () => { if (!task.signal.aborted) stop() }
       speech.onerror = () => { if (!task.signal.aborted) failed() }
       window.speechSynthesis.speak(speech)
@@ -59,6 +70,10 @@ export function createEnglishSpeaker(options: { synthesize?: ((request: TtsReque
   return { speak, stop, dispose: stop }
 }
 
+/** Alias for creating a shared Chinese/English read-aloud speaker. */
+export const createTextSpeaker = createEnglishSpeaker
+
+/** React hook binding a cancellable Chinese/English speaker to component lifetime. */
 export function useEnglishSpeaker(synthesize: ((request: TtsRequest, signal: AbortSignal) => Promise<TtsReply>) | undefined) {
   const callback = useRef(synthesize); callback.current = synthesize
   const [state, setState] = useState<State>({ playingKey: null })
@@ -66,3 +81,6 @@ export function useEnglishSpeaker(synthesize: ((request: TtsRequest, signal: Abo
   useEffect(() => () => speaker.dispose(), [speaker])
   return { ...speaker, ...state }
 }
+
+/** Alias for using the shared Chinese/English read-aloud hook. */
+export const useTextSpeaker = useEnglishSpeaker

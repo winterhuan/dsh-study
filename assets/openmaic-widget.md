@@ -8,7 +8,7 @@ document, then hand it to the `openmaic_widget` tool.
 
 | Type | For | Template |
 | --- | --- | --- |
-| `simulation` | interactive canvas: physics, systems, processes | `widget-templates/simulation.md` |
+| `simulation` | interactive canvas: physics, systems, processes, primary math manipulatives | `widget-templates/simulation.md` / `widget-templates/math-manipulative.md` |
 | `game` | quiz / puzzle / challenge with scoring | `widget-templates/game.md` |
 | `code` | runnable code challenge with starter + tests | `widget-templates/code.md` |
 

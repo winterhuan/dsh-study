@@ -7,6 +7,8 @@ import { type KnowledgeResource } from '../resource.ts';
 import { NS, type Translate } from './copy.ts';
 import { type AudioActions } from './audio.tsx';
 import type { VocabularyActions } from '../vocabulary-actions.ts';
+import type { ChineseWordbookActions } from '../chinese-wordbook-actions.ts';
+import type { MathNotebookActions } from '../math-notebook-actions.ts';
 import { type SpeakEnglish } from '../english-speech.ts';
 import type { TutoringSelection } from '../../tutoring/schema.ts';
 type View = 'library' | 'catalog' | 'reading' | 'map';
@@ -21,6 +23,8 @@ interface ReadProps {
     startTutoring?: ((sessionId: StudentSessionId, selection: TutoringSelection, requestId: string) => Promise<void>) | undefined;
     synthesizeSpeech?: SpeakEnglish | undefined;
     vocabulary?: VocabularyActions | undefined;
+    chineseWordbook?: ChineseWordbookActions | undefined;
+    mathNotebook?: MathNotebookActions | undefined;
     audioActions?: AudioActions | undefined;
     renderMistakes?: ((bookId: string, pageIds: string[]) => ReactNode) | undefined;
     generation?: GenerationActions | undefined;
@@ -41,7 +45,7 @@ interface Selection {
     view: View;
 }
 /** Remove only importer metadata; retain later subheadings and all source text. */
-export declare function readingText(markdown: string, first: boolean, english?: boolean): {
+export declare function readingText(markdown: string, first: boolean, subjectOrEnglish?: boolean | 'english' | 'chinese' | 'math' | 'other'): {
     text: string;
     annotation: string;
 };
@@ -71,12 +75,12 @@ export declare function useLibraryWorkspace<T extends {
     workspaces: T[];
     selectWorkspace: (cwd: string) => void;
 };
-type Props = PropsRuntime<'main'> & PropsLocale<typeof NS> & PropsRenderSlots<'student.knowledge.tools' | 'student.mistakes'> & Pick<ReadProps, 'startTutoring' | 'startLesson' | 'embedded' | 'generation' | 'audioActions' | 'vocabulary' | 'synthesizeSpeech'> & {
+type Props = PropsRuntime<'main'> & PropsLocale<typeof NS> & PropsRenderSlots<'student.knowledge.tools' | 'student.mistakes'> & Pick<ReadProps, 'startTutoring' | 'startLesson' | 'embedded' | 'generation' | 'audioActions' | 'vocabulary' | 'chineseWordbook' | 'mathNotebook' | 'synthesizeSpeech'> & {
     shelf?: ShelfOptions;
     maintenance?: boolean;
     workspaceSessionId?: StudentSessionId;
 };
-export declare function KnowledgeLibrary({ t, useSessions, useResource, renderSlot, startTutoring, startLesson, generation, audioActions, vocabulary, synthesizeSpeech, embedded, maintenance, workspaceSessionId, shelf }: Props): import("react").JSX.Element;
+export declare function KnowledgeLibrary({ t, useSessions, useResource, renderSlot, startTutoring, startLesson, generation, audioActions, vocabulary, chineseWordbook, mathNotebook, synthesizeSpeech, embedded, maintenance, workspaceSessionId, shelf }: Props): import("react").JSX.Element;
 /** Render the book shelf inside the knowledge main panel for the selected workspace. */
 export declare function KnowledgeShelf(props: Props & {
     pairPhone: (id: StudentSessionId) => Promise<TextbookPairing>;

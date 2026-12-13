@@ -78,8 +78,8 @@ export class StudentRecent extends Service {
    * @returns Detached submitted-answer records required for longitudinal judgments.
    */
   attemptsFromEvents(events: readonly SessionEvent[]): RecentEntry[] { return structuredClone(foldEvents(events).entries.filter(row => row.attempt)) }
-  /** Resolve material from the original rendered aid or audio request, never from the latest inbox. */
-  materialFor(session: Session, source: { kind: 'aid'; callId: string } | { kind: 'listening'; requestId: string }) {
+  /** Resolve material from the original rendered aid, audio or recitation request, never from the latest inbox. */
+  materialFor(session: Session, source: { kind: 'aid'; callId: string } | { kind: 'listening'; requestId: string } | { kind: 'recitation'; requestId: string }) {
     const state = this.handle.stateOf(session)
     return structuredClone(source.kind === 'aid' ? state.sources[source.callId] : state.entries.find(row => row.id === source.requestId)?.material)
   }

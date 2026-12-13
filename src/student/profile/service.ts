@@ -12,6 +12,9 @@ import { practiceContext, weeklyReview } from './review.ts'
 import type { TutoringSelection } from '../tutoring/schema.ts'
 import { learningTopics, evidenceForTopic } from './derive.ts'
 import { vocabularyReviewStates } from '../vocabulary/review-state.ts'
+import { chineseWordReviewStates } from '../chinese-wordbook/review-state.ts'
+import { mathNotebookReviewStates } from '../math-notebook/review-state.ts'
+import { CHINESE_ERROR_TAGS, MATH_ERROR_TAGS, type ChineseErrorTag, type MathErrorTag } from '../mistakes/schema.ts'
 import { examEvidence } from '../exams/evidence.ts'
 import { setTimeout } from 'node:timers/promises'
 
@@ -117,10 +120,64 @@ export class StudentProfile extends TypertRemoteService {
     const evidence = input.evidenceId ? authorized.filter(row => row.id === input.evidenceId) : input.courseId ? authorized.filter(row => row.courseId === input.courseId) : input.topicId ? selected ? evidenceForTopic(selected, authorized) : [] : authorized
     const offset = input.offset ?? 0
     const englishBooks = new Set(catalog.kind === 'catalog' ? catalog.books.filter(book => book.book.subject === 'english').map(book => book.book.id) : [])
+    const chineseBooks = new Set(catalog.kind === 'catalog' ? catalog.books.filter(book => book.book.subject === 'chinese').map(book => book.book.id) : [])
+    const mathBooks = new Set(catalog.kind === 'catalog' ? catalog.books.filter(book => book.book.subject === 'math').map(book => book.book.id) : [])
     const listening = authorized.filter(row => row.selection?.kind === 'audio' && englishBooks.has(row.selection.bookId))
     const vocabularyStates = Object.fromEntries(Object.entries(vocabularyReviewStates(store.vocabulary.list(ownerKey), authorized, Date.now())).filter(([, state]) => state !== 'unknown'))
     const english = { vocabularyStates, listeningAttempts: listening.length, listeningLessons: new Set(listening.flatMap(row => row.selection && 'lessonId' in row.selection ? [row.selection.lessonId] : [])).size, vocabulary: store.vocabulary.count(ownerKey) }
-    const value = { ...(input.weekly ? { weekly: weeklyReview(topics, authorized, Date.now()) } : {}), profile: store.learningProfile.read(ownerKey), topics, evidence: evidence.slice(offset, offset + 30), total: evidence.length, offset, partial, rewards: store.learningRewards.view(ownerKey, authorized, id => this.ctx.remoteAccess.allows({ kind: 'session', id }), Date.now(), input.rewardOffset), english }
+    const chineseReading = authorized.filter(row => (row.selection?.kind === 'recitation' || row.selection?.kind === 'audio') && chineseBooks.has(row.selection.bookId))
+    const chineseEntries = store.chineseWordbook.list(ownerKey)
+    const wordbookByCategory = { 'char-read': 0, 'char-write': 0, word: 0, polyphone: 0, sentence: 0 }
+    for (const entry of chineseEntries) wordbookByCategory[entry.category] += 1
+    const wordbookStates = Object.fromEntries(Object.entries(chineseWordReviewStates(chineseEntries, authorized, Date.now())).filter(([, state]) => state !== 'unknown'))
+    const chineseBatches = new Set(store.mistakes.batches().filter(batch => batch.subject === 'chinese').map(batch => batch.id))
+    const chineseTagSet = new Set<string>(CHINESE_ERROR_TAGS)
+    const mistakeTags: Partial<Record<ChineseErrorTag, number>> = {}
+    for (const question of store.mistakes.questions()) {
+      if (!question.confirmed || !chineseBatches.has(question.batchId)) continue
+      for (const tag of question.errorTags) {
+        if (!chineseTagSet.has(tag)) continue
+        const key = tag as ChineseErrorTag
+        mistakeTags[key] = (mistakeTags[key] ?? 0) + 1
+      }
+    }
+    const chinese = {
+      readingAttempts: chineseReading.length,
+      readingLessons: new Set(chineseReading.flatMap(row => row.selection && 'lessonId' in row.selection ? [row.selection.lessonId] : [])).size,
+      wordbook: chineseEntries.length,
+      wordbookByCategory,
+      wordbookStates,
+      mistakeTags,
+    }
+    const mathPractice = authorized.filter(row =>
+      (row.exam && mathBooks.has(row.exam.bookId))
+      || (row.selection && 'bookId' in row.selection && mathBooks.has(row.selection.bookId))
+      || (row.courseMaterial && mathBooks.has(row.courseMaterial.bookId)),
+    )
+    const mathEntries = store.mathNotebook.list(ownerKey)
+    const notebookByCategory = { formula: 0, unit: 0, method: 0, pitfall: 0 }
+    for (const entry of mathEntries) notebookByCategory[entry.category] += 1
+    const notebookStates = Object.fromEntries(Object.entries(mathNotebookReviewStates(mathEntries, authorized, Date.now())).filter(([, state]) => state !== 'unknown'))
+    const mathBatches = new Set(store.mistakes.batches().filter(batch => batch.subject === 'math').map(batch => batch.id))
+    const mathTagSet = new Set<string>(MATH_ERROR_TAGS)
+    const mathMistakeTags: Partial<Record<MathErrorTag, number>> = {}
+    for (const question of store.mistakes.questions()) {
+      if (!question.confirmed || !mathBatches.has(question.batchId)) continue
+      for (const tag of question.errorTags) {
+        if (!mathTagSet.has(tag)) continue
+        const key = tag as MathErrorTag
+        mathMistakeTags[key] = (mathMistakeTags[key] ?? 0) + 1
+      }
+    }
+    const math = {
+      practiceAttempts: mathPractice.length,
+      practiceLessons: new Set(mathPractice.flatMap(row => row.exam ? [row.exam.lessonId] : row.selection && 'lessonId' in row.selection ? [row.selection.lessonId] : [])).size,
+      notebook: mathEntries.length,
+      notebookByCategory,
+      notebookStates,
+      mistakeTags: mathMistakeTags,
+    }
+    const value = { ...(input.weekly ? { weekly: weeklyReview(topics, authorized, Date.now()) } : {}), profile: store.learningProfile.read(ownerKey), topics, evidence: evidence.slice(offset, offset + 30), total: evidence.length, offset, partial, rewards: store.learningRewards.view(ownerKey, authorized, id => this.ctx.remoteAccess.allows({ kind: 'session', id }), Date.now(), input.rewardOffset), english, chinese, math }
     if (Buffer.byteLength(JSON.stringify(value)) > this.config.maxWireBytes) throw new Error('档案内容较多，请缩小学习材料范围')
     return value
   }

@@ -184,6 +184,22 @@ export function LearningProfile({ sessionId, data, available, actions, topicId, 
             <small>{t('wbEnglishWords').replace('{n}', String(data.english.vocabulary))}</small>
           </article>
         )}
+        {data.chinese && (subject === 'all' || subject === 'chinese') && (
+          <article className={css.card} aria-label={t('wbChinese')}>
+            <div className={css.between}><strong>{t('wbChinese')}</strong><span className={badgeClass('info')}>{t('chinese')}</span></div>
+            <small>{t('wbChineseReading').replace('{n}', String(data.chinese.readingAttempts)).replace('{m}', String(data.chinese.readingLessons))}</small>
+            <small>{t('wbChineseWords').replace('{n}', String(data.chinese.wordbook))}{data.chinese.wordbook > 0 && `（${(['char-read', 'char-write', 'word', 'polyphone', 'sentence'] as const).filter(cat => data.chinese!.wordbookByCategory[cat] > 0).map(cat => `${t(cat === 'char-read' ? 'zhCatCharRead' : cat === 'char-write' ? 'zhCatCharWrite' : cat === 'word' ? 'zhCatWord' : cat === 'polyphone' ? 'zhCatPolyphone' : 'zhCatSentence')} ${data.chinese!.wordbookByCategory[cat]}`).join(' · ')}）`}</small>
+            {Object.keys(data.chinese.mistakeTags).length > 0 && <small>{t('wbChineseMistakes')}：{Object.entries(data.chinese.mistakeTags).map(([tag, count]) => `${t(tag === 'pinyin' ? 'tagPinyin' : tag === 'typo' ? 'tagTypo' : tag === 'polyphone' ? 'tagPolyphone' : tag === 'word-usage' ? 'tagWordUsage' : tag === 'recitation' ? 'tagRecitation' : tag === 'sentence' ? 'tagSentence' : 'tagReading')} ${count}`).join(' · ')}</small>}
+          </article>
+        )}
+        {data.math && (subject === 'all' || subject === 'math') && (
+          <article className={css.card} aria-label={t('wbMath')}>
+            <div className={css.between}><strong>{t('wbMath')}</strong><span className={badgeClass('info')}>{t('math')}</span></div>
+            <small>{t('wbMathPractice').replace('{n}', String(data.math.practiceAttempts)).replace('{m}', String(data.math.practiceLessons))}</small>
+            <small>{t('wbMathNotebook').replace('{n}', String(data.math.notebook))}{data.math.notebook > 0 && `（${(['formula', 'unit', 'method', 'pitfall'] as const).filter(cat => data.math!.notebookByCategory[cat] > 0).map(cat => `${t(cat === 'formula' ? 'mathCatFormula' : cat === 'unit' ? 'mathCatUnit' : cat === 'method' ? 'mathCatMethod' : 'mathCatPitfall')} ${data.math!.notebookByCategory[cat]}`).join(' · ')}）`}</small>
+            {Object.keys(data.math.mistakeTags).length > 0 && <small>{t('wbMathMistakes')}：{Object.entries(data.math.mistakeTags).map(([tag, count]) => `${t(tag === 'calculation' ? 'tagCalculation' : tag === 'concept' ? 'tagConcept' : tag === 'reading-condition' ? 'tagReadingCondition' : tag === 'modeling' ? 'tagModeling' : tag === 'unit-format' ? 'tagUnitFormat' : tag === 'geometry-visual' ? 'tagGeometryVisual' : 'tagVerification')} ${count}`).join(' · ')}</small>}
+          </article>
+        )}
         {filteredTopics.map(row => {
           const tone = statusTone(row.status)
           return <article className={css.topicCard} data-tone={tone} key={row.id}>

@@ -1,9 +1,9 @@
 /** Explicit local recognition stays separate from the learner's listening answer. */
 import { useEffect, useRef, useState } from 'react'
-import { diffWords } from 'diff'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { TutoringAnswer } from '../tutoring/answer.ts'
 import type { Translate } from './locales.ts'
+import { diffLearnerText } from './text-diff.ts'
 import css from './learning.module.css'
 import workbench from './workbench.module.css'
 
@@ -43,7 +43,7 @@ export function ReadingReview({ input, check, confirm, checking, disabled, auto 
       <label className={css.editor}>{t('rrReference')}<p>{draft.reference}</p></label>
       <details><summary>{t('rrRaw')}</summary><p>{draft.text}</p></details>
       <label className={css.editor}>{t('rrDraft')}<textarea value={text} maxLength={2000} disabled={disabled || busy} onChange={event => { setText(event.target.value); setConfirmed(false); confirm(undefined) }} /></label>
-      <p>{t('rrDifference')}</p><p className={css.diffText} aria-label={t('rrDifference')}>{diffWords(draft.reference, text).map((part, index) => part.added ? <ins key={index}>{part.value}</ins> : part.removed ? <del key={index}>{part.value}</del> : <span key={index}>{part.value}</span>)}</p>
+      <p>{t('rrDifference')}</p><p className={css.diffText} aria-label={t('rrDifference')}>{diffLearnerText(draft.reference, text).map((part, index) => part.added ? <ins key={index}>{part.value}</ins> : part.removed ? <del key={index}>{part.value}</del> : <span key={index}>{part.value}</span>)}</p>
       <p>{t('rrLegend')}</p>
       <Button size="sm" variant="outline" disabled={disabled || busy || confirmed || !text.trim()} onClick={() => { confirm({ recognized: draft.text, text: text.trim() }); setConfirmed(true) }}>{t(confirmed ? 'rrConfirmed' : 'rrConfirm')}</Button>
     </>}

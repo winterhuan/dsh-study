@@ -35,7 +35,7 @@ export interface LearningEvidence {
   id: string; at: number | null; sessionId: StudentSessionId; title: string
   question: string; answer: string; feedback: string; recording: boolean
   source: 'conversation' | 'classroom' | 'exam'; outcome: LearningAssessment['outcome']; hint: LearningAssessment['hint']
-  selection?: TutoringSelection; conceptId?: string; courseMaterial?: { bookId: string; unit: string }; courseId?: string; grade?: number | null; exam?: { attemptId: string; questionId: string; versionId: string; paperId: string; bookId: string; pageId?: string; contentSha256?: string; code: string; maxPoints: number; conceptId: string; lessonId: string; indexSha256: string; conceptTitle: string }
+  selection?: TutoringSelection; conceptId?: string; courseMaterial?: { bookId: string; unit: string }; courseId?: string; grade?: number | null; exam?: { attemptId: string; questionId: string; versionId: string; paperId: string; bookId: string; pageId?: string; contentSha256?: string; wordbookEntryId?: string; code: string; maxPoints: number; conceptId: string; lessonId: string; indexSha256: string; conceptTitle: string }
 }
 /** Descriptive evidence state rather than a mastery percentage. */
 export type LearningStatus = 'unknown' | 'weak' | 'assisted' | 'uncertain' | 'progress' | 'stable' | 'review'
@@ -44,11 +44,35 @@ export interface LearningTopic {
   id: string; title: string; lessonTitle: string; subject: string; status: LearningStatus
   evidenceCount: number; latestAt: number | null; selection: TutoringSelection | null; conceptId?: string
 }
+import type { ChineseWordCategory } from '../chinese-wordbook/schema.ts'
+import type { MathNotebookCategory } from '../math-notebook/schema.ts'
+import type { ChineseErrorTag, MathErrorTag } from '../mistakes/schema.ts'
+
 /** Descriptive English totals; they never represent mastery or study time. */
 export interface EnglishLearningSummary { listeningAttempts: number; listeningLessons: number; vocabulary: number; vocabularyStates?: Record<string, LearningStatus> }
+/** Descriptive Chinese totals; they never represent mastery, recitation grades or essay scores. */
+export interface ChineseLearningSummary {
+  readingAttempts: number
+  readingLessons: number
+  wordbook: number
+  wordbookByCategory: Record<ChineseWordCategory, number>
+  wordbookStates?: Record<string, LearningStatus>
+  mistakeTags: Partial<Record<ChineseErrorTag, number>>
+}
+/** Descriptive Math totals; they never represent mastery, calculation speed or aptitude scores. */
+export interface MathLearningSummary {
+  practiceAttempts: number
+  practiceLessons: number
+  notebook: number
+  notebookByCategory: Record<MathNotebookCategory, number>
+  notebookStates?: Record<string, LearningStatus>
+  mistakeTags: Partial<Record<MathErrorTag, number>>
+}
 /** Authorized topic summary and one page of original answer evidence. */
 export interface LearningProfileView {
   profile: PersonalProfile; topics: LearningTopic[]; evidence: LearningEvidence[]
   total: number; offset: number; partial: boolean; rewards: RewardView; weekly?: import('./review.ts').WeeklyReview
   english?: EnglishLearningSummary
+  chinese?: ChineseLearningSummary
+  math?: MathLearningSummary
 }

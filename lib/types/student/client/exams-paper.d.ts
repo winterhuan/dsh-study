@@ -1,12 +1,17 @@
 import { type ExamAttemptView, type ExamVersion } from '../exams/schema.ts';
 import type { ExamTranslate } from './exams-copy.ts';
-/** Fixed three-question page numbering is shared with Phone and the transcription owner. */
+/** Render untrusted exam Markdown and inline/display KaTeX math consistently. */
+export declare function ExamMathText({ text, t }: {
+    text: string;
+    t: ExamTranslate;
+}): import("react").JSX.Element;
+/** Shared page numbering aligns student A4 sheets, Phone upload pages and transcription review. */
 export declare function ExamPaper({ version, attempt, workspaceId, t }: {
     version: ExamVersion;
     attempt?: ExamAttemptView;
     workspaceId?: string;
     t: ExamTranslate;
 }): import("react").JSX.Element;
-/** Print only the provided student sheets; report overflowing questions before opening the dialog. */
+/** Print only the provided student sheets with offline KaTeX styles; report overflowing questions before opening the dialog. */
 export declare function printExam(node: HTMLElement, t: ExamTranslate): Promise<void>;
 //# sourceMappingURL=exams-paper.d.ts.map

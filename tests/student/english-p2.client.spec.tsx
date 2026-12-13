@@ -161,7 +161,7 @@ it('keeps hidden listening text out of the online attempt while admitting actual
   const useNavigation = (selector: Function) => selector({ sequence: 0 })
   const useResource = (address: string) => address.includes('student-exams') ? { status: 'live', value: { papers: [], attempts: [attempt], workspaceId: 'ws' } } : { status: 'live', value: { kind: 'catalog', books: [] } }
   const view = render(<ExamsPage useSessions={useSessions as never} useNavigation={useNavigation as never} useResource={useResource as never} examActions={{ command, generate: vi.fn(), pair: vi.fn(), image: vi.fn(), recognize: vi.fn() }} t={et} onMistakes={vi.fn()} onProfile={vi.fn()} />)
-  fireEvent.click(screen.getByRole('button', { name: examEn.start }))
+  fireEvent.click(screen.getByRole('button', { name: examEn.continueAnswering }))
   const answer = await screen.findByLabelText(examEn.answerInput)
   expect(view.container.innerHTML).not.toContain('secret word')
   fireEvent.change(answer, { target: { value: 'my real answer' } }); fireEvent.blur(answer)

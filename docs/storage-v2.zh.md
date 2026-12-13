@@ -42,7 +42,7 @@ Student 保留已导入教材的工作区文件和数据库位置，并在每个
 - **音频与分句**：`textbook_audio` 保存随课示范音频元数据；`learning_transcripts` 将逐句文本和时间修订绑定到原音摘要；`learning_receipts` 对辅助请求去重。
 - **错题**：`mistake_current` 与 `mistake_clock` 保存当前已确认错题、课本关联和单调修订号，不保留删除历史。
 - **学习档案与奖励**：`learning_profiles` 与 `learning_assessments` 保存基本资料、家长观察和辅导判断；`learning_rewards` 与 `learning_reward_receipts` 保存探险主题进度、亲子约定和去重后的成长收据。
-- **生词**：`vocabulary_entries` 按学习者和规范化词条保存词条、可选读音与释义、来源和修订；`vocabulary_receipts` 保存重复请求回执。课页变化不删除词条，删除不可恢复。
+- **生词、语文字词与数学方法本**：`vocabulary_entries` 与 `vocabulary_receipts` 保存英语生词及请求回执；`chinese_wordbook_entries` 与 `chinese_wordbook_receipts` 独立保存语文字词积累（含分类、可选拼音、释义、来源和修订）及请求回执；`math_notebook_entries` 与 `math_notebook_receipts` 独立保存数学公式与方法本条目（含分类、表达式或要点、例题、备注、来源和修订）及请求回执。课页变化不删除条目，删除不可恢复。
 - **Study 试卷**：`exam_papers`、`exam_versions`、`exam_attempts`、`exam_photos`、`exam_transcriptions`、`exam_generations`、`exam_corrections`、`exam_hints` 与 `exam_operations` 独立保存固定版本试卷、线上与纸面作答、上传照片、家长确认结果和更正历史，与 OpenMAIC 官方课堂成绩分开。
 
 <a id="cutover"></a>

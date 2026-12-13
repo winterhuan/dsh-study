@@ -14,6 +14,8 @@ import { MistakeStore } from '../mistakes/store.ts'
 import { LessonAudioStore } from '../knowledge/audio-store.ts'
 import { ExamStore } from '../exams/store.ts'
 import { VocabularyStore } from '../vocabulary/store.ts'
+import { ChineseWordbookStore } from '../chinese-wordbook/store.ts'
+import { MathNotebookStore } from '../math-notebook/store.ts'
 
 /** Observed versions prevent stale operations from replacing newer entities. */
 export interface RecordChange { path: string; body: string; expected: string | null }
@@ -51,6 +53,8 @@ export class StudentRecordStore {
   readonly learningRewards: LearningRewardStore
   readonly exams: ExamStore
   readonly vocabulary: VocabularyStore
+  readonly chineseWordbook: ChineseWordbookStore
+  readonly mathNotebook: MathNotebookStore
   constructor(readonly path: string, readonly workspace = dirname(path)) {
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
     if (existsSync(path) && lstatSync(path).isSymbolicLink()) throw new Error('Student database must not be a symbolic link.')
@@ -75,6 +79,8 @@ export class StudentRecordStore {
     this.learningRewards = new LearningRewardStore(this.db)
     this.exams = new ExamStore(this.db, workspace)
     this.vocabulary = new VocabularyStore(this.db)
+    this.chineseWordbook = new ChineseWordbookStore(this.db)
+    this.mathNotebook = new MathNotebookStore(this.db)
     this.unifyProfile()
   }
   /** Merge legacy term-settings profile fields into learning_profiles once and drop the duplicate copy. */

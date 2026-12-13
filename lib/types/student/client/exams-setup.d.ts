@@ -1,5 +1,4 @@
-import type { KnowledgeBook } from '../types.ts';
-import type { ExamGenerationRequest, ExamQuestion, ExamVersion } from '../types.ts';
+import type { ChineseDictationPaperRequest, ChineseWordEntry, ExamGenerationRequest, ExamQuestion, ExamVersion, KnowledgeBook, RecitationSegment } from '../types.ts';
 import type { ExamTranslate } from './exams-copy.ts';
 import type { StudentSessionId } from '../types.ts';
 import type { AudioActions } from './knowledge/audio.tsx';
@@ -8,12 +7,21 @@ export declare const examKindKeys: {
     readonly 'true-false': "trueFalse";
     readonly fill: "fill";
     readonly calculation: "calculation";
+    readonly 'mental-math': "mentalMath";
+    readonly 'written-calculation': "writtenCalculation";
+    readonly 'word-problem': "wordProblem";
+    readonly dictation: "dictation";
+    readonly recitation: "recitation";
 };
 /** Build a complete request from the confirmed index shown to the parent. */
-export declare function ExamSetup({ books, busy, generate, onManageBooks, retryGeneration, t }: {
+export declare function ExamSetup({ books, busy, generate, createMentalMathDraft, createChineseSheet, listChineseWordbook, listChinesePassages, onManageBooks, retryGeneration, t }: {
     books: KnowledgeBook[];
     busy: boolean;
     generate(request: ExamGenerationRequest): void;
+    createMentalMathDraft?(version: ExamVersion): void;
+    createChineseSheet?(request: ChineseDictationPaperRequest): void;
+    listChineseWordbook?(bookId: string): Promise<ChineseWordEntry[]>;
+    listChinesePassages?(bookId: string, lessonId: string): Promise<RecitationSegment[]>;
     onManageBooks?: () => void;
     retryGeneration?: boolean;
     t: ExamTranslate;
@@ -24,6 +32,11 @@ export declare function questionAnswerRules(question: ExamQuestion): {
     ignorePunctuation: boolean;
     ignoreHyphen: boolean;
     contractionInsensitive: boolean;
+    normalizeMathOperators: boolean;
+    normalizeTrailingZeros: boolean;
+    normalizeRemainder: boolean;
+    equivalentFractionDecimal: boolean;
+    normalizeUnitAlias: boolean;
 };
 /** All answer and rule edits appear exclusively in the scoring-guide tab. */
 export declare function ExamDraftEditor({ version, book, change, t, disabled, sessionId, transcript }: {

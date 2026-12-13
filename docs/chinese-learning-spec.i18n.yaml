@@ -1,0 +1,52 @@
+# Bilingual-pair consistency record for chinese-learning-spec.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/chinese-learning-spec.md
+/:
+  en: 8c1577e0480258f1
+  zh: ea0374c255aede6c
+/study-chinese-learning:
+  en: 2bb68148351109cc
+  zh: 7d5dfca69ce8d88b
+/study-chinese-learning/summary:
+  en: c5600dc7e0954a8c
+  zh: dbdb78a3ddd14a1d
+/study-chinese-learning/table-of-contents:
+  en: f9dc396e5132b6c1
+  zh: fac6664308f3f71d
+/study-chinese-learning/scope-and-phases:
+  en: fc1435bca88f7db0
+  zh: 29c030b4a45a7866
+/study-chinese-learning/chinese-baseline-alignment:
+  en: e8b3ee95cc071672
+  zh: fcc4e98ea5eb3fa1
+/study-chinese-learning/textbook-parsing-and-chinese-reading:
+  en: c248387672f99ded
+  zh: f199dd05fd8ac5c1
+/study-chinese-learning/chinese-wordbook:
+  en: 805777811333a8b6
+  zh: dd74fd4db229f012
+/study-chinese-learning/reading-tiered-recitation-and-dictation-self-review:
+  en: 1801d6501fbd62c6
+  zh: 4085f68db9403707
+/study-chinese-learning/conversational-tutoring-courses-and-writing-guidance:
+  en: e9b113bc4d09aaed
+  zh: 4d1e28180b0de31c
+/study-chinese-learning/mistake-categorization-and-paper-dictation-sheets:
+  en: b48436d419adbd51
+  zh: aecda4dd5126913b
+/study-chinese-learning/workbench-and-learning-profile:
+  en: 4c127716cdf3739f
+  zh: 74621a07bfa0f8e6
+/study-chinese-learning/constraints-and-storage:
+  en: 9eca2a9fe1c87acc
+  zh: fedebf2c4c21dd15
+/study-chinese-learning/acceptance:
+  en: 1919cebfc1afa42f
+  zh: 40d2111eaf0e8828
+/study-chinese-learning/further-exploration:
+  en: a3581b5c7f19c75f
+  zh: f8bd1947ae0242b2
+/study-chinese-learning/dev-note:
+  en: 147e31442bd1bcb9
+  zh: 413efa7fd56935ed

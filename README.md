@@ -169,6 +169,8 @@ When replacing `@winterhuan/dsh-student`, remove its package layer before adding
 - [Integrated knowledge base](docs/knowledge-library.md) — primary library tabs, `knowledge.json` index contract and Jev review.
 - [Conversational tutoring and practice](docs/tutoring-spec.md) — teaching-aid answers, recent learning, mistake assistance and history-guided practice.
 - [Listening and English learning](docs/english-learning-spec.md) — sentence listening, local reading self-review, transcript drafts, English reading and vocabulary notebook.
+- [Chinese learning](docs/chinese-learning-spec.md) — Chinese reading, wordbook, tiered recitation and dictation self-review, writing guidance, mistake categorization and grid-ruled dictation/recitation sheets (v1 and v1.1 implemented).
+- [Math learning](docs/math-learning-spec.md) — math formula rendering and input, textbook reading, CPA tutoring, mistake categorization, math exams and mental-math generation, and formula notebook.
 - [Learning workbench and personal profile](docs/learning-profile-spec.md) — navigation, actual-answer evidence, focused practice and seven-day review.
 - [Learning flow and onboarding](docs/learning-flow-spec.md) — cold-start onboarding, mode hierarchy and lightweight listening entry.
 - [Learning companion](docs/learning-companion-spec.md) — floating 3D/2D companion personas, contextual guidance and tiered TTS lip-sync.

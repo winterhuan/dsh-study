@@ -12,11 +12,25 @@ export declare const recognitionSchema: z.ZodObject<{
             wrong: "wrong";
         }>;
         errorTags: z.ZodDefault<z.ZodArray<z.ZodEnum<{
+            polyphone: "polyphone";
+            sentence: "sentence";
+            pinyin: "pinyin";
+            recitation: "recitation";
             vocabulary: "vocabulary";
             listening: "listening";
+            concept: "concept";
+            calculation: "calculation";
             spelling: "spelling";
             grammar: "grammar";
             comprehension: "comprehension";
+            typo: "typo";
+            "word-usage": "word-usage";
+            reading: "reading";
+            "reading-condition": "reading-condition";
+            modeling: "modeling";
+            "unit-format": "unit-format";
+            "geometry-visual": "geometry-visual";
+            verification: "verification";
         }>>>;
         regions: z.ZodArray<z.ZodObject<{
             pageId: z.ZodString;
@@ -34,12 +48,12 @@ export declare function recognizeMistakes(ctx: Context, workspace: string, sessi
 }[], route: {
     provider: string;
     model: string;
-}, signal: AbortSignal): Promise<{
+}, signal: AbortSignal, subject?: 'math' | 'chinese' | 'english' | 'other'): Promise<{
     number: string;
     stem: string;
     answer: string;
     judgment: "unknown" | "partial" | "wrong";
-    errorTags: ("vocabulary" | "listening" | "spelling" | "grammar" | "comprehension")[];
+    errorTags: ("polyphone" | "sentence" | "pinyin" | "recitation" | "vocabulary" | "listening" | "concept" | "calculation" | "spelling" | "grammar" | "comprehension" | "typo" | "word-usage" | "reading" | "reading-condition" | "modeling" | "unit-format" | "geometry-visual" | "verification")[];
     regions: {
         pageId: string;
         x: number;

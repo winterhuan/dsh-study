@@ -34,8 +34,26 @@
 .printPage { background: white; color: black; font: 13px/1.6 sans-serif; width: 190mm; height: 277mm; padding: 8mm; display: grid; grid-template-rows: auto 1fr auto; gap: 6mm; margin: auto; box-sizing: border-box; }
 .printPage header { text-align: center; } .printPage footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; overflow-wrap: anywhere; font-size: 10px; }
 .printQuestions { display: grid; grid-template-rows: repeat(3, minmax(0, 1fr)); gap: 6mm; }
+.printQuestionsDictation { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(3, minmax(0, 1fr)); gap: 5mm 6mm; }
+.printQuestionsRecitation { display: grid; grid-template-rows: repeat(4, minmax(0, 1fr)); gap: 5mm; }
+.printMentalGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-content: start; gap: 5mm 6mm; }
 .printQuestion { overflow: hidden; display: flex; flex-direction: column; gap: 3mm; border-top: 1px solid #bbb; padding-top: 3mm; white-space: pre-wrap; }
+.printMentalItem { overflow: hidden; display: flex; flex-direction: column; gap: 2mm; border-bottom: 1px dashed #bbb; padding: 2mm 1mm 3mm; font-size: 13px; }
 .answerLines { flex: 1; min-height: 18mm; border-bottom: 1px solid #bbb; }
+.calcGrid { flex: 1; min-height: 28mm; border: 1px dashed #999; background-image: linear-gradient(to right, #e5e7eb 1px, transparent 1px), linear-gradient(to bottom, #e5e7eb 1px, transparent 1px); background-size: 6mm 6mm; }
+.wordWorkBox { flex: 1; min-height: 36mm; border: 1px solid #bbb; border-radius: 2mm; }
+.mathWarn { padding: 10px 12px; border: 1px solid var(--dsw-alias-state-warn-primary); border-radius: var(--dsw-radius-md); background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 12%, var(--dsw-alias-bg-base)); }
+.recitationLines { flex: 1; display: grid; gap: 6mm; align-content: start; padding-top: 2mm; }
+.recitationLine { height: 9mm; border-bottom: 1px solid #888; }
+.tianziRow { display: flex; flex-wrap: wrap; gap: 2mm; padding-top: 1mm; }
+.tianziCell { display: flex; flex-direction: column; align-items: center; gap: 1mm; }
+.pinyinLine { min-width: 13mm; height: 5.5mm; font-size: 11px; line-height: 5.5mm; text-align: center; border-top: 1px solid #aaa; border-bottom: 1px solid #aaa; background: repeating-linear-gradient(to bottom, transparent 0, transparent 1.7mm, rgba(0, 0, 0, .18) 1.7mm, rgba(0, 0, 0, .18) 1.85mm); }
+.tianziBox { width: 13mm; height: 13mm; border: 1.2px solid #333; position: relative; background: white; }
+.tianziBox::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; border-top: 1px dashed #999; }
+.tianziBox::after { content: ''; position: absolute; top: 0; bottom: 0; left: 50%; border-left: 1px dashed #999; }
+.reviewDiff { padding: 8px 10px; border-radius: var(--dsw-radius-md); background: var(--dsw-alias-bg-layer-2); font-size: 15px; letter-spacing: 0.04em; }
+.reviewDiff del { color: var(--dsw-alias-state-error-primary, #c62828); background: color-mix(in srgb, var(--dsw-alias-state-error-primary, #c62828) 12%, transparent); text-decoration: line-through; padding: 0 2px; border-radius: 3px; }
+.reviewDiff ins { color: var(--dsw-alias-state-success-primary, #2e7d32); background: color-mix(in srgb, var(--dsw-alias-state-success-primary, #2e7d32) 12%, transparent); text-decoration: none; padding: 0 2px; border-radius: 3px; }
 :global([data-platform='darwin']) .page { padding-top: calc(var(--dsh-frame-top-clearance, 0px) + 28px); }
 @media (max-width: 760px) { .setup, .compare, .fields { grid-template-columns: minmax(0, 1fr); } }
 @media print { .screenOnly { display: none !important; } }

@@ -13,6 +13,11 @@ export declare const tutoringAnswerSchema: z.ZodObject<{
         requestId: z.ZodString;
         segmentId: z.ZodString;
         transcriptRevision: z.ZodNumber;
+    }, z.core.$strict>, z.ZodObject<{
+        kind: z.ZodLiteral<"recitation">;
+        requestId: z.ZodString;
+        segmentId: z.ZodString;
+        contentSha256: z.ZodString;
     }, z.core.$strict>], "kind">;
     answer: z.ZodString;
     readingReview: z.ZodOptional<z.ZodObject<{
@@ -28,6 +33,15 @@ export declare const tutoringAnswerSchema: z.ZodObject<{
             "audio/ogg": "audio/ogg";
         }>;
         data: z.ZodString;
+    }, z.core.$strict>>;
+    workImage: z.ZodOptional<z.ZodObject<{
+        mediaType: z.ZodEnum<{
+            "image/jpeg": "image/jpeg";
+            "image/png": "image/png";
+            "image/webp": "image/webp";
+        }>;
+        data: z.ZodString;
+        label: z.ZodOptional<z.ZodString>;
     }, z.core.$strict>>;
 }, z.core.$strict>;
 /** One actual attempt submitted from a teaching aid or listening message. */
@@ -68,6 +82,24 @@ export declare function listeningSource(agent: Agent, store: StudentRecordStore,
             text: string;
         }[] | undefined;
     } | undefined;
+};
+/** Resolve confirmed text-only Chinese recitation material from the original authorized message.
+ * @param agent - Authorized session containing the recitation request.
+ * @param source - Submitted recitation identity.
+ * @returns Recitation metadata and matching segment; rejects missing or stale content digests.
+ */
+export declare function recitationSource(agent: Agent, source: Extract<TutoringAnswer['source'], {
+    kind: 'recitation';
+}>): {
+    recitation: {
+        bookId: string;
+        lessonId: string;
+        indexSha256: string;
+        contentSha256: string;
+        title: string;
+        segments: import("./recitation.ts").RecitationSegment[];
+    };
+    segment: import("./recitation.ts").RecitationSegment;
 };
 /** Resolve the source in native history and retain the actual attempt as message content.
  * @param agent - Authorized main conversation.

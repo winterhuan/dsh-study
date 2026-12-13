@@ -1,0 +1,142 @@
+/** Deterministic builder for Chinese grid-ruled dictation and poem/passage recitation paper drafts. */
+import type { ChineseWordEntry } from '../chinese-wordbook/schema.ts'
+import { maskChineseRecitation, type RecitationSegment } from '../tutoring/recitation.ts'
+import {
+  examPageRanges,
+  examVersionSchema,
+  type ChineseDictationPaperRequest,
+  type ExamConcept,
+  type ExamQuestion,
+  type ExamVersion,
+} from './schema.ts'
+
+const HAN_CHAR = /[㐀-鿿豈-﫿]/u
+
+function hanLength(text: string): number {
+  const count = [...text].filter(char => HAN_CHAR.test(char)).length
+  return Math.max(1, Math.min(24, count || [...text.trim()].length || 1))
+}
+
+function maskedContextCue(term: string, allTerms: readonly string[], sentence?: string, meaning?: string): string | undefined {
+  const cleanTerm = term.trim()
+  if (sentence && sentence.includes(cleanTerm)) {
+    let cleaned = sentence.replace(/^#{1,6}\s+[^\n]*?(?=\s+[㐀-鿿豈-﫿])/u, '').replace(/^#{1,6}\s+/u, '').trim()
+    const terms = [...new Set([cleanTerm, ...allTerms.map(item => item.trim()).filter(Boolean)])].sort((a, b) => b.length - a.length)
+    for (const target of terms) {
+      if (cleaned.includes(target)) cleaned = cleaned.replaceAll(target, '□'.repeat(Math.max(1, [...target].length)))
+    }
+    return cleaned.slice(0, 200)
+  }
+  if (meaning?.trim()) return meaning.trim().slice(0, 200)
+  return undefined
+}
+
+/**
+ * Deterministically construct an editable Chinese dictation or recitation ExamVersion without invoking a model.
+ * @param input - Validated parent request specifying wordbook or lesson source and print grid style.
+ * @param scope - Verified lesson title and concept reference bound to the current textbook revision.
+ * @param items - Confirmed Chinese wordbook entries (for wordbook dictation) or segmented passage lines (for recitation).
+ * @returns Validated ExamVersion draft ready for parent inspection, sealing and A4 grid printing.
+ */
+export function buildChineseDictationDraft(
+  input: ChineseDictationPaperRequest,
+  scope: { scopeTitle: string; concept: ExamConcept },
+  items: { entries?: readonly ChineseWordEntry[]; segments?: readonly RecitationSegment[] },
+): ExamVersion {
+  const questions: ExamQuestion[] = []
+  const baseRules = {
+    caseSensitive: false,
+    ignoreSpaces: true,
+    ignorePunctuation: true,
+    ignoreHyphen: false,
+    contractionInsensitive: false,
+    normalizeMathOperators: false,
+    normalizeTrailingZeros: false,
+    normalizeRemainder: false,
+    equivalentFractionDecimal: false,
+    normalizeUnitAlias: false,
+  }
+
+  if (input.source === 'wordbook') {
+    const entries = items.entries ?? []
+    if (!entries.length) throw new Error('未找到可生成听写卷的语文字词')
+    const allTerms = entries.map(item => item.term)
+    for (const [index, entry] of entries.entries()) {
+      const lessonSource = entry.sources.find(src => src.bookId === input.bookId && src.lessonId === input.lessonId) ?? entry.sources[0]
+      const cue = maskedContextCue(entry.term, allTerms, lessonSource?.sentence, entry.meaning)
+      const pinyin = entry.pinyin.trim() || undefined
+      const gridCount = hanLength(entry.term)
+      const prompt = input.style === 'pinyin-tianzi' && pinyin
+        ? `看拼音写词语：${pinyin}${cue ? `（提示：${cue}）` : ''}`
+        : `听写第 ${index + 1} 词（共 ${gridCount} 字）${cue ? `｜语境提示：${cue}` : ''}`
+      const spokenText = cue ? `请听写：${entry.term}。语境提示：${cue.replace(/□+/gu, entry.term)}` : `请听写：${entry.term}`
+      questions.push({
+        id: `q${index + 1}`,
+        kind: 'dictation',
+        prompt,
+        options: [],
+        maxPoints: input.pointsPerQuestion,
+        acceptedAnswers: [entry.term],
+        hint: cue ?? (pinyin ? `拼音提示：${pinyin}` : '注意笔画与偏旁结构'),
+        normalizeSpaces: true,
+        caseSensitive: false,
+        answerRules: baseRules,
+        ...(input.includeAudioPrompt ? { audioPrompt: { kind: 'tts' as const, text: spokenText.slice(0, 1200), showText: false } } : {}),
+        chineseSheet: {
+          style: input.style,
+          ...(pinyin ? { pinyin } : {}),
+          ...(cue ? { cue } : {}),
+          gridCount,
+          wordbookEntryId: entry.id,
+        },
+        rubric: `逐字核对「${entry.term}」的笔画、偏旁与字形，勿忽略错别字。`,
+        concepts: [scope.concept],
+      })
+    }
+  } else {
+    const segments = items.segments ?? []
+    if (!segments.length) throw new Error('未找到可生成默写卷的课文句子')
+    for (const [index, segment] of segments.entries()) {
+      const masked = maskChineseRecitation(segment.text, input.maskMode)
+      const gridCount = hanLength(segment.text)
+      const prompt = input.maskMode === 'clue'
+        ? `按提示默写：${masked}`
+        : `背诵并默写第 ${index + 1} 句（共 ${gridCount} 字）`
+      questions.push({
+        id: `q${index + 1}`,
+        kind: 'recitation',
+        prompt,
+        options: [],
+        maxPoints: input.pointsPerQuestion,
+        acceptedAnswers: [segment.text],
+        hint: maskChineseRecitation(segment.text, 'clue'),
+        normalizeSpaces: true,
+        caseSensitive: false,
+        answerRules: baseRules,
+        ...(input.includeAudioPrompt ? { audioPrompt: { kind: 'tts' as const, text: `请默写：${segment.text}`.slice(0, 1200), showText: false } } : {}),
+        chineseSheet: {
+          style: input.style === 'pinyin-tianzi' ? 'tianzi' : input.style,
+          cue: masked.slice(0, 500),
+          gridCount,
+        },
+        rubric: `逐字核对默写内容「${segment.text}」，检查漏字、添字与错别字。`,
+        concepts: [scope.concept],
+      })
+    }
+  }
+
+  const totalPoints = Math.round(questions.reduce((sum, question) => sum + question.maxPoints, 0) * 100) / 100
+  const pageRanges = examPageRanges({ questions })
+  return examVersionSchema.parse({
+    paperId: input.paperId,
+    title: input.title,
+    subject: 'chinese',
+    bookId: input.bookId,
+    firstMode: input.firstMode,
+    scopeTitle: scope.scopeTitle,
+    rules: { kind: 'exam', feedback: 'after-submit', timeLimitMinutes: null, hintsAllowed: false },
+    questions,
+    pageRanges,
+    totalPoints,
+  })
+}

@@ -1,0 +1,49 @@
+# Bilingual-pair consistency record for math-learning-spec.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/math-learning-spec.md
+/:
+  en: bbcbcf4f5b5e3711
+  zh: f6c42cb89f5df129
+/study-math-learning:
+  en: 8ce06140835930e8
+  zh: a169c927ff83390d
+/study-math-learning/summary:
+  en: 9d2dbb708d23faa5
+  zh: 313a1ee882056625
+/study-math-learning/table-of-contents:
+  en: f583e7b0b1285be2
+  zh: 301e9454e867cc07
+/study-math-learning/scope-and-phases:
+  en: 9256400b836ebfcf
+  zh: b0ac1ada952c0ee7
+/study-math-learning/formula-rendering-and-math-input-foundations:
+  en: 046fff7f1c0bd437
+  zh: 650ea0602cd84d19
+/study-math-learning/textbook-parsing-indexing-and-math-reading:
+  en: 7efb59be90f21366
+  zh: 3985a32f13118862
+/study-math-learning/conversational-tutoring-manipulatives-and-course-design:
+  en: c2ca6b6df7295309
+  zh: 38fac183ad24c490
+/study-math-learning/mistake-categorization-and-anti-autocorrection-recognition:
+  en: 9fe01e5984602511
+  zh: b8ab994a1cb57da4
+/study-math-learning/math-exams-mental-math-generation-and-answer-equivalence:
+  en: cc480214f89a8dd9
+  zh: 50af4ed886774aa1
+/study-math-learning/math-formula-method-notebook-and-learning-profile:
+  en: b84663d0949ccccd
+  zh: 2ac46c0f0dc41ff4
+/study-math-learning/constraints-and-storage:
+  en: 94c76d6c6c3d97c5
+  zh: 690ed300cd8ad022
+/study-math-learning/acceptance:
+  en: 79d1f6a3ac96e2d2
+  zh: 81b55de84cdc3f87
+/study-math-learning/further-exploration:
+  en: d1ce1a629865eb25
+  zh: c8b75e0f64649e98
+/study-math-learning/dev-note:
+  en: 1030b559b79c3d87
+  zh: 0037c21f5107aa84

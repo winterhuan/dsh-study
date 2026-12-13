@@ -61,6 +61,43 @@ export interface FrameDocOptions {
 }
 
 /**
+ * Detect whether a teaching-card fragment contains inline or display TeX math
+ * outside an explicit KaTeX bundle, so KaTeX auto-render loads only when needed.
+ * @param fragment - Inline HTML body for one teaching card.
+ * @returns True when `$...$`, `$$...$$`, `\(...\)` or `\[...\]` appears.
+ */
+export function fragmentHasMath(fragment: string): boolean {
+  if (/katex/iu.test(fragment)) return false
+  return /\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|(?<![\\$])\$(?!\s)(?:[^$\\]|\\.)+?(?<!\s)\$(?!\d)/u.test(fragment)
+}
+
+const KATEX_RENDER_HEAD = `<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"></script>`
+
+const KATEX_RENDER_BOOT = `
+(function () {
+  var run = function () {
+    if (typeof renderMathInElement !== 'function') return;
+    try {
+      renderMathInElement(document.body, {
+        delimiters: [
+          { left: '$$', right: '$$', display: true },
+          { left: '$', right: '$', display: false },
+          { left: '\\\\(', right: '\\\\)', display: false },
+          { left: '\\\\[', right: '\\\\]', display: true }
+        ],
+        throwOnError: false,
+        strict: false
+      });
+    } catch (_err) { /* keep literal TeX fallback */ }
+  };
+  addEventListener('load', run);
+  if (document.readyState === 'complete') run();
+})();
+`
+
+/**
  * Assemble the complete srcdoc document for one teaching card frame.
  * @param options - fragment, title, bridged palette, and report token.
  * @returns the HTML document string for the iframe's `srcDoc`.
@@ -72,6 +109,7 @@ export function buildFrameDoc(options: FrameDocOptions): string {
     .map(([name, value]) => `--dsh-openmaic-${name}: ${value};`)
     .join(' ')
   const lang = typeof document !== 'undefined' && document.documentElement.lang ? escapeHtml(document.documentElement.lang) : 'zh-CN'
+  const withMath = fragmentHasMath(options.fragment)
   return `<!doctype html>
 <html lang="${lang}">
 <head>
@@ -80,14 +118,14 @@ export function buildFrameDoc(options: FrameDocOptions): string {
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="${FRAME_CSP}">
 <title>${escapeHtml(options.title)}</title>
-<style>${FRAME_CSS}
+${withMath ? KATEX_RENDER_HEAD + '\n' : ''}<style>${FRAME_CSS}
 :root { ${rootVars} color-scheme: ${options.colorScheme}; }
 body { padding: 4px 2px; }</style>
 </head>
 <body>
 <script>${answerBridge(options.reportToken)}</script>
 ${options.fragment}
-<script>${heightReporter(options.reportToken)}</script>
+${withMath ? `<script>${KATEX_RENDER_BOOT}</script>\n` : ''}<script>${heightReporter(options.reportToken)}</script>
 </body>
 </html>
 `
