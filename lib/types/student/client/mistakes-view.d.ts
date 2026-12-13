@@ -2,6 +2,7 @@ import type { LinkSuggestion } from '../mistakes/suggestions.ts';
 import type { TutoringSelection } from '../tutoring/schema.ts';
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots';
 import type { Mistake, MistakeCommand, MistakeReply, MistakeLink, StudentSessionId, MistakeExamRequest, ExamVersionReceipt } from '../types.ts';
+import type { LearningStatus } from '../profile/schema.ts';
 import { NS } from './mistakes-copy.ts';
 /** Mutations retain Host revision checks; notices live outside the notebook panel. */
 export interface MistakeActions {
@@ -19,6 +20,7 @@ export interface MistakeActions {
 }
 type Props = PropsRuntime<'student.mistakes'> & PropsLocale<typeof NS> & {
     active?: boolean;
+    mistakeStates?: Record<string, LearningStatus> | undefined;
     mistakeActions: (session: StudentSessionId) => MistakeActions;
 };
 /** Subject browsing remains mounted behind intake and question dialogs. */

@@ -1,16 +1,17 @@
 /** Authorized, read-only evidence aggregation and explicit personal-profile edits. */
 import type { Context } from '@deepseek-ai/cordis'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import { z } from 'zod'
 import type { StudentSessionId } from '../types.ts'
 import type { StudentTransportConfig } from '../types.ts'
-import { profileCommandSchema, type ProfileCommand, type PersonalProfile, type LearningProfileView, type LearningEvidence } from './schema.ts'
+import { profileCommandSchema, type ProfileCommand, type PersonalProfile, type LearningProfileView, type LearningEvidence, type RecentLearningActivity, type ExamPendingSummary, type PendingAudioSummary } from './schema.ts'
 import { rewardCommandSchema, type RewardCommand, type RewardResult } from '../rewards/schema.ts'
 import { courseEvidence } from '../records/courses.ts'
 import { isStudentTaskSession } from '../task-session.ts'
 import { practiceContext, weeklyReview } from './review.ts'
 import type { TutoringSelection } from '../tutoring/schema.ts'
-import { learningTopics, evidenceForTopic } from './derive.ts'
+import { ACTIVITY_KINDS, learningTopics, evidenceForTopic, mistakeConsolidationStates } from './derive.ts'
 import { vocabularyReviewStates } from '../vocabulary/review-state.ts'
 import { chineseWordReviewStates } from '../chinese-wordbook/review-state.ts'
 import { deriveWritingPortfolio } from '../tutoring/writing-archive.ts'
@@ -20,9 +21,17 @@ import { examEvidence } from '../exams/evidence.ts'
 import { setTimeout } from 'node:timers/promises'
 
 declare module '@deepseek-ai/cordis' { interface Context { studentProfile: StudentProfile } }
-/** Select an evidence page, exact topic or original course without limiting historical aggregation. */
-export interface ProfileQuery { offset?: number; topicId?: string; courseId?: string; evidenceId?: string; rewardOffset?: number; weekly?: boolean }
-const querySchema = z.object({ weekly: z.boolean().optional(), offset: z.number().int().nonnegative().max(1000000).optional(), topicId: z.string().max(1000).optional(), courseId: z.string().max(160).optional(), evidenceId: z.string().max(500).optional(), rewardOffset: z.number().int().nonnegative().max(1000000).optional() }).strict()
+const querySchema = z.object({
+  source: z.enum(['conversation', 'classroom', 'exam']).optional(),
+  outcome: z.enum(['correct', 'incorrect', 'unknown']).optional(), unassessedOnly: z.boolean().optional(),
+  weekly: z.boolean().optional(), offset: z.number().int().nonnegative().max(1000000).optional(), topicId: z.string().max(1000).optional(), courseId: z.string().max(160).optional(), evidenceId: z.string().max(500).optional(), rewardOffset: z.number().int().nonnegative().max(1000000).optional(),
+}).strict()
+/** Evidence filters apply before pagination and leave historical aggregates unchanged. */
+export type ProfileQuery = z.infer<typeof querySchema>
+
+function needsAssessment(row: LearningEvidence) {
+  return row.source === 'conversation' && !!row.selection && row.assessed === false
+}
 
 /** Profile Remote owns evidence aggregation and explicit user edits independently of material actions. */
 export class StudentProfile extends TypertRemoteService {
@@ -50,6 +59,7 @@ export class StudentProfile extends TypertRemoteService {
     const agent = await this.agent(sessionId, signal)
     const store = this.ctx.studentRecords.current(agent.session.header.cwd!), owner = store.courseOwner(), ownerKey = JSON.stringify(owner)
     const rows: LearningEvidence[] = []
+    const activities: RecentLearningActivity[] = []
     let partial = false
     const sessions = (await this.ctx.sessionQuery.listSessions(signal)).filter(({ header }) => header.cwd === agent.session.header.cwd && !header.parentSession && header.origin !== 'subagent' && !isStudentTaskSession(header.id) && this.ctx.remoteAccess.allows({ kind: 'session', id: header.id }))
     for (const { header } of sessions) {
@@ -57,13 +67,29 @@ export class StudentProfile extends TypertRemoteService {
       let observation
       try {
         observation = await this.ctx.sessionQuery.observeSession(header.id, { signal })
-        const attempts = this.ctx.studentRecent.attemptsFromEvents(observation.events)
+        const { attempts, recent } = this.ctx.studentRecent.evidenceFromEvents(observation.events)
         const assessments = attempts.length ? store.learningProfile.assessmentsForSession(ownerKey, header.id) : undefined
+        for (const row of recent) {
+          if (!row.title.trim()) continue
+          if (row.material && JSON.stringify(row.material.owner) !== ownerKey) continue
+          activities.push({
+            id: header.id + '/' + row.id,
+            sessionId: header.id,
+            at: row.at,
+            title: row.title,
+            hasAttempt: !!row.attempt,
+            ...(row.attempt && row.material ? { assessed: !!assessments?.has(row.id) } : {}),
+            ...(row.material ? { selection: row.material.selection } : {}),
+          })
+        }
         for (const row of attempts) {
           if (row.material && JSON.stringify(row.material.owner) !== ownerKey) continue
           const assessment = assessments?.get(row.id)
+          const targetId = assessment?.targetId ?? row.targetId
           rows.push({ at: row.at, title: row.title, question: row.question, answer: row.answer, recording: row.recording, id: header.id + '/' + row.id, sessionId: header.id, source: 'conversation',
             outcome: assessment?.outcome ?? 'unknown', hint: assessment?.hint ?? 'unknown', feedback: assessment?.reason ?? row.feedback,
+            ...(row.material ? { assessed: !!assessment } : {}),
+            ...(targetId ? { targetId } : {}),
             ...(row.material ? { selection: row.material.selection } : {}), ...(assessment?.conceptId ? { conceptId: assessment.conceptId } : {}) })
         }
       } catch (error) { signal.throwIfAborted(); partial = true; this.ctx.logger.warn('Learning profile session read failed: %s', error) }
@@ -75,14 +101,25 @@ export class StudentProfile extends TypertRemoteService {
       for (const answer of answers) {
         rows.push({ id: 'course/' + request.id + '/' + answer.id, at: answer.at ?? null, sessionId: id,
           title: request.title, question: answer.question, answer: Array.isArray(answer.answer) ? answer.answer.join(', ') : answer.answer,
-          feedback: answer.feedback, recording: false, source: 'classroom', courseId: request.id, grade: answer.grade,
+          feedback: answer.feedback, recording: false, source: 'classroom', courseId: request.id, grade: answer.grade, assessed: true,
           outcome: answer.correct === true ? 'correct' : answer.correct === false ? 'incorrect' : 'unknown', hint: 'unknown',
           ...('lessonId' in request.selection.target ? { selection: { kind: 'passage' as const, bookId: request.selection.bookId, lessonId: request.selection.target.lessonId, indexSha256: request.selection.indexSha256 } } : { courseMaterial: { bookId: request.selection.bookId, unit: request.selection.target.unit } }) })
       }
     }
-    rows.push(...examEvidence(store.exams, ownerKey))
+    rows.push(...examEvidence(store.exams, ownerKey).map(item => ({ ...item, assessed: true })))
     const visible = rows.filter(row => this.ctx.remoteAccess.allows({ kind: 'session', id: row.sessionId })).sort((a, b) => (b.at ?? 0) - (a.at ?? 0) || a.id.localeCompare(b.id))
-    return { store, ownerKey, visible, partial, agent }
+    const seenActivity = new Set<string>()
+    const recentActivities = activities
+      .filter(item => this.ctx.remoteAccess.allows({ kind: 'session', id: item.sessionId }))
+      .sort((a, b) => b.at - a.at || a.id.localeCompare(b.id))
+      .filter(item => {
+        const key = `${item.sessionId}|${item.title}`
+        if (seenActivity.has(key)) return false
+        seenActivity.add(key)
+        return true
+      })
+      .slice(0, 6)
+    return { store, ownerKey, visible, recentActivities, partial, agent }
   }
 
   /** Read evidence from individually authorized sessions, without running a model or fetching external grades.
@@ -93,7 +130,7 @@ export class StudentProfile extends TypertRemoteService {
    */
   @Remote({ resources: { session: sessionId => sessionId } })
   async read(sessionId: StudentSessionId, query: ProfileQuery, signal: AbortSignal): Promise<LearningProfileView> {
-    const input = querySchema.parse(query), { store, ownerKey, visible, partial } = await this.evidence(sessionId, signal)
+    const input = querySchema.parse(query), { store, ownerKey, visible, recentActivities, partial } = await this.evidence(sessionId, signal)
     const catalog = await this.ctx.student.knowledge(sessionId, { kind: 'catalog' }, signal)
     signal.throwIfAborted()
     const authorized = visible.filter(row => this.ctx.remoteAccess.allows({ kind: 'session', id: row.sessionId }))
@@ -111,14 +148,32 @@ export class StudentProfile extends TypertRemoteService {
       if (!current) delete row.selection
       else row.selection = { kind: 'passage', bookId: bookId, lessonId: source.lessonId, indexSha256: source.indexSha256, practice: { conceptId: source.conceptId } }
     }
-    const topics = learningTopics(catalog.kind === 'catalog' ? catalog.books : [], authorized, Date.now())
-    // A changed or removed question cannot remain an actionable recommendation.
-    for (const topic of topics) if (topic.selection?.kind === 'mistake') {
-      const row = store.mistakes.row('question/' + topic.selection.mistakeId)
-      if (row?.revision !== topic.selection.revision) topic.selection = null
+    const books = catalog.kind === 'catalog' ? catalog.books : []
+    const topics = learningTopics(books, authorized, Date.now())
+    const batches = store.mistakes.batches()
+    const questions = store.mistakes.questionsWithRevision()
+    const revisions = new Map(questions.map(({ question, revision }) => [question.id, revision]))
+    // Changed or removed questions, recordings and notebook entries cannot remain actionable recommendations.
+    for (const topic of topics) {
+      const sel = topic.selection
+      if (!sel) continue
+      if (sel.kind === 'mistake') {
+        if (revisions.get(sel.mistakeId) !== sel.revision) topic.selection = null
+      } else if (sel.kind === 'mistakes') {
+        if (sel.questions.some(item => revisions.get(item.mistakeId) !== item.revision)) topic.selection = null
+      } else if (sel.kind === 'audio') {
+        const audio = store.audio.list(sel.bookId).find(item => item.id === sel.audioId && item.sha256 === sel.sha256)
+        if (!audio) topic.selection = null
+      } else if ('entryIds' in sel) {
+        const notebook = sel.kind === 'vocabulary' ? store.vocabulary : sel.kind === 'chinese-wordbook' ? store.chineseWordbook : store.mathNotebook
+        const current = notebook.byIds(ownerKey, sel.entryIds)
+        const entryIds = sel.entryIds.filter(id => current.some(entry => entry.id === id))
+        topic.selection = entryIds.length ? { ...sel, entryIds } : null
+      }
     }
     const selected = input.topicId ? topics.find(topic => topic.id === input.topicId) : undefined
-    const evidence = input.evidenceId ? authorized.filter(row => row.id === input.evidenceId) : input.courseId ? authorized.filter(row => row.courseId === input.courseId) : input.topicId ? selected ? evidenceForTopic(selected, authorized) : [] : authorized
+    const scoped = input.evidenceId ? authorized.filter(row => row.id === input.evidenceId) : input.courseId ? authorized.filter(row => row.courseId === input.courseId) : input.topicId ? selected ? evidenceForTopic(selected, authorized) : [] : authorized
+    const evidence = scoped.filter(row => (!input.source || input.source === row.source) && (!input.unassessedOnly || needsAssessment(row)) && (!input.outcome || row.outcome === input.outcome && !needsAssessment(row)))
     const offset = input.offset ?? 0
     const englishBooks = new Set(catalog.kind === 'catalog' ? catalog.books.filter(book => book.book.subject === 'english').map(book => book.book.id) : [])
     const chineseBooks = new Set(catalog.kind === 'catalog' ? catalog.books.filter(book => book.book.subject === 'chinese').map(book => book.book.id) : [])
@@ -131,10 +186,10 @@ export class StudentProfile extends TypertRemoteService {
     )
     const englishRoleplay = authorized.filter(row => row.selection?.kind === 'roleplay' && englishBooks.has(row.selection.bookId))
     const englishVocabPractice = authorized.filter(row => row.selection?.kind === 'vocabulary' && englishBooks.has(row.selection.bookId))
-    const englishBatches = new Set(store.mistakes.batches().filter(batch => batch.subject === 'english').map(batch => batch.id))
+    const englishBatches = new Set(batches.filter(batch => batch.subject === 'english').map(batch => batch.id))
     const englishTagSet = new Set<string>(ENGLISH_ERROR_TAGS)
     const englishMistakeTags: Partial<Record<EnglishErrorTag, number>> = {}
-    for (const question of store.mistakes.questions()) {
+    for (const { question } of questions) {
       if (!question.confirmed || !englishBatches.has(question.batchId)) continue
       for (const tag of question.errorTags) {
         if (!englishTagSet.has(tag)) continue
@@ -161,10 +216,10 @@ export class StudentProfile extends TypertRemoteService {
     const wordbookByCategory = { 'char-read': 0, 'char-write': 0, word: 0, polyphone: 0, sentence: 0 }
     for (const entry of chineseEntries) wordbookByCategory[entry.category] += 1
     const wordbookStates = Object.fromEntries(Object.entries(chineseWordReviewStates(chineseEntries, authorized, Date.now())).filter(([, state]) => state !== 'unknown'))
-    const chineseBatches = new Set(store.mistakes.batches().filter(batch => batch.subject === 'chinese').map(batch => batch.id))
+    const chineseBatches = new Set(batches.filter(batch => batch.subject === 'chinese').map(batch => batch.id))
     const chineseTagSet = new Set<string>(CHINESE_ERROR_TAGS)
     const mistakeTags: Partial<Record<ChineseErrorTag, number>> = {}
-    for (const question of store.mistakes.questions()) {
+    for (const { question } of questions) {
       if (!question.confirmed || !chineseBatches.has(question.batchId)) continue
       for (const tag of question.errorTags) {
         if (!chineseTagSet.has(tag)) continue
@@ -191,10 +246,10 @@ export class StudentProfile extends TypertRemoteService {
     const notebookByCategory = { formula: 0, unit: 0, method: 0, pitfall: 0 }
     for (const entry of mathEntries) notebookByCategory[entry.category] += 1
     const notebookStates = Object.fromEntries(Object.entries(mathNotebookReviewStates(mathEntries, authorized, Date.now())).filter(([, state]) => state !== 'unknown'))
-    const mathBatches = new Set(store.mistakes.batches().filter(batch => batch.subject === 'math').map(batch => batch.id))
+    const mathBatches = new Set(batches.filter(batch => batch.subject === 'math').map(batch => batch.id))
     const mathTagSet = new Set<string>(MATH_ERROR_TAGS)
     const mathMistakeTags: Partial<Record<MathErrorTag, number>> = {}
-    for (const question of store.mistakes.questions()) {
+    for (const { question } of questions) {
       if (!question.confirmed || !mathBatches.has(question.batchId)) continue
       for (const tag of question.errorTags) {
         if (!mathTagSet.has(tag)) continue
@@ -210,7 +265,75 @@ export class StudentProfile extends TypertRemoteService {
       notebookStates,
       mistakeTags: mathMistakeTags,
     }
-    const value = { ...(input.weekly ? { weekly: weeklyReview(topics, authorized, Date.now()) } : {}), profile: store.learningProfile.read(ownerKey), topics, evidence: evidence.slice(offset, offset + 30), total: evidence.length, offset, partial, rewards: store.learningRewards.view(ownerKey, authorized, id => this.ctx.remoteAccess.allows({ kind: 'session', id }), Date.now(), input.rewardOffset), english, chinese, math }
+    const now = Date.now()
+    const pendingExams: ExamPendingSummary[] = store.exams.pendingSummaries(ownerKey)
+      .map(item => ({ ...item, sourceSessionId: SessionId(item.sourceSessionId) }))
+      .filter(item => this.ctx.remoteAccess.allows({ kind: 'session', id: item.sourceSessionId }))
+    const examSummary = {
+      inProgress: pendingExams.filter(item => item.state === 'in-progress').slice(0, 5),
+      awaitingReview: pendingExams.filter(item => item.state !== 'in-progress').slice(0, 5),
+    }
+    const mistakeStates = Object.fromEntries(Object.entries(mistakeConsolidationStates(questions.filter(item => item.question.confirmed), authorized, now)).filter(([, state]) => state !== 'unknown'))
+    const pendingAudio: PendingAudioSummary[] = []
+    let pendingTextbookPages = 0
+    for (const book of books) {
+      if (book.book.enabled === false) continue
+      pendingTextbookPages += book.pages.filter(page => page.status !== 'confirmed').length
+      if (book.indexState !== 'current' || !book.index) continue
+      for (const recording of book.audio ?? []) {
+        const transcriptState = book.transcripts?.[recording.id]?.state ?? 'none'
+        if (transcriptState === 'reviewed') continue
+        const lesson = book.index.lessons.find(item => item.id === recording.lessonId)
+        if (!lesson) continue
+        pendingAudio.push({
+          bookId: book.book.id,
+          bookTitle: book.book.title,
+          lessonId: lesson.id,
+          lessonTitle: lesson.title,
+          audioId: recording.id,
+          title: recording.title,
+          state: transcriptState,
+        })
+      }
+    }
+    const unassessedCount = authorized.filter(needsAssessment).length
+    const sessionSummary = { total: 0, independent: 0, assisted: 0, incorrect: 0, pending: 0 }
+    for (const row of authorized) {
+      if (row.sessionId !== sessionId) continue
+      sessionSummary.total++
+      if (row.outcome === 'incorrect') sessionSummary.incorrect++
+      else if (row.outcome === 'unknown' || row.hint === 'unknown') sessionSummary.pending++
+      else sessionSummary[row.hint]++
+    }
+    const parentOverview = {
+      awaitingExams: pendingExams.filter(item => item.state !== 'in-progress').length,
+      openMistakeBatches: batches.filter(batch => !batch.closed).length,
+      unconfirmedMistakes: questions.filter(({ question }) => !question.confirmed).length,
+      pendingTextbookPages,
+      pendingAudioTranscripts: pendingAudio.length,
+      unassessedAttempts: unassessedCount,
+      pendingAudio: pendingAudio.slice(0, 20),
+    }
+    const value: LearningProfileView = {
+      ...(input.weekly ? { weekly: weeklyReview(topics, authorized, now) } : {}),
+      profile: store.learningProfile.read(ownerKey),
+      topics,
+      evidence: evidence.slice(offset, offset + 30),
+      total: evidence.length,
+      offset,
+      partial,
+      rewards: store.learningRewards.view(ownerKey, authorized, id => this.ctx.remoteAccess.allows({ kind: 'session', id }), now, input.rewardOffset),
+      english,
+      chinese,
+      math,
+      recentActivities,
+      examSummary,
+      mistakeStates,
+      parentOverview,
+      unassessedCount,
+      allEvidenceTotal: authorized.length,
+      sessionSummary,
+    }
     if (Buffer.byteLength(JSON.stringify(value)) > this.config.maxWireBytes) throw new Error('档案内容较多，请缩小学习材料范围')
     return value
   }
@@ -227,8 +350,22 @@ export class StudentProfile extends TypertRemoteService {
     const matches = visible.filter(row => {
       if (!this.ctx.remoteAccess.allows({ kind: 'session', id: row.sessionId }) || row.conceptId !== concept) return false
       const source = row.selection
-      if (selection.kind === 'mistake') return source?.kind === 'mistake' && source.mistakeId === selection.mistakeId && source.revision === selection.revision
-      return selection.kind === 'passage' && source && 'bookId' in source && source.bookId === selection.bookId && source.lessonId === selection.lessonId && source.indexSha256 === selection.indexSha256
+      if (!source) return false
+      if (selection.kind === 'mistake') {
+        if (source.kind === 'mistake') return source.mistakeId === selection.mistakeId && source.revision === selection.revision
+        if (source.kind === 'mistakes') return row.targetId === selection.mistakeId && source.questions.some(item => item.mistakeId === selection.mistakeId && item.revision === selection.revision)
+        return false
+      }
+      if (selection.kind === 'mistakes') {
+        if (source.kind === 'mistake') return selection.questions.some(item => item.mistakeId === source.mistakeId && item.revision === source.revision)
+        if (source.kind === 'mistakes') return source.group.bookId === selection.group.bookId && source.group.lessonId === selection.group.lessonId && source.group.conceptId === selection.group.conceptId && source.questions.some(old =>
+          (!row.targetId || row.targetId === old.mistakeId) && selection.questions.some(item => item.mistakeId === old.mistakeId && item.revision === old.revision))
+        return false
+      }
+      if (selection.kind === 'passage') {
+        return 'bookId' in source && (!!concept || !ACTIVITY_KINDS[source.kind]) && source.bookId === selection.bookId && source.lessonId === selection.lessonId && source.indexSha256 === selection.indexSha256
+      }
+      return false
     })
     signal.throwIfAborted()
     return practiceContext(matches, partial, Date.now())

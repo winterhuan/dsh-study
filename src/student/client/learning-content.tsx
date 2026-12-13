@@ -30,7 +30,7 @@ export type Playback = {
   prepareLesson: (sessionId: StudentSessionId, id: string, retry?: boolean) => Promise<void>
   readResult?: (sessionId: StudentSessionId, id: string) => Promise<StudentJsonValue>
   openKnowledge: () => void
-  openKnowledgeLesson?: (sessionId: StudentSessionId, bookId: string, lessonId: string) => void
+  openKnowledgeLesson?: (sessionId: StudentSessionId, bookId: string, lessonId: string, audioId?: string) => void
   vocabulary?: VocabularyActions
   chineseWordbook?: ChineseWordbookActions
   mathNotebook?: MathNotebookActions
@@ -130,7 +130,7 @@ function LibrarySections({ sessionId, t, useResource, renderSlot }: { sessionId:
       {renderSlot('student.knowledge.textbooks', { maintenance: section === 'manage', workspaceSessionId: sessionId })}
     </div>
     <div hidden={section !== 'mistakes'} role="tabpanel" id="knowledge-sections-mistakes-panel" aria-labelledby="knowledge-sections-mistakes">
-      {mistakesOpened && renderSlot('student.knowledge.mistakes', { sessionId, active: section === 'mistakes' })}
+      {mistakesOpened && renderSlot('student.knowledge.mistakes', { sessionId, active: section === 'mistakes', mistakeStates: view.value?.mistakeStates })}
     </div>
   </>
 }

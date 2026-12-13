@@ -10,8 +10,8 @@ export class LearningProfileStore {
     const row = this.db.prepare('SELECT revision,body FROM learning_profiles WHERE owner=?').get(owner)
     return row ? personalProfileSchema.parse({ ...JSON.parse(String(row.body)), revision: row.revision }) : { revision: 0, fields: { name: '', grade: '', progress: '', goal: '' }, notes: [], lastCourseId: null }
   }
-  private write(owner: string, value: PersonalProfile): PersonalProfile {
-    const saved = { ...value, revision: value.revision + 1 }
+  private write(owner: string, value: PersonalProfile, edit = true): PersonalProfile {
+    const saved = { ...value, revision: edit ? value.revision + 1 : value.revision }
     const row = this.db.prepare('INSERT INTO learning_profiles(owner,revision,body) VALUES(?,?,?) ON CONFLICT(owner) DO UPDATE SET revision=excluded.revision,body=excluded.body WHERE learning_profiles.revision=?').run(owner, saved.revision, JSON.stringify(saved), value.revision)
     if (!row.changes) throw new Error('学习档案已更新，请刷新后核对草稿再保存')
     return saved
@@ -30,7 +30,16 @@ export class LearningProfileStore {
     if (current.notes.length >= 500) throw new Error('观察记录已达到 500 条，请将新的补充写入近期学习目标')
     return this.write(owner, { ...current, notes: [...current.notes, { id: command.id, text: command.text, at: Date.now() }] })
   }
-  opened(owner: string, id: string): void { this.write(owner, { ...this.read(owner), lastCourseId: id }) }
+  opened(owner: string, id: string): void {
+    const current = this.read(owner)
+    const opened = Object.fromEntries(Object.entries({ ...(current.courseOpenedAt ?? {}), [id]: Date.now() }).sort((a, b) => b[1] - a[1]).slice(0, 50))
+    this.write(owner, { ...current, lastCourseId: id, courseOpenedAt: opened }, false)
+  }
+  synced(owner: string, id: string): void {
+    const current = this.read(owner)
+    const synced = Object.fromEntries(Object.entries({ ...(current.courseSyncedAt ?? {}), [id]: Date.now() }).sort((a, b) => b[1] - a[1]).slice(0, 50))
+    this.write(owner, { ...current, courseSyncedAt: synced }, false)
+  }
   assess(owner: string, sessionId: string, assessment: LearningAssessment): void {
     const prior = this.assessment(owner, sessionId, assessment.attemptId)
     if (prior) {

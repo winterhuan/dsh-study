@@ -1,12 +1,19 @@
-import type { PersonalProfile, ProfileCommand, LearningProfileView, LearningTopic, LearningStatus } from '../profile/schema.ts';
+import type { PersonalProfile, ProfileCommand, LearningProfileView, LearningTopic, LearningStatus, LearningActivityKind } from '../profile/schema.ts';
 import type { StudentSessionId } from '../types.ts';
 import type { Translate } from './locales.ts';
+/** Authorized profile mutations and session navigation supplied by the workbench. */
 export interface ProfileActions {
+    recoverAssessment?(sessionId: StudentSessionId, prompt: string): Promise<void>;
     update(sessionId: StudentSessionId, command: ProfileCommand): Promise<PersonalProfile>;
     openSession(sessionId: StudentSessionId): Promise<void>;
 }
+/** Map a descriptive learning status to its localized label. */
 export declare function statusLabel(status: LearningStatus, t: Translate): string;
-export declare function LearningProfile({ sessionId, data, available, actions, topicId, courseId, evidenceId, selectTopic, page, setPage, practice, openCourse, openExamAttempt, notify, t }: {
+/** Map a specialized activity stream kind to its localized badge label. */
+export declare function activityLabel(kind: LearningActivityKind, t: Translate): string;
+export declare function LearningProfile({ sessionId, data, available, actions, topicId, courseId, evidenceId, selectTopic, page, setPage, setFilters, recordsEntry, practice, openCourse, openExamAttempt, openExams, openMistakes, openManageBooks, openKnowledgeLesson, openRewards, notify, t }: {
+    recordsEntry?: number;
+    setFilters?(filters: Pick<import('../profile/service.ts').ProfileQuery, 'source' | 'outcome' | 'unassessedOnly'>): void;
     sessionId: StudentSessionId;
     data: LearningProfileView | undefined;
     available: boolean;
@@ -20,6 +27,11 @@ export declare function LearningProfile({ sessionId, data, available, actions, t
     practice(topic: LearningTopic): Promise<void>;
     openCourse(id: string): void;
     openExamAttempt?(sessionId: StudentSessionId, attemptId: string): void;
+    openExams?(): void;
+    openMistakes?(): void;
+    openManageBooks?(): void;
+    openKnowledgeLesson?(sessionId: StudentSessionId, bookId: string, lessonId: string, audioId?: string): void;
+    openRewards?(): void;
     notify(message: string, success: boolean): void;
     t: Translate;
 }): import("react").JSX.Element;

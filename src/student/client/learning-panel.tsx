@@ -21,10 +21,10 @@ function transcriptLabel(summary: TranscriptSummary | undefined, t: Translate): 
   if (summary.state === 'stale') return t('listeningTranscriptStale')
   return t('listeningTranscriptReady').replace('{n}', String(summary.segments))
 }
-export function LearningPanel({ sessionId, visible, useResource, startTutoring, submitCourse, openKnowledge, openCourse, openKnowledgeLesson, done, notify, working, t }: Pick<PropsRuntime<'student.desk'>, 'sessionId' | 'visible' | 'useResource'> & {
+export function LearningPanel({ sessionId, workspace, visible, useResource, startTutoring, submitCourse, openKnowledge, openCourse, openKnowledgeLesson, done, notify, working, t }: Pick<PropsRuntime<'student.desk'>, 'sessionId' | 'workspace' | 'visible' | 'useResource'> & {
   startTutoring(sessionId: StudentSessionId, selection: TutoringSelection, requestId: string): Promise<void>
   submitCourse(sessionId: StudentSessionId, selection: KnowledgeGeneration, requestId: string): Promise<void>
-  openKnowledge(): void; openCourse(id: string): void; openKnowledgeLesson?(sessionId: StudentSessionId, bookId: string, lessonId: string): void; done(): void; notify(message: string, success: boolean): void
+  openKnowledge(): void; openCourse(id: string): void; openKnowledgeLesson?(sessionId: StudentSessionId, bookId: string, lessonId: string, audioId?: string): void; done(): void; notify(message: string, success: boolean): void
   working: boolean; t: Translate
 }) {
   const [kind, setKind] = useState<'passage' | 'audio' | 'mistake'>('passage')
@@ -57,7 +57,7 @@ export function LearningPanel({ sessionId, visible, useResource, startTutoring, 
     } catch (reason) { setError(reason instanceof Error ? reason.message : t('menuUnavailable')) }
     finally { lock.current = false; setBusy(false) }
   }
-  const resume = readListeningResume(sessionId)
+  const resume = readListeningResume(sessionId, workspace)
   const audio = books.flatMap(item => item.indexState === 'current' ? (item.audio ?? []).flatMap(recording => item.index!.lessons.filter(row => row.pageIds.every(id => item.pages.some(page => page.id === id && page.status === 'confirmed' && page.hasContent)) && audioBelongsToLesson(recording, row)).map(row => ({ recording, row, book: item, summary: item.transcripts?.[recording.id], resume: resume?.audioId === recording.id && resume.sha256 === recording.sha256 ? resume : undefined }))) : [])
   const questions = (mistakes.value?.rows ?? []).flatMap(row => row.value && 'stem' in row.value && row.value.confirmed ? [{ question: row.value, revision: row.revision }] : []).filter(({ question }) => {
     const batch = mistakes.value?.rows.find(row => row.value && 'subject' in row.value && row.value.id === question.batchId)?.value
@@ -79,11 +79,12 @@ export function LearningPanel({ sessionId, visible, useResource, startTutoring, 
       <input type="search" className={css.input} aria-label={t('learningFilter')} placeholder={t('learningFilter')} value={query} onChange={event => setQuery(event.target.value)} />
       <div className={css.filters} role="group" aria-label={t('wbFilters')}>{(['all', 'chinese', 'math', 'english'] as const).map(value => <Button key={value} size="sm" variant={subject === value ? 'primary' : 'ghost'} aria-pressed={subject === value} onClick={() => setSubject(value)}>{t(value === 'all' ? 'wbAll' : value)}</Button>)}</div>
       {kind === 'passage' && books.filter(item => matches(item.book.title + ' ' + item.index?.lessons.map(row => row.title).join(' '), item.book.subject)).map(item => <Button key={item.book.id} variant="outline" className={css.choice} onClick={() => setBookId(item.book.id)}><strong>{item.book.title}</strong>{item.indexState !== 'current' && <small>{t('wbStale')}</small>}</Button>)}
+      {kind === 'audio' && audio.some(item => !item.summary || item.summary.state !== 'reviewed') && <p className={css.notice} role="status">{t('listeningPendingBanner').replace('{n}', String(audio.filter(item => !item.summary || item.summary.state !== 'reviewed').length))}</p>}
       {kind === 'audio' && audio.filter(item => matches(item.book.book.title + item.row.title + item.recording.title, item.book.book.subject)).map(({ book: item, row, recording, summary, resume }) => <article className={css.card} key={recording.id + row.id}><h3>{recording.title}</h3><p>{item.book.title} · {row.title} · {t(item.book.subject)}</p>
         <small className={css.muted}>{transcriptLabel(summary, t)}{resume ? ' · ' + t('listeningResume').replace('{n}', String(resume.index + 1)) : ''}</small>
         {(!summary || summary.state !== 'reviewed') && <small className={css.muted}>{t('listeningWhole')}</small>}
         <div className={css.between}><Button size="sm" disabled={disabled} onClick={() => void start({ kind: 'audio', bookId: item.book.id, lessonId: row.id, indexSha256: item.index!.review.candidateSha256, audioId: recording.id, sha256: recording.sha256 })}>{t('listeningStart')}</Button>
-          {openKnowledgeLesson && <Button size="sm" variant="ghost" onClick={() => openKnowledgeLesson(sessionId, item.book.id, row.id)}>{t('listeningReviewSentences')}</Button>}</div>
+          {openKnowledgeLesson && <Button size="sm" variant="ghost" onClick={() => openKnowledgeLesson(sessionId, item.book.id, row.id, recording.id)}>{t('listeningReviewSentences')}</Button>}</div>
       </article>)}
       {kind === 'mistake' && questions.map(({ question, revision }) => <article className={css.card} key={question.id}><h3>{question.number}</h3><p>{question.stem}</p><Button size="sm" disabled={disabled} onClick={() => void start({ kind: 'mistake', mistakeId: question.id, revision })}>{t('learningMistake')}</Button></article>)}
       {resource.status === 'live' && (kind === 'passage' ? !books.some(item => matches(item.book.title + ' ' + item.index?.lessons.map(row => row.title).join(' '), item.book.subject)) : kind === 'audio' ? !audio.some(item => matches(item.book.book.title + item.row.title + item.recording.title, item.book.book.subject)) : !questions.length) && <div className={css.section}><p>{t(search ? 'learningNoMatch' : 'learningEmpty')}</p>{!search && <Button size="sm" variant="primary" onClick={() => { if (kind === 'passage') requestKnowledgeSection('manage'); else if (kind === 'mistake') requestKnowledgeSection('mistakes'); else requestKnowledgeSection('shelf'); openKnowledge() }}>{t(kind === 'passage' ? 'listeningOpenManage' : 'wbManage')}</Button>}</div>}

@@ -11,6 +11,11 @@ export declare class MistakeStore {
     row(key: string): MistakeRow | undefined;
     batch(id: string): Capture;
     questions(batchId?: string): Mistake[];
+    /** Read current questions and revisions together for profile counts and practice eligibility. */
+    questionsWithRevision(): Array<{
+        question: Mistake;
+        revision: number;
+    }>;
     /** Only model submissions hash the question itself; human saves hash their complete command. */
     recognitionCandidates(batchId: string): {
         key: string;

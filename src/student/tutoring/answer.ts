@@ -8,9 +8,11 @@ import { tutoringSelectionSchema } from './schema.ts'
 export const tutoringAnswerSchema = z.object({
   source: z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('aid'), callId: z.string().min(1).max(200), question: z.string().max(2000) }).strict(),
+    z.object({ kind: z.literal('turn'), turnId: z.string().regex(/^turn-\d+$/u).max(200), question: z.string().max(2000) }).strict(),
     z.object({ kind: z.literal('listening'), requestId: z.string().min(1).max(160), segmentId: z.string().max(160), transcriptRevision: z.number().int().nonnegative() }).strict(),
     z.object({ kind: z.literal('recitation'), requestId: z.string().min(1).max(160), segmentId: z.string().min(1).max(160), contentSha256: z.string().regex(/^[a-f0-9]{64}$/u) }).strict(),
   ]),
+  targetId: z.string().min(1).max(160).optional(),
   answer: z.string().trim().max(8000),
   readingReview: z.object({ recognized: z.string().trim().min(1).max(2000), text: z.string().trim().min(1).max(2000) }).strict().optional(),
   recording: z.object({ mediaType: z.enum(['audio/webm', 'audio/ogg', 'audio/mp4', 'audio/wav', 'audio/mpeg']), data: z.string().min(4).max(8 * 1024 * 1024).regex(/^[A-Za-z0-9+/]+={0,2}$/u) }).strict().optional(),
@@ -73,6 +75,11 @@ export async function tutoringAnswerContent(agent: Agent, store: StudentRecordSt
     if (!result || !call) throw new Error('找不到本会话中的教具，请重新打开练习')
     question = source.question
     context = `教具 ${source.callId}。学习者提交的题目描述：${source.question}`
+  } else if (source.kind === 'turn') {
+    const hasAssistant = events.some(event => event.type === 'assistant/message' && `turn-${event.data.turn}` === source.turnId && event.data.message.content.some(part => part.type === 'text' && part.text.trim()))
+    if (!hasAssistant) throw new Error('找不到本会话中的老师提问，请刷新后重试')
+    question = source.question
+    context = `对话轮次 ${source.turnId}。学习者回应的问题：${source.question}`
   } else if (source.kind === 'recitation') {
     const { recitation, segment } = recitationSource(agent, source)
     question = recitation.title + ' · ' + segment.text

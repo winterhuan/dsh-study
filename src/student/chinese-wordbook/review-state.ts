@@ -10,6 +10,7 @@ export function chineseWordReviewStates(entries: ChineseWordEntry[], evidence: L
     const rows = evidence.filter(row => {
       if (row.exam?.wordbookEntryId === entry.id) return true
       if (row.selection?.kind !== 'chinese-wordbook' || !row.selection.entryIds.includes(entry.id)) return false
+      if (row.targetId && row.selection.entryIds.includes(row.targetId)) return row.targetId === entry.id
       if (row.selection.entryIds.length === 1) return true
       return row.question.includes(term) || row.answer.includes(term)
     })

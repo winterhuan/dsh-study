@@ -35,6 +35,10 @@ export function RecitationPractice({
   requestId,
   contentSha256,
   learnerGrade,
+  resumeIndex,
+  resumeCompleted,
+  resumeMaskMode,
+  onResume,
   submit,
   checkReading,
   synthesize,
@@ -48,6 +52,10 @@ export function RecitationPractice({
   requestId: string
   contentSha256: string
   learnerGrade?: string | undefined
+  resumeIndex?: number | undefined
+  resumeCompleted?: string[] | undefined
+  resumeMaskMode?: RecitationMaskMode | undefined
+  onResume?(state: { index: number; maskMode: RecitationMaskMode; total: number; completed: string[]; completedCount: number }): void
   submit: SubmitTutoringAnswer
   checkReading?: CheckReading | undefined
   synthesize?: ((request: TtsRequest, signal: AbortSignal) => Promise<TtsReply>) | undefined
@@ -58,17 +66,33 @@ export function RecitationPractice({
   const isEnglish = subject === 'english'
   const gradeDefaults = isEnglish ? englishGradeDefaults(learnerGrade) : chineseGradeDefaults(learnerGrade)
   const speech = useTextSpeaker(synthesize)
-  const [scope, setScope] = useState<'sentence' | 'whole'>(segments.length > 1 ? gradeDefaults.defaultRecitationScope : 'sentence')
-  const [index, setIndex] = useState(0)
-  const [maskMode, setMaskMode] = useState<RecitationMaskMode>(learnerGrade ? gradeDefaults.defaultRecitationMask : 'full')
+  const [scope, setScope] = useState<'sentence' | 'whole'>(segments.length > 1 && resumeIndex === undefined ? gradeDefaults.defaultRecitationScope : 'sentence')
+  const [index, setIndex] = useState(resumeIndex !== undefined ? Math.min(Math.max(0, resumeIndex), Math.max(0, segments.length - 1)) : 0)
+  const [maskMode, setMaskMode] = useState<RecitationMaskMode>(resumeMaskMode ?? (learnerGrade ? gradeDefaults.defaultRecitationMask : 'full'))
   const [peeked, setPeeked] = useState<number[]>([])
   const [ignorePunctuation, setIgnorePunctuation] = useState(true)
+  const interacted = useRef(false)
+  const hydratedResume = useRef(resumeIndex !== undefined || resumeMaskMode !== undefined || !!resumeCompleted?.length)
   useEffect(() => {
-    if (!learnerGrade) return
+    if (!learnerGrade || resumeMaskMode || resumeIndex !== undefined || interacted.current) return
     setScope(segments.length > 1 ? gradeDefaults.defaultRecitationScope : 'sentence')
     setMaskMode(gradeDefaults.defaultRecitationMask)
   }, [gradeDefaults.band])
-  const [completed, setCompleted] = useState<string[]>([])
+  const [completed, setCompleted] = useState<string[]>(() => segments.filter(item => resumeCompleted?.includes(item.id)).map(item => item.id))
+  useEffect(() => {
+    if (interacted.current || hydratedResume.current) return
+    if (resumeIndex === undefined && resumeMaskMode === undefined && !resumeCompleted?.length) return
+    hydratedResume.current = true
+    if (resumeIndex !== undefined) {
+      setScope('sentence')
+      setIndex(Math.min(Math.max(0, resumeIndex), Math.max(0, segments.length - 1)))
+    }
+    if (resumeMaskMode !== undefined) setMaskMode(resumeMaskMode)
+    if (resumeCompleted?.length) setCompleted(segments.filter(item => resumeCompleted.includes(item.id)).map(item => item.id))
+  }, [resumeIndex, resumeMaskMode, resumeCompleted])
+  function remember(position: number, mode: RecitationMaskMode, ids: string[]) {
+    onResume?.({ index: position, maskMode: mode, total: segments.length, completed: ids, completedCount: ids.includes('__whole__') ? segments.length : ids.length })
+  }
   const [answer, setAnswer] = useState('')
   const [recording, setRecording] = useState<Recording | undefined>(undefined)
   const [previous, setPrevious] = useState<Recording | undefined>(undefined)
@@ -106,9 +130,11 @@ export function RecitationPractice({
   }
 
   function applySentence(next: number) {
+    interacted.current = true
     setPendingNext(undefined)
     speech.stop()
     setIndex(next)
+    remember(next, maskMode, completed)
     setAnswer('')
     setPeeked([])
     replaceRecording(undefined)
@@ -191,11 +217,11 @@ export function RecitationPractice({
     </div>
     <p className={css.listeningMeta}>{t(isEnglish ? 'reciteEnglishHelp' : 'reciteHelp')}</p>
     {segments.length > 1 && <div className={css.actions + ' ' + css.listeningControls} role="group" aria-label={t('reciteScopeGroup')}>
-      <Button size="sm" variant={scope === 'sentence' ? 'primary' : 'outline'} aria-pressed={scope === 'sentence'} onClick={() => { setScope('sentence'); setPeeked([]); setSent(false) }}>{t('reciteScopeSentence')}</Button>
-      <Button size="sm" variant={scope === 'whole' ? 'primary' : 'outline'} aria-pressed={scope === 'whole'} onClick={() => { setScope('whole'); setPeeked([]); setSent(false) }}>{t('reciteScopeWhole')}</Button>
+      <Button size="sm" variant={scope === 'sentence' ? 'primary' : 'outline'} aria-pressed={scope === 'sentence'} onClick={() => { interacted.current = true; setScope('sentence'); setPeeked([]); setSent(false) }}>{t('reciteScopeSentence')}</Button>
+      <Button size="sm" variant={scope === 'whole' ? 'primary' : 'outline'} aria-pressed={scope === 'whole'} onClick={() => { interacted.current = true; setScope('whole'); setPeeked([]); setSent(false) }}>{t('reciteScopeWhole')}</Button>
     </div>}
     <div className={css.actions + ' ' + css.listeningControls} role="group" aria-label={t('reciteMaskGroup')}>
-      {MASK_MODES.map(mode => <Button key={mode} size="sm" variant={maskMode === mode ? 'primary' : 'outline'} aria-pressed={maskMode === mode} onClick={() => { setMaskMode(mode); setPeeked([]) }}>{t(MASK_KEYS[mode])}</Button>)}
+      {MASK_MODES.map(mode => <Button key={mode} size="sm" variant={maskMode === mode ? 'primary' : 'outline'} aria-pressed={maskMode === mode} onClick={() => { interacted.current = true; setMaskMode(mode); setPeeked([]); remember(index, mode, completed) }}>{t(MASK_KEYS[mode])}</Button>)}
       {([false, true] as const).map(slow => <Button key={String(slow)} size="sm" variant="outline" aria-pressed={speech.playingKey === (scope === 'whole' ? 'whole' : segment.id) + ':' + slow} onClick={() => void speech.speak((scope === 'whole' ? 'whole' : segment.id) + ':' + slow, reference, { slow, language: isEnglish ? 'en' : 'zh' })}>{t(speech.playingKey === (scope === 'whole' ? 'whole' : segment.id) + ':' + slow ? 'speechStop' : slow ? 'speechSlow' : 'speechRead')}</Button>)}
     </div>
     {scope === 'sentence' && <div className={css.actions + ' ' + css.listeningControls}>
@@ -258,7 +284,14 @@ export function RecitationPractice({
         if (request.current?.payload !== payload) request.current = { payload, id: crypto.randomUUID() }
         busy.current = true; setPending(true); setError('')
         void submit(input, request.current.id)
-          .then(() => { if (alive.current) { setSent(true); setCompleted(previous => previous.includes(segment.id) ? previous : [...previous, segment.id]); onSubmitted?.() } })
+          .then(() => {
+            if (!alive.current) return
+            interacted.current = true
+            const ids = scope === 'whole'
+              ? segments.map(item => item.id)
+              : completed.includes(segment.id) ? completed : [...completed, segment.id]
+            setSent(true); setCompleted(ids); remember(index, maskMode, ids); onSubmitted?.()
+          })
           .catch(reason => { if (alive.current) setError(reason instanceof Error ? reason.message : t('tutoringFailed')) })
           .finally(() => { busy.current = false; if (alive.current) setPending(false) })
       }}>{t(pending ? 'tutoringSending' : sent ? 'tutoringSent' : 'tutoringSend')}</Button>

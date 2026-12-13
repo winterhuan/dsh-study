@@ -64,7 +64,7 @@ import type { StudentTransportConfig, StudentQueryRequest, StudentQueryResult, S
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
     /** Authenticated panel input; source metadata is intent, not verified learning evidence. */
-    'student-panel': { kind: 'user'; rpcId: string; principal?: Principal; studentRequestHash: string; studentIntent?: PanelIntent; studentAudio?: TutoringAudioSelection; studentRecitation?: { bookId: string; lessonId: string; indexSha256: string; contentSha256: string; title: string; subject?: 'chinese' | 'english'; segments: RecitationSegment[] }; studentLearning?: { title: string; selection: TutoringSelection; material?: Zod.infer<typeof attemptMaterialSchema> }; studentAttempt?: { question: string; answer: string; recording: boolean; material?: Zod.infer<typeof attemptMaterialSchema> } }
+    'student-panel': { kind: 'user'; rpcId: string; principal?: Principal; studentRequestHash: string; studentIntent?: PanelIntent; studentAudio?: TutoringAudioSelection; studentRecitation?: { bookId: string; lessonId: string; indexSha256: string; contentSha256: string; title: string; subject?: 'chinese' | 'english'; segments: RecitationSegment[] }; studentLearning?: { title: string; selection: TutoringSelection; material?: Zod.infer<typeof attemptMaterialSchema> }; studentAttempt?: { question: string; answer: string; recording: boolean; targetId?: string; material?: Zod.infer<typeof attemptMaterialSchema> } }
   }
 }
 
@@ -799,7 +799,7 @@ export class StudentRemote extends TypertRemoteService {
       const store = agent.ctx.get('studentRecords')!.current(agent.session.header.cwd!)
       const catalog = material.kind === 'mistake' ? undefined : preloadedCatalog ?? await this.knowledge(sessionId, { kind: 'catalog' }, signal)
       const parts = await tutoringMaterial({ agent, signal }, store, this.ctx.attachments, material, catalog?.kind === 'catalog' ? catalog.books : [])
-      if (material.kind === 'mistake' || material.kind === 'passage' && material.practice) {
+      if (material.kind === 'mistake' || material.kind === 'mistakes' || material.kind === 'passage' && material.practice) {
         const profile = this.ctx.get('studentProfile')
         if (!profile) throw new Error('学习档案尚未就绪，请稍后重试')
         parts.push({ type: 'text', text: await profile.practiceContext(sessionId, material, signal) })
@@ -863,13 +863,38 @@ export class StudentRemote extends TypertRemoteService {
     if (!/^[a-zA-Z0-9_-]{1,160}$/u.test(requestId)) throw new Error('Invalid Student tutoring request.')
     const agent = await this.textbookAgent(sessionId, signal)
     const hash = createHash('sha256').update(canonical(['answer', input])).digest('hex')
-    const material = this.ctx.studentRecent.materialFor(agent.session, input.source)
-    const studentAttempt = { question: '', answer: input.answer || (input.workImage ? '[演算过程图]' : ''), recording: !!input.recording, ...(material ? { material } : {}) }
+    let material = this.ctx.studentRecent.materialFor(agent.session, input.source)
+    if (!material && (input.source.kind === 'listening' || input.source.kind === 'recitation')) {
+      const store = agent.ctx.get('studentRecords')!.current(agent.session.header.cwd!)
+      const events = agent.session.snapshotEvents()
+      const sourceRequestId = input.source.requestId
+      const origin = events.flatMap(event => event.type === 'agent/inbox/spliced' ? event.data.inserted : []).find(item => item.source.kind === 'user' && 'rpcId' in item.source && item.source.rpcId === sourceRequestId)
+      const learning = origin && 'studentLearning' in origin.source ? origin.source.studentLearning : undefined
+      if (learning?.material) material = learning.material
+      else if (input.source.kind === 'listening') {
+        const audioSel = tutoringSelectionSchema.safeParse(origin && 'studentAudio' in origin.source ? origin.source.studentAudio : undefined).data
+        if (audioSel?.kind === 'audio') {
+          const title = learning?.title || store.audio.list(audioSel.bookId).find(item => item.id === audioSel.audioId)?.title
+          material = { owner: store.courseOwner(), ...(title ? { title: title.slice(0, 160) } : {}), selection: audioSel }
+        }
+      } else {
+        const rec = origin && 'studentRecitation' in origin.source ? origin.source.studentRecitation : undefined
+        if (rec) material = { owner: store.courseOwner(), title: (learning?.title ?? rec.title).slice(0, 160), selection: { kind: 'recitation', bookId: rec.bookId, lessonId: rec.lessonId, indexSha256: rec.indexSha256 } }
+      }
+    }
+    const studentAttempt = { question: '', answer: input.answer || (input.workImage ? '[演算过程图]' : ''), recording: !!input.recording, ...(input.targetId ? { targetId: input.targetId } : {}), ...(material ? { material } : {}) }
     return this.submitPanel(agent, requestId, hash, signal, async () => {
+      if (input.source.kind === 'turn' && !material) throw new Error('找不到该轮提问的学习材料，请重新打开练习')
+      if (input.targetId) {
+        const selection = material?.selection
+        const allowed = selection?.kind === 'mistakes' ? selection.questions.some(item => item.mistakeId === input.targetId)
+          : selection && 'entryIds' in selection && selection.entryIds.includes(input.targetId)
+        if (!allowed) throw new Error('作答目标不在本次练习中，请核对题目后重试')
+      }
       const store = agent.ctx.get('studentRecords')!.current(agent.session.header.cwd!)
       const { question, parts } = await tutoringAnswerContent(agent, store, this.ctx.attachments, input)
       studentAttempt.question = question
-      parts.push({ type: 'text', text: '\n\n本次作答身份：' + requestId + '。反馈后使用 study_learning_feedback 记录辅导判断；不能把提示后的作答记为独立完成。' })
+      if (material) parts.push({ type: 'text', text: '\n\n本次作答身份：' + requestId + '。反馈后使用 study_learning_feedback 记录辅导判断；不能把提示后的作答记为独立完成。' })
       signal.throwIfAborted()
       return this.ctx.attachments.admitPromptContent(parts)
     }, { studentAttempt })
@@ -881,7 +906,7 @@ export class StudentRemote extends TypertRemoteService {
     hash: string,
     signal: AbortSignal,
     prepare: () => Promise<Parameters<typeof createUserMessage>[0]['content']>,
-    details: { studentIntent?: PanelIntent; studentAudio?: TutoringAudioSelection; studentRecitation?: { bookId: string; lessonId: string; indexSha256: string; contentSha256: string; title: string; subject?: 'chinese' | 'english'; segments: RecitationSegment[] }; studentLearning?: { title: string; selection: TutoringSelection; material?: Zod.infer<typeof attemptMaterialSchema> }; studentAttempt?: { question: string; answer: string; recording: boolean; material?: Zod.infer<typeof attemptMaterialSchema> } },
+    details: { studentIntent?: PanelIntent; studentAudio?: TutoringAudioSelection; studentRecitation?: { bookId: string; lessonId: string; indexSha256: string; contentSha256: string; title: string; subject?: 'chinese' | 'english'; segments: RecitationSegment[] }; studentLearning?: { title: string; selection: TutoringSelection; material?: Zod.infer<typeof attemptMaterialSchema> }; studentAttempt?: { question: string; answer: string; recording: boolean; targetId?: string; material?: Zod.infer<typeof attemptMaterialSchema> } },
   ): Promise<StudentPanelReply> {
     const admitted = () => {
       const prior = agent.session.snapshotEvents().flatMap(event => event.type === 'agent/inbox/spliced' ? event.data.inserted : []).find(message => message.source.kind === 'user' && 'rpcId' in message.source && message.source.rpcId === requestId)

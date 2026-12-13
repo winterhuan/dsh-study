@@ -23,6 +23,8 @@ interface Props {
     actions?: AudioActions | undefined;
     refresh: number;
     retry(): void;
+    focusAudioId?: string | undefined;
+    focusSequence?: number | undefined;
 }
 /** Display recordings beside their lesson; importing does not create a course or assessment. */
 export declare function LessonAudioPanel(props: Props): import("react").JSX.Element;

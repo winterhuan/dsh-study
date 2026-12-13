@@ -1,7 +1,7 @@
 /** Pure guidance state derivation for the learning companion; never fabricates scores or mastery. */
 import type { CompanionMood } from './avatar-renderer.ts';
 import type { Translate } from '../locales.ts';
-export type CompanionActionKind = 'onboarding' | 'rewards' | 'listening' | 'practice' | 'course' | 'library';
+export type CompanionActionKind = 'onboarding' | 'exam' | 'listening' | 'recitation' | 'practice' | 'course' | 'rewards' | 'library';
 export interface CompanionGuideInput {
     working: boolean;
     listening: boolean;
@@ -10,7 +10,9 @@ export interface CompanionGuideInput {
     latestReplyText?: string | undefined;
     pendingRewards: number;
     showOnboarding: boolean;
+    inProgressExamTitle?: string | undefined;
     resumeListeningSentence?: number | undefined;
+    resumeRecitationSentence?: number | undefined;
     recommendedTopicTitle?: string | undefined;
     readyCourseTitle?: string | undefined;
 }

@@ -7,6 +7,7 @@ import { Button, MarkdownText, Modal } from '@deepseek-ai/dsh-client-ui-primitiv
 import type { ResourceSnapshot } from '@deepseek-ai/dsh-client-resources/client'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { Mistake, MistakeCommand, MistakeReply, MistakeRow, MistakeLink, Capture, StudentSessionId, ErrorTag, MistakeExamRequest, ExamVersionReceipt } from '../types.ts'
+import type { LearningStatus } from '../profile/schema.ts'
 import { CHINESE_ERROR_TAGS, ENGLISH_ERROR_TAGS, MATH_ERROR_TAGS } from '../mistakes/schema.ts'
 import { mistakeAddress, type MistakeResource } from './mistakes-resource.ts'
 import { MistakePreview, MistakeSources } from './mistakes-source.tsx'
@@ -30,7 +31,20 @@ export interface MistakeActions {
   addMathPitfall?(question: Mistake, link: MistakeLink): Promise<void>
   practiceGroup?(selection: Extract<TutoringSelection, { kind: 'mistakes' }>, requestId: string): Promise<void>
  practice?(id: string, revision: number, requestId: string): Promise<void>; openSession(id: string): Promise<void>; command(request: MistakeCommand): Promise<MistakeReply>; notify(message: string, success: boolean): void }
-type Props = PropsRuntime<'student.mistakes'> & PropsLocale<typeof NS> & { active?: boolean; mistakeActions: (session: StudentSessionId) => MistakeActions }
+type Props = PropsRuntime<'student.mistakes'> & PropsLocale<typeof NS> & { active?: boolean; mistakeStates?: Record<string, LearningStatus> | undefined; mistakeActions: (session: StudentSessionId) => MistakeActions }
+type MistakeStage = 'redo' | 'correct' | 'check' | 'consolidated'
+function mistakeStage(status: LearningStatus | undefined): MistakeStage {
+  if (!status || status === 'unknown') return 'redo'
+  if (status === 'stable') return 'consolidated'
+  if (status === 'progress' || status === 'review') return 'check'
+  return 'correct'
+}
+const STAGE_LABELS: Record<MistakeStage, Parameters<Translate>[0]> = {
+  redo: 'stageRedo',
+  correct: 'stageCorrect',
+  check: 'stageCheck',
+  consolidated: 'stageConsolidated',
+}
 const question = (row: MistakeRow): row is MistakeRow & { value: Mistake } => row.value !== null && row.key.startsWith('question/')
 const capture = (row: MistakeRow): row is MistakeRow & { value: Capture } => row.value !== null && row.key.startsWith('batch/')
 const recognitionKeys = { received: 'received', running: 'recognizing', ready: 'recognized', failed: 'recognitionFailed' } as const
@@ -54,7 +68,7 @@ function LinkedPage({ session, link, active, useResource, t }: { session: Studen
 
 /** Subject browsing remains mounted behind intake and question dialogs. */
 export function MistakePanel(props: Props) { return <MistakeNotebook key={props.sessionId} {...props} /> }
-function MistakeNotebook({ active = true, sessionId, bookId, pageIds, useResource, t, mistakeActions }: Props) {
+function MistakeNotebook({ active = true, sessionId, bookId, pageIds, mistakeStates, useResource, t, mistakeActions }: Props) {
   const [refresh, setRefresh] = useState(0), [mode, setMode] = useState<'notebook' | 'pending'>('notebook')
   const [query, setQuery] = useState(''), [subject, setSubject] = useState<Capture['subject'] | undefined>(undefined), [id, setId] = useState<string | undefined>(undefined)
   const [edit, setEdit] = useState<{ q: Mistake; revision: number; original: string } | undefined>(undefined), [search, setSearch] = useState('')
@@ -64,7 +78,7 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, useResourc
   const [step, setStep] = useState(1), [linkReason, setLinkReason] = useState(''), [checkedPhotos, setCheckedPhotos] = useState(false)
   const [queue, setQueue] = useState<string[]>([]), [intakeId, setIntakeId] = useState<string | undefined>(undefined)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
-  const [filter, setFilter] = useState<'all' | 'unlinked' | 'partial' | 'staleFilter'>('all'), [tagFilter, setTagFilter] = useState<ErrorTag | ''>('')
+  const [filter, setFilter] = useState<'all' | 'unlinked' | 'partial' | 'staleFilter'>('all'), [tagFilter, setTagFilter] = useState<ErrorTag | ''>(''), [stageFilter, setStageFilter] = useState<MistakeStage | ''>('')
   const [group, setGroup] = useState(''), [practiceIds, setPracticeIds] = useState<string[]>([])
   const groupRequest = useRef<{ key: string; id: string } | undefined>(undefined)
   const examPaperRequest = useRef<{ key: string; requestId: string; paperId: string } | undefined>(undefined)
@@ -139,11 +153,11 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, useResourc
   const groups = [...new Map(practiceLinks.filter(link => link.lessonId && linkedQuestions.some(value => value.bookId === link.bookId && value.lessonId === link.lessonId && (!link.conceptId || value.conceptId === link.conceptId))).map(link => [groupKey(link), link] as const)).entries()]
   const groupLink = groups.find(([key]) => key === group)?.[1]
   const availableTags: readonly ErrorTag[] = subject === 'math' ? MATH_ERROR_TAGS : subject === 'chinese' ? CHINESE_ERROR_TAGS : subject === 'english' ? ENGLISH_ERROR_TAGS : []
-  const filtered = questions.filter(r => r.value.confirmed && (!groupLink || r.value.links.some(link => link.bookId === groupLink.bookId && link.lessonId === groupLink.lessonId && (!groupLink.conceptId || link.conceptId === groupLink.conceptId) && practiceLinks.some(current => sameLink(link, current)))) && (filter === 'all' || (filter === 'unlinked' ? !r.value.links.length : filter === 'staleFilter' ? stale(r.value) : r.value.judgment === 'partial')) && (!tagFilter || r.value.errorTags.includes(tagFilter)) && (!bookId || r.value.links.some(l => l.bookId === bookId && (!pageIds?.length || pageIds.includes(l.pageId)))) && (!subject || batches.find(b => b.value.id === r.value.batchId)?.value.subject === subject) && (r.value.stem + r.value.answer + batches.find(b => b.value.id === r.value.batchId)?.value.title).toLocaleLowerCase().includes(query.toLocaleLowerCase()))
+  const filtered = questions.filter(r => r.value.confirmed && (!groupLink || r.value.links.some(link => link.bookId === groupLink.bookId && link.lessonId === groupLink.lessonId && (!groupLink.conceptId || link.conceptId === groupLink.conceptId) && practiceLinks.some(current => sameLink(link, current)))) && (filter === 'all' || (filter === 'unlinked' ? !r.value.links.length : filter === 'staleFilter' ? stale(r.value) : r.value.judgment === 'partial')) && (!tagFilter || r.value.errorTags.includes(tagFilter)) && (!stageFilter || mistakeStage(mistakeStates?.[r.value.id]) === stageFilter) && (!bookId || r.value.links.some(l => l.bookId === bookId && (!pageIds?.length || pageIds.includes(l.pageId)))) && (!subject || batches.find(b => b.value.id === r.value.batchId)?.value.subject === subject) && (r.value.stem + r.value.answer + batches.find(b => b.value.id === r.value.batchId)?.value.title).toLocaleLowerCase().includes(query.toLocaleLowerCase()))
   const pending = openBatches.filter(b => (!subject || b.value.subject === subject) && b.value.title.toLocaleLowerCase().includes(query.toLocaleLowerCase()))
   const candidates = questions.filter(q => q.value.batchId === batch?.value.id && !q.value.confirmed && (!saved?.confirmed || q.value.id !== saved.id))
   const next = questions.find(q => queue.includes(q.value.id) && q.value.id !== saved?.id && !q.value.confirmed && q.value.batchId === intakeId)
-  function selectSubject(value?: Capture['subject']) { setSubject(value); setQuery(''); setFilter('all'); setTagFilter(''); setGroup(''); setPracticeIds([]); setMode('notebook') }
+  function selectSubject(value?: Capture['subject']) { setSubject(value); setQuery(''); setFilter('all'); setTagFilter(''); setStageFilter(''); setGroup(''); setPracticeIds([]); setMode('notebook') }
   function confirmAction(request: MistakeCommand) { setCheckedPhotos(false); setConfirm(request) }
   async function mutate() {
     if (!confirm) return
@@ -183,6 +197,7 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, useResourc
           <input aria-label={t('search')} placeholder={t('search')} value={query} onChange={e => setQuery(e.target.value)} />
           {mode === 'notebook' && <div className={css.toolbar}>{(['all', 'unlinked', 'partial', 'staleFilter'] as const).map(key => <Button key={key} size="sm" variant={filter === key ? 'primary' : 'outline'} disabled={key === 'staleFilter' && !catalogReady} onClick={() => setFilter(key)}>{t(key === 'all' ? 'allQuestions' : key)}</Button>)}
             {availableTags.length > 0 && <select aria-label={t('errorTagFilter')} value={tagFilter} onChange={e => { setTagFilter(e.target.value as ErrorTag | ''); setPracticeIds([]) }}><option value="">{t('allTags')}</option>{availableTags.map(tag => <option key={tag} value={tag}>{t(ERROR_TAG_KEYS[tag])}</option>)}</select>}
+            {mistakeStates !== undefined && <select aria-label={t('stageFilter')} value={stageFilter} onChange={e => { setStageFilter(e.target.value as MistakeStage | ''); setPracticeIds([]) }}><option value="">{t('stageAll')}</option>{(['redo', 'correct', 'check', 'consolidated'] as const).map(stage => <option key={stage} value={stage}>{t(STAGE_LABELS[stage])}</option>)}</select>}
           </div>}
           {mode === 'notebook' && api.practiceGroup && <div className={css.toolbar}>
             <label>{t('practiceGroup')}<select aria-label={t('practiceGroup')} value={groupLink ? group : ''} disabled={busy || !catalogReady} onChange={event => { setGroup(event.target.value); setPracticeIds([]) }}><option value="">{t('allQuestions')}</option>{groups.map(([key, link]) => <option key={key} value={key}>{link.label}</option>)}</select></label>
@@ -220,10 +235,10 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, useResourc
             return <article className={css.questionRow} key={row.key}>
               <button className={css.previewButton} aria-label={`${t('viewQuestion')} · ${row.value.number || t('noNumber')}`} onClick={() => openQuestion(row.value, row.revision, false)}>{source && <MistakePreview {...{ active, t }} session={sessionId} batch={source} q={row.value} useResource={useResource<'student-mistakes'>} />}</button>
               <div>{(groupLink || ((subject === 'math' || subject === 'english') && api.createMistakeExam)) && <label className={css.practiceChoice}><input type="checkbox" checked={practiceIds.includes(row.value.id)} disabled={busy || (!practiceIds.includes(row.value.id) && practiceIds.length >= (groupLink ? 5 : 20))} onChange={event => setPracticeIds(ids => event.target.checked ? [...ids, row.value.id] : ids.filter(id => id !== row.value.id))} />{t(groupLink ? 'selectPractice' : 'mathExamSelect')}</label>}<div className={css.stemExcerpt}><Text text={row.value.stem.slice(0, 500)} t={t} /></div><small>{source?.title} · {row.value.number || t('noNumber')}{row.value.regions.length > 1 && ` · ${row.value.regions.length} ${t('sourceRegion')}`}</small>
-                <div className={css.metadata}><span>{t(row.value.judgment)}</span><span>{t(!row.value.links.length ? 'unlinked' : !catalogReady ? 'catalogUnknown' : stale(row.value) ? 'stale' : 'linkedCount')}</span>{row.value.errorTags.map(tag => <span key={tag}>{t(ERROR_TAG_KEYS[tag])}</span>)}</div>
+                <div className={css.metadata}><span>{t(row.value.judgment)}</span>{mistakeStates !== undefined && <span>{t(STAGE_LABELS[mistakeStage(mistakeStates[row.value.id])])}</span>}<span>{t(!row.value.links.length ? 'unlinked' : !catalogReady ? 'catalogUnknown' : stale(row.value) ? 'stale' : 'linkedCount')}</span>{row.value.errorTags.map(tag => <span key={tag}>{t(ERROR_TAG_KEYS[tag])}</span>)}</div>
               </div><div className={css.rowActions}><Button size="sm" variant="outline" onClick={() => openQuestion(row.value, row.revision, false)}>{t('viewQuestion')}</Button><Button size="sm" variant="outline" onClick={() => openQuestion(row.value, row.revision, true)}>{t('edit')}</Button></div>
             </article>
-          }) : <div className={css.empty}><p>{t(query || filter !== 'all' || tagFilter ? 'noMatches' : 'empty')}</p>{(query || filter !== 'all' || tagFilter) && <Button variant="outline" onClick={() => { setQuery(''); setFilter('all'); setTagFilter('') }}>{t('clearFilters')}</Button>}</div>}
+          }) : <div className={css.empty}><p>{t(query || filter !== 'all' || tagFilter || stageFilter ? 'noMatches' : 'empty')}</p>{(query || filter !== 'all' || tagFilter || stageFilter) && <Button variant="outline" onClick={() => { setQuery(''); setFilter('all'); setTagFilter(''); setStageFilter('') }}>{t('clearFilters')}</Button>}</div>}
         </div>
       </div>
     </>}

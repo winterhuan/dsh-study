@@ -1,6 +1,7 @@
 /** Authorized, read-only evidence aggregation and explicit personal-profile edits. */
 import type { Context } from '@deepseek-ai/cordis';
 import { TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol';
+import { z } from 'zod';
 import type { StudentSessionId } from '../types.ts';
 import type { StudentTransportConfig } from '../types.ts';
 import { type ProfileCommand, type PersonalProfile, type LearningProfileView } from './schema.ts';
@@ -11,15 +12,27 @@ declare module '@deepseek-ai/cordis' {
         studentProfile: StudentProfile;
     }
 }
-/** Select an evidence page, exact topic or original course without limiting historical aggregation. */
-export interface ProfileQuery {
-    offset?: number;
-    topicId?: string;
-    courseId?: string;
-    evidenceId?: string;
-    rewardOffset?: number;
-    weekly?: boolean;
-}
+declare const querySchema: z.ZodObject<{
+    source: z.ZodOptional<z.ZodEnum<{
+        exam: "exam";
+        conversation: "conversation";
+        classroom: "classroom";
+    }>>;
+    outcome: z.ZodOptional<z.ZodEnum<{
+        unknown: "unknown";
+        correct: "correct";
+        incorrect: "incorrect";
+    }>>;
+    unassessedOnly: z.ZodOptional<z.ZodBoolean>;
+    weekly: z.ZodOptional<z.ZodBoolean>;
+    offset: z.ZodOptional<z.ZodNumber>;
+    topicId: z.ZodOptional<z.ZodString>;
+    courseId: z.ZodOptional<z.ZodString>;
+    evidenceId: z.ZodOptional<z.ZodString>;
+    rewardOffset: z.ZodOptional<z.ZodNumber>;
+}, z.core.$strict>;
+/** Evidence filters apply before pagination and leave historical aggregates unchanged. */
+export type ProfileQuery = z.infer<typeof querySchema>;
 /** Profile Remote owns evidence aggregation and explicit user edits independently of material actions. */
 export declare class StudentProfile extends TypertRemoteService {
     private readonly config;
@@ -69,4 +82,5 @@ export declare class StudentProfile extends TypertRemoteService {
         error: string;
     }>;
 }
+export {};
 //# sourceMappingURL=service.d.ts.map

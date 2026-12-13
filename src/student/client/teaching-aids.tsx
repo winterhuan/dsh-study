@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { z } from 'zod'
 import { TutoringAnswerForm, type SubmitTutoringAnswer } from './tutoring-answer.tsx'
 /** Present persisted teaching aids directly beneath the Student reply. */
 import type { Context } from '@deepseek-ai/cordis'
@@ -11,6 +12,8 @@ import { openmaicMetaFrom } from '../../fragment.ts'
 
 type Props = PropsRuntime<'conversation.chat.turnTail'> & PropsLocale<typeof NS> & { submit?: (sessionId: PropsRuntime<'conversation.chat.turnTail'>['sessionId'], ...args: Parameters<SubmitTutoringAnswer>) => Promise<void> }
 const aidNames = new Set(['openmaic_widget', 'openmaic_slide', 'openmaic_render'])
+const boundSource = z.object({ material: z.object({ selection: z.object({ kind: z.string() }) }).optional() })
+const learningSource = z.object({ studentLearning: boundSource.optional(), studentAttempt: boundSource.optional() })
 function results(block: ToolCallBlock): ToolResultNode[] {
   const own = 'kind' in block && !block.isError && aidNames.has(block.call?.name ?? block.name) ? [block] : []
   return [...own, ...block.subCalls.flatMap(results)]
@@ -50,7 +53,22 @@ export function TeachingAids({ turn, useSessions, sessionId, useChat, t, submit 
     const node = snapshot.nodes.get(key)
     return node?.kind === 'tool-call' ? results((node as ChatNode<'tool-call'>).data.root) : []
   })
-  if (preset !== 'student' || !aids.length) return null
+  if (preset !== 'student') return null
+  if (!aids.length) {
+    if (!settledText || !submit) return null
+    const last = turnKeys.findLast(key => snapshot.nodes.get(key)?.kind === 'assistant-step')
+    let bound = false
+    for (let index = last ? snapshot.order.lastIndexOf(last) - 1 : -1; index >= 0; index--) {
+      const node = snapshot.nodes.get(snapshot.order[index]!)
+      if (node?.kind !== 'user' && node?.kind !== 'steering') continue
+      const source = learningSource.safeParse((node as ChatNode<'user' | 'steering'>).data.source).data
+      if (!source?.studentLearning && !source?.studentAttempt?.material) continue
+      bound = !!(source.studentLearning?.material ?? source.studentAttempt?.material)
+      break
+    }
+    if (!bound) return null
+    return <TutoringAnswerForm key={`turn-${turn.turn}`} callId={`turn-${turn.turn}`} sourceKind="turn" initialQuestion={settledText.slice(-300)} t={t} defaultCollapsed submit={async (answer, requestId) => { await submit(sessionId, answer, requestId); reportCompanionSignal(sessionId, 'encouraging') }} />
+  }
   return <section className="student-teaching-aids" aria-label={t('teachingAids')}>
     <h3>{t('teachingAids')}</h3><p>{t('teachingAidsHelp')}</p>
     {aids.map(block => {

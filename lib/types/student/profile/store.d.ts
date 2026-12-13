@@ -8,6 +8,7 @@ export declare class LearningProfileStore {
     private write;
     command(owner: string, command: ProfileCommand): PersonalProfile;
     opened(owner: string, id: string): void;
+    synced(owner: string, id: string): void;
     assess(owner: string, sessionId: string, assessment: LearningAssessment): void;
     assessment(owner: string, sessionId: string, attemptId: string): LearningAssessment | undefined;
     assessmentsForSession(owner: string, sessionId: string): Map<string, LearningAssessment>;

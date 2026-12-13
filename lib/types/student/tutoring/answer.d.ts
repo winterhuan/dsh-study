@@ -9,6 +9,10 @@ export declare const tutoringAnswerSchema: z.ZodObject<{
         callId: z.ZodString;
         question: z.ZodString;
     }, z.core.$strict>, z.ZodObject<{
+        kind: z.ZodLiteral<"turn">;
+        turnId: z.ZodString;
+        question: z.ZodString;
+    }, z.core.$strict>, z.ZodObject<{
         kind: z.ZodLiteral<"listening">;
         requestId: z.ZodString;
         segmentId: z.ZodString;
@@ -19,6 +23,7 @@ export declare const tutoringAnswerSchema: z.ZodObject<{
         segmentId: z.ZodString;
         contentSha256: z.ZodString;
     }, z.core.$strict>], "kind">;
+    targetId: z.ZodOptional<z.ZodString>;
     answer: z.ZodString;
     readingReview: z.ZodOptional<z.ZodObject<{
         recognized: z.ZodString;

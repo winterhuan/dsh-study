@@ -1,0 +1,43 @@
+# Bilingual-pair consistency record for learning-continuity-spec.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/learning-continuity-spec.md
+/:
+  en: 585e4e1b6aa8acee
+  zh: 66a132de5460dc17
+/learning-reliability-cross-session-continuity-and-parent-companionship-specification:
+  en: db6a35fb4e953733
+  zh: 88501f56f3d9d809
+/learning-reliability-cross-session-continuity-and-parent-companionship-specification/summary:
+  en: f7aa20dc39ee09fb
+  zh: 0d85dc0cb66a06ef
+/learning-reliability-cross-session-continuity-and-parent-companionship-specification/table-of-contents:
+  en: a32e357dd0d9c5e3
+  zh: 8ca88939de80a6f4
+/learning-reliability-cross-session-continuity-and-parent-companionship-specification/material-binding-and-assessment-reliability:
+  en: f114fde91050459a
+  zh: df012dbcba192adf
+/learning-reliability-cross-session-continuity-and-parent-companionship-specification/per-item-attribution-and-activity-streams:
+  en: 403788912787158e
+  zh: ac2fc6103e635c1e
+/learning-reliability-cross-session-continuity-and-parent-companionship-specification/cross-session-continuity-and-home-prioritization:
+  en: 35feb49ac54f7534
+  zh: 8c6814790a1bed07
+/learning-reliability-cross-session-continuity-and-parent-companionship-specification/session-closure-school-progress-and-mistake-consolidation:
+  en: f4d531a42e42d4b9
+  zh: be643f149b597854
+/learning-reliability-cross-session-continuity-and-parent-companionship-specification/parent-overview:
+  en: 528ab166acf527b2
+  zh: d3d4c5d60272348e
+/learning-reliability-cross-session-continuity-and-parent-companionship-specification/constraints-and-boundaries:
+  en: f34ef3bdfc3b7188
+  zh: 0e2858dfeb01230a
+/learning-reliability-cross-session-continuity-and-parent-companionship-specification/acceptance:
+  en: 678484941ca4f03f
+  zh: 7dc5df88e4031e65
+/learning-reliability-cross-session-continuity-and-parent-companionship-specification/further-exploration:
+  en: 179174745be7ac54
+  zh: 8f0f49eb31060e5f
+/learning-reliability-cross-session-continuity-and-parent-companionship-specification/dev-note:
+  en: e305bcc548bac98c
+  zh: ffe7358a03afd0c8

@@ -180,6 +180,7 @@ async function runCourseCommand(exec: Execution, command: CourseCommand, approve
       }
       const answers = [...values.values()]
       store.saveInteractive(request.id, 'result', answers)
+      store.learningProfile.synced(JSON.stringify(owner), request.id)
       return z.json().parse({ answers })
     })
   }

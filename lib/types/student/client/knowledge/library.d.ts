@@ -44,6 +44,8 @@ interface Selection {
     pageId: string;
     mode: Mode;
     view: View;
+    audioId?: string | undefined;
+    focusSequence?: number | undefined;
 }
 /** Remove only importer metadata; retain later subheadings and all source text. */
 export declare function readingText(markdown: string, first: boolean, subjectOrEnglish?: boolean | 'english' | 'chinese' | 'math' | 'other'): {
@@ -56,6 +58,7 @@ export declare function KnowledgeContent(props: ReadProps & {
     focus?: {
         bookId: string;
         lessonId: string;
+        audioId?: string | undefined;
         sequence?: number;
     } | undefined;
     navigation?: {

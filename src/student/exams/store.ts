@@ -101,6 +101,25 @@ export class ExamStore {
     })
     return { papers, attempts: this.db.prepare('SELECT * FROM exam_attempts WHERE owner=? ORDER BY started_at DESC LIMIT 100').all(owner).map(row => this.toAttempt(row)) }
   }
+  /** List unconfirmed exam attempts with their owning session IDs for authorized home and parent summaries. */
+  pendingSummaries(owner: string): Array<{ attemptId: string; code: string; title: string; subject: string; mode: 'online' | 'paper'; state: 'in-progress' | 'awaiting-pages' | 'submitted' | 'review'; sourceSessionId: string; startedAt: number }> {
+    const rows = this.db.prepare(`SELECT a.attempt_id,a.attempt_code,a.mode,a.state,a.source_session_id,a.started_at,
+      json_extract(v.body,'$.title') AS title, json_extract(v.body,'$.subject') AS subject
+      FROM exam_attempts a JOIN exam_versions v ON v.version_id=a.version_id
+      WHERE a.owner=? AND a.state <> 'confirmed' ORDER BY a.started_at DESC,a.attempt_id`).all(owner)
+    return rows.map(row => {
+      return {
+        attemptId: String(row.attempt_id),
+        code: String(row.attempt_code),
+        title: String(row.title),
+        subject: String(row.subject),
+        mode: row.mode as 'online' | 'paper',
+        state: row.state as 'in-progress' | 'awaiting-pages' | 'submitted' | 'review',
+        sourceSessionId: String(row.source_session_id),
+        startedAt: Number(row.started_at),
+      }
+    })
+  }
   getAttempt(id: string, owner?: string) {
     const row = this.attemptRow(id)
     if (owner !== undefined) this.assertOwner(row, owner)

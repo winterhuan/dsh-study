@@ -3,6 +3,11 @@ import type { Context } from '@deepseek-ai/cordis';
 import type { StudentSessionId } from '../types.ts';
 export declare const name = "student";
 export declare const inject: string[];
+declare module '@deepseek-ai/dsh-api-session-controller/client' {
+    interface SessionReferenceSourceMap {
+        studentAssessmentDraft: unknown;
+    }
+}
 declare module '@deepseek-ai/dsh-client-ui-slots' {
     interface SlotMap {
         'student.knowledge.mistakes': {
@@ -11,6 +16,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
             owner: {
                 sessionId: StudentSessionId;
                 active: boolean;
+                mistakeStates?: Record<string, import('../profile/schema.ts').LearningStatus> | undefined;
             };
         };
         'student.mistakes': {
@@ -27,6 +33,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
             scope: 'root';
             owner: {
                 sessionId: StudentSessionId;
+                workspace?: string | undefined;
                 visible: boolean;
                 running: boolean;
                 pending: boolean;

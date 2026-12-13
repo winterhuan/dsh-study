@@ -9,6 +9,7 @@ export function mathNotebookReviewStates(entries: MathNotebookEntry[], evidence:
     const title = entry.title.trim().toLocaleLowerCase()
     const rows = evidence.filter(row => {
       if (row.selection?.kind !== 'math-notebook' || !row.selection.entryIds.includes(entry.id)) return false
+      if (row.targetId && row.selection.entryIds.includes(row.targetId)) return row.targetId === entry.id
       if (row.selection.entryIds.length === 1) return true
       return row.question.toLocaleLowerCase().includes(title) || row.answer.toLocaleLowerCase().includes(title)
     })

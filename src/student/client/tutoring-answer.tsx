@@ -16,11 +16,12 @@ export type SubmitTutoringAnswer = (answer: TutoringAnswer, requestId: string) =
  * @param props - Teaching source, localized labels and native admission callback.
  * @returns An answer form beside its teaching aid.
  */
-export function TutoringAnswerForm({ callId, children, submit, t, defaultCollapsed = false, autoSubmitFromFrame = false }: { callId: string; children: ReactNode; submit?: SubmitTutoringAnswer; t: Translate; defaultCollapsed?: boolean; autoSubmitFromFrame?: boolean }) {
+export function TutoringAnswerForm({ callId, sourceKind = 'aid', initialQuestion = '', children, submit, t, defaultCollapsed = false, autoSubmitFromFrame = false }: { callId: string; sourceKind?: 'aid' | 'turn'; initialQuestion?: string; children?: ReactNode; submit?: SubmitTutoringAnswer; t: Translate; defaultCollapsed?: boolean; autoSubmitFromFrame?: boolean }) {
   const container = useRef<HTMLDivElement>(null)
   const answerInputRef = useRef<HTMLTextAreaElement>(null)
   const submitButton = useRef<HTMLButtonElement>(null)
-  const [answer, setAnswer] = useState(''), [question, setQuestion] = useState('')
+  const [answer, setAnswer] = useState(''), [aidQuestion, setQuestion] = useState(initialQuestion), [targetId, setTargetId] = useState<string | undefined>(undefined)
+  const question = sourceKind === 'turn' ? initialQuestion : aidQuestion
   const [recording, setRecording] = useState<TutoringAnswer['recording']>(undefined)
   const [workImage, setWorkImage] = useState<WorkImageAttachment | undefined>(undefined)
   const [recordingNow, setRecordingNow] = useState(false), [asking, setAsking] = useState(false)
@@ -33,10 +34,13 @@ export function TutoringAnswerForm({ callId, children, submit, t, defaultCollaps
   const submitRef = useRef(submit)
   submitRef.current = submit
 
-  function sendAnswer(nextQuestion: string, nextAnswer: string, expandOnError = false) {
+  function sendAnswer(nextQuestion: string, nextAnswer: string, expandOnError = false, nextTargetId = targetId) {
     const fn = submitRef.current
     if (!fn || busy.current || recorder.current?.state === 'recording' || acquiring.current || (!nextAnswer.trim() && !recording && !workImage)) return
-    const input: TutoringAnswer = { source: { kind: 'aid', callId, question: nextQuestion }, answer: nextAnswer.trim(), ...(recording ? { recording } : {}), ...(workImage ? { workImage } : {}) }
+    const source: TutoringAnswer['source'] = sourceKind === 'turn'
+      ? { kind: 'turn', turnId: callId, question: nextQuestion }
+      : { kind: 'aid', callId, question: nextQuestion }
+    const input: TutoringAnswer = { source, ...(nextTargetId ? { targetId: nextTargetId } : {}), answer: nextAnswer.trim(), ...(recording ? { recording } : {}), ...(workImage ? { workImage } : {}) }
     const payload = JSON.stringify(input)
     if (request.current?.payload !== payload) request.current = { payload, id: crypto.randomUUID() }
     busy.current = true; setPending(true); setError('')
@@ -44,6 +48,7 @@ export function TutoringAnswerForm({ callId, children, submit, t, defaultCollaps
       .then(() => { if (!alive.current) return; setRecording(undefined); setWorkImage(undefined); setSent(true); if (autoSubmitFromFrame && defaultCollapsed) setOpen(false) })
       .catch(reason => {
         if (!alive.current) return
+        if (nextTargetId && reason instanceof Error && reason.message.includes('作答目标')) setTargetId(undefined)
         setError(reason instanceof Error ? reason.message : t('tutoringFailed'))
         if (expandOnError) setOpen(true)
       })
@@ -107,9 +112,10 @@ export function TutoringAnswerForm({ callId, children, submit, t, defaultCollaps
       if (busy.current || !Array.from(document.querySelectorAll('iframe')).some(frame => frame.dataset.openmaicCall === callId && frame.contentWindow === event.source)) return
       const data: unknown = event.data
       if (!data || typeof data !== 'object' || !('type' in data) || data.type !== 'dsh-openmaic:answer' || !('token' in data) || data.token !== callId || !('answer' in data) || typeof data.answer !== 'string' || !data.answer.trim() || data.answer.length > 8000 || !('question' in data) || typeof data.question !== 'string' || data.question.length > 2000) return
-      setAnswer(data.answer); setQuestion(data.question); setCaptured(true); setSent(false); setError('')
+      const nextTargetId = 'targetId' in data && typeof data.targetId === 'string' && data.targetId.trim().length > 0 && data.targetId.trim().length <= 160 ? data.targetId.trim() : undefined
+      setAnswer(data.answer); setQuestion(data.question); setTargetId(nextTargetId); setCaptured(true); setSent(false); setError('')
       if (autoSubmitFromFrame && submitRef.current) {
-        sendAnswer(data.question, data.answer, true)
+        sendAnswer(data.question, data.answer, true, nextTargetId)
         return
       }
       setOpen(true)

@@ -37,7 +37,7 @@ it('rebuilds detached evidence and admission receipts from checkpoints plus nati
   expect(ctx.studentRecent.entries(session)).toMatchObject([{ question: '2 + 3?', answer: '5', feedback: 'Correct: five.' }])
   const events = session.snapshotEvents()
   expect(ctx.studentRecent.entriesFromEvents(events)).toEqual(ctx.studentRecent.entries(session))
-  expect(ctx.studentRecent.attemptsFromEvents(events)).toEqual(ctx.studentRecent.attempts(session))
+  expect(ctx.studentRecent.evidenceFromEvents(events)).toEqual({ attempts: ctx.studentRecent.attempts(session), recent: ctx.studentRecent.entries(session) })
   const detached = ctx.studentRecent.entries(session)
   detached[0]!.answer = 'mutated'
   expect(ctx.studentRecent.entries(session)[0]!.answer).toBe('5')

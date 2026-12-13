@@ -18,6 +18,17 @@ export declare class ExamStore {
         papers: ExamPaperCard[];
         attempts: ExamAttemptView[];
     };
+    /** List unconfirmed exam attempts with their owning session IDs for authorized home and parent summaries. */
+    pendingSummaries(owner: string): Array<{
+        attemptId: string;
+        code: string;
+        title: string;
+        subject: string;
+        mode: 'online' | 'paper';
+        state: 'in-progress' | 'awaiting-pages' | 'submitted' | 'review';
+        sourceSessionId: string;
+        startedAt: number;
+    }>;
     getAttempt(id: string, owner?: string): ExamAttemptView;
     getAttemptForPhone(locator: string, owner: string): {
         attemptId: string;

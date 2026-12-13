@@ -6,24 +6,29 @@ import type { LessonAudio, StudentSessionId } from '../types.ts'
 import type { Translate } from './knowledge/copy.ts'
 import css from './learning.module.css'
 
-export function TranscriptEditor({ recording, sessionId, transcript, onChange, t, src }: {
+export function TranscriptEditor({ recording, sessionId, transcript, onChange, t, src, defaultOpen = false, focusSequence }: {
+  focusSequence?: number | undefined
   src?: string | undefined
   recording: LessonAudio
   sessionId: StudentSessionId
   transcript(sessionId: StudentSessionId, command: TranscriptCommand, signal?: AbortSignal): Promise<AudioTranscript | null>
   onChange(value: AudioTranscript | null): void
   t: Translate
+  defaultOpen?: boolean | undefined
 }) {
   const [open, setOpen] = useState(false), [value, setValue] = useState<AudioTranscript | null>(null), [body, setBody] = useState(''), [saved, setSaved] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('')
   const [checked, setChecked] = useState<number[]>([])
   const player = useRef<HTMLAudioElement | null>(null), boundary = useRef<number | undefined>(undefined), controller = useRef<AbortController | undefined>(undefined)
-  useEffect(() => () => controller.current?.abort(), [])
+  useEffect(() => () => { controller.current?.abort(); controller.current = undefined }, [])
   useEffect(() => { const audio = player.current; return () => { audio?.pause(); boundary.current = undefined } }, [open, src])
-  const request = useRef<{ key: string; id: string } | undefined>(undefined), lock = useRef(false)
+  const request = useRef<{ key: string; id: string } | undefined>(undefined)
   const binding = { bookId: recording.bookId, audioId: recording.id, sha256: recording.sha256 }
+  useEffect(() => {
+    if (defaultOpen && !open) void run({ ...binding, action: 'read' })
+  }, [defaultOpen, focusSequence])
   async function run(command: TranscriptCommand) {
-    if (lock.current) return
-    lock.current = true; setBusy(true); setError('')
+    if (controller.current) return
+    setBusy(true); setError('')
     const task = new AbortController(); controller.current = task
     try {
       const result = await transcript(sessionId, command, task.signal)
@@ -33,7 +38,7 @@ export function TranscriptEditor({ recording, sessionId, transcript, onChange, t
       const text = result?.segments.map(s => `${s.start} | ${s.end} | ${s.text}`).join('\n') ?? ''
       setBody(text); setSaved(text); setChecked([]); setOpen(true); request.current = undefined
     } catch (reason) { if (!task.signal.aborted) setError(reason instanceof Error ? reason.message : t('audioTranscriptInvalid')) }
-    finally { lock.current = false; setBusy(false) }
+    finally { if (controller.current === task) { controller.current = undefined; setBusy(false) } }
   }
   function save(review: boolean) {
     const key = JSON.stringify([review, body, value?.revision ?? 0])

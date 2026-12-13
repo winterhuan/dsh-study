@@ -24,11 +24,14 @@ interface Props {
   book: KnowledgeBook; lesson: KnowledgeLesson; sessionId: StudentSessionId; t: Translate;
   useResource(address: string): ResourceSnapshot<KnowledgeResource>;
   actions?: AudioActions | undefined; refresh: number; retry(): void;
+  focusAudioId?: string | undefined;
+  focusSequence?: number | undefined;
 }
 
-function Recording({ recording, summary, managing, ...props }: Props & { recording: LessonAudio; summary?: TranscriptSummary | undefined; managing: boolean }) {
+function Recording({ recording, summary, managing, focused, ...props }: Props & { recording: LessonAudio; summary?: TranscriptSummary | undefined; managing: boolean; focused?: boolean }) {
   const { t, sessionId, actions, lesson } = props
-  const [opened, setOpened] = useState(false), [attempt, setAttempt] = useState(0), [removing, setRemoving] = useState(false), [confirmRemove, setConfirmRemove] = useState(false)
+  const [opened, setOpened] = useState(!!focused), [attempt, setAttempt] = useState(0), [removing, setRemoving] = useState(false), [confirmRemove, setConfirmRemove] = useState(false)
+  useEffect(() => { if (focused) setOpened(true) }, [focused])
   const player = useRef<HTMLAudioElement>(null)
   const startRequest = useRef<string | undefined>(undefined), starting = useRef(false)
   const [pending, setPending] = useState(false)
@@ -40,13 +43,13 @@ function Recording({ recording, summary, managing, ...props }: Props & { recordi
   const current = audioBelongsToLesson(recording, lesson)
   const readTranscript = actions?.transcript
   useEffect(() => {
-    if (!opened || !readTranscript) return
+    if (!opened || !readTranscript || focused) return
     const request = new AbortController()
     void readTranscript(sessionId, { action: 'read', bookId: recording.bookId, audioId: recording.id, sha256: recording.sha256 }, request.signal)
       .then(value => { if (!request.signal.aborted) setTranscript(previous => previous && previous.revision > (value?.revision ?? 0) ? previous : value) })
       .catch(() => {})
     return () => request.abort()
-  }, [opened, readTranscript, sessionId, recording.bookId, recording.id, recording.sha256])
+  }, [opened, readTranscript, sessionId, recording.bookId, recording.id, recording.sha256, focused])
   const segments = transcript?.state === 'reviewed' ? transcript.segments : []
   const selected = segments.find(segment => segment.id === segmentId)
   const summaryLabel = !summary || summary.state === 'none' ? t('audioTranscriptMissing') : summary.state === 'draft' ? t('audioTranscriptDraft') : summary.state === 'stale' ? t('audioTranscriptStale') : t('audioTranscriptReady').replace('{n}', String(summary.segments))
@@ -90,15 +93,17 @@ function Recording({ recording, summary, managing, ...props }: Props & { recordi
       </>}
       {resource.status === 'failed' ? <p role="alert">{resource.failure?.message ?? t('audioFailed')} <Button size="sm" variant="outline" onClick={() => setAttempt(value => value + 1)}>{t('retry')}</Button></p> : !src && <div className={css.loading} aria-label={t('audioLoading')} aria-busy="true"><span className={css.spinner} /></div>}
     </>}
-    {opened && managing && readTranscript && <TranscriptEditor src={src} recording={recording} sessionId={sessionId} transcript={readTranscript} onChange={value => { setTranscript(value); setSegmentId('') }} t={t} />}
+    {opened && managing && readTranscript && <TranscriptEditor src={src} recording={recording} sessionId={sessionId} transcript={readTranscript} onChange={value => { setTranscript(value); setSegmentId('') }} t={t} defaultOpen={focused} focusSequence={props.focusSequence} />}
   </div>
 }
 
 /** Display recordings beside their lesson; importing does not create a course or assessment. */
 export function LessonAudioPanel(props: Props) {
-  const { book, lesson, t, actions, sessionId } = props
+  const { book, lesson, t, actions, sessionId, focusAudioId } = props
   const recordings = book.audio?.filter(item => item.lessonId === lesson.id) ?? []
-  const [managing, setManaging] = useState(false)
+  const hasFocus = !!focusAudioId && recordings.some(item => item.id === focusAudioId)
+  const [managing, setManaging] = useState(hasFocus)
+  useEffect(() => { if (hasFocus) setManaging(true) }, [hasFocus, focusAudioId, props.focusSequence])
   const [editing, setEditing] = useState(false), [file, setFile] = useState<File | undefined>(undefined), [title, setTitle] = useState(''), [description, setDescription] = useState(''), [pending, setPending] = useState(false), [error, setError] = useState('')
   async function upload() {
     if (!actions || !file || !book.index || pending) return
@@ -122,7 +127,7 @@ export function LessonAudioPanel(props: Props) {
       {actions && managing && <Button size="sm" variant="outline" onClick={() => setEditing(value => !value)} disabled={pending}>{t(editing ? 'audioCancel' : 'audioAdd')}</Button>}
     </div>
     <p className={css.note}>{t('audioHelp')}</p>
-    {recordings.map(recording => <Recording key={recording.id} {...props} recording={recording} summary={book.transcripts?.[recording.id]} managing={managing} />)}
+    {recordings.map(recording => <Recording key={recording.id} {...props} recording={recording} summary={book.transcripts?.[recording.id]} managing={managing} focused={focusAudioId === recording.id} />)}
     {managing && editing && <form className={css.audioForm} onSubmit={event => { event.preventDefault(); void upload() }}>
       <label>{t('audioFile')}<input type="file" accept=".m4a,.mp3,.wav" disabled={pending} onChange={event => { const selected = event.target.files?.[0]; setFile(selected); setTitle(selected?.name.replace(/\.[^.]+$/u, '') ?? ''); setError('') }} /></label>
       <label>{t('audioName')}<input maxLength={160} required value={title} disabled={pending} onChange={event => setTitle(event.target.value)} /></label>

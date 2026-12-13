@@ -11,7 +11,9 @@ export interface CompanionStageProps {
     rewardTheme?: RewardTheme | null | undefined;
     pendingRewards: number;
     showOnboarding: boolean;
+    inProgressExamTitle?: string | undefined;
     resumeListeningSentence?: number | undefined;
+    resumeRecitationSentence?: number | undefined;
     recommendedTopicTitle?: string | undefined;
     readyCourseTitle?: string | undefined;
     synthesize?: ((request: TtsRequest, signal: AbortSignal) => Promise<TtsReply>) | undefined;
@@ -23,5 +25,5 @@ export interface CompanionStageProps {
  * @param props - Session signals, workbench context, optional host TTS callback and localized copy.
  * @returns Companion stage or compact collapsed bar.
  */
-export declare function CompanionStage({ sessionId, visible, working, floating, rewardTheme, pendingRewards, showOnboarding, resumeListeningSentence, recommendedTopicTitle, readyCourseTitle, synthesize, renderer, onAction, t, }: CompanionStageProps): import("react").JSX.Element;
+export declare function CompanionStage({ sessionId, visible, working, floating, rewardTheme, pendingRewards, showOnboarding, inProgressExamTitle, resumeListeningSentence, resumeRecitationSentence, recommendedTopicTitle, readyCourseTitle, synthesize, renderer, onAction, t, }: CompanionStageProps): import("react").JSX.Element;
 //# sourceMappingURL=CompanionStage.d.ts.map

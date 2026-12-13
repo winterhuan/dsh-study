@@ -361,7 +361,7 @@ it('auto-loads TutoringAudio once and guards against stale transcript responses'
   const source = { rpcId: 'rpc-auto-1', studentLearning: { title: 'Unit 1' }, studentAudio: { bookId: 'b1', audioId: 'a1', sha256: 'a'.repeat(64) } }
   const useResource = () => ({ status: 'live' as const, value: { kind: 'audio' as const, mediaType: 'audio/wav', data: 'UklGRg==' } })
 
-  const { unmount } = render(<Comp {...injected} source={source} sessionId={sessionId} useResource={useResource} t={t} />)
+  const { unmount } = render(<Comp {...injected} source={source} sessionId={sessionId} useSessions={() => '/books'} useResource={useResource} t={t} />)
   await waitFor(() => expect(calls).toBe(1))
   // Unmounting before the transcript promise resolves must not trigger state errors.
   unmount()

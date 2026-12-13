@@ -52,6 +52,7 @@ declare module '@deepseek-ai/dsh-llm' {
                 question: string;
                 answer: string;
                 recording: boolean;
+                targetId?: string;
                 material?: Zod.infer<typeof attemptMaterialSchema>;
             };
         };

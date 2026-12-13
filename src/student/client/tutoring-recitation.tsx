@@ -10,6 +10,7 @@ import { profileAddress } from './profile-resource.ts'
 import type { SpeakText } from './english-speech.ts'
 import { requestKnowledgeLesson } from './knowledge-intent.ts'
 import { reportCompanionListening, reportCompanionSignal } from './companion/companion-bus.ts'
+import { readRecitationResume, saveRecitationResume } from './recitation-resume.ts'
 import type { CheckReading } from './reading-review.tsx'
 import { RecitationPractice } from './recitation-practice.tsx'
 import type { SubmitTutoringAnswer } from './tutoring-answer.tsx'
@@ -35,11 +36,14 @@ type Props = PropsRuntime<'conversation.chat.user.before'> & PropsLocale<typeof 
   openKnowledgeLesson?(sessionId: PropsRuntime<'conversation.chat.user.before'>['sessionId'], bookId: string, lessonId: string): void
 }
 
-function TutoringRecitation({ source, sessionId, useResource, t, synthesizeSpeech, checkReading, submit, openKnowledgeLesson }: Props) {
+function TutoringRecitation({ source, sessionId, useSessions, useResource, t, synthesizeSpeech, checkReading, submit, openKnowledgeLesson }: Props) {
+  const workspace = useSessions(state => state.byId[sessionId]?.cwd)
   const parsed = recitationSourceSchema.safeParse(source).data
   const profile = useResource<'student-profile'>(parsed ? profileAddress(sessionId, {}, 0) : '')
   if (!parsed) return null
   const { studentRecitation } = parsed
+  const savedResume = readRecitationResume(sessionId, workspace)
+  const matchingResume = savedResume && savedResume.bookId === studentRecitation.bookId && savedResume.lessonId === studentRecitation.lessonId && savedResume.contentSha256 === studentRecitation.contentSha256 ? savedResume : undefined
   return <>
     {openKnowledgeLesson && <div className={css.actions}><Button size="sm" variant="ghost" onClick={() => openKnowledgeLesson(sessionId, studentRecitation.bookId, studentRecitation.lessonId)}>{t('listeningBackLesson')}</Button></div>}
     <RecitationPractice
@@ -50,6 +54,24 @@ function TutoringRecitation({ source, sessionId, useResource, t, synthesizeSpeec
       requestId={parsed.rpcId}
       contentSha256={studentRecitation.contentSha256}
       learnerGrade={profile.value?.profile?.fields?.grade}
+      resumeIndex={matchingResume?.index}
+      resumeCompleted={matchingResume?.completed}
+      resumeMaskMode={matchingResume?.maskMode}
+      onResume={state => saveRecitationResume({
+        sessionId,
+        workspace,
+        completed: state.completed,
+        bookId: studentRecitation.bookId,
+        lessonId: studentRecitation.lessonId,
+        indexSha256: studentRecitation.indexSha256,
+        contentSha256: studentRecitation.contentSha256,
+        title: studentRecitation.title,
+        index: state.index,
+        maskMode: state.maskMode,
+        total: state.total,
+        completedCount: state.completedCount,
+        updatedAt: Date.now(),
+      })}
       synthesize={(request, signal) => synthesizeSpeech(sessionId, request, signal)}
       checkReading={(answer, signal) => checkReading(sessionId, answer, signal)}
       submit={(answer, requestId) => submit(sessionId, answer, requestId)}

@@ -3,7 +3,7 @@ import type { CompanionMood } from './avatar-renderer.ts'
 import type { Translate } from '../locales.ts'
 import { cleanForCompanionSpeech } from './speech-player.ts'
 
-export type CompanionActionKind = 'onboarding' | 'rewards' | 'listening' | 'practice' | 'course' | 'library'
+export type CompanionActionKind = 'onboarding' | 'exam' | 'listening' | 'recitation' | 'practice' | 'course' | 'rewards' | 'library'
 
 export interface CompanionGuideInput {
   working: boolean
@@ -13,7 +13,9 @@ export interface CompanionGuideInput {
   latestReplyText?: string | undefined
   pendingRewards: number
   showOnboarding: boolean
+  inProgressExamTitle?: string | undefined
   resumeListeningSentence?: number | undefined
+  resumeRecitationSentence?: number | undefined
   recommendedTopicTitle?: string | undefined
   readyCourseTitle?: string | undefined
 }
@@ -51,17 +53,21 @@ export function deriveCompanionGuide(input: CompanionGuideInput, t: Translate): 
     const message = t('compEncouraging')
     return { mood: 'encouraging', message, spokenText: message }
   }
-  if (input.pendingRewards > 0) {
-    const message = t('compPendingRewards').replace('{n}', String(input.pendingRewards))
-    return { mood: 'celebrating', message, spokenText: replyText || message, action: { kind: 'rewards', label: t('compActRewards') } }
-  }
   if (input.showOnboarding) {
     const message = t('compOnboarding')
     return { mood: 'idle', message, spokenText: message, action: { kind: 'onboarding', label: t('compActOnboarding') } }
   }
+  if (input.inProgressExamTitle) {
+    const message = t('compExam').replace('{title}', input.inProgressExamTitle)
+    return { mood: 'encouraging', message, spokenText: replyText || message, action: { kind: 'exam', label: t('compActExam') } }
+  }
   if (input.resumeListeningSentence !== undefined) {
     const message = t('compResumeListening').replace('{n}', String(input.resumeListeningSentence))
     return { mood: 'idle', message, spokenText: replyText || message, action: { kind: 'listening', label: t('compActListening') } }
+  }
+  if (input.resumeRecitationSentence !== undefined) {
+    const message = t('compResumeRecitation').replace('{n}', String(input.resumeRecitationSentence))
+    return { mood: 'idle', message, spokenText: replyText || message, action: { kind: 'recitation', label: t('compActRecitation') } }
   }
   if (input.recommendedTopicTitle) {
     const message = t('compPractice').replace('{title}', input.recommendedTopicTitle)
@@ -70,6 +76,10 @@ export function deriveCompanionGuide(input: CompanionGuideInput, t: Translate): 
   if (input.readyCourseTitle) {
     const message = t('compCourse').replace('{title}', input.readyCourseTitle)
     return { mood: 'idle', message, spokenText: replyText || message, action: { kind: 'course', label: t('compActCourse') } }
+  }
+  if (input.pendingRewards > 0) {
+    const message = t('compPendingRewards').replace('{n}', String(input.pendingRewards))
+    return { mood: 'celebrating', message, spokenText: replyText || message, action: { kind: 'rewards', label: t('compActRewards') } }
   }
   if (replyText) {
     return { mood: 'encouraging', message: replyText.length > 90 ? `${replyText.slice(0, 90)}…` : replyText, spokenText: replyText }

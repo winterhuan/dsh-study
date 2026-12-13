@@ -98,6 +98,9 @@ export declare const zh: {
     audioTranscriptDraft: string;
     audioTranscriptReady: string;
     audioTranscriptStale: string;
+    pendingAudioTitle: string;
+    pendingAudioHelp: string;
+    pendingAudioOpen: string;
     englishLayout: string;
     wordAdd: string;
     wordAdded: string;

@@ -35,7 +35,8 @@ type Props = PropsRuntime<'conversation.chat.user.before'> & PropsLocale<typeof 
 }
 
 /** Load original audio and reviewed timing automatically for a new listening message. */
-function TutoringAudio({ source, sessionId, useResource, t, readTranscript, submit, confirmReceipt, checkReading, vocabularyCommand, openKnowledgeLesson, synthesizeSpeech }: Props) {
+function TutoringAudio({ source, sessionId, useSessions, useResource, t, readTranscript, submit, confirmReceipt, checkReading, vocabularyCommand, openKnowledgeLesson, synthesizeSpeech }: Props) {
+  const workspace = useSessions(state => state.byId[sessionId]?.cwd)
   const [load, setLoad] = useState(0), [ready, setReady] = useState(false)
   const [transcript, setTranscript] = useState<AudioTranscript | null>(null), [error, setError] = useState('')
   const loadGen = useRef(0), alive = useRef(true)
@@ -65,8 +66,8 @@ function TutoringAudio({ source, sessionId, useResource, t, readTranscript, subm
       })
     }
     : undefined
-  const resume = selection ? readListeningResume(sessionId) : undefined
-  const resumeIndex = selection && resume && resume.audioId === binding!.audioId && resume.sha256 === binding!.sha256 && resume.revision === (transcript?.revision ?? 0) ? resume.index : undefined
+  const resume = selection ? readListeningResume(sessionId, workspace) : undefined
+  const matching = selection && resume && resume.bookId === binding!.bookId && resume.audioId === binding!.audioId && resume.sha256 === binding!.sha256 && resume.revision === (transcript?.revision ?? 0) ? resume : undefined
   function loadMaterial() {
     if (!selection) return
     const current = ++loadGen.current
@@ -81,7 +82,9 @@ function TutoringAudio({ source, sessionId, useResource, t, readTranscript, subm
   if (!selection) return null
   if (audio.value?.kind === 'audio' && ready) return <>
     {selection.studentAudio.lessonId && openKnowledgeLesson && <div className={css.actions}><Button size="sm" variant="ghost" onClick={() => openKnowledgeLesson(sessionId, selection.studentAudio.bookId, selection.studentAudio.lessonId!)}>{t('listeningBackLesson')}</Button></div>}
-    <ListeningPractice synthesize={(request, signal) => synthesizeSpeech(sessionId, request, signal)} key={sessionId + selection.rpcId + (transcript?.revision ?? 0)} title={selection.studentLearning?.title} openReview={selection.studentAudio.lessonId && openKnowledgeLesson ? () => openKnowledgeLesson(sessionId, selection.studentAudio.bookId, selection.studentAudio.lessonId!) : undefined} addVocabularyWord={addVocabularyWord} checkReading={(answer, signal) => checkReading(sessionId, answer, signal)} storageKey={'study-listening:' + sessionId + ':' + selection.rpcId + ':' + binding!.sha256} confirmReceipt={id => confirmReceipt(sessionId, id)} src={`data:${audio.value.mediaType};base64,${audio.value.data}`} transcript={transcript} requestId={selection.rpcId} submit={(answer, requestId) => submit(sessionId, answer, requestId)} resumeIndex={resumeIndex} onRecordingChange={active => reportCompanionListening(sessionId, active)} onSubmitted={() => reportCompanionSignal(sessionId, 'encouraging')} onResume={index => { if (selection.studentAudio.lessonId) saveListeningResume({ sessionId, bookId: binding!.bookId, lessonId: selection.studentAudio.lessonId, ...(selection.studentAudio.indexSha256 ? { indexSha256: selection.studentAudio.indexSha256 } : {}), audioId: binding!.audioId, sha256: binding!.sha256, ...(selection.studentLearning?.title ? { title: selection.studentLearning.title } : {}), revision: transcript?.revision ?? 0, index, updatedAt: Date.now() }) }} t={t} />
+    <ListeningPractice synthesize={(request, signal) => synthesizeSpeech(sessionId, request, signal)} key={sessionId + selection.rpcId + (transcript?.revision ?? 0)} title={selection.studentLearning?.title} openReview={selection.studentAudio.lessonId && openKnowledgeLesson ? () => openKnowledgeLesson(sessionId, selection.studentAudio.bookId, selection.studentAudio.lessonId!) : undefined} addVocabularyWord={addVocabularyWord} checkReading={(answer, signal) => checkReading(sessionId, answer, signal)} storageKey={'study-listening:' + sessionId + ':' + selection.rpcId + ':' + binding!.sha256} confirmReceipt={id => confirmReceipt(sessionId, id)} src={`data:${audio.value.mediaType};base64,${audio.value.data}`} transcript={transcript} requestId={selection.rpcId} submit={(answer, requestId) => submit(sessionId, answer, requestId)}
+      resumeIndex={matching?.index} resumeCompleted={matching?.completed} onRecordingChange={active => reportCompanionListening(sessionId, active)} onSubmitted={() => reportCompanionSignal(sessionId, 'encouraging')}
+      onResume={(index, meta) => { if (selection.studentAudio.lessonId) saveListeningResume({ sessionId, workspace, bookId: binding!.bookId, lessonId: selection.studentAudio.lessonId, indexSha256: selection.studentAudio.indexSha256, audioId: binding!.audioId, sha256: binding!.sha256, title: selection.studentLearning?.title, revision: transcript?.revision ?? 0, index, ...meta, updatedAt: Date.now() }) }} t={t} />
   </>
   return <div className={css.actions}>
     <Button size="sm" variant="outline" disabled={!!load && !audio.failure && !error} onClick={() => loadMaterial()}>{t(load && !audio.failure && !error ? 'learningLoadingRecording' : 'learningLoadRecording')}</Button>

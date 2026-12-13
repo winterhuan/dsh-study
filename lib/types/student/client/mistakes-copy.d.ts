@@ -174,6 +174,12 @@ export declare const zh: {
     readonly mathPitfallAdd: "沉淀为方法本易错提醒";
     readonly mathPitfallAdded: "已加入数学方法本（易错提醒）";
     readonly mathPitfallNeedLink: "请先为这道数学错题关联当前有效的数学课本页";
+    readonly stageFilter: "按巩固阶段筛选";
+    readonly stageAll: "全部巩固阶段";
+    readonly stageRedo: "待重做";
+    readonly stageCorrect: "待订正";
+    readonly stageCheck: "待跨日复验";
+    readonly stageConsolidated: "已跨日巩固";
     readonly tag_spelling: "拼写出错";
     readonly tag_grammar: "语法句型";
     readonly tag_vocabulary: "词汇释义";

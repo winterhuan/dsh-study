@@ -23,6 +23,8 @@ export declare const personalProfileSchema: z.ZodObject<{
         at: z.ZodNumber;
     }, z.core.$strip>>;
     lastCourseId: z.ZodNullable<z.ZodString>;
+    courseOpenedAt: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodNumber>>;
+    courseSyncedAt: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodNumber>>;
 }, z.core.$strip>;
 /** Explicit learner details and observations, isolated by workspace owner. */
 export type PersonalProfile = z.infer<typeof personalProfileSchema>;
@@ -160,6 +162,7 @@ export declare const assessmentSchema: z.ZodObject<{
     }>;
     reason: z.ZodString;
     conceptId: z.ZodOptional<z.ZodString>;
+    targetId: z.ZodOptional<z.ZodString>;
 }, z.core.$strict>;
 /** Immutable tutor judgment bound to an existing native answer. */
 export type LearningAssessment = z.infer<typeof assessmentSchema>;
@@ -176,6 +179,8 @@ export interface LearningEvidence {
     source: 'conversation' | 'classroom' | 'exam';
     outcome: LearningAssessment['outcome'];
     hint: LearningAssessment['hint'];
+    assessed?: boolean;
+    targetId?: string;
     selection?: TutoringSelection;
     conceptId?: string;
     courseMaterial?: {
@@ -201,6 +206,8 @@ export interface LearningEvidence {
         conceptTitle: string;
     };
 }
+/** Specialized conversational activity stream distinct from generic lesson Q&A. */
+export type LearningActivityKind = 'listening' | 'recitation' | 'roleplay' | 'writing' | 'vocabulary' | 'chinese-wordbook' | 'math-notebook';
 /** Descriptive evidence state rather than a mastery percentage. */
 export type LearningStatus = 'unknown' | 'weak' | 'assisted' | 'uncertain' | 'progress' | 'stable' | 'review';
 /** One related prerequisite concept from the reviewed textbook graph and its descriptive status. */
@@ -211,7 +218,7 @@ export interface LearningPrerequisite {
     status: LearningStatus;
     selectable: boolean;
 }
-/** One revision-bound lesson or explicitly attributed concept and its practice source. */
+/** One revision-bound lesson, specialized activity or explicitly attributed concept and its practice source. */
 export interface LearningTopic {
     id: string;
     title: string;
@@ -222,7 +229,55 @@ export interface LearningTopic {
     latestAt: number | null;
     selection: TutoringSelection | null;
     conceptId?: string;
+    activityKind?: LearningActivityKind;
+    audioOnlyUnknown?: boolean;
     prerequisites?: LearningPrerequisite[];
+}
+/** One recent authorized conversational learning entry for cross-session continuity. */
+export interface RecentLearningActivity {
+    id: string;
+    sessionId: StudentSessionId;
+    at: number;
+    title: string;
+    hasAttempt: boolean;
+    assessed?: boolean;
+    selection?: TutoringSelection;
+}
+/** One pending Study exam attempt surfaced on the workbench or parent overview. */
+export interface ExamPendingSummary {
+    attemptId: string;
+    code: string;
+    title: string;
+    subject: string;
+    mode: 'online' | 'paper';
+    state: 'in-progress' | 'awaiting-pages' | 'submitted' | 'review';
+    sourceSessionId: StudentSessionId;
+    startedAt: number;
+}
+/** Read-only summary of active and awaiting-review Study exams. */
+export interface ExamOverviewSummary {
+    inProgress: ExamPendingSummary[];
+    awaitingReview: ExamPendingSummary[];
+}
+/** One demonstration recording missing a reviewed sentence transcript. */
+export interface PendingAudioSummary {
+    bookId: string;
+    bookTitle: string;
+    lessonId: string;
+    lessonTitle: string;
+    audioId: string;
+    title: string;
+    state: 'none' | 'draft' | 'stale';
+}
+/** Consolidated deterministic read-only parent todo counts and jump targets. */
+export interface ParentOverviewSummary {
+    awaitingExams: number;
+    openMistakeBatches: number;
+    unconfirmedMistakes: number;
+    pendingTextbookPages: number;
+    pendingAudioTranscripts: number;
+    unassessedAttempts: number;
+    pendingAudio: PendingAudioSummary[];
 }
 import type { ChineseWordCategory } from '../chinese-wordbook/schema.ts';
 import type { MathNotebookCategory } from '../math-notebook/schema.ts';
@@ -273,5 +328,18 @@ export interface LearningProfileView {
     english?: EnglishLearningSummary;
     chinese?: ChineseLearningSummary;
     math?: MathLearningSummary;
+    recentActivities?: RecentLearningActivity[];
+    examSummary?: ExamOverviewSummary;
+    mistakeStates?: Record<string, LearningStatus>;
+    parentOverview?: ParentOverviewSummary;
+    unassessedCount?: number;
+    allEvidenceTotal?: number;
+    sessionSummary?: {
+        total: number;
+        independent: number;
+        assisted: number;
+        incorrect: number;
+        pending: number;
+    };
 }
 //# sourceMappingURL=schema.d.ts.map

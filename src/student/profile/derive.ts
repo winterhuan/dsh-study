@@ -1,8 +1,21 @@
 /** Recompute descriptive states from evidence, never from opened materials or prose praise. */
 import type { KnowledgeBook } from '../knowledge/schema.ts'
-import type { LearningEvidence, LearningStatus, LearningTopic } from './schema.ts'
+import type { Mistake } from '../mistakes/schema.ts'
+import type { TutoringSelection } from '../tutoring/schema.ts'
+import type { LearningActivityKind, LearningEvidence, LearningStatus, LearningTopic, PersonalProfile } from './schema.ts'
 
 const day = 86_400_000
+/** Activities with a separate history when no explicit concept was assessed. */
+export const ACTIVITY_KINDS: Readonly<Partial<Record<TutoringSelection['kind'], LearningActivityKind>>> = {
+  audio: 'listening',
+  recitation: 'recitation',
+  roleplay: 'roleplay',
+  writing: 'writing',
+  vocabulary: 'vocabulary',
+  'chinese-wordbook': 'chinese-wordbook',
+  'math-notebook': 'math-notebook',
+}
+
 /** Recent independent performance must span distinct questions and at least a day. */
 export function learningStatus(rows: LearningEvidence[], now: number): LearningStatus {
   const recent = [...rows].sort((a, b) => (b.at ?? 0) - (a.at ?? 0)).slice(0, 3)
@@ -17,10 +30,68 @@ export function learningStatus(rows: LearningEvidence[], now: number): LearningS
   if (now - last.at >= (stable ? 7 : 1) * day) return 'review'
   return stable ? 'stable' : 'progress'
 }
-/** Group only explicit concept assignments; lesson-level evidence stays at lesson level. */
+
+function key(book: string, revision: string, lesson: string, concept?: string): string {
+  return JSON.stringify([book, revision, lesson, concept ?? ''])
+}
+
+function activityKey(book: string, revision: string, lesson: string, kind: LearningActivityKind, extra = ''): string {
+  return JSON.stringify([book, revision, lesson, 'activity', kind, extra])
+}
+
+/** Resolve the deterministic topic identity for one evidence row. */
+export function topicIdForEvidence(row: LearningEvidence): string {
+  if (row.exam) return key(row.exam.bookId, row.exam.indexSha256, row.exam.lessonId, row.exam.conceptId)
+  const source = row.selection
+  if (source && 'bookId' in source) {
+    if (row.conceptId) return key(source.bookId, source.indexSha256, source.lessonId, row.conceptId)
+    const activity = ACTIVITY_KINDS[source.kind]
+    if (activity) return activityKey(source.bookId, source.indexSha256, source.lessonId, activity, source.kind === 'audio' ? `${source.audioId}:${source.sha256}` : '')
+    return key(source.bookId, source.indexSha256, source.lessonId, '')
+  }
+  if (source?.kind === 'mistake') return JSON.stringify(['source', [source.mistakeId, source.revision]])
+  if (source?.kind === 'mistakes') {
+    const matched = row.targetId ? source.questions.find(item => item.mistakeId === row.targetId) : undefined
+    if (matched) return JSON.stringify(['source', [matched.mistakeId, matched.revision]])
+    return JSON.stringify(['mistakes-group', source.group.bookId, source.group.lessonId, source.group.conceptId ?? ''])
+  }
+  return JSON.stringify(['source', row.courseId ?? row.id])
+}
+
+function isAudioOnlyRecordedUnknown(rows: LearningEvidence[]): boolean {
+  const recent = [...rows].sort((a, b) => (b.at ?? 0) - (a.at ?? 0)).slice(0, 3)
+  const last = recent[0]
+  return !!last && last.assessed !== false && last.outcome === 'unknown' && last.recording && !last.answer
+}
+
+function extractKeywords(fields?: Pick<PersonalProfile['fields'], 'progress' | 'goal'>): string[] {
+  const raw = [fields?.progress ?? '', fields?.goal ?? ''].join(' ').trim()
+  if (!raw) return []
+  return tokens(raw)
+}
+
+function tokens(text: string): string[] {
+  const parts = text.normalize('NFKC').toLowerCase().match(/unit\s*\d+|[a-z]+|\d+|\p{Script=Han}+/gu) ?? []
+  return [...new Set(parts.map(word => word.replace(/\s+/gu, '')).filter(word => word.length >= 2 || /^\d$/u.test(word)))]
+}
+
+function matchKeywordScore(topic: LearningTopic, keywords: string[]): number {
+  if (!keywords.length) return 0
+  const titles = tokens(`${topic.title} ${topic.lessonTitle}`)
+  let score = 0
+  for (const word of keywords) {
+    for (const title of titles) {
+      if (title === word) score += word.length
+      else if (/^\p{Script=Han}/u.test(title) && (title.includes(word) || word.includes(title))) score += Math.min(title.length, word.length)
+    }
+  }
+  return score
+}
+
+/** Group only explicit concept assignments; specialized activities stay separate from generic lesson Q&A. */
 export function learningTopics(books: KnowledgeBook[], evidence: LearningEvidence[], now: number): LearningTopic[] {
   const topics = new Map<string, LearningTopic>()
-  const key = (book: string, revision: string, lesson: string, concept?: string) => JSON.stringify([book, revision, lesson, concept ?? ''])
+  const bookById = new Map(books.map(item => [item.book.id, item]))
   for (const book of books) {
     if (!book.index || book.indexState !== 'current' || book.book.enabled === false) continue
     const index = book.index
@@ -37,12 +108,45 @@ export function learningTopics(books: KnowledgeBook[], evidence: LearningEvidenc
   const groups = new Map<string, LearningEvidence[]>()
   for (const row of evidence) {
     const source = row.selection
-    const id = row.exam ? key(row.exam.bookId, row.exam.indexSha256, row.exam.lessonId, row.exam.conceptId) : source && 'bookId' in source ? key(source.bookId, source.indexSha256, source.lessonId, row.conceptId)
-      : JSON.stringify(['source', source?.kind === 'mistake' ? [source.mistakeId, source.revision] : row.courseId ?? row.id])
+    const id = topicIdForEvidence(row)
     let topic = topics.get(id)
     if (!topic) {
-      topic = { id, title: row.title, lessonTitle: row.title, subject: '', status: 'unknown', evidenceCount: 0, latestAt: null,
-        selection: source?.kind === 'mistake' ? source : null }
+      let subject = ''
+      let lessonTitle = row.title
+      let selection: TutoringSelection | null = null
+      let activityKind: LearningActivityKind | undefined
+      if (source && 'bookId' in source) {
+        const book = bookById.get(source.bookId)
+        const activeBook = book && book.index && book.indexState === 'current' && book.book.enabled !== false && book.index.review.candidateSha256 === source.indexSha256 ? book : undefined
+        const lesson = activeBook?.index?.lessons.find(item => item.id === source.lessonId)
+        subject = book?.book.subject ?? ''
+        lessonTitle = lesson?.title ?? row.title
+        activityKind = !row.conceptId ? ACTIVITY_KINDS[source.kind] : undefined
+        const pagesConfirmed = !!lesson && lesson.pageIds.every(pageId => activeBook!.pages.some(page => page.id === pageId && page.status === 'confirmed' && page.hasContent))
+        const allowSupplemental = source.kind === 'audio' || source.kind === 'vocabulary' || source.kind === 'chinese-wordbook' || source.kind === 'math-notebook'
+        const lessonAllowed = !!lesson && (allowSupplemental || !lesson.supplemental)
+        if (activeBook && pagesConfirmed && lessonAllowed && activityKind) {
+          selection = source
+        }
+      } else if (source?.kind === 'mistake') {
+        selection = source
+      } else if (source?.kind === 'mistakes') {
+        subject = bookById.get(source.group.bookId)?.book.subject ?? ''
+        const matched = row.targetId ? source.questions.find(item => item.mistakeId === row.targetId) : undefined
+        selection = matched ? { kind: 'mistake', mistakeId: matched.mistakeId, revision: matched.revision } : source
+      }
+      topic = {
+        id,
+        title: row.title,
+        lessonTitle,
+        subject,
+        status: 'unknown',
+        evidenceCount: 0,
+        latestAt: null,
+        selection,
+        ...(row.conceptId ? { conceptId: row.conceptId } : {}),
+        ...(activityKind ? { activityKind } : {}),
+      }
       topics.set(id, topic)
     }
     const rows = groups.get(id) ?? []
@@ -50,7 +154,11 @@ export function learningTopics(books: KnowledgeBook[], evidence: LearningEvidenc
     topic.evidenceCount = rows.length
     if (row.at !== null) topic.latestAt = Math.max(topic.latestAt ?? 0, row.at)
   }
-  for (const [id, rows] of groups) topics.get(id)!.status = learningStatus(rows, now)
+  for (const [id, rows] of groups) {
+    const topic = topics.get(id)!
+    topic.status = learningStatus(rows, now)
+    if (topic.status === 'uncertain' && isAudioOnlyRecordedUnknown(rows)) topic.audioOnlyUnknown = true
+  }
 
   // Attach deterministic prerequisite links from reviewed textbook concept relations (never claims mastery).
   const conceptTopicIds = new Map<string, string>()
@@ -101,20 +209,63 @@ export function learningTopics(books: KnowledgeBook[], evidence: LearningEvidenc
 
   return [...topics.values()].sort((a, b) => (b.latestAt ?? 0) - (a.latestAt ?? 0) || a.title.localeCompare(b.title))
 }
-/** Recommend one actionable topic; progress alone does not require immediate repetition. */
-export function recommendedTopic(topics: LearningTopic[]): LearningTopic | undefined {
-  for (const status of ['weak', 'assisted', 'uncertain', 'review'] as const) {
-    const topic = topics.find(item => item.status === status && item.selection)
-    if (topic) return topic
+
+/** Recommend one actionable topic; ties within a priority tier prefer school-progress/goal matches. */
+export function recommendedTopic(topics: LearningTopic[], profileFields?: Pick<PersonalProfile['fields'], 'progress' | 'goal'>): LearningTopic | undefined {
+  const keywords = extractKeywords(profileFields)
+  const pick = (candidates: LearningTopic[]) => {
+    if (!candidates.length) return undefined
+    if (!keywords.length) return candidates[0]
+    let best = candidates[0]!
+    let bestScore = matchKeywordScore(best, keywords)
+    for (const candidate of candidates.slice(1)) {
+      const score = matchKeywordScore(candidate, keywords)
+      if (score > bestScore) { best = candidate; bestScore = score }
+    }
+    return best
+  }
+  const buckets: LearningTopic[][] = [
+    topics.filter(item => item.status === 'weak' && item.selection),
+    topics.filter(item => item.status === 'assisted' && item.selection),
+    topics.filter(item => item.status === 'uncertain' && !item.audioOnlyUnknown && item.selection),
+    topics.filter(item => item.status === 'review' && item.selection),
+    topics.filter(item => item.status === 'uncertain' && !!item.audioOnlyUnknown && item.selection),
+  ]
+  for (const bucket of buckets) {
+    const chosen = pick(bucket)
+    if (chosen) return chosen
   }
   return undefined
 }
-/** Match evidence to the same exact revision represented by a topic. */
+
+/** Suggest one unpracticed current lesson matching the learner's stated school progress or goal. */
+export function progressSuggestedTopic(topics: LearningTopic[], profileFields?: Pick<PersonalProfile['fields'], 'progress' | 'goal'>): LearningTopic | undefined {
+  const keywords = extractKeywords(profileFields)
+  if (!keywords.length) return undefined
+  let best: LearningTopic | undefined
+  let bestScore = 0
+  for (const item of topics) {
+    if (item.status !== 'unknown' || item.conceptId || item.activityKind || item.selection?.kind !== 'passage') continue
+    const score = matchKeywordScore(item, keywords)
+    if (score > bestScore) { best = item; bestScore = score }
+  }
+  return best
+}
+
+/** Match evidence to the same exact revision and activity stream represented by a topic. */
 export function evidenceForTopic(topic: LearningTopic, evidence: LearningEvidence[]): LearningEvidence[] {
-  return evidence.filter(row => {
-    const source = row.selection
-    const id = row.exam ? JSON.stringify([row.exam.bookId, row.exam.indexSha256, row.exam.lessonId, row.exam.conceptId]) : source && 'bookId' in source ? JSON.stringify([source.bookId, source.indexSha256, source.lessonId, row.conceptId ?? ''])
-      : JSON.stringify(['source', source?.kind === 'mistake' ? [source.mistakeId, source.revision] : row.courseId ?? row.id])
-    return id === topic.id
-  })
+  return evidence.filter(row => topicIdForEvidence(row) === topic.id)
+}
+
+/** Derive deterministic consolidation states for confirmed mistakes from authorized single and attributed grouped attempts. */
+export function mistakeConsolidationStates(mistakes: Array<{ question: Mistake; revision: number }>, evidence: LearningEvidence[], now: number): Record<string, LearningStatus> {
+  return Object.fromEntries(mistakes.map(({ question, revision }) => {
+    const rows = evidence.filter(row => {
+      const source = row.selection
+      if (source?.kind === 'mistake') return source.mistakeId === question.id && source.revision === revision
+      if (source?.kind === 'mistakes') return row.targetId === question.id && source.questions.some(item => item.mistakeId === question.id && item.revision === revision)
+      return false
+    })
+    return [question.id, learningStatus(rows, now)]
+  }))
 }

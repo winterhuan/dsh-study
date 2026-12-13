@@ -121,17 +121,20 @@ describe('Chinese reading, wordbook, recitation and profile UI', () => {
 
   it('cycles three recitation mask tiers and renders character-level dictation comparison', async () => {
     const submit = vi.fn(async () => {})
-    render(
+    const onResume = vi.fn()
+    const exercise = (
       <RecitationPractice
+        onResume={onResume}
         title="静夜思"
         segments={[{ id: 'seg-1', text: '床前明月光，疑是地上霜。' }]}
         requestId="req-1"
         contentSha256={digest}
         submit={submit}
         t={st}
-      />,
+      />
     )
-
+    const view = render(exercise)
+    expect(onResume).not.toHaveBeenCalled()
     expect(screen.getByLabelText(studentEn.recitePromptText).textContent).toBe('床前明月光，疑是地上霜。')
     fireEvent.click(screen.getByRole('button', { name: studentEn.reciteMaskClue }))
     expect(screen.getByLabelText(studentEn.recitePromptText).textContent).toBe('床前□□□，疑是□□□。')
@@ -147,6 +150,11 @@ describe('Chinese reading, wordbook, recitation and profile UI', () => {
     const diffEl = screen.getByRole('region', { name: studentEn.listeningCompare })
     expect(diffEl.querySelector('del')?.textContent).toBe('光')
     expect(diffEl.querySelector('ins')?.textContent).toBe('广')
+    expect(onResume).toHaveBeenLastCalledWith(expect.objectContaining({ completedCount: 1, total: 1 }))
+    view.unmount()
+    onResume.mockClear()
+    render(exercise)
+    expect(onResume).not.toHaveBeenCalled()
   })
 
   it('displays descriptive Chinese profile summary when filtering All or Chinese', () => {

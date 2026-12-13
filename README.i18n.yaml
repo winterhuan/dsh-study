@@ -48,8 +48,8 @@
   en: aa6d9dcd1645c053
   zh: 25ada4dc1b34cd9f
 /winterhuan-dsh-study/further-exploration:
-  en: 04ba3b3413ade835
-  zh: 92c283bfd4f4ad94
+  en: f3aa00eb741e329b
+  zh: 70018a4c628b22ea
 /winterhuan-dsh-study/model-experience:
   en: 215e7ba838619b7b
   zh: a311da3843709f90
@@ -65,6 +65,18 @@
 /winterhuan-dsh-study/model-experience/course-generation/kv-cache-effect:
   en: 43ab73a0468e0f21
   zh: 683f219e070224d3
+/winterhuan-dsh-study/model-experience/conversational-assessment:
+  en: 932c153bc06ff5c8
+  zh: d01cda97ee36863b
+/winterhuan-dsh-study/model-experience/conversational-assessment/what-the-model-sees:
+  en: 589a3963e951a10e
+  zh: 030449cd2e106ded
+/winterhuan-dsh-study/model-experience/conversational-assessment/token-effect:
+  en: a3ac67b678b169da
+  zh: 306ca97338d4728c
+/winterhuan-dsh-study/model-experience/conversational-assessment/kv-cache-effect:
+  en: 912e4dbca2c18dfd
+  zh: 94cddbaae3460935
 /winterhuan-dsh-study/model-experience/material-assistance-and-recent-learning:
   en: 95824710c6997450
   zh: 9a8d03573cf283dd
@@ -72,8 +84,8 @@
   en: 6cabf7f41940e751
   zh: ab1168b8c41034c9
 /winterhuan-dsh-study/model-experience/material-assistance-and-recent-learning/token-effect:
-  en: f294b5eaab1c02dc
-  zh: 8cf461b6a70a9f7d
+  en: 293576b64d7541b1
+  zh: d35102a6738b0132
 /winterhuan-dsh-study/model-experience/material-assistance-and-recent-learning/kv-cache-effect:
   en: 1184f742f6ef3599
   zh: ae96da92c7f063f1

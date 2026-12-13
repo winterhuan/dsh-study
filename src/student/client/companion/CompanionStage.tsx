@@ -59,7 +59,9 @@ export interface CompanionStageProps {
   rewardTheme?: RewardTheme | null | undefined
   pendingRewards: number
   showOnboarding: boolean
+  inProgressExamTitle?: string | undefined
   resumeListeningSentence?: number | undefined
+  resumeRecitationSentence?: number | undefined
   recommendedTopicTitle?: string | undefined
   readyCourseTitle?: string | undefined
   synthesize?: ((request: TtsRequest, signal: AbortSignal) => Promise<TtsReply>) | undefined
@@ -80,7 +82,9 @@ export function CompanionStage({
   rewardTheme,
   pendingRewards,
   showOnboarding,
+  inProgressExamTitle,
   resumeListeningSentence,
+  resumeRecitationSentence,
   recommendedTopicTitle,
   readyCourseTitle,
   synthesize,
@@ -167,7 +171,9 @@ export function CompanionStage({
     latestReplyText: bus.reply?.text,
     pendingRewards,
     showOnboarding,
+    inProgressExamTitle,
     resumeListeningSentence,
+    resumeRecitationSentence,
     recommendedTopicTitle,
     readyCourseTitle,
   }, t)

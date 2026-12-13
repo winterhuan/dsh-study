@@ -19,6 +19,12 @@ export class MistakeStore {
   row(key: string): MistakeRow | undefined { const row = this.db.prepare('SELECT * FROM mistake_current WHERE key=?').get(key); return row ? this.decode(row) : undefined }
   batch(id: string): Capture { const row = this.row('batch/' + textbookId.parse(id)); if (!row?.value) missing(); return captureSchema.parse(row.value) }
   questions(batchId?: string): Mistake[] { return this.db.prepare("SELECT * FROM mistake_current WHERE key LIKE 'question/%' AND body IS NOT NULL").all().map(row => mistakeSchema.parse(this.decode(row).value)).filter(q => !batchId || q.batchId === batchId) }
+  /** Read current questions and revisions together for profile counts and practice eligibility. */
+  questionsWithRevision(): Array<{ question: Mistake; revision: number }> {
+    return this.db.prepare("SELECT * FROM mistake_current WHERE key LIKE 'question/%' AND body IS NOT NULL").all()
+      .map(row => this.decode(row))
+      .flatMap(decoded => decoded.value && 'stem' in decoded.value ? [{ question: decoded.value, revision: decoded.revision }] : [])
+  }
   /** Only model submissions hash the question itself; human saves hash their complete command. */
   recognitionCandidates(batchId: string): { key: string; revision: number }[] {
     return this.questions(batchId).map(question => {

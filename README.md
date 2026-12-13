@@ -172,6 +172,7 @@ When replacing `@winterhuan/dsh-student`, remove its package layer before adding
 - [Chinese learning](docs/chinese-learning-spec.md) — Chinese reading, wordbook, tiered recitation and dictation self-review, writing guidance, mistake categorization and grid-ruled dictation/recitation sheets (v1 and v1.1 implemented).
 - [Math learning](docs/math-learning-spec.md) — math formula rendering and input, textbook reading, CPA tutoring, mistake categorization, math exams and mental-math generation, and formula notebook.
 - [Learning workbench and personal profile](docs/learning-profile-spec.md) — navigation, actual-answer evidence, focused practice and seven-day review.
+- [Learning continuity](docs/learning-continuity-spec.md) covers source-bound answers, assessment recovery, workspace resume and the parent overview.
 - [Learning flow and onboarding](docs/learning-flow-spec.md) — cold-start onboarding, mode hierarchy and lightweight listening entry.
 - [Learning companion](docs/learning-companion-spec.md) — floating 3D/2D companion personas, contextual guidance and tiered TTS lip-sync.
 - [Learning rewards](docs/learning-rewards-spec.md) — adventure collections, actual-answer awards and family agreements.
@@ -195,6 +196,20 @@ The native first-turn snapshot covers tools and system instructions, including s
 
 Skills load on demand and tools use ordinary DSH history. Student does not rewrite previous messages or launch a separate course-review model context. The textbook selection message includes the user’s requirements in model-visible text.
 
+### Conversational assessment
+
+#### What the model sees
+
+Tutoring includes nonempty school progress and recent goals as parent-provided JSON for pacing. `openmaic-teach` asks the tutor to wait for an explicit answer, inspect it by `attemptId` and close the session using observed work. A plain-text answer refers to the material from its original turn. Unbound answers carry no feedback request. Grouped questions and notebook entries carry `[targetId=...]`. `study_learning_feedback` inspection returns `audioOnly`, `targets` and `submittedTargetId`. Use the submitted ID when available, or choose an unambiguous `targetId` from the original selection. Removed entries retain their IDs. A changed index yields an empty concept list. Audio-only answers require `outcome: unknown`.
+
+#### Token effect
+
+The feedback tool adds a fixed definition. A tutoring request can include up to 500 characters each for progress and goals. Item IDs and inspection results scale with the selected batch.
+
+#### KV Cache effect
+
+Recovery opens an editable draft in the original session. The prompt enters the conversation only when the user sends it. Previous messages stay unchanged.
+
 ### Material assistance and recent learning
 
 #### What the model sees
@@ -203,7 +218,7 @@ Mistake link suggestions run in a separate background session using the selected
 
 #### Token effect
 
-Link suggestions add only their on-demand task context; they do not enlarge the first tutoring turn. Local transcription uses host CPU and memory without an external speech API charge; external-mode costs depend on the service and recording length.
+Link suggestions add only their on-demand task context. Local transcription uses host CPU and memory without an external speech API charge. External-mode costs depend on the service and recording length.
 
 #### KV Cache effect
 

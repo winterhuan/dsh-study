@@ -6,17 +6,19 @@ import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { StudentJsonValue } from '../types.ts'
 import type { LearningContent } from '../openmaic.ts'
 import type { LearningTopic } from '../profile/schema.ts'
-import { recommendedTopic } from '../profile/derive.ts'
+import { progressSuggestedTopic, recommendedTopic } from '../profile/derive.ts'
 import { knowledgeAddress, studentResourceAddress } from './resource.ts'
 import { profileAddress } from './profile-resource.ts'
+import { useResumeUpdates } from './resume-storage.ts'
 import { LearningContentView, type Playback } from './learning-content.tsx'
 import { LearningPanel } from './learning-panel.tsx'
 import { LearningRewards, RewardEntry } from './learning-rewards.tsx'
-import { LearningProfile, statusLabel } from './learning-profile.tsx'
+import { LearningProfile, activityLabel, statusLabel } from './learning-profile.tsx'
 import { VocabularyPanel } from './vocabulary-panel.tsx'
 import { ChineseWordbookPanel } from './chinese-wordbook-panel.tsx'
 import { MathNotebookPanel } from './math-notebook-panel.tsx'
 import { readListeningResume } from './listening-resume.ts'
+import { readRecitationResume } from './recitation-resume.ts'
 import { requestKnowledgeSection } from './knowledge-intent.ts'
 import { clearWorkbenchRouteIntent, readWorkbenchRouteIntent, subscribeWorkbenchRouteIntent } from './workbench-intent.ts'
 import { CompanionStage } from './companion/CompanionStage.tsx'
@@ -48,6 +50,7 @@ function Workbench(props: Props) {
   const { sessionId, visible, useResource, t } = props
   const [route, setRoute] = useState<Route>('home'), [history, setHistory] = useState<Route[]>([])
   const [rewardEntry, setRewardEntry] = useState(0)
+  const [recordsEntry, setRecordsEntry] = useState(0)
   const [rewardOpened, setRewardOpened] = useState(false), [rewardPage, setRewardPage] = useState(0), [evidenceId, setEvidenceId] = useState('')
   const [libraryOpened, setLibraryOpened] = useState(false), [profileOpened, setProfileOpened] = useState(false), [wordsOpened, setWordsOpened] = useState(false)
   const [wordbookTab, setWordbookTab] = useState<'english' | 'chinese' | 'math'>(props.vocabulary ? 'english' : props.chineseWordbook ? 'chinese' : 'math')
@@ -57,20 +60,32 @@ function Workbench(props: Props) {
   const courseResource = useResource<'student'>(visible ? studentResourceAddress(sessionId, { kind: 'learning-content' }) : '')
   const raw = courseResource.value?.data
   const data: LearningContent | undefined = contentValue(raw) ? raw : undefined
-  const profileResource = useResource<'student-profile'>(visible ? profileAddress(sessionId, route === 'profile' ? { weekly: true, offset: page * 30, ...(evidenceId ? { evidenceId } : {}), ...(topicId ? { topicId } : {}), ...(evidenceCourseId ? { courseId: evidenceCourseId } : {}) } : { rewardOffset: rewardPage * 20 }, refresh) : '')
+  const [filters, setFilters] = useState<Pick<import('../profile/service.ts').ProfileQuery, 'source' | 'outcome' | 'unassessedOnly'>>({})
+  const scope = evidenceId ? { evidenceId } : topicId ? { topicId } : evidenceCourseId ? { courseId: evidenceCourseId } : filters
+  const profileResource = useResource<'student-profile'>(visible ? profileAddress(sessionId, route === 'profile' ? { weekly: true, offset: page * 30, ...scope } : { rewardOffset: rewardPage * 20 }, refresh) : '')
   const profile = profileResource.value
   const available = courseResource.status === 'live' && !!data && !data.catalog.error
   const profileAvailable = profileResource.status === 'live' && !!profile
   const lessons = data?.catalog.lessons.filter(row => row.learnerId === data.learnerId && row.termId === data.termId) ?? []
   const course = lessons.find(row => row.id === profile?.profile.lastCourseId) ?? lessons.find(row => row.status === 'ready') ?? lessons[0]
-  const topic = profile && recommendedTopic(profile.topics)
+  const topic = profile && recommendedTopic(profile.topics, profile.profile.fields)
+  const progressTopic = !topic && profile ? progressSuggestedTopic(profile.topics, profile.profile.fields) : undefined
+  const inProgressExams = profile?.examSummary?.inProgress ?? []
+  const awaitingExams = profile?.examSummary?.awaitingReview ?? []
+  const primaryExam = inProgressExams[0]
+  const recentActivities = profile?.recentActivities?.slice(0, 3) ?? []
+  const summary = profile?.sessionSummary
+  const courseNeedsResultSync = !!course && course.status === 'ready' && (profile?.profile.courseOpenedAt?.[course.id] ?? 0) > (profile?.profile.courseSyncedAt?.[course.id] ?? 0) && !homeResults[course.id]
   const needsOnboardingCheck = visible && route === 'home' && !lessons.length && !topic
   const catalogResource = useResource<'student-knowledge'>(needsOnboardingCheck ? knowledgeAddress(sessionId, { kind: 'catalog' }, refresh) : '')
   const readyBooks = catalogResource.value?.kind === 'catalog' ? catalogResource.value.books.filter(item => item.book.enabled !== false && item.indexState === 'current') : undefined
   const showOnboarding = needsOnboardingCheck && readyBooks !== undefined && readyBooks.length === 0
-  const resumeListening = readListeningResume(sessionId)
+  useResumeUpdates()
+  const resumeListening = readListeningResume(sessionId, props.workspace)
+  const resumeRecitation = readRecitationResume(sessionId, props.workspace)
   const working = props.running || props.pending
   function openManageBooks() { requestKnowledgeSection('manage'); props.openKnowledge() }
+  function openMistakesSection() { requestKnowledgeSection('mistakes'); props.openKnowledge() }
   function navigate(next: Route) {
     setError('')
     const current = routeRef.current
@@ -119,9 +134,9 @@ function Workbench(props: Props) {
     try { await action() } catch (reason) { setError(reason instanceof Error ? reason.message : t('menuUnavailable')) }
     finally { lock.current = false; setBusy(false) }
   }
-  async function practice(selected: LearningTopic) {
+  async function practice(selected: LearningTopic, newLesson = false) {
     if (!selected.selection || !props.startTutoring) throw new Error(t('wbSourceChanged'))
-    const selection = selected.selection.kind === 'passage' ? { ...selected.selection, practice: { ...(selected.conceptId ? { conceptId: selected.conceptId } : {}) } } : selected.selection
+    const selection = !newLesson && selected.selection.kind === 'passage' ? { ...selected.selection, practice: { ...(selected.conceptId ? { conceptId: selected.conceptId } : {}) } } : selected.selection
     const key = JSON.stringify(selection)
     if (request.current?.key !== key) request.current = { key, id: crypto.randomUUID() }
     await props.startTutoring(sessionId, selection, request.current.id)
@@ -130,6 +145,14 @@ function Workbench(props: Props) {
   async function startResumeListening() {
     if (!resumeListening || !props.startTutoring || !resumeListening.indexSha256) return
     const selection = { kind: 'audio' as const, bookId: resumeListening.bookId, lessonId: resumeListening.lessonId, indexSha256: resumeListening.indexSha256, audioId: resumeListening.audioId, sha256: resumeListening.sha256 }
+    const key = JSON.stringify(selection)
+    if (request.current?.key !== key) request.current = { key, id: crypto.randomUUID() }
+    await props.startTutoring(sessionId, selection, request.current.id)
+    request.current = undefined; props.notify(t('wbSent'), true)
+  }
+  async function startResumeRecitation() {
+    if (!resumeRecitation || !props.startTutoring) return
+    const selection = { kind: 'recitation' as const, bookId: resumeRecitation.bookId, lessonId: resumeRecitation.lessonId, indexSha256: resumeRecitation.indexSha256 }
     const key = JSON.stringify(selection)
     if (request.current?.key !== key) request.current = { key, id: crypto.randomUUID() }
     await props.startTutoring(sessionId, selection, request.current.id)
@@ -144,8 +167,13 @@ function Workbench(props: Props) {
   }
   function handleCompanionAction(kind: import('./companion/companion-guide.ts').CompanionActionKind) {
     if (kind === 'onboarding') { openManageBooks(); return }
+    if (kind === 'exam') {
+      if (primaryExam && props.openExamAttempt) { props.openExamAttempt(primaryExam.sourceSessionId, primaryExam.attemptId); return }
+      props.openExams?.(); return
+    }
     if (kind === 'rewards') { setRewardEntry(value => value + 1); navigate('rewards'); return }
     if (kind === 'listening') { void run(startResumeListening); return }
+    if (kind === 'recitation') { void run(startResumeRecitation); return }
     if (kind === 'practice' && topic) { void run(() => practice(topic)); return }
     if (kind === 'course' && course) { void run(openPrimaryCourse); return }
     navigate('library')
@@ -169,13 +197,15 @@ function Workbench(props: Props) {
       rewardTheme: profile?.rewards.settings.theme,
       pendingRewards: profile?.rewards.pendingTotal ?? 0,
       showOnboarding,
+      inProgressExamTitle: primaryExam?.title,
       resumeListeningSentence: resumeListening?.indexSha256 ? resumeListening.index + 1 : undefined,
+      resumeRecitationSentence: resumeRecitation ? resumeRecitation.index + 1 : undefined,
       recommendedTopicTitle: topic?.title,
       readyCourseTitle: course?.status === 'ready' ? course.title : undefined,
       synthesize: companionSynthRef.current ? (req, signal) => companionSynthRef.current!(sessionId, req, signal) : undefined,
       onAction: kind => companionActionRef.current(kind),
     })
-  }, [sessionId, visible, working, profile?.rewards.settings.theme, profile?.rewards.pendingTotal, showOnboarding, resumeListening?.indexSha256, resumeListening?.index, topic?.title, course?.status, course?.title])
+  }, [sessionId, visible, working, profile?.rewards.settings.theme, profile?.rewards.pendingTotal, showOnboarding, primaryExam?.title, resumeListening?.indexSha256, resumeListening?.index, resumeRecitation?.index, topic?.title, course?.status, course?.title])
 
   useEffect(() => () => clearCompanionContext(sessionId), [sessionId])
 
@@ -191,7 +221,9 @@ function Workbench(props: Props) {
         rewardTheme={profile?.rewards.settings.theme}
         pendingRewards={profile?.rewards.pendingTotal ?? 0}
         showOnboarding={showOnboarding}
+        inProgressExamTitle={primaryExam?.title}
         resumeListeningSentence={resumeListening?.indexSha256 ? resumeListening.index + 1 : undefined}
+        resumeRecitationSentence={resumeRecitation ? resumeRecitation.index + 1 : undefined}
         recommendedTopicTitle={topic?.title}
         readyCourseTitle={course?.status === 'ready' ? course.title : undefined}
         synthesize={props.synthesizeSpeech ? (req, signal) => props.synthesizeSpeech!(sessionId, req, signal) : undefined}
@@ -204,10 +236,51 @@ function Workbench(props: Props) {
         <ol className={css.onboardingSteps}><li>{t('wbStartStep1')}</li><li>{t('wbStartStep2')}</li><li>{t('wbStartStep3')}</li></ol>
         <Button variant="primary" size="sm" onClick={openManageBooks}>{t('wbStartImport')}</Button>
       </article>}
+      {summary && summary.total > 0 && <article className={css.card} aria-label={t('wbSessionSummaryTitle')}>
+        <div className={css.between}>
+          <strong>{t('wbSessionSummaryTitle')}</strong>
+          <Button size="sm" variant="ghost" onClick={() => { setEvidenceId(''); setTopicId(''); setEvidenceCourseId(''); setPage(0); setFilters({}); setRecordsEntry(value => value + 1); navigate('profile') }}>{t('wbRecords')}</Button>
+        </div>
+        <small>{t('wbSessionSummaryStats')
+          .replace('{total}', String(summary.total))
+          .replace('{ind}', String(summary.independent))
+          .replace('{ast}', String(summary.assisted))
+          .replace('{weak}', String(summary.incorrect))
+          .replace('{pending}', String(summary.pending))}</small>
+      </article>}
+      {(inProgressExams.length > 0 || awaitingExams.length > 0) && <section className={css.section} aria-label={t('wbExamTodoTitle')}>
+        <header className={css.between}><h3>{t('wbExamTodoTitle')}</h3>{props.openExams && <Button size="sm" variant="ghost" onClick={() => props.openExams?.()}>{t('wbExams')}</Button>}</header>
+        {inProgressExams.slice(0, 2).map(item => <article className={css.card} key={item.attemptId}>
+          <div className={css.between}><strong>{item.title}</strong><span className={css.badge}>{item.code}</span></div>
+          {props.openExamAttempt && <Button size="sm" variant="primary" onClick={() => props.openExamAttempt!(item.sourceSessionId, item.attemptId)}>{t('wbExamContinue')}</Button>}
+        </article>)}
+        {awaitingExams.slice(0, 2).map(item => <article className={css.card} key={item.attemptId}>
+          <div className={css.between}><strong>{item.title}</strong><span className={css.badge}>{t(item.state === 'awaiting-pages' ? 'wbExamAwaitingPages' : 'wbExamReview')}</span></div>
+          {props.openExamAttempt && <Button size="sm" variant="outline" onClick={() => props.openExamAttempt!(item.sourceSessionId, item.attemptId)}>{t(item.state === 'awaiting-pages' ? 'wbExamAwaitingPages' : 'wbExamReview')}</Button>}
+        </article>)}
+      </section>}
       {profile && <RewardEntry data={profile.rewards} open={() => { setRewardEntry(value => value + 1); navigate('rewards') }} t={t} />}
+      <section className={css.section}><header className={css.between}><h3>{t('wbTarget')}</h3><small>{t('wbFromProfile')}</small></header>
+        {topic ? <article className={css.card}>{topic.lessonTitle !== topic.title && <small>{topic.lessonTitle}</small>}<div className={css.between}><h2>{topic.title}</h2>{topic.activityKind && <span className={css.badge}>{activityLabel(topic.activityKind, t)}</span>}</div><span className={css.badge}>{statusLabel(topic.status, t)}</span><p>{t(topic.audioOnlyUnknown ? 'wbReasonAudioOnly' : topic.status === 'weak' ? 'wbReasonWeak' : topic.status === 'assisted' ? 'wbReasonAssisted' : topic.status === 'review' ? 'wbReasonReview' : 'wbReasonUncertain')}</p>
+          {topic.prerequisites && topic.prerequisites.length > 0 && <div className={css.section}>
+            <small>{t('wbPrereqTitle')}：{topic.prerequisites.map(pre => `${pre.title}（${statusLabel(pre.status, t)}）`).join(' · ')}</small>
+            {topic.prerequisites.filter(pre => pre.selectable).slice(0, 1).map(pre => {
+              const prereqTopic = profile?.topics.find(item => item.id === pre.topicId)
+              return prereqTopic ? <Button key={pre.topicId} size="sm" variant="ghost" disabled={!profileAvailable || busy || working} onClick={() => void run(() => practice(prereqTopic))}>{t('wbPrereqPractice')}：{pre.title}</Button> : null
+            })}
+          </div>}
+          <div className={css.between}><Button variant="outline" disabled={!profileAvailable || busy || working} onClick={() => void run(() => practice(topic))}>{t('wbPractice')}</Button><Button size="sm" variant="ghost" onClick={() => { setEvidenceId(''); setTopicId(topic.id); setEvidenceCourseId(''); setPage(0); navigate('profile') }}>{t('wbEvidence')} · {topic.evidenceCount}</Button></div>
+        </article> : progressTopic ? <article className={css.card}>
+          <small>{t('wbProgressSuggestionTitle')}</small>
+          <h2>{progressTopic.title}</h2>
+          <p>{t('wbProgressSuggestionHelp')}</p>
+          <Button variant="outline" disabled={!profileAvailable || busy || working} onClick={() => void run(() => practice(progressTopic, true))}>{t('wbStartLessonAction')}</Button>
+        </article> : profile && <p className={css.notice}>{t('wbNoRecommendation')}</p>}
+      </section>
       <section className={css.section}><header className={css.between}><h3>{t('wbContinue')}</h3><Button size="sm" variant="ghost" onClick={() => { setCourseId(''); navigate('courses') }}>{t('wbCourses')} · {lessons.length}</Button></header>
         {course ? <article className={css.continueCard}><div className={css.between}><small>{t('contentCourses')}{course.subject ? ' · ' + t(course.subject) : ''}</small><span className={css.badge}>{t(statuses[course.status])}</span></div><h2>{course.title}</h2>
           {course.audioTitles?.length ? <small>{t('wbCourseAudio').replace('{n}', String(course.audioTitles.length))}</small> : null}
+          {courseNeedsResultSync && <p className={css.notice} role="status">{t('wbCourseResultsPending')}</p>}
           {course.error && <p role="alert">{course.error}</p>}{course.warning && <p role="status">{course.warning}</p>}
           <div className={css.filters}>
             <Button variant="primary" disabled={!available || busy || course.status === 'failed' && course.retryable === false} onClick={() => void run(async () => {
@@ -225,7 +298,7 @@ function Workbench(props: Props) {
             })}>{t('contentAnswers')}</Button>}
             {course.status === 'ready' && <Button size="sm" variant="ghost" disabled={!available || busy} onClick={() => props.draftTutoring(sessionId, tutoringPrompt(t, course))}>{t('tutorCourseAction')}</Button>}
           </div>
-          {course.status === 'ready' && props.readResult && !homeResults[course.id] && <small>{t('wbCourseResultsHint')}</small>}
+          {course.status === 'ready' && props.readResult && !homeResults[course.id] && !courseNeedsResultSync && <small>{t('wbCourseResultsHint')}</small>}
           {courseMessage && <p role="status">{courseMessage}</p>}
           {homeResults[course.id] && <div className={css.section}>
             <Button size="sm" variant="ghost" onClick={() => { setEvidenceId(''); setTopicId(''); setEvidenceCourseId(course.id); setPage(0); navigate('profile') }}>{t('wbEvidence')}</Button>
@@ -233,28 +306,18 @@ function Workbench(props: Props) {
             {homeResults[course.id]!.map(answer => <div className={css.evidence} key={answer.id}><p>{answer.question}</p><small>{t('contentAnswer')}: {Array.isArray(answer.answer) ? answer.answer.join(', ') : answer.answer}</small><small>{t('contentScore')}: {answer.grade ?? t('contentPending')}{answer.feedback && ' · ' + answer.feedback}</small><Button variant="outline" size="sm" disabled={!available || busy} onClick={() => props.draftTutoring(sessionId, tutoringPrompt(t, course, answer))}>{t('tutorQuestionAction')}</Button></div>)}
           </div>}
         </article> : data && <p className={css.notice}>{t('wbNoCourse')}</p>}
+        {recentActivities.length > 0 && <div className={css.section}>
+          <small>{t('wbRecentActivities')}</small>
+          {recentActivities.map(item => <div className={css.between} key={item.id}>
+            <small>{item.title}</small>
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(() => props.profileActions.openSession(item.sessionId))}>{t('wbOpenSession')}</Button>
+          </div>)}
+        </div>}
         {!data && courseResource.status !== 'failed' && courseResource.status !== 'live' && <div className={css.loading} aria-busy="true" aria-label={t('menuLoading')}><span /></div>}
       </section>
-      <section className={css.section}><header className={css.between}><h3>{t('wbTarget')}</h3><small>{t('wbFromProfile')}</small></header>
-        {topic ? <article className={css.card}>{topic.lessonTitle !== topic.title && <small>{topic.lessonTitle}</small>}<h2>{topic.title}</h2><span className={css.badge}>{statusLabel(topic.status, t)}</span><p>{t(topic.status === 'weak' ? 'wbReasonWeak' : topic.status === 'assisted' ? 'wbReasonAssisted' : topic.status === 'review' ? 'wbReasonReview' : 'wbReasonUncertain')}</p>
-          {topic.prerequisites && topic.prerequisites.length > 0 && <div className={css.section}>
-            <small>{t('wbPrereqTitle')}：{topic.prerequisites.map(pre => `${pre.title}（${statusLabel(pre.status, t)}）`).join(' · ')}</small>
-            {topic.prerequisites.filter(pre => pre.selectable).slice(0, 1).map(pre => {
-              const prereqTopic = profile?.topics.find(item => item.id === pre.topicId)
-              return prereqTopic ? <Button key={pre.topicId} size="sm" variant="ghost" disabled={!profileAvailable || busy || working} onClick={() => void run(() => practice(prereqTopic))}>{t('wbPrereqPractice')}：{pre.title}</Button> : null
-            })}
-          </div>}
-          <div className={css.between}><Button variant="outline" disabled={!profileAvailable || busy || working} onClick={() => void run(() => practice(topic))}>{t('wbPractice')}</Button><Button size="sm" variant="ghost" onClick={() => { setEvidenceId(''); setTopicId(topic.id); setEvidenceCourseId(''); setPage(0); navigate('profile') }}>{t('wbEvidence')} · {topic.evidenceCount}</Button></div>
-        </article> : profile && <p className={css.notice}>{t('wbNoRecommendation')}</p>}
-      </section>
       <section className={css.section}><h3>{t('wbSelf')}</h3>
-        {resumeListening && props.startTutoring && resumeListening.indexSha256 && <Button variant="outline" className={css.choice} disabled={busy || working} onClick={() => void run(async () => {
-          const selection = { kind: 'audio' as const, bookId: resumeListening.bookId, lessonId: resumeListening.lessonId, indexSha256: resumeListening.indexSha256!, audioId: resumeListening.audioId, sha256: resumeListening.sha256 }
-          const key = JSON.stringify(selection)
-          if (request.current?.key !== key) request.current = { key, id: crypto.randomUUID() }
-          await props.startTutoring!(sessionId, selection, request.current.id)
-          request.current = undefined; props.notify(t('wbSent'), true)
-        })}><strong>{t('listeningResume').replace('{n}', String(resumeListening.index + 1))}</strong>{resumeListening.title && <small>{resumeListening.title}</small>}</Button>}
+        {resumeListening && props.startTutoring && resumeListening.indexSha256 && <Button variant="outline" className={css.choice} disabled={busy || working} onClick={() => void run(startResumeListening)}><strong>{t('listeningResume').replace('{n}', String(resumeListening.index + 1))}</strong>{resumeListening.title && <small>{resumeListening.title}</small>}</Button>}
+        {resumeRecitation && props.startTutoring && <Button variant="outline" className={css.choice} disabled={busy || working} onClick={() => void run(startResumeRecitation)}><strong>{t('reciteResume').replace('{n}', String(resumeRecitation.index + 1))}</strong>{resumeRecitation.title && <small>{resumeRecitation.title}</small>}</Button>}
         <Button variant="outline" className={css.choice} onClick={() => navigate('library')}><span><IconLayersOutlineRegular /> {t('wbLibrary')}</span><small>{t('wbMaterials')}</small></Button>
       </section>
       <section className={css.section}><h3>{t('wbExploreSection')}</h3>
@@ -288,7 +351,7 @@ function Workbench(props: Props) {
       setEvidenceId(''); setTopicId(''); setEvidenceCourseId(id); setPage(0); navigate('profile')
     }} /></>}
     {libraryOpened && props.startTutoring && <div hidden={route !== 'library'}><LearningPanel {...props} visible={visible && route === 'library'} working={working} startTutoring={props.startTutoring} done={() => navigate('home')} openCourse={showCourse} /></div>}
-    {profileOpened && <div hidden={route !== 'profile'}><LearningProfile {...props} data={profile} available={profileAvailable} actions={props.profileActions} topicId={topicId} courseId={evidenceCourseId} evidenceId={evidenceId} selectTopic={id => { setEvidenceId(''); setTopicId(id); setEvidenceCourseId('') }} page={page} setPage={setPage} practice={practice} openCourse={showCourse} /></div>}
+    {profileOpened && <div hidden={route !== 'profile'}><LearningProfile {...props} recordsEntry={recordsEntry} setFilters={setFilters} data={profile} available={profileAvailable} actions={props.profileActions} topicId={topicId} courseId={evidenceCourseId} evidenceId={evidenceId} selectTopic={id => { setEvidenceId(''); setTopicId(id); setEvidenceCourseId('') }} page={page} setPage={setPage} practice={practice} openCourse={showCourse} openMistakes={openMistakesSection} openManageBooks={openManageBooks} openRewards={() => { setRewardEntry(value => value + 1); navigate('rewards') }} /></div>}
     {rewardOpened && <div hidden={route !== 'rewards'}><LearningRewards entry={rewardEntry} data={profile?.rewards} available={profileAvailable} command={async input => {
       const result = await props.rewardCommand(sessionId, input)
       if (input.action === 'claim' && result.added) reportCompanionSignal(sessionId, 'celebrating')

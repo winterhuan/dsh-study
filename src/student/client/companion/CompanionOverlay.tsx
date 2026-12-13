@@ -45,7 +45,9 @@ export function CompanionOverlay({ t }: PropsRuntime<'shell.overlay'> & PropsLoc
       rewardTheme={context.rewardTheme}
       pendingRewards={context.pendingRewards}
       showOnboarding={context.showOnboarding}
+      inProgressExamTitle={context.inProgressExamTitle}
       resumeListeningSentence={context.resumeListeningSentence}
+      resumeRecitationSentence={context.resumeRecitationSentence}
       recommendedTopicTitle={context.recommendedTopicTitle}
       readyCourseTitle={context.readyCourseTitle}
       synthesize={context.synthesize}

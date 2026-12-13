@@ -55,6 +55,9 @@ export const name = 'student'
 export const inject = ['slots', 'sessions', 'workspaces', 'uiSession', 'uiWorkspace', 'locale', 'sidebarRightTabs', 'sidebarRight', 'remote', 'resources', 'conversation', 'layout']
 const knowledgePanel = 'student-knowledge' as MainPanelId
 const examPanel = 'student-exams' as MainPanelId
+declare module '@deepseek-ai/dsh-api-session-controller/client' {
+  interface SessionReferenceSourceMap { studentAssessmentDraft: unknown }
+}
 type ExamNavigation = { sequence: number; sessionId?: StudentSessionId; attemptId?: string; versionId?: string }
 function studentCallbacks(
   scope: Context,
@@ -62,12 +65,13 @@ function studentCallbacks(
   openExamAttempt: (session: StudentSessionId, attemptId: string) => void = () => {},
   openExamVersion: (session: StudentSessionId, versionId: string) => void = () => {},
 ) {
-  const openSession = async (id: string) => {
+  const prepareSession = async (id: string) => {
     const target = brandString<StudentSessionId>(id)
     if (scope.workspaces.list.getSnapshot().archivedSessionIds.includes(target)) await scope.uiWorkspace.unarchiveSession(target)
     await scope.sessions.refresh()
-    scope.uiWorkspace.openSession(target)
+    return target
   }
+  const openSession = async (id: string) => { scope.uiWorkspace.openSession(await prepareSession(id)) }
   const startTutoring = async (sessionId: StudentSessionId, selection: TutoringSelection, requestId: string) => {
     const result = await scope.remote.student.startTutoring(sessionId, selection, requestId, new AbortController().signal)
     if (!result.ok) throw new Error(result.error.message)
@@ -76,8 +80,9 @@ function studentCallbacks(
   }
   return {
     openSession,
+    prepareSession,
     startTutoring,
-    openKnowledgeLesson: (sessionId: StudentSessionId, bookId: string, lessonId: string) => { requestKnowledgeLesson(sessionId, bookId, lessonId); scope.layout.selectPanel(knowledgePanel) },
+    openKnowledgeLesson: (sessionId: StudentSessionId, bookId: string, lessonId: string, audioId?: string) => { requestKnowledgeLesson(sessionId, bookId, lessonId, audioId); scope.layout.selectPanel(knowledgePanel) },
     vocabulary: { async command(sessionId, request) { const result = await scope.remote.student.vocabulary(sessionId, request, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value } } as VocabularyActions,
     chineseWordbook: { async command(sessionId, request) { const result = await scope.remote.student.chineseWordbook(sessionId, request, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value } } as ChineseWordbookActions,
     mathNotebook: { async command(sessionId, request) { const result = await scope.remote.student.mathNotebook(sessionId, request, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value } } as MathNotebookActions,
@@ -130,9 +135,9 @@ function studentCallbacks(
 }
 declare module '@deepseek-ai/dsh-client-ui-slots' {
   interface SlotMap {
-    'student.knowledge.mistakes': { kind: 'single'; scope: 'root'; owner: { sessionId: StudentSessionId; active: boolean } }
+    'student.knowledge.mistakes': { kind: 'single'; scope: 'root'; owner: { sessionId: StudentSessionId; active: boolean; mistakeStates?: Record<string, import('../profile/schema.ts').LearningStatus> | undefined } }
     'student.mistakes': { kind: 'single'; scope: 'root'; owner: { sessionId: StudentSessionId; bookId?: string; pageIds?: string[] } }
-    'student.desk': { kind: 'single'; scope: 'root'; owner: { sessionId: StudentSessionId; visible: boolean; running: boolean; pending: boolean } }
+    'student.desk': { kind: 'single'; scope: 'root'; owner: { sessionId: StudentSessionId; workspace?: string | undefined; visible: boolean; running: boolean; pending: boolean } }
     'student.knowledge.tools': { kind: 'single'; scope: 'root'; owner: { sessionId: StudentSessionId; pairing?: ReactNode; hiddenBookIds?: readonly string[] | undefined } }
     'student.knowledge.textbooks': { kind: 'single'; scope: 'root'; props: { maintenance: boolean; workspaceSessionId?: StudentSessionId } }
   }
@@ -150,7 +155,8 @@ function Sidebar({ sessionId, useTabInfo, useSession, useSessions, renderSlot }:
   const { tab } = useTabInfo()
   useEffect(() => { if (typeof preset === 'string' && preset !== 'student') tab.actions.close() }, [preset, tab.actions])
   const session = useSession(snapshot => snapshot)
-  return preset === 'student' ? renderSlot('student.desk', { sessionId, visible: tab.visible, running: !!session.running, pending: session.pendingSubmissions.length > 0 || session.awaitingFirstTurn }) : null
+  const workspace = useSessions(state => state.byId[sessionId]?.cwd)
+  return preset === 'student' ? renderSlot('student.desk', { sessionId, workspace, visible: tab.visible, running: !!session.running, pending: session.pendingSubmissions.length > 0 || session.awaitingFirstTurn }) : null
 }
 
 /** Register the learning desk inside DSH's existing session sidebar. */
@@ -199,7 +205,7 @@ export async function apply(context: Context): Promise<void> {
       examNavigation.set({ sequence: current.sequence + 1, sessionId, versionId })
       scope.layout.selectPanel(examPanel)
     }
-    const { openLesson, openKnowledge, draftTutoring, startTutoring, mistakeActions, textbookActions, openSession, vocabulary, chineseWordbook, mathNotebook, openKnowledgeLesson } = studentCallbacks(scope, notifyMistake, openExamAttempt, openExamVersion)
+    const { openLesson, openKnowledge, draftTutoring, startTutoring, mistakeActions, textbookActions, openSession, prepareSession, vocabulary, chineseWordbook, mathNotebook, openKnowledgeLesson } = studentCallbacks(scope, notifyMistake, openExamAttempt, openExamVersion)
     const examActions: ExamActions = {
       synthesizeSpeech,
       async transcript(sessionId, command, signal = new AbortController().signal) {
@@ -264,6 +270,16 @@ export async function apply(context: Context): Promise<void> {
       return result.value
     }, profileActions: {
       openSession,
+      async recoverAssessment(sessionId: StudentSessionId, prompt: string) {
+        await prepareSession(sessionId)
+        try {
+          await scope.sessions.using(sessionId, { source: 'studentAssessmentDraft' }, async reference => {
+            await reference.ready
+            scope.uiWorkspace.openSession(sessionId)
+            draftTutoring(sessionId, prompt)
+          })
+        } catch (error) { notifyMistake(error instanceof Error ? error.message : scope.locale.bind(NS)('menuUnavailable'), false) }
+      },
       async update(sessionId: StudentSessionId, command: import('../profile/schema.ts').ProfileCommand) {
         const result = await scope.remote.studentProfile.update(sessionId, command, new AbortController().signal)
         if (!result.ok) throw new Error(result.error.message)

@@ -141,12 +141,14 @@ function answerBridge(reportToken: string): string {
   const token = JSON.stringify(reportToken)
   return `
 (function () {
-  window.openmaicSubmitAnswer = function (question, answer) {
+  window.openmaicSubmitAnswer = function (question, answer, targetId) {
     if (question === null || question === undefined || answer === null || answer === undefined) return;
     var q = String(question);
     var a = String(answer);
     if (!a.trim()) return;
-    parent.postMessage({ type: 'dsh-openmaic:answer', token: ${token}, question: q, answer: a }, '*');
+    var payload = { type: 'dsh-openmaic:answer', token: ${token}, question: q, answer: a };
+    if (targetId !== null && targetId !== undefined && String(targetId).trim()) payload.targetId = String(targetId).trim();
+    parent.postMessage(payload, '*');
   };
   document.addEventListener('click', function (event) {
     if (event.defaultPrevented) return;

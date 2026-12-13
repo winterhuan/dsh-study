@@ -12,6 +12,7 @@ declare const entry: z.ZodObject<{
     feedback: z.ZodString;
     recording: z.ZodBoolean;
     attempt: z.ZodOptional<z.ZodBoolean>;
+    targetId: z.ZodOptional<z.ZodString>;
     material: z.ZodOptional<z.ZodObject<{
         owner: z.ZodObject<{
             learnerId: z.ZodString;
@@ -140,15 +141,213 @@ export declare class StudentRecent extends Service {
      * @returns At most twenty native learning messages detached from the observation.
      */
     entriesFromEvents(events: readonly SessionEvent[]): RecentEntry[];
-    /** Read every submitted answer from a SessionQuery observation in the Host.
+    /** Read evidence and activity excerpts from one replay.
      * @param events - validated raw events from one live-preferred observation.
-     * @returns Detached submitted-answer records required for longitudinal judgments.
+     * @returns Submitted answers and the last twenty learning messages.
      */
-    attemptsFromEvents(events: readonly SessionEvent[]): RecentEntry[];
-    /** Resolve material from the original rendered aid, audio or recitation request, never from the latest inbox. */
+    evidenceFromEvents(events: readonly SessionEvent[]): {
+        attempts: {
+            id: string;
+            seq: number;
+            at: number;
+            title: string;
+            question: string;
+            answer: string;
+            feedback: string;
+            recording: boolean;
+            attempt?: boolean | undefined;
+            targetId?: string | undefined;
+            material?: {
+                owner: {
+                    learnerId: string;
+                    termId: string;
+                };
+                selection: {
+                    bookId: string;
+                    lessonId: string;
+                    indexSha256: string;
+                    kind: "passage";
+                    practice?: {
+                        conceptId?: string | undefined;
+                    } | undefined;
+                } | {
+                    bookId: string;
+                    lessonId: string;
+                    indexSha256: string;
+                    kind: "roleplay";
+                    mode: "script" | "blind";
+                } | {
+                    bookId: string;
+                    lessonId: string;
+                    indexSha256: string;
+                    kind: "recitation";
+                } | {
+                    bookId: string;
+                    lessonId: string;
+                    indexSha256: string;
+                    kind: "writing";
+                } | {
+                    bookId: string;
+                    lessonId: string;
+                    indexSha256: string;
+                    kind: "math-example";
+                } | {
+                    bookId: string;
+                    lessonId: string;
+                    indexSha256: string;
+                    kind: "math-variant";
+                } | {
+                    bookId: string;
+                    lessonId: string;
+                    indexSha256: string;
+                    kind: "audio";
+                    audioId: string;
+                    sha256: string;
+                } | {
+                    kind: "mistakes";
+                    questions: {
+                        mistakeId: string;
+                        revision: number;
+                    }[];
+                    group: {
+                        bookId: string;
+                        lessonId: string;
+                        conceptId?: string | undefined;
+                    };
+                } | {
+                    kind: "vocabulary";
+                    bookId: string;
+                    lessonId: string;
+                    indexSha256: string;
+                    entryIds: string[];
+                    mode: "listen-phonics" | "spell" | "context";
+                } | {
+                    kind: "chinese-wordbook";
+                    bookId: string;
+                    lessonId: string;
+                    indexSha256: string;
+                    entryIds: string[];
+                    mode: "sentence" | "recognize" | "dictate";
+                } | {
+                    kind: "math-notebook";
+                    bookId: string;
+                    lessonId: string;
+                    indexSha256: string;
+                    entryIds: string[];
+                    mode: "recall" | "flaw" | "apply";
+                } | {
+                    kind: "mistake";
+                    mistakeId: string;
+                    revision: number;
+                };
+                title?: string | undefined;
+            } | undefined;
+        }[];
+        recent: {
+            id: string;
+            seq: number;
+            at: number;
+            title: string;
+            question: string;
+            answer: string;
+            feedback: string;
+            recording: boolean;
+            attempt?: boolean | undefined;
+            targetId?: string | undefined;
+            material?: {
+                owner: {
+                    learnerId: string;
+                    termId: string;
+                };
+                selection: {
+                    bookId: string;
+                    lessonId: string;
+                    indexSha256: string;
+                    kind: "passage";
+                    practice?: {
+                        conceptId?: string | undefined;
+                    } | undefined;
+                } | {
+                    bookId: string;
+                    lessonId: string;
+                    indexSha256: string;
+                    kind: "roleplay";
+                    mode: "script" | "blind";
+                } | {
+                    bookId: string;
+                    lessonId: string;
+                    indexSha256: string;
+                    kind: "recitation";
+                } | {
+                    bookId: string;
+                    lessonId: string;
+                    indexSha256: string;
+                    kind: "writing";
+                } | {
+                    bookId: string;
+                    lessonId: string;
+                    indexSha256: string;
+                    kind: "math-example";
+                } | {
+                    bookId: string;
+                    lessonId: string;
+                    indexSha256: string;
+                    kind: "math-variant";
+                } | {
+                    bookId: string;
+                    lessonId: string;
+                    indexSha256: string;
+                    kind: "audio";
+                    audioId: string;
+                    sha256: string;
+                } | {
+                    kind: "mistakes";
+                    questions: {
+                        mistakeId: string;
+                        revision: number;
+                    }[];
+                    group: {
+                        bookId: string;
+                        lessonId: string;
+                        conceptId?: string | undefined;
+                    };
+                } | {
+                    kind: "vocabulary";
+                    bookId: string;
+                    lessonId: string;
+                    indexSha256: string;
+                    entryIds: string[];
+                    mode: "listen-phonics" | "spell" | "context";
+                } | {
+                    kind: "chinese-wordbook";
+                    bookId: string;
+                    lessonId: string;
+                    indexSha256: string;
+                    entryIds: string[];
+                    mode: "sentence" | "recognize" | "dictate";
+                } | {
+                    kind: "math-notebook";
+                    bookId: string;
+                    lessonId: string;
+                    indexSha256: string;
+                    entryIds: string[];
+                    mode: "recall" | "flaw" | "apply";
+                } | {
+                    kind: "mistake";
+                    mistakeId: string;
+                    revision: number;
+                };
+                title?: string | undefined;
+            } | undefined;
+        }[];
+    };
+    /** Resolve material from the original rendered aid, turn, audio or recitation request, never from the latest inbox. */
     materialFor(session: Session, source: {
         kind: 'aid';
         callId: string;
+    } | {
+        kind: 'turn';
+        turnId: string;
     } | {
         kind: 'listening';
         requestId: string;
