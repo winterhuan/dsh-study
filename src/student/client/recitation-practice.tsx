@@ -2,7 +2,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { TutoringAnswer } from '../tutoring/answer.ts'
-import { maskChineseRecitation, type RecitationMaskMode, type RecitationSegment } from '../tutoring/recitation.ts'
+import { buildRecitationSlots, type RecitationMaskMode, type RecitationSegment } from '../tutoring/recitation.ts'
+import { chineseGradeDefaults } from '../chinese-wordbook/grade-band.ts'
 import type { TtsReply, TtsRequest } from '../tts/config.ts'
 import { useTextSpeaker } from './english-speech.ts'
 import type { Translate } from './locales.ts'
@@ -14,8 +15,8 @@ import css from './learning.module.css'
 
 type Recording = NonNullable<TutoringAnswer['recording']>
 const MAX_BYTES = 6 * 1024 * 1024
-const MASK_MODES: readonly RecitationMaskMode[] = ['full', 'clue', 'blind']
-const MASK_KEYS = { full: 'reciteMaskFull', clue: 'reciteMaskClue', blind: 'reciteMaskBlind' } as const
+const MASK_MODES: readonly RecitationMaskMode[] = ['full', 'keywords', 'clue', 'blind']
+const MASK_KEYS = { full: 'reciteMaskFull', keywords: 'reciteMaskKeywords', clue: 'reciteMaskClue', blind: 'reciteMaskBlind' } as const
 
 function formatClock(seconds: number): string {
   const clamped = Math.max(0, Math.floor(seconds))
@@ -31,6 +32,7 @@ export function RecitationPractice({
   segments,
   requestId,
   contentSha256,
+  learnerGrade,
   submit,
   checkReading,
   synthesize,
@@ -42,6 +44,7 @@ export function RecitationPractice({
   segments: readonly RecitationSegment[]
   requestId: string
   contentSha256: string
+  learnerGrade?: string | undefined
   submit: SubmitTutoringAnswer
   checkReading?: CheckReading | undefined
   synthesize?: ((request: TtsRequest, signal: AbortSignal) => Promise<TtsReply>) | undefined
@@ -49,10 +52,18 @@ export function RecitationPractice({
   onSubmitted?(): void
   t: Translate
 }) {
+  const gradeDefaults = chineseGradeDefaults(learnerGrade)
   const speech = useTextSpeaker(synthesize)
+  const [scope, setScope] = useState<'sentence' | 'whole'>(segments.length > 1 ? gradeDefaults.defaultRecitationScope : 'sentence')
   const [index, setIndex] = useState(0)
-  const [maskMode, setMaskMode] = useState<RecitationMaskMode>('full')
+  const [maskMode, setMaskMode] = useState<RecitationMaskMode>(learnerGrade ? gradeDefaults.defaultRecitationMask : 'full')
+  const [peeked, setPeeked] = useState<number[]>([])
   const [ignorePunctuation, setIgnorePunctuation] = useState(true)
+  useEffect(() => {
+    if (!learnerGrade) return
+    setScope(segments.length > 1 ? gradeDefaults.defaultRecitationScope : 'sentence')
+    setMaskMode(gradeDefaults.defaultRecitationMask)
+  }, [gradeDefaults.band])
   const [completed, setCompleted] = useState<string[]>([])
   const [answer, setAnswer] = useState('')
   const [recording, setRecording] = useState<Recording | undefined>(undefined)
@@ -78,7 +89,8 @@ export function RecitationPractice({
   const request = useRef<{ payload: string; id: string } | undefined>(undefined)
 
   const segment = segments[index]
-  const reference = segment?.text ?? ''
+  const reference = scope === 'whole' ? segments.map(item => item.text).join('\n') : (segment?.text ?? '')
+  const slots = buildRecitationSlots(reference, maskMode)
 
   function replaceRecording(value: Recording | undefined) {
     speech.stop()
@@ -94,6 +106,7 @@ export function RecitationPractice({
     speech.stop()
     setIndex(next)
     setAnswer('')
+    setPeeked([])
     replaceRecording(undefined)
     setSent(false)
     request.current = undefined
@@ -173,16 +186,27 @@ export function RecitationPractice({
       <small>{t('listeningCompleted').replace('{n}', String(completed.length))}</small>
     </div>
     <p className={css.listeningMeta}>{t('reciteHelp')}</p>
+    {segments.length > 1 && <div className={css.actions + ' ' + css.listeningControls} role="group" aria-label={t('reciteScopeGroup')}>
+      <Button size="sm" variant={scope === 'sentence' ? 'primary' : 'outline'} aria-pressed={scope === 'sentence'} onClick={() => { setScope('sentence'); setPeeked([]); setSent(false) }}>{t('reciteScopeSentence')}</Button>
+      <Button size="sm" variant={scope === 'whole' ? 'primary' : 'outline'} aria-pressed={scope === 'whole'} onClick={() => { setScope('whole'); setPeeked([]); setSent(false) }}>{t('reciteScopeWhole')}</Button>
+    </div>}
     <div className={css.actions + ' ' + css.listeningControls} role="group" aria-label={t('reciteMaskGroup')}>
-      {MASK_MODES.map(mode => <Button key={mode} size="sm" variant={maskMode === mode ? 'primary' : 'outline'} aria-pressed={maskMode === mode} onClick={() => setMaskMode(mode)}>{t(MASK_KEYS[mode])}</Button>)}
-      {([false, true] as const).map(slow => <Button key={String(slow)} size="sm" variant="outline" aria-pressed={speech.playingKey === segment.id + ':' + slow} onClick={() => void speech.speak(segment.id + ':' + slow, reference, { slow, language: 'zh' })}>{t(speech.playingKey === segment.id + ':' + slow ? 'speechStop' : slow ? 'speechSlow' : 'speechRead')}</Button>)}
+      {MASK_MODES.map(mode => <Button key={mode} size="sm" variant={maskMode === mode ? 'primary' : 'outline'} aria-pressed={maskMode === mode} onClick={() => { setMaskMode(mode); setPeeked([]) }}>{t(MASK_KEYS[mode])}</Button>)}
+      {([false, true] as const).map(slow => <Button key={String(slow)} size="sm" variant="outline" aria-pressed={speech.playingKey === (scope === 'whole' ? 'whole' : segment.id) + ':' + slow} onClick={() => void speech.speak((scope === 'whole' ? 'whole' : segment.id) + ':' + slow, reference, { slow, language: 'zh' })}>{t(speech.playingKey === (scope === 'whole' ? 'whole' : segment.id) + ':' + slow ? 'speechStop' : slow ? 'speechSlow' : 'speechRead')}</Button>)}
     </div>
-    <div className={css.actions + ' ' + css.listeningControls}>
+    {scope === 'sentence' && <div className={css.actions + ' ' + css.listeningControls}>
       <Button size="sm" variant="outline" disabled={locked || index === 0} onClick={() => chooseSentence(index - 1)}>{t('listeningPrevious')}</Button>
       <label>{t('listeningSentence')}<select value={index} disabled={locked || (!!answer || !!recording) && !sent} onChange={event => chooseSentence(Number(event.target.value))}>{segments.map((item, number) => <option key={item.id} value={number}>{number + 1}{completed.includes(item.id) ? ' ✓' : ''}</option>)}</select></label>
-    </div>
+    </div>}
     {pendingNext !== undefined && <div className={css.switchNotice} role="alert"><p>{t('listeningSwitchWarn')}</p><div className={css.actions}><Button size="sm" variant="outline" onClick={() => applySentence(pendingNext)}>{t('listeningSwitchConfirm')}</Button><Button size="sm" variant="ghost" onClick={() => setPendingNext(undefined)}>{t('listeningSwitchStay')}</Button></div></div>}
-    <p aria-label={t('recitePromptText')}>{maskChineseRecitation(reference, maskMode)}</p>
+    <p aria-label={t('recitePromptText')} style={{ whiteSpace: 'pre-wrap' }}>{slots.map(slot => {
+      if (!slot.masked) return <span key={slot.index}>{slot.char}</span>
+      const revealed = peeked.includes(slot.index)
+      return revealed
+        ? <span key={slot.index} style={{ textDecoration: 'underline dotted' }}>{slot.char}</span>
+        : <button key={slot.index} type="button" className={css.word} aria-label={t('recitePeekChar')} onClick={() => setPeeked(prev => prev.includes(slot.index) ? prev : [...prev, slot.index])}>□</button>
+    })}</p>
+    {maskMode !== 'full' && <small className={css.listeningMeta}>{t('recitePeekHint').replace('{n}', String(peeked.length))}</small>}
     {speech.error && <p role="alert">{t('speechFailed')}</p>}
     <div className={css.listeningGroup}>
       <h3>{t('reciteStepWrite')}</h3>
@@ -206,15 +230,17 @@ export function RecitationPractice({
       </div>
       {recording && <><audio className={css.tutoringAudio} controls src={`data:${recording.mediaType};base64,${recording.data}`} aria-label={t('listeningReplay')} /><Button size="sm" variant="ghost" disabled={locked} onClick={() => { replaceRecording(undefined); setSent(false) }}>{t('listeningDiscard')}</Button></>}
       {previous && <audio className={css.tutoringAudio} controls src={`data:${previous.mediaType};base64,${previous.data}`} aria-label={t('rrPrevious')} />}
-      {recording && checkReading && <ReadingReview key={recordingVersion} input={{ source: { kind: 'recitation', requestId, segmentId: segment.id, contentSha256 }, answer: '', recording }} check={checkReading} checking={setChecking} auto={autoCheck} confirm={value => { setReview(value); setSent(false) }} disabled={locked || sent} t={t} />}
+      {recording && checkReading && <ReadingReview key={recordingVersion} input={{ source: { kind: 'recitation', requestId, segmentId: scope === 'whole' ? '__whole__' : segment.id, contentSha256 }, answer: '', recording }} check={checkReading} checking={setChecking} auto={autoCheck} confirm={value => { setReview(value); setSent(false) }} disabled={locked || sent} t={t} />}
     </div>
     <p className={css.listeningMeta}>{t('reciteDisclaimer')}</p>
     <div className={css.actions}>
       <Button size="sm" variant={sent ? 'outline' : 'primary'} disabled={locked || sent || (!answer.trim() && !recording)} onClick={() => {
         if (busy.current) return
+        const peekNote = peeked.length > 0 ? `（本次查看单字提示 ${peeked.length} 处）` : ''
+        const submittedAnswer = answer.trim() ? `${answer.trim()}${peekNote}` : peekNote
         const input: TutoringAnswer = {
-          source: { kind: 'recitation', requestId, segmentId: segment.id, contentSha256 },
-          answer: answer.trim(),
+          source: { kind: 'recitation', requestId, segmentId: scope === 'whole' ? '__whole__' : segment.id, contentSha256 },
+          answer: submittedAnswer,
           ...(recording ? { recording } : {}),
           ...(review ? { readingReview: review } : {}),
         }

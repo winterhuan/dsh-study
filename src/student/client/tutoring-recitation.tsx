@@ -6,6 +6,7 @@ import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import { z } from 'zod'
 import { NS } from './locales.ts'
+import { profileAddress } from './profile-resource.ts'
 import type { SpeakText } from './english-speech.ts'
 import { requestKnowledgeLesson } from './knowledge-intent.ts'
 import { reportCompanionListening, reportCompanionSignal } from './companion/companion-bus.ts'
@@ -33,8 +34,9 @@ type Props = PropsRuntime<'conversation.chat.user.before'> & PropsLocale<typeof 
   openKnowledgeLesson?(sessionId: PropsRuntime<'conversation.chat.user.before'>['sessionId'], bookId: string, lessonId: string): void
 }
 
-function TutoringRecitation({ source, sessionId, t, synthesizeSpeech, checkReading, submit, openKnowledgeLesson }: Props) {
+function TutoringRecitation({ source, sessionId, useResource, t, synthesizeSpeech, checkReading, submit, openKnowledgeLesson }: Props) {
   const parsed = recitationSourceSchema.safeParse(source).data
+  const profile = useResource<'student-profile'>(parsed ? profileAddress(sessionId, {}, 0) : '')
   if (!parsed) return null
   const { studentRecitation } = parsed
   return <>
@@ -45,6 +47,7 @@ function TutoringRecitation({ source, sessionId, t, synthesizeSpeech, checkReadi
       segments={studentRecitation.segments}
       requestId={parsed.rpcId}
       contentSha256={studentRecitation.contentSha256}
+      learnerGrade={profile.value?.profile?.fields?.grade}
       synthesize={(request, signal) => synthesizeSpeech(sessionId, request, signal)}
       checkReading={(answer, signal) => checkReading(sessionId, answer, signal)}
       submit={(answer, requestId) => submit(sessionId, answer, requestId)}

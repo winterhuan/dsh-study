@@ -29,6 +29,7 @@ interface ReadProps {
     renderMistakes?: ((bookId: string, pageIds: string[]) => ReactNode) | undefined;
     generation?: GenerationActions | undefined;
     embedded?: boolean;
+    learnerGrade?: string | undefined;
     sessionId: StudentSessionId;
     useResource: UseKnowledge;
     t: Translate;

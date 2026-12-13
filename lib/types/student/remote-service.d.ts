@@ -14,7 +14,7 @@ import type { StudentPanelRequest, StudentPanelReply } from './types.ts';
 import type { MistakeCommand, MistakeReply } from './mistakes/schema.ts';
 import type { TextbookCommand, TextbookReply } from './textbooks/schema.ts';
 import type { TextbookDevice, TextbookPairing } from './textbooks/service.ts';
-import { type ChineseDictationPaperRequest, type ExamCommand, type ExamCommandResult, type ExamGenerationRequest, type ExamVersionReceipt } from './exams/schema.ts';
+import { type ChineseDictationPaperRequest, type ExamCommand, type ExamCommandResult, type ExamGenerationRequest, type ExamVersionReceipt, type MistakeExamRequest } from './exams/schema.ts';
 import type { KnowledgeRequest, KnowledgeReply } from './knowledge/schema.ts';
 import { type AudioUpload, type LessonAudio } from './knowledge/audio-schema.ts';
 import { type VocabularyCommand, type VocabularyReply } from './vocabulary/schema.ts';
@@ -207,6 +207,19 @@ export declare class StudentRemote extends TypertRemoteService {
      * @returns The saved draft receipt, idempotent by requestId.
      */
     createChineseDictationPaper(sessionId: StudentSessionId, request: ChineseDictationPaperRequest, signal: AbortSignal): Promise<ExamVersionReceipt>;
+    /** List confirmed Chinese mistakes with reference answers for deterministic retest dictation sheets.
+     * @param sessionId - Authorized main Session owning the workspace.
+     * @param signal - Cancels store reads.
+     * @returns Confirmed Chinese mistakes suitable for re-dictation or re-recitation.
+     */
+    listChineseMistakes(sessionId: StudentSessionId, signal: AbortSignal): Promise<Mistake[]>;
+    /** Build a math mistake redo draft (zero-LLM) or transfer-variant consolidation draft for parent sealing.
+     * @param sessionId - Authorized main Session owning the workspace.
+     * @param request - Selected confirmed math mistakes and redo/variant mode.
+     * @param signal - Cancels reads or variant generation.
+     * @returns Editable ExamVersionReceipt saved as an unsealed draft.
+     */
+    createMistakeExam(sessionId: StudentSessionId, request: MistakeExamRequest, signal: AbortSignal): Promise<ExamVersionReceipt>;
     /** Transcribe selected paper photos; revision checks preserve concurrent parent edits.
      * @param sessionId - Authorized main Session that owns the paper attempt.
      * @param attemptId - Paper attempt whose selected page photos will be transcribed.

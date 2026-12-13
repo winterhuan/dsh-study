@@ -6,10 +6,16 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { buildFrameDoc, fragmentHasMath } from '../../src/client/shell.ts'
 import { maskWorkedExampleSolutions, splitPageAnnotations } from '../../src/student/client/knowledge/annotations.ts'
 import { evaluatePureArithmetic, verifyMathDraftQuestions } from '../../src/student/exams/math-check.ts'
+import { diagnoseColumnWork, formatColumnWorkAnswer, parseColumnArithmetic, parseColumnWorkAnswer } from '../../src/student/exams/column-calc.ts'
+import { examQuestionCropRect } from '../../src/student/exams/crop.ts'
+import { MATH_DIAGRAM_PRESETS, mathDiagramSchema } from '../../src/student/exams/math-diagram.ts'
+import { buildMistakeRedoDraft } from '../../src/student/exams/mistake-paper.ts'
 import { buildDeterministicMentalMathDraft, MENTAL_MATH_TEMPLATES } from '../../src/student/exams/mental-math.ts'
 import { examPageRanges, examQuestionPage, examQuestionSchema, examVersionSchema, type ExamConcept, type ExamQuestion } from '../../src/student/exams/schema.ts'
 import { normalizedAnswer, scoreExamAnswer } from '../../src/student/exams/scoring.ts'
-import { extractMathNotebookFromMarkdown } from '../../src/student/math-notebook/extract.ts'
+import { extractMathNotebookFromConcepts, extractMathNotebookFromMarkdown } from '../../src/student/math-notebook/extract.ts'
+import { learningTopics } from '../../src/student/profile/derive.ts'
+import type { KnowledgeBook } from '../../src/student/knowledge/schema.ts'
 import { mathNotebookReviewStates, selectMathDailyReviewBatch } from '../../src/student/math-notebook/review-state.ts'
 import { inferMathNotebookCategory, normalizeMathNotebookTitle, validMathNotebookTitle } from '../../src/student/math-notebook/schema.ts'
 import { MATH_ERROR_TAGS, mistakeSchema } from '../../src/student/mistakes/schema.ts'
@@ -142,22 +148,23 @@ describe('math answer-equivalence rules, deterministic mental math and arithmeti
     expect(scoreExamAnswer(groupQ, '5\n11')).toMatchObject({ status: 'partial', score: 5 })
   })
 
-  it('generates exact-arithmetic deterministic mental-math papers across all seven templates with compact page ranges', () => {
+  it('generates exact-arithmetic deterministic papers across all twelve math templates with valid pagination', () => {
+    expect(MENTAL_MATH_TEMPLATES).toHaveLength(12)
     for (const template of MENTAL_MATH_TEMPLATES) {
+      const written = template === 'column-add-sub' || template === 'column-mul-div' || template === 'mixed-ops'
       const draft = buildDeterministicMentalMathDraft({
         paperId: `paper-${template}`,
-        title: `口算 · ${template}`,
+        title: `专项 · ${template}`,
         bookId: 'math-3a',
         scopeTitle: '第一单元',
         firstMode: 'paper',
         rules: { kind: 'quiz', feedback: 'per-question', timeLimitMinutes: 10, hintsAllowed: true },
         template,
-        count: 20,
+        count: written ? 6 : 18,
         totalPoints: 100,
         seed: 42,
       }, sampleConcept)
-      expect(draft.questions.length).toBeGreaterThanOrEqual(6)
-      expect(draft.questions.every(q => q.kind === 'mental-math')).toBe(true)
+      expect(draft.questions.length).toBeGreaterThanOrEqual(3)
       expect(draft.pageRanges).toBeDefined()
       expect(examPageRanges(draft).length).toBeLessThanOrEqual(2)
       expect(examQuestionPage(draft, 0)).toBe(1)
@@ -271,5 +278,114 @@ describe('math formula/method notebook storage, extraction, isolation and review
     expect(states[first.entry!.id]).toBe('weak')
     const batch = selectMathDailyReviewBatch([updated.entry!], states, () => true)
     expect(batch?.entryIds).toEqual([first.entry!.id])
+  })
+})
+
+describe('math v2 enhancements: mistake redo papers, diagrams, column diagnosis, concept extraction, prerequisites and page crops', () => {
+  it('builds a zero-LLM mistake redo draft without leaking the learner’s prior wrong answer', () => {
+    const mistake = mistakeSchema.parse({
+      id: 'mk1', batchId: 'b1', number: '1', stem: '列竖式计算：70 - 26 =', answer: '54', reference: '44', note: '十位退位忘减 1',
+      judgment: 'wrong', grading: 'parent', confirmed: true, errorTags: ['calculation'],
+      regions: [{ pageId: 'p1', x: 0, y: 0, width: 1, height: 1 }], links: [],
+    })
+    const draft = buildMistakeRedoDraft({
+      requestId: 'req-redo-1', paperId: 'paper-redo-1', title: '数学错题重做', mode: 'redo', firstMode: 'paper',
+      rules: { kind: 'quiz', feedback: 'per-question', timeLimitMinutes: null, hintsAllowed: true },
+      mistakeIds: ['mk1'], pointsPerQuestion: 10,
+    }, [{ mistake, concept: sampleConcept, sourceTitle: '二年级课堂练习' }])
+    expect(draft.questions).toHaveLength(1)
+    expect(draft.questions[0]!.kind).toBe('written-calculation')
+    expect(draft.questions[0]!.prompt).toContain('70 - 26')
+    expect(draft.questions[0]!.prompt).not.toContain('54')
+    expect(draft.questions[0]!.acceptedAnswers).toEqual(['44'])
+  })
+
+  it('validates all six deterministic math SVG diagram presets', () => {
+    for (const preset of Object.values(MATH_DIAGRAM_PRESETS)) {
+      expect(mathDiagramSchema.parse(preset)).toEqual(preset)
+    }
+    expect(mathDiagramSchema.safeParse({ kind: 'clock', hour: 15, minute: 0 }).success).toBe(false)
+  })
+
+  it('parses column arithmetic, formats carry/borrow marks, matches sealed answers and diagnoses borrow slips', () => {
+    const sub = parseColumnArithmetic('列竖式计算：$70 - 26 = $')!
+    expect(sub).toBeDefined()
+    expect(sub.expected).toBe(44)
+    expect(sub.expectedMarks).toEqual([true, false])
+    const serialized = formatColumnWorkAnswer(sub, { digits: ['4', '4'], marks: [true, false] })
+    expect(serialized).toBe('44 [退位点:十]')
+    expect(parseColumnWorkAnswer(sub, serialized)).toEqual({ digits: ['4', '4'], marks: [true, false] })
+    const q = makeMathQuestion({
+      kind: 'written-calculation', acceptedAnswers: ['44'],
+      answerRules: { caseSensitive: false, ignoreSpaces: true, ignorePunctuation: false, ignoreHyphen: false, contractionInsensitive: false, normalizeMathOperators: true },
+    })
+    expect(scoreExamAnswer(q, serialized).status).toBe('correct')
+
+    const wrongDiag = diagnoseColumnWork(sub, { digits: ['5', '4'], marks: [false, false] })
+    expect(wrongDiag.isCorrect).toBe(false)
+    expect(wrongDiag.notes.some(n => n.includes('十位退位后可能忘了先减 1'))).toBe(true)
+  })
+
+  it('extracts math notebook candidates from reviewed knowledge.json concepts and derives prerequisite concept links', () => {
+    const book: KnowledgeBook = {
+      book: { format: 1, id: 'math-2a', title: '数学二年级上', subject: 'math', expectedPages: 2, revision: 1, enabled: true },
+      pages: [
+        { id: 'p1', position: 1, printedPage: '1', status: 'confirmed', revision: 1, hasContent: true, contentSha256: digest },
+        { id: 'p2', position: 2, printedPage: '2', status: 'confirmed', revision: 1, hasContent: true, contentSha256: digest },
+      ],
+      indexState: 'current',
+      index: {
+        format: 1, bookId: 'math-2a',
+        pages: [
+          { id: 'p1', position: 1, sha256: digest, contentPath: 'p1.md', contentSha256: digest },
+          { id: 'p2', position: 2, sha256: digest, contentPath: 'p2.md', contentSha256: digest },
+        ],
+        lessons: [
+          { id: 'l1', unit: '第一单元', title: '不退位减法', supplemental: false, pageIds: ['p1'] },
+          { id: 'l2', unit: '第一单元', title: '退位减法', supplemental: false, pageIds: ['p2'] },
+        ],
+        concepts: [
+          { id: 'c1', name: '两位数数位组成', definition: '十位表示几个十，个位表示几个一', example: '35 = 30 + 5', foundation: '数的组成', sources: [{ pageId: 'p1', lessonId: 'l1' }], related: [] },
+          { id: 'c2', name: '退位减法竖式', definition: '个位不够减向十位退 1 当 10', example: '70 - 26 = 44', foundation: '100 以内减法', sources: [{ pageId: 'p2', lessonId: 'l2' }], related: ['c1'] },
+        ],
+        review: { model: 'jev', candidateSha256: indexDigest, at: '2026-01-01T00:00:00Z', requests: [], minimumScore: 1, threshold: 0.8 },
+      },
+    }
+    const candidates = extractMathNotebookFromConcepts(book)
+    expect(candidates).toHaveLength(2)
+    expect(candidates[0]!.title).toBe('两位数数位组成')
+
+    const evidence: LearningEvidence[] = [{
+      id: 'ev-weak', at: 5000, sessionId: 's1' as StudentSessionId, title: '退位减法竖式',
+      question: '70 - 26 = ?', answer: '54', feedback: '十位忘了减 1', recording: false,
+      source: 'conversation', outcome: 'incorrect', hint: 'independent',
+      selection: { kind: 'passage', bookId: 'math-2a', lessonId: 'l2', indexSha256: indexDigest },
+      conceptId: 'c2',
+    }]
+    const topics = learningTopics([book], evidence, 10000)
+    const weakTopic = topics.find(item => item.conceptId === 'c2')
+    expect(weakTopic?.status).toBe('weak')
+    expect(weakTopic?.prerequisites).toHaveLength(1)
+    expect(weakTopic?.prerequisites?.[0]).toMatchObject({ title: '两位数数位组成', status: 'unknown', selectable: true })
+  })
+
+  it('computes bounded normalized A4 crop rectangles for mental-math and standard layouts', () => {
+    const mental = buildDeterministicMentalMathDraft({
+      paperId: 'p-crop', title: '口算', bookId: 'math-3a', scopeTitle: 'U1', firstMode: 'paper',
+      rules: { kind: 'quiz', feedback: 'per-question', timeLimitMinutes: null, hintsAllowed: true },
+      template: 'add-sub-20', count: 18, totalPoints: 90, seed: 1,
+    }, sampleConcept)
+    const r0 = examQuestionCropRect(mental, 0)
+    const r2 = examQuestionCropRect(mental, 2)
+    const r17 = examQuestionCropRect(mental, 17)
+    expect(r0.layout).toBe('mental')
+    expect(r2.x).toBeGreaterThan(r0.x)
+    expect(r17.y).toBeGreaterThan(r0.y)
+    for (const r of [r0, r2, r17]) {
+      expect(r.x).toBeGreaterThanOrEqual(0)
+      expect(r.y).toBeGreaterThanOrEqual(0)
+      expect(r.x + r.width).toBeLessThanOrEqual(1.001)
+      expect(r.y + r.height).toBeLessThanOrEqual(1.001)
+    }
   })
 })

@@ -99,7 +99,10 @@ export declare function recitationSource(agent: Agent, source: Extract<TutoringA
         title: string;
         segments: import("./recitation.ts").RecitationSegment[];
     };
-    segment: import("./recitation.ts").RecitationSegment;
+    segment: {
+        id: string;
+        text: string;
+    };
 };
 /** Resolve the source in native history and retain the actual attempt as message content.
  * @param agent - Authorized main conversation.

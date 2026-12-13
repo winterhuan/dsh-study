@@ -14,6 +14,8 @@ export declare const zh: {
     chineseRoleplayBlind: string;
     chineseRecite: string;
     chineseWriting: string;
+    chineseRubyShow: string;
+    chineseRubyHide: string;
     mathExampleStep: string;
     mathVariantPractice: string;
     mathMaskSolutions: string;

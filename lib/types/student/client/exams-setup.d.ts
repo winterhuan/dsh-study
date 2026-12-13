@@ -1,4 +1,4 @@
-import type { ChineseDictationPaperRequest, ChineseWordEntry, ExamGenerationRequest, ExamQuestion, ExamVersion, KnowledgeBook, RecitationSegment } from '../types.ts';
+import type { ChineseDictationPaperRequest, ChineseWordEntry, ExamGenerationRequest, ExamQuestion, ExamVersion, KnowledgeBook, Mistake, RecitationSegment } from '../types.ts';
 import type { ExamTranslate } from './exams-copy.ts';
 import type { StudentSessionId } from '../types.ts';
 import type { AudioActions } from './knowledge/audio.tsx';
@@ -12,9 +12,10 @@ export declare const examKindKeys: {
     readonly 'word-problem': "wordProblem";
     readonly dictation: "dictation";
     readonly recitation: "recitation";
+    readonly 'short-answer': "shortAnswer";
 };
 /** Build a complete request from the confirmed index shown to the parent. */
-export declare function ExamSetup({ books, busy, generate, createMentalMathDraft, createChineseSheet, listChineseWordbook, listChinesePassages, onManageBooks, retryGeneration, t }: {
+export declare function ExamSetup({ books, busy, generate, createMentalMathDraft, createChineseSheet, listChineseWordbook, listChinesePassages, listChineseMistakes, learnerGrade, onManageBooks, retryGeneration, t }: {
     books: KnowledgeBook[];
     busy: boolean;
     generate(request: ExamGenerationRequest): void;
@@ -22,6 +23,8 @@ export declare function ExamSetup({ books, busy, generate, createMentalMathDraft
     createChineseSheet?(request: ChineseDictationPaperRequest): void;
     listChineseWordbook?(bookId: string): Promise<ChineseWordEntry[]>;
     listChinesePassages?(bookId: string, lessonId: string): Promise<RecitationSegment[]>;
+    listChineseMistakes?(): Promise<Mistake[]>;
+    learnerGrade?: string | undefined;
     onManageBooks?: () => void;
     retryGeneration?: boolean;
     t: ExamTranslate;

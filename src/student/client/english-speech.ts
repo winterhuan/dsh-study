@@ -28,7 +28,7 @@ export function createEnglishSpeaker(options: { synthesize?: ((request: TtsReque
     playingKey = null; options.onStateChange?.({ playingKey })
   }
   function failed() { stop(); options.onStateChange?.({ playingKey: null, error: 'Speech is unavailable. Please try again.' }) }
-  async function speak(key: string, text: string, opts?: { slow?: boolean; language?: 'zh' | 'en' | 'auto' }) {
+  async function speak(key: string, text: string, opts?: { slow?: boolean; language?: 'zh' | 'en' | 'auto'; waitForEnd?: boolean }) {
     const same = key === playingKey
     stop()
     if (same) return
@@ -36,6 +36,7 @@ export function createEnglishSpeaker(options: { synthesize?: ((request: TtsReque
     currentSpeaker = stop
     const task = new AbortController(); controller = task
     const language = resolveLanguage(text, opts?.language)
+    const waitEnd = opts?.waitForEnd === true
     playingKey = key; options.onStateChange?.({ playingKey })
     try {
       if (options.synthesize) {
@@ -44,13 +45,22 @@ export function createEnglishSpeaker(options: { synthesize?: ((request: TtsReque
           if (task.signal.aborted) return
           if (reply.mode === 'audio') {
             const player = new Audio('data:' + reply.mediaType + ';base64,' + reply.data); audio = player
-            player.onended = () => { if (!task.signal.aborted) stop() }
-            await new Promise<void>((resolve, reject) => {
-              player.onerror = () => reject(new Error('audio'))
-              task.signal.addEventListener('abort', () => resolve(), { once: true })
-              void player.play().then(resolve, reject)
-            })
-            if (!task.signal.aborted) player.onerror = failed
+            if (waitEnd) {
+              await new Promise<void>((resolve, reject) => {
+                player.onended = () => { if (!task.signal.aborted) stop(); resolve() }
+                player.onerror = () => reject(new Error('audio'))
+                task.signal.addEventListener('abort', () => resolve(), { once: true })
+                void player.play().catch(reject)
+              })
+            } else {
+              player.onended = () => { if (!task.signal.aborted) stop() }
+              await new Promise<void>((resolve, reject) => {
+                player.onerror = () => reject(new Error('audio'))
+                task.signal.addEventListener('abort', () => resolve(), { once: true })
+                void player.play().then(resolve, reject)
+              })
+              if (!task.signal.aborted) player.onerror = failed
+            }
             return
           }
         } catch { if (task.signal.aborted) return }
@@ -62,9 +72,18 @@ export function createEnglishSpeaker(options: { synthesize?: ((request: TtsReque
       speech.lang = language === 'zh' ? 'zh-CN' : 'en-US'; speech.rate = opts?.slow ? 0.75 : 1
       const voicePattern = language === 'zh' ? /^zh[-_]/iu : /^en[-_]/iu
       speech.voice = window.speechSynthesis.getVoices().find(voice => voicePattern.test(voice.lang)) ?? null
-      speech.onend = () => { if (!task.signal.aborted) stop() }
-      speech.onerror = () => { if (!task.signal.aborted) failed() }
-      window.speechSynthesis.speak(speech)
+      if (waitEnd) {
+        await new Promise<void>((resolve) => {
+          speech.onend = () => { if (!task.signal.aborted) stop(); resolve() }
+          speech.onerror = () => { if (!task.signal.aborted) failed(); resolve() }
+          task.signal.addEventListener('abort', () => resolve(), { once: true })
+          window.speechSynthesis.speak(speech)
+        })
+      } else {
+        speech.onend = () => { if (!task.signal.aborted) stop() }
+        speech.onerror = () => { if (!task.signal.aborted) failed() }
+        window.speechSynthesis.speak(speech)
+      }
     } catch { if (!task.signal.aborted) failed() }
   }
   return { speak, stop, dispose: stop }

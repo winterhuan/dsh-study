@@ -48,8 +48,17 @@ export const examQuestionAudioSchema = z.object({
 }).strict().superRefine((audio, ctx) => {
   if (audio.segmentEnd !== undefined && audio.segmentStart !== undefined && audio.segmentEnd <= audio.segmentStart) ctx.addIssue({ code: 'custom', message: '听力片段结束时间必须大于开始时间' })
 })
-/** Supported question kinds, including math-specific and Chinese dictation/recitation layouts. */
-export const examQuestionKindSchema = z.enum(['single-choice', 'true-false', 'fill', 'calculation', 'mental-math', 'written-calculation', 'word-problem', 'dictation', 'recitation'])
+/** Supported question kinds, including math-specific and Chinese dictation/recitation/short-answer layouts. */
+export const examQuestionKindSchema = z.enum(['single-choice', 'true-false', 'fill', 'calculation', 'mental-math', 'written-calculation', 'word-problem', 'dictation', 'recitation', 'short-answer'])
+/** Shared reading passage bound to one or more sub-questions in a paper version. */
+export const examPassageSchema = z.object({
+  id,
+  title: z.string().trim().min(1).max(200),
+  content: z.string().trim().min(1).max(8000),
+  sourceLessonId: textbookId.optional(),
+}).strict()
+/** One shared reading passage inside an ExamVersion. */
+export type ExamPassage = z.infer<typeof examPassageSchema>
 /** Printable Chinese grid or recitation-line answer style sealed with the paper version. */
 export const chineseSheetStyleSchema = z.enum(['tianzi', 'pinyin-tianzi', 'recitation-lines'])
 /** Printable Chinese sheet style identifier. */
@@ -99,6 +108,7 @@ export const examQuestionSchema = z.object({
   audio: examQuestionAudioSchema.optional(),
   audioPrompt: examAudioPromptSchema.optional(),
   chineseSheet: chineseSheetMetaSchema.optional(),
+  passageId: id.optional(),
   mathDiagram: mathDiagramSchema.optional(),
   textbookAsset: examTextbookAssetSchema.optional(),
   subItems: z.array(mentalMathSubItemSchema).min(1).max(30).optional(),
@@ -144,11 +154,19 @@ export const examVersionSchema = z.object({
   firstMode: attemptModeSchema.default('online'),
   scopeTitle: text,
   rules: examRulesSchema,
+  passages: z.array(examPassageSchema).max(20).optional(),
   questions: z.array(examQuestionSchema).min(1).max(100),
   pageRanges: z.array(examPageRangeSchema).min(1).max(100).optional(),
   totalPoints: z.number().positive().max(10000),
 }).strict().superRefine((version, ctx) => {
   if (new Set(version.questions.map(question => question.id)).size !== version.questions.length) ctx.addIssue({ code: 'custom', message: '题目 ID 不能重复' })
+  if (version.passages) {
+    if (new Set(version.passages.map(passage => passage.id)).size !== version.passages.length) ctx.addIssue({ code: 'custom', message: '阅读短文 ID 不能重复' })
+    const passageIds = new Set(version.passages.map(passage => passage.id))
+    if (version.questions.some(question => question.passageId && !passageIds.has(question.passageId))) ctx.addIssue({ code: 'custom', message: '题目引用的阅读短文不存在' })
+  } else if (version.questions.some(question => question.passageId)) {
+    ctx.addIssue({ code: 'custom', message: '题目引用的阅读短文不存在' })
+  }
   if (version.questions.some(question => question.audio && question.audio.bookId !== version.bookId)) ctx.addIssue({ code: 'custom', message: '听力音频必须来自所选教材' })
   const total = version.questions.reduce((sum, question) => sum + question.maxPoints, 0)
   if (Math.abs(total - version.totalPoints) > 0.001) ctx.addIssue({ code: 'custom', message: '总分必须等于逐题分值之和' })
@@ -275,19 +293,22 @@ export const chineseDictationPaperRequestSchema = z.object({
   bookId: textbookId,
   lessonId: textbookId,
   indexSha256: hash,
-  source: z.enum(['wordbook', 'lesson']),
+  source: z.enum(['wordbook', 'lesson', 'mistakes']),
   style: chineseSheetStyleSchema,
   firstMode: attemptModeSchema.default('paper'),
   includeAudioPrompt: z.boolean().default(true),
   maskMode: z.enum(['clue', 'blind']).default('clue'),
   entryIds: z.array(textbookId).min(1).max(24).optional(),
   segmentIndexes: z.array(z.number().int().nonnegative().max(59)).min(1).max(12).optional(),
+  mistakeIds: z.array(textbookId).min(1).max(24).optional(),
   pointsPerQuestion: z.number().positive().max(100).default(10),
 }).strict().superRefine((value, ctx) => {
   if (value.source === 'wordbook' && !value.entryIds?.length) ctx.addIssue({ code: 'custom', message: '请至少选择 1 条语文字词' })
   if (value.source === 'lesson' && !value.segmentIndexes?.length) ctx.addIssue({ code: 'custom', message: '请至少选择 1 句课文或诗句' })
+  if (value.source === 'mistakes' && !value.mistakeIds?.length) ctx.addIssue({ code: 'custom', message: '请至少选择 1 道已确认的语文错题' })
   if (value.entryIds && new Set(value.entryIds).size !== value.entryIds.length) ctx.addIssue({ code: 'custom', message: '所选语文字词不能重复' })
   if (value.segmentIndexes && new Set(value.segmentIndexes).size !== value.segmentIndexes.length) ctx.addIssue({ code: 'custom', message: '所选句子不能重复' })
+  if (value.mistakeIds && new Set(value.mistakeIds).size !== value.mistakeIds.length) ctx.addIssue({ code: 'custom', message: '所选错题不能重复' })
 })
 /** Validated request to create a deterministic Chinese dictation or recitation paper draft. */
 export type ChineseDictationPaperRequest = z.infer<typeof chineseDictationPaperRequestSchema>

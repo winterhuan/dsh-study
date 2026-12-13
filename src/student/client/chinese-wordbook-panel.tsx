@@ -13,6 +13,8 @@ import type {
 } from '../types.ts'
 import type { LearningStatus } from '../profile/schema.ts'
 import { selectChineseDailyReviewBatch } from '../chinese-wordbook/review-state.ts'
+import { chineseGradeDefaults } from '../chinese-wordbook/grade-band.ts'
+import { findLookalikeGroup, lookupHanziInfo, parsePolyphoneReadings } from '../chinese-wordbook/hanzi-info.ts'
 import type { KnowledgeBook } from '../knowledge/schema.ts'
 import type { ChineseWordbookActions } from './chinese-wordbook-actions.ts'
 import { knowledgeAddress } from './resource.ts'
@@ -38,23 +40,27 @@ const MODE_KEYS = {
 type Props = Pick<PropsRuntime<'student.desk'>, 'useResource' | 'sessionId' | 'visible'> & {
   synthesizeSpeech?: SpeakText | undefined
   states?: Record<string, LearningStatus> | undefined
+  learnerGrade?: string | undefined
   active: boolean
   actions: ChineseWordbookActions
   startTutoring?(sessionId: StudentSessionId, selection: TutoringSelection, requestId: string): Promise<void>
   openKnowledgeLesson?(sessionId: StudentSessionId, bookId: string, lessonId: string): void
+  openExams?(): void
   notify(message: string, success: boolean): void
   t: Translate
 }
 
 /** List, extract, edit and review captured Chinese characters, words, polyphones and sentences. */
-export function ChineseWordbookPanel({ useResource, sessionId, visible, active, actions, startTutoring, openKnowledgeLesson, notify, t, synthesizeSpeech, states = {} }: Props) {
+export function ChineseWordbookPanel({ useResource, sessionId, visible, active, actions, startTutoring, openKnowledgeLesson, openExams, notify, t, synthesizeSpeech, states = {}, learnerGrade }: Props) {
+  const gradeDefaults = chineseGradeDefaults(learnerGrade)
   const speech = useTextSpeaker(synthesizeSpeech ? (request, signal) => synthesizeSpeech(sessionId, request, signal) : undefined)
   useEffect(() => { if (!visible || !active) speech.stop() }, [visible, active, sessionId])
   const [entries, setEntries] = useState<ChineseWordEntry[]>([])
   const [refresh, setRefresh] = useState(0), [query, setQuery] = useState('')
   const [categoryFilter, setCategoryFilter] = useState<'all' | ChineseWordCategory>('all')
   const [bookFilter, setBookFilter] = useState('all'), [lessonFilter, setLessonFilter] = useState('all')
-  const [reviewMode, setReviewMode] = useState<ChineseWordReviewMode>('recognize')
+  const [reviewMode, setReviewMode] = useState<ChineseWordReviewMode>(gradeDefaults.defaultWordbookReviewMode)
+  useEffect(() => { setReviewMode(gradeDefaults.defaultWordbookReviewMode) }, [gradeDefaults.band])
   const [selected, setSelected] = useState<string[]>([])
   const [editing, setEditing] = useState<string>(), [pinyin, setPinyin] = useState(''), [meaning, setMeaning] = useState(''), [note, setNote] = useState('')
   const [removing, setRemoving] = useState<string>(), [busy, setBusy] = useState(false), [error, setError] = useState('')
@@ -160,8 +166,9 @@ export function ChineseWordbookPanel({ useResource, sessionId, visible, active, 
   }
 
   return <div className={css.stack}>
-    <div className={css.between}><h2>{t('zhWordsTitle')}</h2><div className={css.filters}><small>{t('zhWordsCount').replace('{n}', String(entries.length))}</small><Button size="sm" variant="ghost" disabled={busy} onClick={() => setRefresh(value => value + 1)}>{t('wbRefresh')}</Button></div></div>
+    <div className={css.between}><h2>{t('zhWordsTitle')}</h2><div className={css.filters}><small>{t('zhWordsCount').replace('{n}', String(entries.length))}</small>{openExams && <Button size="sm" variant="outline" onClick={openExams}>{t('zhOpenDictationPaper')}</Button>}<Button size="sm" variant="ghost" disabled={busy} onClick={() => setRefresh(value => value + 1)}>{t('wbRefresh')}</Button></div></div>
     <p className={css.muted}>{t('wordsHint')}</p>
+    {gradeDefaults.band !== 'unknown' && <small className={css.muted}>{t('zhGradeBandHint').replace('{stage}', gradeDefaults.writingStageLabel)}</small>}
     <ChineseWordImporter books={books} sessionId={sessionId} actions={actions} busy={busy} onImported={() => setRefresh(value => value + 1)} notify={notify} t={t} />
     <input type="search" className={css.input} aria-label={t('zhWordsSearch')} placeholder={t('zhWordsSearch')} value={query} onChange={event => setQuery(event.target.value)} />
     <div className={css.filters} role="group" aria-label={t('zhCatFilter')}>
@@ -211,6 +218,7 @@ export function ChineseWordbookPanel({ useResource, sessionId, visible, active, 
         </div> : <>
           <p>{entry.meaning || <span className={css.muted}>{t('wordsMeaningEmpty')}</span>}</p>
           {entry.note && <small className={css.muted}>{entry.note}</small>}
+          {entry.category !== 'sentence' && <HanziReferenceCard entry={entry} defaultOpen={gradeDefaults.defaultExpandHanziCard && entry.category === 'char-write'} t={t} />}
           {info.source.sentence && <small className={css.muted}>{t('wordsSentence')}：{info.source.sentence}</small>}
           <small className={css.muted}>{t('wordsSource')}：{info.label} · {t('wordsCapturedAt')} {new Date(entry.createdAt).toLocaleDateString()}</small>
           {!info.current && <p role="status">{t('wordsStale')}</p>}
@@ -289,4 +297,33 @@ function ChineseWordImporter({ books, sessionId, actions, busy, onImported, noti
       </>}
     </div>}
   </section>
+}
+
+function HanziReferenceCard({ entry, defaultOpen, t }: { entry: ChineseWordEntry; defaultOpen: boolean; t: Translate }) {
+  const hanChars = [...new Set([...entry.term].filter(char => /[㐀-鿿豈-﫿]/u.test(char)))].slice(0, 6)
+  const polyphones = entry.category === 'polyphone' ? parsePolyphoneReadings(entry.pinyin, entry.meaning) : []
+  const infos = hanChars.map(char => ({ char, info: lookupHanziInfo(char), lookalike: findLookalikeGroup(char) }))
+  const hasAny = polyphones.length > 0 || infos.some(item => item.info || item.lookalike) || entry.category === 'char-write'
+  if (!hasAny) return null
+
+  return <details open={defaultOpen}>
+    <summary>{t('zhHanziCardToggle')}</summary>
+    <div className={css.stack}>
+      {polyphones.length > 0 && <div>
+        <small className={css.muted}>{t('zhPolyphoneTitle')}</small>
+        <div className={css.filters}>
+          {polyphones.map((item, idx) => <span key={`${item.pinyin}:${idx}`} className={css.badge}>{item.pinyin}{item.examples ? ` · ${item.examples}` : ''}</span>)}
+        </div>
+      </div>}
+      {infos.map(({ char, info, lookalike }) => <div key={char} className={css.card}>
+        <div className={css.between}>
+          <strong style={{ display: 'inline-grid', placeItems: 'center', width: 34, height: 34, border: '1px solid currentColor', fontSize: 20 }}>{char}</strong>
+          {info ? <small>{t('zhHanziRadical')}：{info.radical} · {t('zhHanziStructure')}：{info.structure} · {t('zhHanziStrokes').replace('{n}', String(info.strokes))}</small>
+            : <small className={css.muted}>{t('zhHanziNotIndexed')}</small>}
+        </div>
+        {info && <small className={css.muted}>{t('zhHanziStrokeOrder')}：{info.strokeOrder}</small>}
+        {lookalike && <small>{t('zhLookalikeTitle')}：{lookalike.chars.join(' / ')} — {lookalike.tip}</small>}
+      </div>)}
+    </div>
+  </details>
 }

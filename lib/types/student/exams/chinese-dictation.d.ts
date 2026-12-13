@@ -1,5 +1,6 @@
 /** Deterministic builder for Chinese grid-ruled dictation and poem/passage recitation paper drafts. */
 import type { ChineseWordEntry } from '../chinese-wordbook/schema.ts';
+import type { Mistake } from '../mistakes/schema.ts';
 import { type RecitationSegment } from '../tutoring/recitation.ts';
 import { type ChineseDictationPaperRequest, type ExamConcept, type ExamVersion } from './schema.ts';
 /**
@@ -15,5 +16,6 @@ export declare function buildChineseDictationDraft(input: ChineseDictationPaperR
 }, items: {
     entries?: readonly ChineseWordEntry[];
     segments?: readonly RecitationSegment[];
+    mistakes?: readonly Mistake[];
 }): ExamVersion;
 //# sourceMappingURL=chinese-dictation.d.ts.map

@@ -237,6 +237,13 @@ function Workbench(props: Props) {
       </section>
       <section className={css.section}><header className={css.between}><h3>{t('wbTarget')}</h3><small>{t('wbFromProfile')}</small></header>
         {topic ? <article className={css.card}>{topic.lessonTitle !== topic.title && <small>{topic.lessonTitle}</small>}<h2>{topic.title}</h2><span className={css.badge}>{statusLabel(topic.status, t)}</span><p>{t(topic.status === 'weak' ? 'wbReasonWeak' : topic.status === 'assisted' ? 'wbReasonAssisted' : topic.status === 'review' ? 'wbReasonReview' : 'wbReasonUncertain')}</p>
+          {topic.prerequisites && topic.prerequisites.length > 0 && <div className={css.section}>
+            <small>{t('wbPrereqTitle')}：{topic.prerequisites.map(pre => `${pre.title}（${statusLabel(pre.status, t)}）`).join(' · ')}</small>
+            {topic.prerequisites.filter(pre => pre.selectable).slice(0, 1).map(pre => {
+              const prereqTopic = profile?.topics.find(item => item.id === pre.topicId)
+              return prereqTopic ? <Button key={pre.topicId} size="sm" variant="ghost" disabled={!profileAvailable || busy || working} onClick={() => void run(() => practice(prereqTopic))}>{t('wbPrereqPractice')}：{pre.title}</Button> : null
+            })}
+          </div>}
           <div className={css.between}><Button variant="outline" disabled={!profileAvailable || busy || working} onClick={() => void run(() => practice(topic))}>{t('wbPractice')}</Button><Button size="sm" variant="ghost" onClick={() => { setEvidenceId(''); setTopicId(topic.id); setEvidenceCourseId(''); setPage(0); navigate('profile') }}>{t('wbEvidence')} · {topic.evidenceCount}</Button></div>
         </article> : profile && <p className={css.notice}>{t('wbNoRecommendation')}</p>}
       </section>
@@ -298,7 +305,7 @@ function Workbench(props: Props) {
         return <>
           {tabs.length > 1 && <SegmentedControl id="workbench-wordbook-tabs" label={t('wordbookUnifiedTitle')} value={activeTab} onChange={setWordbookTab} options={tabs} />}
           {props.vocabulary && activeTab === 'english' && <VocabularyPanel states={profile?.english?.vocabularyStates} synthesizeSpeech={props.synthesizeSpeech} useResource={useResource} sessionId={sessionId} visible={visible} active={route === 'words' && activeTab === 'english'} actions={props.vocabulary} {...(props.startTutoring ? { startTutoring: props.startTutoring } : {})} {...(props.openKnowledgeLesson ? { openKnowledgeLesson: props.openKnowledgeLesson } : {})} notify={props.notify} t={t} />}
-          {props.chineseWordbook && activeTab === 'chinese' && <ChineseWordbookPanel states={profile?.chinese?.wordbookStates} synthesizeSpeech={props.synthesizeSpeech} useResource={useResource} sessionId={sessionId} visible={visible} active={route === 'words' && activeTab === 'chinese'} actions={props.chineseWordbook} {...(props.startTutoring ? { startTutoring: props.startTutoring } : {})} {...(props.openKnowledgeLesson ? { openKnowledgeLesson: props.openKnowledgeLesson } : {})} notify={props.notify} t={t} />}
+          {props.chineseWordbook && activeTab === 'chinese' && <ChineseWordbookPanel states={profile?.chinese?.wordbookStates} learnerGrade={profile?.profile.fields.grade} synthesizeSpeech={props.synthesizeSpeech} useResource={useResource} sessionId={sessionId} visible={visible} active={route === 'words' && activeTab === 'chinese'} actions={props.chineseWordbook} {...(props.startTutoring ? { startTutoring: props.startTutoring } : {})} {...(props.openKnowledgeLesson ? { openKnowledgeLesson: props.openKnowledgeLesson } : {})} {...(props.openExams ? { openExams: props.openExams } : {})} notify={props.notify} t={t} />}
           {props.mathNotebook && activeTab === 'math' && <MathNotebookPanel states={profile?.math?.notebookStates} useResource={useResource} sessionId={sessionId} visible={visible} active={route === 'words' && activeTab === 'math'} actions={props.mathNotebook} {...(props.startTutoring ? { startTutoring: props.startTutoring } : {})} {...(props.openKnowledgeLesson ? { openKnowledgeLesson: props.openKnowledgeLesson } : {})} notify={props.notify} t={t} />}
         </>
       })()}

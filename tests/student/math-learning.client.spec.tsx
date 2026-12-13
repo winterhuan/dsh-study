@@ -9,6 +9,10 @@ import { ExamPaper } from '../../src/student/client/exams-paper.tsx'
 import { ExamDraftEditor } from '../../src/student/client/exams-setup.tsx'
 import { MathNotebookPanel } from '../../src/student/client/math-notebook-panel.tsx'
 import { MathSymbolBar } from '../../src/student/client/math-symbol-bar.tsx'
+import { MathDiagramSvg } from '../../src/student/client/math-diagram-svg.tsx'
+import { MathColumnCalcInput } from '../../src/student/client/math-column-calc.tsx'
+import { MATH_DIAGRAM_PRESETS } from '../../src/student/exams/math-diagram.ts'
+import { parseColumnArithmetic } from '../../src/student/exams/column-calc.ts'
 import { TutoringAnswerForm } from '../../src/student/client/tutoring-answer.tsx'
 import { LearningProfile } from '../../src/student/client/learning-profile.tsx'
 import { buildDeterministicMentalMathDraft } from '../../src/student/exams/mental-math.ts'
@@ -203,5 +207,37 @@ describe('Math client UI: symbol bar, work attachment, reader masking, exams, no
     expect(card.textContent).toContain('4 formula/method entries')
     expect(card.textContent).toContain('Calculation slip 3')
     expect(card.textContent).toContain('Missed condition 2')
+  })
+
+  it('renders all six deterministic SVG math diagrams, interactive column arithmetic and profile prerequisites', () => {
+    for (const preset of Object.values(MATH_DIAGRAM_PRESETS)) {
+      const { container, unmount } = render(<MathDiagramSvg diagram={preset} />)
+      expect(container.querySelector(`[data-math-diagram="${preset.kind}"]`)).toBeTruthy()
+      unmount()
+    }
+
+    const problem = parseColumnArithmetic('列竖式计算：70 - 26 =')!
+    const onChange = vi.fn()
+    render(<MathColumnCalcInput problem={problem} value="" onChange={onChange} markHint="Column" />)
+    fireEvent.click(screen.getByRole('button', { name: '十退位点' }))
+    fireEvent.change(screen.getByLabelText('个位数字'), { target: { value: '4' } })
+    expect(onChange).toHaveBeenCalled()
+
+    const practice = vi.fn(async () => {})
+    const prereqTopic = { id: 't-pre', title: '两位数数位组成', lessonTitle: '不退位减法', subject: 'math', status: 'unknown' as const, evidenceCount: 0, latestAt: null, selection: { kind: 'passage' as const, bookId: 'math-book', lessonId: 'l1', indexSha256: indexDigest } }
+    const weakTopic = {
+      id: 't-cur', title: '退位减法竖式', lessonTitle: '退位减法', subject: 'math', status: 'weak' as const, evidenceCount: 1, latestAt: 1000,
+      selection: { kind: 'passage' as const, bookId: 'math-book', lessonId: 'l1', indexSha256: indexDigest },
+      prerequisites: [{ topicId: 't-pre', title: '两位数数位组成', lessonTitle: '不退位减法', status: 'unknown' as const, selectable: true }],
+    }
+    const profile: LearningProfileView = {
+      profile: { revision: 1, fields: { name: '琪琪', grade: '二年级', progress: '', goal: '' }, notes: [], lastCourseId: null },
+      topics: [weakTopic, prereqTopic], evidence: [], total: 1, offset: 0, partial: false,
+      rewards: { settings: { theme: 'star', goal: '', agreement: '', revision: 1 }, total: 0, pendingTotal: 0, unlocked: [], history: [], agreementCount: 0, page: 0, hasMore: false },
+    }
+    cleanup()
+    render(<LearningProfile sessionId={sessionId} data={profile} available actions={{ update: vi.fn(), openSession: vi.fn() }} topicId="" selectTopic={() => {}} page={0} setPage={() => {}} practice={practice} openCourse={() => {}} notify={() => {}} t={st} />)
+    fireEvent.click(screen.getByRole('button', { name: `${studentEn.wbPrereqPractice}：两位数数位组成` }))
+    expect(practice).toHaveBeenCalledWith(prereqTopic)
   })
 })

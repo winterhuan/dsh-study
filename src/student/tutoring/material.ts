@@ -10,6 +10,7 @@ import { knowledgeLinks } from '../knowledge/links.ts'
 import { mistakeSchema, mistakeLinkKey } from '../mistakes/schema.ts'
 import type { StudentRecordStore } from '../records/store.ts'
 import { TextbookStore } from '../textbooks/store.ts'
+import { chineseGradeDefaults } from '../chinese-wordbook/grade-band.ts'
 import type { TutoringSelection } from './schema.ts'
 
 const digest = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
@@ -190,11 +191,13 @@ export async function tutoringMaterial(
   }
   if (selection.kind === 'passage') return [text(`请带我学这篇课文。首轮用 openmaic_render 给出一个基于原文的小问题和可提交的作答控件，等我回答后再继续，不先讲完全文。\n\n${body}`), ...images]
 
-  if (selection.kind === 'recitation') {
-    return [text(`请带我开展本篇语文课文的【朗读、阶梯背诵与默写自查】。首轮引导我使用消息上的朗读与背诵卡片，按“全文跟读 → 首字提示 → 盲背/默写”逐步练习，并通过录音背诵或默写提交真实作答。等我实际提交后再针对漏字、多字、语序或易错字形给出温和提示。提醒我语音转写无法分辨同音错别字、线上打字不等同手写掌握，绝不虚构背诵评分或掌握率。\n\n${body}`)]
-  }
-  if (selection.kind === 'writing') {
-    return [text(`请加载 openmaic-teach，围绕以下语文课文或习作要求带我开展两段式【看图写话 / 单元习作伴学】：\n1. 写前搭脚手架：先用 3–4 个苏格拉底小问题（时间、人物、观察到的画面细节、心情或想法），一次只问一个问题，等我回答后在 openmaic_render 卡片里帮我整理提纲和本单元可用好词锦囊；严禁代写整篇范文。\n2. 写后逐句自改：等我输入初稿或上传纸面手写照片后，每次只聚焦 1–2 处具体改进点（如错别字与标点、把一句话写具体、是否扣题），引导我自己改写并提交修改稿；保留初稿与修改稿作为真实练习证据，绝不打作文分、星级或宣称已掌握。\n\n${body}`), ...images]
+  if (selection.kind === 'recitation' || selection.kind === 'writing') {
+    const learnerGrade = store.learningProfile?.read(JSON.stringify(store.courseOwner()))?.fields.grade
+    const chineseGrade = chineseGradeDefaults(learnerGrade)
+    if (selection.kind === 'recitation') {
+      return [text(`请带我开展本篇语文课文的【朗读、阶梯背诵与默写自查】（当前学段：${chineseGrade.writingStageLabel}）。首轮引导我使用消息上的朗读与背诵卡片，按“全文跟读 → 关键词挖空 → 首字提示 → 盲背/默写”逐步练习，并通过录音背诵或默写提交真实作答。等我实际提交后再针对漏字、多字、语序或易错字形给出温和提示。提醒我语音转写无法分辨同音错别字、线上打字不等同手写掌握，绝不虚构背诵评分或掌握率。\n\n${body}`)]
+    }
+    return [text(`请加载 openmaic-teach，围绕以下语文课文或习作要求带我开展两段式【看图写话 / 单元习作伴学】。\n学段要求（${chineseGrade.writingStageLabel}）：${chineseGrade.writingGuidance}\n1. 写前搭脚手架：先用 3–4 个苏格拉底小问题，一次只问一个问题，等我回答后在 openmaic_render 卡片里帮我整理提纲和本单元可用好词锦囊；严禁代写整篇范文。\n2. 写后逐句自改：等我通过教具提交初稿（或上传纸面手写照片）后，每次只聚焦 1–2 处具体改进点引导我自己改写并提交修改稿；保留初稿与修改稿作为真实练习证据，绝不打作文分、星级或宣称已掌握。\n\n${body}`), ...images]
   }
   if (selection.kind === 'roleplay') {
     if (book.subject === 'chinese') return [text('请加载 openmaic-teach，围绕本篇语文课文与孩子开展中文分角色朗读与角色扮演。伴学伙伴先担任其中一个角色，每次只说一小段符合课文语气的台词，引导孩子朗读或输入下一角色的台词，必要时结合课文细节追问角色当时的心情或动作。每轮配合 openmaic_render 展示分角色朗读卡片，提供显示/隐藏原文提示控件，并鼓励录音或文字作答。等孩子实际提交回应后再温和反馈并进入下一轮。' + (selection.mode === 'script' ? '看原文模式：每轮可提供本段参考原文或关键词提示。' : '隐藏原文模式：先不直接展示原文，鼓励凭记忆或用自己的话回应；卡住时再给最小提示。') + '只有孩子实际提交的回答才计为练习证据，不把阅读或讲解计为掌握，绝不虚构发音或朗读评分。\n\n' + body), ...images]

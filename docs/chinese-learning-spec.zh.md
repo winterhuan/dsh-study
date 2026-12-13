@@ -8,7 +8,7 @@ description: "小学语文教材伴读、语文字词积累本、朗读与阶梯
 
 ## 摘要
 
-本规格定义 Study 面向小学语文（1–6 年级）的专项学习能力：补齐中文逐字对照与中英文点读基础，在知识库支持语文结构化附表折叠与课文连播，建立独立存储的语文字词积累本，提供覆盖有音频与无音频课文的三档遮罩朗读、背诵与默写自查，完善语文对话辅导、轻量写话伴学、语文错题归因与档案汇总，并提供田字格纸面听写与默写卷。所有学习记录仍以真实作答和人工确认为准，不生成掌握率、背诵分数或作文分数；v1 核心与 v1.1 纸面田字格听写／默写卷已落地实现，后续演进按分期推进。
+本规格定义 Study 面向小学语文（1–6 年级）的专项学习能力：补齐中文逐字对照与中英文点读基础，在知识库支持语文结构化附表折叠、`<ruby>` 上方注音／脱拼切换与课文连播，建立独立存储的语文字词积累本与离线字形／形近字／多音字辨析卡，提供覆盖有音频与无音频课文的逐句／整篇四档渐进遮罩背诵与默写自查，完善按学习档案年级动态适配的语文对话辅导、写话伴学与只读小作文本、语文错题归因、档案汇总，以及田字格纸面听写／错字复听卷、连续听写自动播报器、阅读短文题组与简答／仿写题型。所有学习记录仍以真实作答和人工确认为准，不生成掌握率、背诵分数或作文分数；v1、v1.1 与 v1.2 能力均已落地实现。
 
 ## 目录
 
@@ -34,7 +34,7 @@ description: "小学语文教材伴读、语文字词积累本、朗读与阶梯
 
 - **v1 核心**：中文逐字差异比对与通用点读、中文标点判分与语文试卷音频绑定、语文教材结构化识别与伴读阅读、独立存储的语文字词积累本与统一工作台字词本入口、支持有音频与无音频课文双来源的三档遮罩朗读／背诵／默写自查、语文对话辅导与制课规范、轻量写话／习作伴学入口、语文错题错因标签与防纠偏识别、学习档案语文汇总。本阶段不改动 Phone 应用与既有英语生词本数据。
 - **v1.1 优先跟进**：与[考试与测验](exams-spec.zh.md)联动，支持从语文字词本或课文一键生成固定版本「看拼音写词语／听写／古诗默写」试卷，提供田字格与拼音加田字格 A4 打印样式，复用二维码定位、Phone 拍照交卷与家长逐词核验，错字自动关联语文错题本并回标字词本状态。
-- **后续演进**：阅读短文题组（一段选文挂载多道关联小题）与语文简答／仿写题型扩展。
+- **v1.2 全面进阶与年级自适应**：按学习档案中设置的当前年级动态划分为低段（1–2 年级）、中段（3–4 年级）与高段（5–6 年级），随学期与年级更新自动适配伴读注音、字词本默认复习模式、听写卷格子样式与连续播报节奏、写话／习作指导阶段与命题难度（同时始终允许手动覆盖）；新增连续听写自动播报器、语文错字一键复听卷（零模型）、阅读短文题组（`passages`）与分项采分要点简答／仿写题型（`short-answer`）、`<ruby>` 原文注音／脱拼读文切换、离线会写字结构／部首／笔顺与形近字／多音字辨析卡、整篇四档渐进挖空背诵与单字偷看诚实计次，以及写话初稿到修改稿逐字对比只读小作文本。
 
 <a id="chinese-foundations"></a>
 ## 中文基础对齐
@@ -143,4 +143,4 @@ description: "小学语文教材伴读、语文字词积累本、朗读与阶梯
 <a id="dev-note"></a>
 ## 开发备注
 
-v1 核心与 v1.1 纸面田字格听写／默写卷已落地于 `src/student/chinese-wordbook/`、`src/student/tutoring/recitation.ts`、`src/student/exams/chinese-dictation.ts`、`src/student/client/text-diff.ts`、`src/student/client/chinese-wordbook-panel.tsx`、`src/student/client/recitation-practice.tsx`、`src/student/client/tutoring-recitation.tsx` 及对应伴读、试卷打印核验、错题与档案模块；后续阅读短文题组与语文简答／仿写题型扩展尚未实现。真实儿童中文语音识别准确率、手写错别字视觉转写表现与写话伴学教学效果未通过自动化测试验证，须在真实环境中单独实测并记录。
+v1、v1.1 与 v1.2 能力已完整落地于 `src/student/chinese-wordbook/`（含 `grade-band.ts` 年级自适应与 `hanzi-info.ts` 离线字形辨析）、`src/student/tutoring/recitation.ts`、`src/student/tutoring/writing-archive.ts`、`src/student/exams/chinese-dictation.ts`、`src/student/client/dictation-player.tsx`、`src/student/client/knowledge/chinese-ruby.tsx`、`src/student/client/writing-portfolio.tsx`、`src/student/client/text-diff.ts`、`src/student/client/chinese-wordbook-panel.tsx`、`src/student/client/recitation-practice.tsx`、`src/student/client/tutoring-recitation.tsx` 及对应伴读、试卷打印核验、错题与档案模块。真实儿童中文语音识别准确率、手写错别字视觉转写表现与写话伴学教学效果未通过自动化测试验证，须在真实环境中单独实测并记录。

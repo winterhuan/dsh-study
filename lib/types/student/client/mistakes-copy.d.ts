@@ -167,6 +167,13 @@ export declare const zh: {
     readonly errorTags: "错因标签（家长核对确认，最多 5 项）";
     readonly errorTagFilter: "按错因筛选";
     readonly allTags: "全部错因";
+    readonly mathExamRedo: "生成错题重做卷（免模型）";
+    readonly mathExamVariant: "生成变式巩固卷";
+    readonly mathExamSelect: "选入错题卷";
+    readonly mathExamCreated: "已生成错题试卷草稿，请在考试与测验中核对封版";
+    readonly mathPitfallAdd: "沉淀为方法本易错提醒";
+    readonly mathPitfallAdded: "已加入数学方法本（易错提醒）";
+    readonly mathPitfallNeedLink: "请先为这道数学错题关联当前有效的数学课本页";
     readonly tag_spelling: "拼写出错";
     readonly tag_grammar: "语法句型";
     readonly tag_vocabulary: "词汇释义";

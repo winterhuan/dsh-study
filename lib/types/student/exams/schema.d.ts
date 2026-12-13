@@ -1,5 +1,7 @@
 /** Study-owned paper versions and attempts; official OpenMAIC results stay separate. */
 import { z } from 'zod';
+import { mathDiagramSchema, type MathDiagram } from './math-diagram.ts';
+export { mathDiagramSchema, type MathDiagram };
 declare const conceptSchema: z.ZodObject<{
     bookId: z.ZodString;
     indexSha256: z.ZodString;
@@ -43,7 +45,7 @@ export declare const examQuestionAudioSchema: z.ZodObject<{
     segmentStart: z.ZodOptional<z.ZodNumber>;
     segmentEnd: z.ZodOptional<z.ZodNumber>;
 }, z.core.$strict>;
-/** Supported question kinds, including math-specific and Chinese dictation/recitation layouts. */
+/** Supported question kinds, including math-specific and Chinese dictation/recitation/short-answer layouts. */
 export declare const examQuestionKindSchema: z.ZodEnum<{
     fill: "fill";
     recitation: "recitation";
@@ -54,7 +56,17 @@ export declare const examQuestionKindSchema: z.ZodEnum<{
     "written-calculation": "written-calculation";
     "word-problem": "word-problem";
     dictation: "dictation";
+    "short-answer": "short-answer";
 }>;
+/** Shared reading passage bound to one or more sub-questions in a paper version. */
+export declare const examPassageSchema: z.ZodObject<{
+    id: z.ZodString;
+    title: z.ZodString;
+    content: z.ZodString;
+    sourceLessonId: z.ZodOptional<z.ZodString>;
+}, z.core.$strict>;
+/** One shared reading passage inside an ExamVersion. */
+export type ExamPassage = z.infer<typeof examPassageSchema>;
 /** Printable Chinese grid or recitation-line answer style sealed with the paper version. */
 export declare const chineseSheetStyleSchema: z.ZodEnum<{
     tianzi: "tianzi";
@@ -88,6 +100,15 @@ export declare const rubricStepSchema: z.ZodObject<{
     label: z.ZodString;
     points: z.ZodNumber;
 }, z.core.$strict>;
+/** Reference to a verified cropped illustration from an enabled textbook page. */
+export declare const examTextbookAssetSchema: z.ZodObject<{
+    bookId: z.ZodString;
+    pageId: z.ZodString;
+    assetPath: z.ZodString;
+    caption: z.ZodOptional<z.ZodString>;
+}, z.core.$strict>;
+/** Verified textbook illustration reference attached to an exam question. */
+export type ExamTextbookAsset = z.infer<typeof examTextbookAssetSchema>;
 export declare const examQuestionSchema: z.ZodObject<{
     id: z.ZodString;
     kind: z.ZodEnum<{
@@ -100,6 +121,7 @@ export declare const examQuestionSchema: z.ZodObject<{
         "written-calculation": "written-calculation";
         "word-problem": "word-problem";
         dictation: "dictation";
+        "short-answer": "short-answer";
     }>;
     prompt: z.ZodString;
     options: z.ZodDefault<z.ZodArray<z.ZodString>>;
@@ -150,6 +172,77 @@ export declare const examQuestionSchema: z.ZodObject<{
         cue: z.ZodOptional<z.ZodString>;
         gridCount: z.ZodOptional<z.ZodNumber>;
         wordbookEntryId: z.ZodOptional<z.ZodString>;
+    }, z.core.$strict>>;
+    passageId: z.ZodOptional<z.ZodString>;
+    mathDiagram: z.ZodOptional<z.ZodDiscriminatedUnion<[z.ZodObject<{
+        kind: z.ZodLiteral<"clock">;
+        hour: z.ZodNumber;
+        minute: z.ZodNumber;
+        showNumbers: z.ZodDefault<z.ZodBoolean>;
+        caption: z.ZodOptional<z.ZodString>;
+    }, z.core.$strict>, z.ZodObject<{
+        kind: z.ZodLiteral<"number-line">;
+        min: z.ZodNumber;
+        max: z.ZodNumber;
+        step: z.ZodNumber;
+        marks: z.ZodDefault<z.ZodArray<z.ZodNumber>>;
+        hops: z.ZodDefault<z.ZodArray<z.ZodObject<{
+            from: z.ZodNumber;
+            to: z.ZodNumber;
+            label: z.ZodOptional<z.ZodString>;
+        }, z.core.$strict>>>;
+        caption: z.ZodOptional<z.ZodString>;
+    }, z.core.$strict>, z.ZodObject<{
+        kind: z.ZodLiteral<"grid-shape">;
+        rows: z.ZodNumber;
+        cols: z.ZodNumber;
+        cells: z.ZodArray<z.ZodTuple<[z.ZodNumber, z.ZodNumber], null>>;
+        unitLabel: z.ZodDefault<z.ZodString>;
+        caption: z.ZodOptional<z.ZodString>;
+    }, z.core.$strict>, z.ZodObject<{
+        kind: z.ZodLiteral<"labeled-shape">;
+        shape: z.ZodEnum<{
+            rect: "rect";
+            square: "square";
+            triangle: "triangle";
+            trapezoid: "trapezoid";
+            parallelogram: "parallelogram";
+        }>;
+        labels: z.ZodObject<{
+            top: z.ZodOptional<z.ZodString>;
+            right: z.ZodOptional<z.ZodString>;
+            bottom: z.ZodOptional<z.ZodString>;
+            left: z.ZodOptional<z.ZodString>;
+            height: z.ZodOptional<z.ZodString>;
+        }, z.core.$strict>;
+        caption: z.ZodOptional<z.ZodString>;
+    }, z.core.$strict>, z.ZodObject<{
+        kind: z.ZodLiteral<"bar-model">;
+        rows: z.ZodArray<z.ZodObject<{
+            label: z.ZodString;
+            segments: z.ZodArray<z.ZodObject<{
+                value: z.ZodDefault<z.ZodNumber>;
+                text: z.ZodDefault<z.ZodString>;
+                unknown: z.ZodDefault<z.ZodBoolean>;
+            }, z.core.$strict>>;
+        }, z.core.$strict>>;
+        totalLabel: z.ZodOptional<z.ZodString>;
+        caption: z.ZodOptional<z.ZodString>;
+    }, z.core.$strict>, z.ZodObject<{
+        kind: z.ZodLiteral<"bar-chart">;
+        title: z.ZodOptional<z.ZodString>;
+        yLabel: z.ZodOptional<z.ZodString>;
+        items: z.ZodArray<z.ZodObject<{
+            label: z.ZodString;
+            value: z.ZodNumber;
+        }, z.core.$strict>>;
+        caption: z.ZodOptional<z.ZodString>;
+    }, z.core.$strict>], "kind">>;
+    textbookAsset: z.ZodOptional<z.ZodObject<{
+        bookId: z.ZodString;
+        pageId: z.ZodString;
+        assetPath: z.ZodString;
+        caption: z.ZodOptional<z.ZodString>;
     }, z.core.$strict>>;
     subItems: z.ZodOptional<z.ZodArray<z.ZodObject<{
         id: z.ZodString;
@@ -222,6 +315,12 @@ export declare const examVersionSchema: z.ZodObject<{
         timeLimitMinutes: z.ZodNullable<z.ZodNumber>;
         hintsAllowed: z.ZodBoolean;
     }, z.core.$strict>;
+    passages: z.ZodOptional<z.ZodArray<z.ZodObject<{
+        id: z.ZodString;
+        title: z.ZodString;
+        content: z.ZodString;
+        sourceLessonId: z.ZodOptional<z.ZodString>;
+    }, z.core.$strict>>>;
     questions: z.ZodArray<z.ZodObject<{
         id: z.ZodString;
         kind: z.ZodEnum<{
@@ -234,6 +333,7 @@ export declare const examVersionSchema: z.ZodObject<{
             "written-calculation": "written-calculation";
             "word-problem": "word-problem";
             dictation: "dictation";
+            "short-answer": "short-answer";
         }>;
         prompt: z.ZodString;
         options: z.ZodDefault<z.ZodArray<z.ZodString>>;
@@ -284,6 +384,77 @@ export declare const examVersionSchema: z.ZodObject<{
             cue: z.ZodOptional<z.ZodString>;
             gridCount: z.ZodOptional<z.ZodNumber>;
             wordbookEntryId: z.ZodOptional<z.ZodString>;
+        }, z.core.$strict>>;
+        passageId: z.ZodOptional<z.ZodString>;
+        mathDiagram: z.ZodOptional<z.ZodDiscriminatedUnion<[z.ZodObject<{
+            kind: z.ZodLiteral<"clock">;
+            hour: z.ZodNumber;
+            minute: z.ZodNumber;
+            showNumbers: z.ZodDefault<z.ZodBoolean>;
+            caption: z.ZodOptional<z.ZodString>;
+        }, z.core.$strict>, z.ZodObject<{
+            kind: z.ZodLiteral<"number-line">;
+            min: z.ZodNumber;
+            max: z.ZodNumber;
+            step: z.ZodNumber;
+            marks: z.ZodDefault<z.ZodArray<z.ZodNumber>>;
+            hops: z.ZodDefault<z.ZodArray<z.ZodObject<{
+                from: z.ZodNumber;
+                to: z.ZodNumber;
+                label: z.ZodOptional<z.ZodString>;
+            }, z.core.$strict>>>;
+            caption: z.ZodOptional<z.ZodString>;
+        }, z.core.$strict>, z.ZodObject<{
+            kind: z.ZodLiteral<"grid-shape">;
+            rows: z.ZodNumber;
+            cols: z.ZodNumber;
+            cells: z.ZodArray<z.ZodTuple<[z.ZodNumber, z.ZodNumber], null>>;
+            unitLabel: z.ZodDefault<z.ZodString>;
+            caption: z.ZodOptional<z.ZodString>;
+        }, z.core.$strict>, z.ZodObject<{
+            kind: z.ZodLiteral<"labeled-shape">;
+            shape: z.ZodEnum<{
+                rect: "rect";
+                square: "square";
+                triangle: "triangle";
+                trapezoid: "trapezoid";
+                parallelogram: "parallelogram";
+            }>;
+            labels: z.ZodObject<{
+                top: z.ZodOptional<z.ZodString>;
+                right: z.ZodOptional<z.ZodString>;
+                bottom: z.ZodOptional<z.ZodString>;
+                left: z.ZodOptional<z.ZodString>;
+                height: z.ZodOptional<z.ZodString>;
+            }, z.core.$strict>;
+            caption: z.ZodOptional<z.ZodString>;
+        }, z.core.$strict>, z.ZodObject<{
+            kind: z.ZodLiteral<"bar-model">;
+            rows: z.ZodArray<z.ZodObject<{
+                label: z.ZodString;
+                segments: z.ZodArray<z.ZodObject<{
+                    value: z.ZodDefault<z.ZodNumber>;
+                    text: z.ZodDefault<z.ZodString>;
+                    unknown: z.ZodDefault<z.ZodBoolean>;
+                }, z.core.$strict>>;
+            }, z.core.$strict>>;
+            totalLabel: z.ZodOptional<z.ZodString>;
+            caption: z.ZodOptional<z.ZodString>;
+        }, z.core.$strict>, z.ZodObject<{
+            kind: z.ZodLiteral<"bar-chart">;
+            title: z.ZodOptional<z.ZodString>;
+            yLabel: z.ZodOptional<z.ZodString>;
+            items: z.ZodArray<z.ZodObject<{
+                label: z.ZodString;
+                value: z.ZodNumber;
+            }, z.core.$strict>>;
+            caption: z.ZodOptional<z.ZodString>;
+        }, z.core.$strict>], "kind">>;
+        textbookAsset: z.ZodOptional<z.ZodObject<{
+            bookId: z.ZodString;
+            pageId: z.ZodString;
+            assetPath: z.ZodString;
+            caption: z.ZodOptional<z.ZodString>;
         }, z.core.$strict>>;
         subItems: z.ZodOptional<z.ZodArray<z.ZodObject<{
             id: z.ZodString;
@@ -445,6 +616,12 @@ export declare const examCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
             timeLimitMinutes: z.ZodNullable<z.ZodNumber>;
             hintsAllowed: z.ZodBoolean;
         }, z.core.$strict>;
+        passages: z.ZodOptional<z.ZodArray<z.ZodObject<{
+            id: z.ZodString;
+            title: z.ZodString;
+            content: z.ZodString;
+            sourceLessonId: z.ZodOptional<z.ZodString>;
+        }, z.core.$strict>>>;
         questions: z.ZodArray<z.ZodObject<{
             id: z.ZodString;
             kind: z.ZodEnum<{
@@ -457,6 +634,7 @@ export declare const examCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
                 "written-calculation": "written-calculation";
                 "word-problem": "word-problem";
                 dictation: "dictation";
+                "short-answer": "short-answer";
             }>;
             prompt: z.ZodString;
             options: z.ZodDefault<z.ZodArray<z.ZodString>>;
@@ -507,6 +685,77 @@ export declare const examCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
                 cue: z.ZodOptional<z.ZodString>;
                 gridCount: z.ZodOptional<z.ZodNumber>;
                 wordbookEntryId: z.ZodOptional<z.ZodString>;
+            }, z.core.$strict>>;
+            passageId: z.ZodOptional<z.ZodString>;
+            mathDiagram: z.ZodOptional<z.ZodDiscriminatedUnion<[z.ZodObject<{
+                kind: z.ZodLiteral<"clock">;
+                hour: z.ZodNumber;
+                minute: z.ZodNumber;
+                showNumbers: z.ZodDefault<z.ZodBoolean>;
+                caption: z.ZodOptional<z.ZodString>;
+            }, z.core.$strict>, z.ZodObject<{
+                kind: z.ZodLiteral<"number-line">;
+                min: z.ZodNumber;
+                max: z.ZodNumber;
+                step: z.ZodNumber;
+                marks: z.ZodDefault<z.ZodArray<z.ZodNumber>>;
+                hops: z.ZodDefault<z.ZodArray<z.ZodObject<{
+                    from: z.ZodNumber;
+                    to: z.ZodNumber;
+                    label: z.ZodOptional<z.ZodString>;
+                }, z.core.$strict>>>;
+                caption: z.ZodOptional<z.ZodString>;
+            }, z.core.$strict>, z.ZodObject<{
+                kind: z.ZodLiteral<"grid-shape">;
+                rows: z.ZodNumber;
+                cols: z.ZodNumber;
+                cells: z.ZodArray<z.ZodTuple<[z.ZodNumber, z.ZodNumber], null>>;
+                unitLabel: z.ZodDefault<z.ZodString>;
+                caption: z.ZodOptional<z.ZodString>;
+            }, z.core.$strict>, z.ZodObject<{
+                kind: z.ZodLiteral<"labeled-shape">;
+                shape: z.ZodEnum<{
+                    rect: "rect";
+                    square: "square";
+                    triangle: "triangle";
+                    trapezoid: "trapezoid";
+                    parallelogram: "parallelogram";
+                }>;
+                labels: z.ZodObject<{
+                    top: z.ZodOptional<z.ZodString>;
+                    right: z.ZodOptional<z.ZodString>;
+                    bottom: z.ZodOptional<z.ZodString>;
+                    left: z.ZodOptional<z.ZodString>;
+                    height: z.ZodOptional<z.ZodString>;
+                }, z.core.$strict>;
+                caption: z.ZodOptional<z.ZodString>;
+            }, z.core.$strict>, z.ZodObject<{
+                kind: z.ZodLiteral<"bar-model">;
+                rows: z.ZodArray<z.ZodObject<{
+                    label: z.ZodString;
+                    segments: z.ZodArray<z.ZodObject<{
+                        value: z.ZodDefault<z.ZodNumber>;
+                        text: z.ZodDefault<z.ZodString>;
+                        unknown: z.ZodDefault<z.ZodBoolean>;
+                    }, z.core.$strict>>;
+                }, z.core.$strict>>;
+                totalLabel: z.ZodOptional<z.ZodString>;
+                caption: z.ZodOptional<z.ZodString>;
+            }, z.core.$strict>, z.ZodObject<{
+                kind: z.ZodLiteral<"bar-chart">;
+                title: z.ZodOptional<z.ZodString>;
+                yLabel: z.ZodOptional<z.ZodString>;
+                items: z.ZodArray<z.ZodObject<{
+                    label: z.ZodString;
+                    value: z.ZodNumber;
+                }, z.core.$strict>>;
+                caption: z.ZodOptional<z.ZodString>;
+            }, z.core.$strict>], "kind">>;
+            textbookAsset: z.ZodOptional<z.ZodObject<{
+                bookId: z.ZodString;
+                pageId: z.ZodString;
+                assetPath: z.ZodString;
+                caption: z.ZodOptional<z.ZodString>;
             }, z.core.$strict>>;
             subItems: z.ZodOptional<z.ZodArray<z.ZodObject<{
                 id: z.ZodString;
@@ -675,6 +924,7 @@ export declare const examGenerationSchema: z.ZodObject<{
         "written-calculation": "written-calculation";
         "word-problem": "word-problem";
         dictation: "dictation";
+        "short-answer": "short-answer";
     }>>;
     questionCount: z.ZodNumber;
     totalPoints: z.ZodNumber;
@@ -688,6 +938,7 @@ export declare const chineseDictationPaperRequestSchema: z.ZodObject<{
     lessonId: z.ZodString;
     indexSha256: z.ZodString;
     source: z.ZodEnum<{
+        mistakes: "mistakes";
         wordbook: "wordbook";
         lesson: "lesson";
     }>;
@@ -707,10 +958,41 @@ export declare const chineseDictationPaperRequestSchema: z.ZodObject<{
     }>>;
     entryIds: z.ZodOptional<z.ZodArray<z.ZodString>>;
     segmentIndexes: z.ZodOptional<z.ZodArray<z.ZodNumber>>;
+    mistakeIds: z.ZodOptional<z.ZodArray<z.ZodString>>;
     pointsPerQuestion: z.ZodDefault<z.ZodNumber>;
 }, z.core.$strict>;
 /** Validated request to create a deterministic Chinese dictation or recitation paper draft. */
 export type ChineseDictationPaperRequest = z.infer<typeof chineseDictationPaperRequestSchema>;
+/** Request to create a math mistake redo (zero-LLM) or variant consolidation paper draft. */
+export declare const mistakeExamRequestSchema: z.ZodObject<{
+    requestId: z.ZodString;
+    paperId: z.ZodString;
+    title: z.ZodString;
+    mode: z.ZodEnum<{
+        redo: "redo";
+        variant: "variant";
+    }>;
+    firstMode: z.ZodDefault<z.ZodEnum<{
+        online: "online";
+        paper: "paper";
+    }>>;
+    rules: z.ZodObject<{
+        kind: z.ZodEnum<{
+            quiz: "quiz";
+            exam: "exam";
+        }>;
+        feedback: z.ZodEnum<{
+            "per-question": "per-question";
+            "after-submit": "after-submit";
+        }>;
+        timeLimitMinutes: z.ZodNullable<z.ZodNumber>;
+        hintsAllowed: z.ZodBoolean;
+    }, z.core.$strict>;
+    mistakeIds: z.ZodArray<z.ZodString>;
+    pointsPerQuestion: z.ZodDefault<z.ZodNumber>;
+}, z.core.$strict>;
+/** Validated request to create a math mistake redo or variant paper draft. */
+export type MistakeExamRequest = z.infer<typeof mistakeExamRequestSchema>;
 /** Generation constraints tied to a confirmed textbook index and selected concepts. */
 export type ExamGenerationRequest = z.infer<typeof examGenerationSchema>;
 /** Persisted version identity and revision returned after saving or sealing a paper. */
@@ -743,5 +1025,4 @@ export type ExamCommandResult = {
     attempts: ExamAttemptView[];
     workspaceId?: string;
 } | ExamVersionReceipt | ExamAttemptView | ExamHintReceipt;
-export {};
 //# sourceMappingURL=schema.d.ts.map

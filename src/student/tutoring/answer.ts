@@ -48,6 +48,9 @@ export function recitationSource(agent: Agent, source: Extract<TutoringAnswer['s
   const message = events.flatMap(event => event.type === 'agent/inbox/spliced' ? event.data.inserted : []).find(item => item.source.kind === 'user' && 'rpcId' in item.source && item.source.rpcId === source.requestId)
   const payload = message && 'studentRecitation' in message.source ? message.source.studentRecitation : undefined
   if (!payload || payload.contentSha256 !== source.contentSha256) throw new Error('朗读背诵材料已更新或不存在，请重新开始')
+  if (source.segmentId === '__whole__') {
+    return { recitation: payload, segment: { id: '__whole__', text: payload.segments.map(item => item.text).join('\n') } }
+  }
   const segment = payload.segments.find(item => item.id === source.segmentId)
   if (!segment) throw new Error('找不到对应的朗读分句，请重新选择')
   return { recitation: payload, segment }

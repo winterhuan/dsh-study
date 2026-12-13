@@ -1,12 +1,14 @@
 import type { LinkSuggestion } from '../mistakes/suggestions.ts';
 import type { TutoringSelection } from '../tutoring/schema.ts';
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots';
-import type { Mistake, MistakeCommand, MistakeReply, StudentSessionId } from '../types.ts';
+import type { Mistake, MistakeCommand, MistakeReply, MistakeLink, StudentSessionId, MistakeExamRequest, ExamVersionReceipt } from '../types.ts';
 import { NS } from './mistakes-copy.ts';
 /** Mutations retain Host revision checks; notices live outside the notebook panel. */
 export interface MistakeActions {
     suggest?(question: Mistake, revision: number, signal: AbortSignal): Promise<LinkSuggestion[]>;
     openExamAttempt?(attemptId: string): void;
+    createMistakeExam?(request: MistakeExamRequest): Promise<ExamVersionReceipt>;
+    addMathPitfall?(question: Mistake, link: MistakeLink): Promise<void>;
     practiceGroup?(selection: Extract<TutoringSelection, {
         kind: 'mistakes';
     }>, requestId: string): Promise<void>;

@@ -16,6 +16,7 @@ export declare function createEnglishSpeaker(options: {
     speak: (key: string, text: string, opts?: {
         slow?: boolean;
         language?: "zh" | "en" | "auto";
+        waitForEnd?: boolean;
     }) => Promise<void>;
     stop: () => void;
     dispose: () => void;
@@ -29,6 +30,7 @@ export declare function useEnglishSpeaker(synthesize: ((request: TtsRequest, sig
     speak: (key: string, text: string, opts?: {
         slow?: boolean;
         language?: "zh" | "en" | "auto";
+        waitForEnd?: boolean;
     }) => Promise<void>;
     stop: () => void;
     dispose: () => void;

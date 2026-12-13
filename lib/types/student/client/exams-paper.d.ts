@@ -1,8 +1,13 @@
-import { type ExamAttemptView, type ExamVersion } from '../exams/schema.ts';
+import { type ExamAttemptView, type ExamQuestion, type ExamVersion } from '../exams/schema.ts';
 import type { ExamTranslate } from './exams-copy.ts';
 /** Render untrusted exam Markdown and inline/display KaTeX math consistently. */
 export declare function ExamMathText({ text, t }: {
     text: string;
+    t: ExamTranslate;
+}): import("react").JSX.Element;
+/** Render one question's student answer area (tianzi grids, recitation lines, math grids, or standard lines). */
+export declare function QuestionAnswerArea({ question, t }: {
+    question: ExamQuestion;
     t: ExamTranslate;
 }): import("react").JSX.Element;
 /** Shared page numbering aligns student A4 sheets, Phone upload pages and transcription review. */

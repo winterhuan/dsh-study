@@ -13,6 +13,7 @@ import type { TutoringSelection } from '../tutoring/schema.ts'
 import { learningTopics, evidenceForTopic } from './derive.ts'
 import { vocabularyReviewStates } from '../vocabulary/review-state.ts'
 import { chineseWordReviewStates } from '../chinese-wordbook/review-state.ts'
+import { deriveWritingPortfolio } from '../tutoring/writing-archive.ts'
 import { mathNotebookReviewStates } from '../math-notebook/review-state.ts'
 import { CHINESE_ERROR_TAGS, MATH_ERROR_TAGS, type ChineseErrorTag, type MathErrorTag } from '../mistakes/schema.ts'
 import { examEvidence } from '../exams/evidence.ts'
@@ -141,6 +142,7 @@ export class StudentProfile extends TypertRemoteService {
         mistakeTags[key] = (mistakeTags[key] ?? 0) + 1
       }
     }
+    const writingPortfolio = deriveWritingPortfolio(authorized, chineseBooks)
     const chinese = {
       readingAttempts: chineseReading.length,
       readingLessons: new Set(chineseReading.flatMap(row => row.selection && 'lessonId' in row.selection ? [row.selection.lessonId] : [])).size,
@@ -148,6 +150,7 @@ export class StudentProfile extends TypertRemoteService {
       wordbookByCategory,
       wordbookStates,
       mistakeTags,
+      ...(writingPortfolio.length ? { writingPortfolio } : {}),
     }
     const mathPractice = authorized.filter(row =>
       (row.exam && mathBooks.has(row.exam.bookId))

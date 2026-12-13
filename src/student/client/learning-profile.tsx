@@ -1,5 +1,6 @@
 /** Dossier presentation keeps judgments, original evidence and parent observations distinct. */
 import { WeeklyReview } from './weekly-review.tsx'
+import { WritingPortfolio } from './writing-portfolio.tsx'
 import { useRef, useState } from 'react'
 import { Button, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PersonalProfile, ProfileCommand, LearningProfileView, LearningTopic, LearningStatus, LearningEvidence } from '../profile/schema.ts'
@@ -190,6 +191,7 @@ export function LearningProfile({ sessionId, data, available, actions, topicId, 
             <small>{t('wbChineseReading').replace('{n}', String(data.chinese.readingAttempts)).replace('{m}', String(data.chinese.readingLessons))}</small>
             <small>{t('wbChineseWords').replace('{n}', String(data.chinese.wordbook))}{data.chinese.wordbook > 0 && `（${(['char-read', 'char-write', 'word', 'polyphone', 'sentence'] as const).filter(cat => data.chinese!.wordbookByCategory[cat] > 0).map(cat => `${t(cat === 'char-read' ? 'zhCatCharRead' : cat === 'char-write' ? 'zhCatCharWrite' : cat === 'word' ? 'zhCatWord' : cat === 'polyphone' ? 'zhCatPolyphone' : 'zhCatSentence')} ${data.chinese!.wordbookByCategory[cat]}`).join(' · ')}）`}</small>
             {Object.keys(data.chinese.mistakeTags).length > 0 && <small>{t('wbChineseMistakes')}：{Object.entries(data.chinese.mistakeTags).map(([tag, count]) => `${t(tag === 'pinyin' ? 'tagPinyin' : tag === 'typo' ? 'tagTypo' : tag === 'polyphone' ? 'tagPolyphone' : tag === 'word-usage' ? 'tagWordUsage' : tag === 'recitation' ? 'tagRecitation' : tag === 'sentence' ? 'tagSentence' : 'tagReading')} ${count}`).join(' · ')}</small>}
+            {!!data.chinese.writingPortfolio?.length && <WritingPortfolio entries={data.chinese.writingPortfolio} openSession={id => { void run(() => actions.openSession(id)) }} t={t} />}
           </article>
         )}
         {data.math && (subject === 'all' || subject === 'math') && (
@@ -211,6 +213,13 @@ export function LearningProfile({ sessionId, data, available, actions, topicId, 
               <small>{[subjectName(row.subject, t), row.lessonTitle, t('wbCount').replace('{n}', String(row.evidenceCount))].filter(Boolean).join(' · ')}</small>
               {row.latestAt !== null && <small>{t('wbLatestAt')} · {new Date(row.latestAt).toLocaleDateString()}</small>}
             </button>
+            {row.prerequisites && row.prerequisites.length > 0 && <div className={css.section}>
+              <small>{t('wbPrereqTitle')}：{row.prerequisites.map(pre => `${pre.title}（${statusLabel(pre.status, t)}）`).join(' · ')}</small>
+              <div className={css.filters}>{row.prerequisites.filter(pre => pre.selectable).map(pre => {
+                const target = data.topics.find(item => item.id === pre.topicId)
+                return target ? <Button key={pre.topicId} size="sm" variant="ghost" disabled={!available || busy} onClick={() => void run(() => practice(target))}>{t('wbPrereqPractice')}：{pre.title}</Button> : null
+              })}</div>
+            </div>}
             {row.selection && <div className={css.between}>
               <Button size="sm" variant={FOCUS_STATUSES.has(row.status) ? 'outline' : 'ghost'} disabled={!available || busy} onClick={() => void run(() => practice(row))}>{t('wbPractice')}</Button>
               <Button size="sm" variant="ghost" onClick={() => { selectTopic(row.id); setPage(0) }}>{t('wbEvidence')}</Button>

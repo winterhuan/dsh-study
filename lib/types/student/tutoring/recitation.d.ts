@@ -1,6 +1,12 @@
 /** Deterministic Chinese passage segmentation and three-tier recitation masking. */
 /** Pure client-side recitation display mask; never calls a model or scores recitation. */
-export type RecitationMaskMode = 'full' | 'clue' | 'blind';
+export type RecitationMaskMode = 'full' | 'keywords' | 'clue' | 'blind';
+/** One character slot rendered in interactive recitation masking (supports single-character peek). */
+export interface RecitationMaskSlot {
+    index: number;
+    char: string;
+    masked: boolean;
+}
 /** One deterministic segment derived from confirmed Chinese textbook text. */
 export interface RecitationSegment {
     id: string;
@@ -13,9 +19,16 @@ export interface RecitationSegment {
  */
 export declare function splitChinesePassages(pages: readonly string[]): RecitationSegment[];
 /**
- * Apply deterministic three-tier recitation masking to Chinese text while preserving punctuation.
+ * Build interactive character slots for deterministic four-tier recitation masking while preserving punctuation.
+ * @param text - Confirmed Chinese sentence, verse or whole passage.
+ * @param mode - `full` (visible), `keywords` (mask trailing rhyme/key characters per clause), `clue` (leading 1–2 chars per clause), or `blind` (all Chinese masked).
+ * @returns Character slots indicating which Chinese characters are masked and peekable.
+ */
+export declare function buildRecitationSlots(text: string, mode: RecitationMaskMode): RecitationMaskSlot[];
+/**
+ * Apply deterministic four-tier recitation masking to Chinese text while preserving punctuation.
  * @param text - Confirmed Chinese sentence or verse line.
- * @param mode - `full` (visible), `clue` (leading 1–2 characters per clause), or `blind` (all Chinese masked).
+ * @param mode - `full`, `keywords`, `clue`, or `blind`.
  * @returns Masked display string for self-review.
  */
 export declare function maskChineseRecitation(text: string, mode: RecitationMaskMode): string;

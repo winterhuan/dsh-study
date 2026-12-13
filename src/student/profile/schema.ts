@@ -39,14 +39,24 @@ export interface LearningEvidence {
 }
 /** Descriptive evidence state rather than a mastery percentage. */
 export type LearningStatus = 'unknown' | 'weak' | 'assisted' | 'uncertain' | 'progress' | 'stable' | 'review'
+/** One related prerequisite concept from the reviewed textbook graph and its descriptive status. */
+export interface LearningPrerequisite {
+  topicId: string
+  title: string
+  lessonTitle: string
+  status: LearningStatus
+  selectable: boolean
+}
 /** One revision-bound lesson or explicitly attributed concept and its practice source. */
 export interface LearningTopic {
   id: string; title: string; lessonTitle: string; subject: string; status: LearningStatus
   evidenceCount: number; latestAt: number | null; selection: TutoringSelection | null; conceptId?: string
+  prerequisites?: LearningPrerequisite[]
 }
 import type { ChineseWordCategory } from '../chinese-wordbook/schema.ts'
 import type { MathNotebookCategory } from '../math-notebook/schema.ts'
 import type { ChineseErrorTag, MathErrorTag } from '../mistakes/schema.ts'
+import type { WritingPortfolioEntry } from '../tutoring/writing-archive.ts'
 
 /** Descriptive English totals; they never represent mastery or study time. */
 export interface EnglishLearningSummary { listeningAttempts: number; listeningLessons: number; vocabulary: number; vocabularyStates?: Record<string, LearningStatus> }
@@ -58,6 +68,7 @@ export interface ChineseLearningSummary {
   wordbookByCategory: Record<ChineseWordCategory, number>
   wordbookStates?: Record<string, LearningStatus>
   mistakeTags: Partial<Record<ChineseErrorTag, number>>
+  writingPortfolio?: WritingPortfolioEntry[]
 }
 /** Descriptive Math totals; they never represent mastery, calculation speed or aptitude scores. */
 export interface MathLearningSummary {

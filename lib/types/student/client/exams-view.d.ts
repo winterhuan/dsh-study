@@ -13,6 +13,7 @@ export interface ExamActions {
     createChineseSheet?(sessionId: StudentSessionId, request: ChineseDictationPaperRequest): Promise<ExamVersionReceipt>;
     listChineseWordbook?(sessionId: StudentSessionId, bookId: string): Promise<ChineseWordEntry[]>;
     listChinesePassages?(sessionId: StudentSessionId, bookId: string, lessonId: string): Promise<RecitationSegment[]>;
+    listChineseMistakes?(sessionId: StudentSessionId): Promise<import('../types.ts').Mistake[]>;
     pair(sessionId: StudentSessionId): Promise<TextbookPairing>;
     image(sessionId: StudentSessionId, attemptId: string, photoId: string): Promise<{
         data: string;
@@ -24,6 +25,7 @@ type ExamNavigation = {
     sequence: number;
     sessionId?: StudentSessionId;
     attemptId?: string;
+    versionId?: string;
 };
 type ExamNavigationFace = {
     hooks: {

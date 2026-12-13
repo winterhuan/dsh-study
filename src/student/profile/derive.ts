@@ -51,6 +51,54 @@ export function learningTopics(books: KnowledgeBook[], evidence: LearningEvidenc
     if (row.at !== null) topic.latestAt = Math.max(topic.latestAt ?? 0, row.at)
   }
   for (const [id, rows] of groups) topics.get(id)!.status = learningStatus(rows, now)
+
+  // Attach deterministic prerequisite links from reviewed textbook concept relations (never claims mastery).
+  const conceptTopicIds = new Map<string, string>()
+  const bookLessonOrder = new Map<string, number>()
+  const conceptRelations = new Map<string, string[]>()
+  for (const book of books) {
+    if (!book.index || book.indexState !== 'current' || book.book.enabled === false) continue
+    const rev = book.index.review.candidateSha256
+    book.index.lessons.forEach((lesson, idx) => bookLessonOrder.set(`${book.book.id}:${lesson.id}`, idx))
+    for (const concept of book.index.concepts) {
+      const primarySource = concept.sources[0]
+      if (!primarySource) continue
+      const topicId = key(book.book.id, rev, primarySource.lessonId, concept.id)
+      if (!topics.has(topicId)) continue
+      conceptTopicIds.set(`${book.book.id}:${concept.id}`, topicId)
+      if (concept.related?.length) conceptRelations.set(topicId, concept.related.map(relId => `${book.book.id}:${relId}`))
+    }
+  }
+  const prereqPriority: Record<LearningStatus, number> = { weak: 0, assisted: 1, uncertain: 2, review: 3, unknown: 4, progress: 5, stable: 6 }
+  for (const [topicId, relKeys] of conceptRelations) {
+    const owner = topics.get(topicId)
+    if (!owner || (owner.status !== 'weak' && owner.status !== 'assisted' && owner.status !== 'uncertain' && owner.status !== 'review')) continue
+    const ownerLessonId = owner.selection && 'lessonId' in owner.selection ? owner.selection.lessonId : ''
+    const ownerBookId = owner.selection && 'bookId' in owner.selection ? owner.selection.bookId : ''
+    const ownerOrder = bookLessonOrder.get(`${ownerBookId}:${ownerLessonId}`) ?? Number.MAX_SAFE_INTEGER
+    const list = relKeys
+      .map(relKey => conceptTopicIds.get(relKey))
+      .filter((id): id is string => !!id && id !== topicId)
+      .map(id => topics.get(id)!)
+      .filter(candidate => {
+        if (candidate.status === 'stable') return false
+        const candLessonId = candidate.selection && 'lessonId' in candidate.selection ? candidate.selection.lessonId : ''
+        const candOrder = bookLessonOrder.get(`${ownerBookId}:${candLessonId}`) ?? 0
+        // Prefer earlier or same-lesson related concepts as prerequisites.
+        return candOrder <= ownerOrder
+      })
+      .sort((a, b) => prereqPriority[a.status] - prereqPriority[b.status] || a.title.localeCompare(b.title))
+      .slice(0, 3)
+      .map(candidate => ({
+        topicId: candidate.id,
+        title: candidate.title,
+        lessonTitle: candidate.lessonTitle,
+        status: candidate.status,
+        selectable: !!candidate.selection,
+      }))
+    if (list.length) owner.prerequisites = list
+  }
+
   return [...topics.values()].sort((a, b) => (b.latestAt ?? 0) - (a.latestAt ?? 0) || a.title.localeCompare(b.title))
 }
 /** Recommend one actionable topic; progress alone does not require immediate repetition. */

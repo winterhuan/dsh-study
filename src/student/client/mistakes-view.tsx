@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Button, MarkdownText, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ResourceSnapshot } from '@deepseek-ai/dsh-client-resources/client'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
-import type { Mistake, MistakeCommand, MistakeReply, MistakeRow, MistakeLink, Capture, StudentSessionId, ErrorTag } from '../types.ts'
+import type { Mistake, MistakeCommand, MistakeReply, MistakeRow, MistakeLink, Capture, StudentSessionId, ErrorTag, MistakeExamRequest, ExamVersionReceipt } from '../types.ts'
 import { CHINESE_ERROR_TAGS, ENGLISH_ERROR_TAGS, MATH_ERROR_TAGS } from '../mistakes/schema.ts'
 import { mistakeAddress, type MistakeResource } from './mistakes-resource.ts'
 import { MistakePreview, MistakeSources } from './mistakes-source.tsx'
@@ -26,6 +26,8 @@ const ERROR_TAG_KEYS = {
 export interface MistakeActions {
   suggest?(question: Mistake, revision: number, signal: AbortSignal): Promise<LinkSuggestion[]>
   openExamAttempt?(attemptId: string): void
+  createMistakeExam?(request: MistakeExamRequest): Promise<ExamVersionReceipt>
+  addMathPitfall?(question: Mistake, link: MistakeLink): Promise<void>
   practiceGroup?(selection: Extract<TutoringSelection, { kind: 'mistakes' }>, requestId: string): Promise<void>
  practice?(id: string, revision: number, requestId: string): Promise<void>; openSession(id: string): Promise<void>; command(request: MistakeCommand): Promise<MistakeReply>; notify(message: string, success: boolean): void }
 type Props = PropsRuntime<'student.mistakes'> & PropsLocale<typeof NS> & { active?: boolean; mistakeActions: (session: StudentSessionId) => MistakeActions }
@@ -65,6 +67,7 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, useResourc
   const [filter, setFilter] = useState<'all' | 'unlinked' | 'partial' | 'staleFilter'>('all'), [tagFilter, setTagFilter] = useState<ErrorTag | ''>('')
   const [group, setGroup] = useState(''), [practiceIds, setPracticeIds] = useState<string[]>([])
   const groupRequest = useRef<{ key: string; id: string } | undefined>(undefined)
+  const examPaperRequest = useRef<{ key: string; requestId: string; paperId: string } | undefined>(undefined)
   const [last, setLast] = useState<MistakeResource | undefined>(undefined)
   const practiceRequest = useRef<{ id: string; request: string } | undefined>(undefined)
   const inFlight = useRef(false), form = useRef<HTMLDivElement>(null)
@@ -190,6 +193,22 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, useResourc
               await api.practiceGroup!(selection, groupRequest.current.id)
               groupRequest.current = undefined; setPracticeIds([])
             })}>{t('practiceSelected')}</Button>}
+            {subject === 'math' && api.createMistakeExam && <>
+              {(['redo', 'variant'] as const).map(examMode => <Button key={examMode} size="sm" variant={examMode === 'redo' ? 'outline' : 'ghost'} disabled={busy || !practiceIds.some(id => filtered.some(row => row.value.id === id))} onClick={() => void run(async () => {
+                const chosenIds = filtered.filter(row => practiceIds.includes(row.value.id)).map(row => row.value.id).slice(0, 20)
+                if (!chosenIds.length) return
+                const title = `${t('mathNotebook')} · ${tagFilter ? t(ERROR_TAG_KEYS[tagFilter]) : t(examMode === 'redo' ? 'mathExamRedo' : 'mathExamVariant')}`
+                const reqKey = JSON.stringify({ examMode, chosenIds, title })
+                if (examPaperRequest.current?.key !== reqKey) examPaperRequest.current = { key: reqKey, requestId: crypto.randomUUID(), paperId: crypto.randomUUID() }
+                await api.createMistakeExam!({
+                  requestId: examPaperRequest.current.requestId, paperId: examPaperRequest.current.paperId,
+                  title, mode: examMode, firstMode: 'paper',
+                  rules: { kind: 'quiz', feedback: 'per-question', timeLimitMinutes: null, hintsAllowed: true },
+                  mistakeIds: chosenIds, pointsPerQuestion: 10,
+                })
+                examPaperRequest.current = undefined; setPracticeIds([]); api.notify?.(t('mathExamCreated'), true)
+              })}>{t(examMode === 'redo' ? 'mathExamRedo' : 'mathExamVariant')}</Button>)}
+            </>}
           </div>}
           {mode === 'pending' ? pending.length ? pending.map(row => <article className={css.row} key={row.key}>
             <h3>{row.value.title}</h3><span>{row.value.pages.length} {t('photo')} · {questions.filter(q => q.value.batchId === row.value.id && !q.value.confirmed).length} {t('awaiting')}</span>
@@ -200,7 +219,7 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, useResourc
             const source = batches.find(b => b.value.id === row.value.batchId)?.value
             return <article className={css.questionRow} key={row.key}>
               <button className={css.previewButton} aria-label={`${t('viewQuestion')} · ${row.value.number || t('noNumber')}`} onClick={() => openQuestion(row.value, row.revision, false)}>{source && <MistakePreview {...{ active, t }} session={sessionId} batch={source} q={row.value} useResource={useResource<'student-mistakes'>} />}</button>
-              <div>{groupLink && <label className={css.practiceChoice}><input type="checkbox" checked={practiceIds.includes(row.value.id)} disabled={busy || (!practiceIds.includes(row.value.id) && practiceIds.length >= 5)} onChange={event => setPracticeIds(ids => event.target.checked ? [...ids, row.value.id] : ids.filter(id => id !== row.value.id))} />{t('selectPractice')}</label>}<div className={css.stemExcerpt}><Text text={row.value.stem.slice(0, 500)} t={t} /></div><small>{source?.title} · {row.value.number || t('noNumber')}{row.value.regions.length > 1 && ` · ${row.value.regions.length} ${t('sourceRegion')}`}</small>
+              <div>{(groupLink || (subject === 'math' && api.createMistakeExam)) && <label className={css.practiceChoice}><input type="checkbox" checked={practiceIds.includes(row.value.id)} disabled={busy || (!practiceIds.includes(row.value.id) && practiceIds.length >= (groupLink ? 5 : 20))} onChange={event => setPracticeIds(ids => event.target.checked ? [...ids, row.value.id] : ids.filter(id => id !== row.value.id))} />{t(groupLink ? 'selectPractice' : 'mathExamSelect')}</label>}<div className={css.stemExcerpt}><Text text={row.value.stem.slice(0, 500)} t={t} /></div><small>{source?.title} · {row.value.number || t('noNumber')}{row.value.regions.length > 1 && ` · ${row.value.regions.length} ${t('sourceRegion')}`}</small>
                 <div className={css.metadata}><span>{t(row.value.judgment)}</span><span>{t(!row.value.links.length ? 'unlinked' : !catalogReady ? 'catalogUnknown' : stale(row.value) ? 'stale' : 'linkedCount')}</span>{row.value.errorTags.map(tag => <span key={tag}>{t(ERROR_TAG_KEYS[tag])}</span>)}</div>
               </div><div className={css.rowActions}><Button size="sm" variant="outline" onClick={() => openQuestion(row.value, row.revision, false)}>{t('viewQuestion')}</Button><Button size="sm" variant="outline" onClick={() => openQuestion(row.value, row.revision, true)}>{t('edit')}</Button></div>
             </article>
@@ -237,7 +256,12 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, useResourc
             if (practiceRequest.current?.id !== selected.value.id) practiceRequest.current = { id: selected.value.id, request: crypto.randomUUID() }
             await api.practice!(selected.value.id, selected.revision, practiceRequest.current.request)
             practiceRequest.current = undefined; close()
-          })}>{t('practice')}</Button>}<Button onClick={() => start(selected.value, selected.revision)}>{t('edit')}</Button><Button variant="outline" onClick={() => confirmAction({ action: 'delete', id: selected.value.id, revision: selected.revision, operationId: crypto.randomUUID() })}>{t('remove')}</Button></div>
+          })}>{t('practice')}</Button>}{selected.value.confirmed && batch?.value.subject === 'math' && api.addMathPitfall && <Button variant="outline" disabled={busy} onClick={() => void run(async () => {
+            const validLink = selected.value.links.find(link => link.lessonId && practiceLinks.some(current => sameLink(current, link))) ?? selected.value.links.find(link => !!link.lessonId)
+            if (!validLink) throw new Error(t('mathPitfallNeedLink'))
+            await api.addMathPitfall!(selected.value, validLink)
+            api.notify?.(t('mathPitfallAdded'), true)
+          })}>{t('mathPitfallAdd')}</Button>}<Button onClick={() => start(selected.value, selected.revision)}>{t('edit')}</Button><Button variant="outline" onClick={() => confirmAction({ action: 'delete', id: selected.value.id, revision: selected.revision, operationId: crypto.randomUUID() })}>{t('remove')}</Button></div>
           <div className={css.compare}>{selected.value.examSource ? <section className={css.notice}>{t('examQuestionSource')} · {selected.value.examSource.paperId} · {t('number')} {selected.value.number}<Button size="sm" variant="ghost" onClick={() => api.openExamAttempt?.(selected.value.examSource!.attemptId)}>{t('openSourceAttempt')}</Button><MistakeSources key={selected.value.id} session={sessionId} batch={batch?.value ?? { id: selected.value.batchId, title: selected.value.examSource.paperId, subject: 'other', date: '', closed: true, pages: [] }} regions={selected.value.regions} examSource={selected.value.examSource} useResource={useResource<'student-mistakes'>} {...{ active, t }} /></section> : batch && <MistakeSources key={selected.value.id} session={sessionId} batch={batch.value} regions={selected.value.regions} useResource={useResource<'student-mistakes'>} {...{ active, t }} />}<div className={css.fields}>{!!selected.value.errorTags.length && <div className={css.metadata}>{selected.value.errorTags.map(tag => <span key={tag}>{t(ERROR_TAG_KEYS[tag])}</span>)}</div>}{(['stem', 'answer', 'reference', 'note'] as const).filter(field => selected.value[field] || field === 'stem' || field === 'answer').map(field => <section key={field}><h3>{t(field)}</h3><Text text={selected.value[field]} t={t} /></section>)}
             {!selected.value.links.length && <p>{t('unlinked')}</p>}{selected.value.links.map((link, index) => <div key={`${link.bookId}:${link.pageId}:${link.lessonId}:${link.conceptId ?? ''}:${index}`}>{catalogReady && !links.some(l => sameLink(l, link)) && <p>{t('stale')}</p>}<LinkedPage session={sessionId} link={link} useResource={useResource<'student-knowledge'>} {...{ active, t }} /></div>)}</div></div>
         </> : batch ? <>

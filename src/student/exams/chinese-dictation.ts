@@ -1,5 +1,6 @@
 /** Deterministic builder for Chinese grid-ruled dictation and poem/passage recitation paper drafts. */
 import type { ChineseWordEntry } from '../chinese-wordbook/schema.ts'
+import type { Mistake } from '../mistakes/schema.ts'
 import { maskChineseRecitation, type RecitationSegment } from '../tutoring/recitation.ts'
 import {
   examPageRanges,
@@ -41,7 +42,7 @@ function maskedContextCue(term: string, allTerms: readonly string[], sentence?: 
 export function buildChineseDictationDraft(
   input: ChineseDictationPaperRequest,
   scope: { scopeTitle: string; concept: ExamConcept },
-  items: { entries?: readonly ChineseWordEntry[]; segments?: readonly RecitationSegment[] },
+  items: { entries?: readonly ChineseWordEntry[]; segments?: readonly RecitationSegment[]; mistakes?: readonly Mistake[] },
 ): ExamVersion {
   const questions: ExamQuestion[] = []
   const baseRules = {
@@ -93,6 +94,42 @@ export function buildChineseDictationDraft(
         concepts: [scope.concept],
       })
     }
+  } else if (input.source === 'mistakes') {
+    const mistakes = items.mistakes ?? []
+    if (!mistakes.length) throw new Error('未找到可生成错字复听卷的语文错题')
+    const targets = mistakes.map(item => (item.reference.split('/')[0] ?? item.reference).trim() || item.stem.trim()).filter(Boolean)
+    for (const [index, mistake] of mistakes.entries()) {
+      const target = (mistake.reference.split('/')[0] ?? mistake.reference).trim()
+      if (!target) continue
+      const isRecitation = mistake.errorTags.includes('recitation') || [...target].length > 8
+      const gridCount = hanLength(target)
+      const safeStem = maskedContextCue(target, targets, mistake.stem)
+      const prompt = isRecitation
+        ? `错题复默（${gridCount} 字）：${maskChineseRecitation(target, input.maskMode)}`
+        : `错字复听第 ${index + 1} 词（共 ${gridCount} 字）${safeStem ? `｜提示：${safeStem}` : ''}`
+      const spokenText = isRecitation ? `请复默：${target}` : `请复听错字：${target}`
+      questions.push({
+        id: `q${questions.length + 1}`,
+        kind: isRecitation ? 'recitation' : 'dictation',
+        prompt,
+        options: [],
+        maxPoints: input.pointsPerQuestion,
+        acceptedAnswers: [target],
+        hint: isRecitation ? maskChineseRecitation(target, 'clue') : `原错因提示：${mistake.note || '注意容易写错的笔画和偏旁'}`,
+        normalizeSpaces: true,
+        caseSensitive: false,
+        answerRules: baseRules,
+        ...(input.includeAudioPrompt ? { audioPrompt: { kind: 'tts' as const, text: spokenText.slice(0, 1200), showText: false } } : {}),
+        chineseSheet: {
+          style: isRecitation ? 'recitation-lines' : (input.style === 'recitation-lines' ? 'tianzi' : input.style),
+          ...(safeStem ? { cue: safeStem.slice(0, 500) } : {}),
+          gridCount,
+        },
+        rubric: `逐字复核曾写错的「${target}」（上次记录：${mistake.answer || '空'}），确认字形无误。`,
+        concepts: [scope.concept],
+      })
+    }
+    if (!questions.length) throw new Error('所选语文错题缺少参考答案，请先补充参考答案后再生成复听卷')
   } else {
     const segments = items.segments ?? []
     if (!segments.length) throw new Error('未找到可生成默写卷的课文句子')

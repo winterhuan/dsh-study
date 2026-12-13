@@ -1,11 +1,11 @@
-/** Deterministic zero-LLM primary mental-math paper generator bound to confirmed textbook concepts. */
+/** Deterministic zero-LLM primary math paper generator (mental math, column arithmetic, fill-box, compare, mixed ops). */
 import { z } from 'zod';
 import { type ExamConcept, type ExamVersion } from './schema.ts';
-/** Seven grade-covering deterministic mental-math calculation templates. */
-export declare const MENTAL_MATH_TEMPLATES: readonly ["add-sub-20", "mul-div-table", "multi-digit-add-sub", "multi-digit-mul-div", "division-remainder", "decimal-fraction", "unit-conversion"];
-/** One deterministic mental-math template identifier. */
+/** Twelve grade-covering deterministic primary-math calculation templates. */
+export declare const MENTAL_MATH_TEMPLATES: readonly ["add-sub-20", "mul-div-table", "multi-digit-add-sub", "multi-digit-mul-div", "division-remainder", "decimal-fraction", "unit-conversion", "column-add-sub", "column-mul-div", "fill-box", "compare-ops", "mixed-ops"];
+/** One deterministic primary-math template identifier. */
 export type MentalMathTemplate = (typeof MENTAL_MATH_TEMPLATES)[number];
-/** Validated options for building a deterministic mental-math paper draft. */
+/** Validated options for building a deterministic primary-math paper draft. */
 export declare const mentalMathDraftSchema: z.ZodObject<{
     paperId: z.ZodString;
     title: z.ZodString;
@@ -35,14 +35,19 @@ export declare const mentalMathDraftSchema: z.ZodObject<{
         "division-remainder": "division-remainder";
         "decimal-fraction": "decimal-fraction";
         "unit-conversion": "unit-conversion";
+        "column-add-sub": "column-add-sub";
+        "column-mul-div": "column-mul-div";
+        "fill-box": "fill-box";
+        "compare-ops": "compare-ops";
+        "mixed-ops": "mixed-ops";
     }>;
     count: z.ZodDefault<z.ZodNumber>;
     totalPoints: z.ZodDefault<z.ZodNumber>;
     seed: z.ZodDefault<z.ZodNumber>;
 }, z.core.$strict>;
-/** Input for deterministic mental-math draft generation. */
+/** Input for deterministic primary-math draft generation. */
 export type MentalMathDraftInput = z.infer<typeof mentalMathDraftSchema>;
-/** Build a deterministic, exact-arithmetic mental-math ExamVersion draft bound to one confirmed concept.
+/** Build a deterministic, exact-arithmetic math ExamVersion draft bound to one confirmed concept.
  * @param input - Template, count, scoring rules and paper metadata.
  * @param concept - Confirmed textbook concept reference from the active math book.
  * @returns Validated ExamVersion draft ready for parent review and sealing.

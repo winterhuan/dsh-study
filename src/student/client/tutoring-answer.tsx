@@ -6,6 +6,8 @@ import css from './learning.module.css'
 import { readRecording } from './recording.ts'
 import { MathSymbolBar } from './math-symbol-bar.tsx'
 import { MathWorkAttachment, type WorkImageAttachment } from './math-scratchpad.tsx'
+import { MathColumnCalcInput } from './math-column-calc.tsx'
+import { parseColumnArithmetic } from '../exams/column-calc.ts'
 
 /** Authorized admission supplied by the slot registration. */
 export type SubmitTutoringAnswer = (answer: TutoringAnswer, requestId: string) => Promise<void>
@@ -122,6 +124,10 @@ export function TutoringAnswerForm({ callId, children, submit, t, defaultCollaps
     sendAnswer(question, answer)
   }}>
     {question && <p className={css.listeningMeta}>{question}</p>}
+    {(() => {
+      const col = question && /竖式/u.test(question) ? parseColumnArithmetic(question) : undefined
+      return col ? <MathColumnCalcInput problem={col} value={answer} onChange={next => { setAnswer(next); setSent(false) }} disabled={pending} markHint={t('mathColumnCalcHint')} /> : null
+    })()}
     <label>{t('tutoringAnswer')}<textarea ref={answerInputRef} maxLength={8000} value={answer} disabled={pending} onChange={event => { setAnswer(event.target.value); setSent(false) }} /></label>
     <MathSymbolBar targetRef={answerInputRef} value={answer} onChange={next => { setAnswer(next); setSent(false) }} toggleLabel={t('mathSymbolsToggle')} toolbarLabel={t('mathSymbolsLabel')} disabled={pending} />
     <div className={css.actions}><Button type="button" size="sm" variant="outline" disabled={pending || asking} onClick={() => void record()}>{t(recordingNow ? 'listeningStop' : 'tutoringRecord')}</Button></div>

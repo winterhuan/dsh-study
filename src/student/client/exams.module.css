@@ -54,6 +54,7 @@
 .reviewDiff { padding: 8px 10px; border-radius: var(--dsw-radius-md); background: var(--dsw-alias-bg-layer-2); font-size: 15px; letter-spacing: 0.04em; }
 .reviewDiff del { color: var(--dsw-alias-state-error-primary, #c62828); background: color-mix(in srgb, var(--dsw-alias-state-error-primary, #c62828) 12%, transparent); text-decoration: line-through; padding: 0 2px; border-radius: 3px; }
 .reviewDiff ins { color: var(--dsw-alias-state-success-primary, #2e7d32); background: color-mix(in srgb, var(--dsw-alias-state-success-primary, #2e7d32) 12%, transparent); text-decoration: none; padding: 0 2px; border-radius: 3px; }
+.passageBox { padding: 10px 12px; border-left: 3px solid var(--dsw-alias-state-business-primary, #4b6bfb); border-radius: var(--dsw-radius-md); background: var(--dsw-alias-bg-layer-2); display: grid; gap: 6px; }
 :global([data-platform='darwin']) .page { padding-top: calc(var(--dsh-frame-top-clearance, 0px) + 28px); }
 @media (max-width: 760px) { .setup, .compare, .fields { grid-template-columns: minmax(0, 1fr); } }
 @media print { .screenOnly { display: none !important; } }

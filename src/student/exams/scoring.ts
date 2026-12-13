@@ -99,6 +99,9 @@ export function normalizedAnswer(question: ExamQuestion, value: string): string 
 /** Only the sealed rules determine a suggestion; final results require parent confirmation. */
 export function scoreExamAnswer(question: ExamQuestion, response: string): ReviewedAnswer {
   if (!response.trim()) return { questionId: question.id, response, status: 'blank', score: 0, reason: '已确认未作答' }
+  if (question.kind === 'short-answer') {
+    return { questionId: question.id, response, status: 'pending', score: null, reason: '语文简答／仿写题需由家长对照参考答案与采分要点核验打分' }
+  }
   if (question.kind === 'mental-math' && question.subItems?.length) {
     const parts = response.split(/\r?\n|[,，;；]+/u).map(item => item.trim()).filter(Boolean)
     let matched = 0

@@ -9,14 +9,20 @@ import { knowledgeAddress } from './resource.ts'
 import { examAddress } from './exams-resource.ts'
 import { useLibraryWorkspace } from './knowledge/library.tsx'
 import { ExamDraftEditor, ExamSetup, questionAnswerRules } from './exams-setup.tsx'
-import { ExamMathText, ExamPaper, printExam } from './exams-paper.tsx'
+import { ExamMathText, ExamPaper, QuestionAnswerArea, printExam } from './exams-paper.tsx'
 import { MathSymbolBar } from './math-symbol-bar.tsx'
+import { MathDiagramSvg } from './math-diagram-svg.tsx'
+import { MathColumnCalcInput } from './math-column-calc.tsx'
+import { diagnoseColumnWork, parseColumnArithmetic, parseColumnWorkAnswer } from '../exams/column-calc.ts'
+import { examQuestionCropRect, type ExamQuestionCrop } from '../exams/crop.ts'
 import { examQuestionPage } from '../exams/schema.ts'
 import type { ChineseDictationPaperRequest, ChineseWordEntry, ExamCommand, ExamCommandResult, ExamGenerationRequest, ExamAttemptView, ExamPaperCard, ExamVersion, ExamVersionReceipt, ExamQuestion, RecitationSegment, ReviewedAnswer, TextbookPairing } from '../types.ts'
 import { EXAM_NS, type ExamTranslate } from './exams-copy.ts'
 import { setCompanionExamQuiet } from './companion/companion-bus.ts'
 import { ExamListeningPrompt } from './exams-audio.tsx'
+import { DictationPlayer } from './dictation-player.tsx'
 import { diffLearnerText } from './text-diff.ts'
+import { profileAddress } from './profile-resource.ts'
 import type { AudioActions } from './knowledge/audio.tsx'
 import css from './exams.module.css'
 
@@ -30,12 +36,13 @@ export interface ExamActions {
   createChineseSheet?(sessionId: StudentSessionId, request: ChineseDictationPaperRequest): Promise<ExamVersionReceipt>
   listChineseWordbook?(sessionId: StudentSessionId, bookId: string): Promise<ChineseWordEntry[]>
   listChinesePassages?(sessionId: StudentSessionId, bookId: string, lessonId: string): Promise<RecitationSegment[]>
+  listChineseMistakes?(sessionId: StudentSessionId): Promise<import('../types.ts').Mistake[]>
   pair(sessionId: StudentSessionId): Promise<TextbookPairing>
   image(sessionId: StudentSessionId, attemptId: string, photoId: string): Promise<{ data: string; mediaType: string }>
   recognize(sessionId: StudentSessionId, attemptId: string, requestId: string, revision: number, allowRetry: boolean): Promise<ExamAttemptView>
 }
 type Translate = ExamTranslate
-type ExamNavigation = { sequence: number; sessionId?: StudentSessionId; attemptId?: string }
+type ExamNavigation = { sequence: number; sessionId?: StudentSessionId; attemptId?: string; versionId?: string }
 type ExamNavigationFace = { hooks: { navigation: SnapshotStore<ExamNavigation> } }
 type Props = PropsRuntime<'main'> & PropsLocale<typeof EXAM_NS> & InjectFace<ExamNavigationFace> & { examActions: ExamActions; initialAttemptId?: string; notify?: (message: string, success: boolean) => void; onProfile(): void; onMistakes(): void; onManageBooks?: () => void }
 type Model = { papers: ExamPaperCard[]; attempts: ExamAttemptView[]; workspaceId?: string }
@@ -67,10 +74,11 @@ export function ExamsPage(props: Props) {
   const source = navigation.sessionId ?? (props.initialAttemptId ? sessions[0]?.id : undefined)
   const { session, workspaces, selectWorkspace } = useLibraryWorkspace(sessions, source)
   const initialAttemptId = navigation.attemptId ?? props.initialAttemptId
-  return session ? <ExamsWorkspace key={session.id} props={props} session={session} workspaces={workspaces} selectWorkspace={selectWorkspace} {...(initialAttemptId ? { initialAttemptId } : {})} navigationSequence={navigation.sequence} /> : <main className={css.root}><div className={css.page}><h1>{props.t('title')}</h1><p>{props.t('empty')}</p></div></main>
+  const initialVersionId = navigation.versionId
+  return session ? <ExamsWorkspace key={session.id} props={props} session={session} workspaces={workspaces} selectWorkspace={selectWorkspace} {...(initialAttemptId ? { initialAttemptId } : {})} {...(initialVersionId ? { initialVersionId } : {})} navigationSequence={navigation.sequence} /> : <main className={css.root}><div className={css.page}><h1>{props.t('title')}</h1><p>{props.t('empty')}</p></div></main>
 }
 
-function ExamsWorkspace({ props, session, workspaces, selectWorkspace, initialAttemptId, navigationSequence }: { props: Props; session: { id: StudentSessionId; cwd?: string }; workspaces: { id: StudentSessionId; cwd?: string }[]; selectWorkspace(cwd: string): void; initialAttemptId?: string; navigationSequence: number }) {
+function ExamsWorkspace({ props, session, workspaces, selectWorkspace, initialAttemptId, initialVersionId, navigationSequence }: { props: Props; session: { id: StudentSessionId; cwd?: string }; workspaces: { id: StudentSessionId; cwd?: string }[]; selectWorkspace(cwd: string): void; initialAttemptId?: string; initialVersionId?: string; navigationSequence: number }) {
   const { examActions, t, useResource } = props
   const [view, setView] = useState<View>('list')
   const [version, setVersion] = useState<ExamVersion | undefined>(undefined), [versionId, setVersionId] = useState(''), [versionRevision, setVersionRevision] = useState(0), [sealed, setSealed] = useState(false)
@@ -84,6 +92,8 @@ function ExamsWorkspace({ props, session, workspaces, selectWorkspace, initialAt
   const [dateDraft, setDateDraft] = useState(''), [durationDraft, setDurationDraft] = useState('')
   const [retryTranscription, setRetryTranscription] = useState(false)
   const [confirmSubmit, setConfirmSubmit] = useState(false)
+  const profileResource = useResource<'student-profile'>(profileAddress(session.id, {}, catalogRefresh))
+  const learnerGrade = profileResource.value?.profile?.fields?.grade
   const [pendingStart, setPendingStart] = useState<{ paperId: string; versionId: string; mode: 'online' | 'paper' }>()
   const [elapsedSeconds, setElapsedSeconds] = useState(0)
   const requestIds = useRef(new Map<string, string>())
@@ -165,10 +175,17 @@ function ExamsWorkspace({ props, session, workspaces, selectWorkspace, initialAt
   const dirtyQuestions = useRef(new Set<string>())
   useEffect(() => { dirtyQuestions.current.clear() }, [attempt?.id])
   useEffect(() => {
-    if (!initialAttemptId || loadedNavigation.current === navigationSequence) return
+    if ((!initialAttemptId && !initialVersionId) || loadedNavigation.current === navigationSequence) return
     loadedNavigation.current = navigationSequence
-    void run(() => loadAttempt(initialAttemptId))
-  }, [initialAttemptId, navigationSequence, session.id])
+    if (initialAttemptId) { void run(() => loadAttempt(initialAttemptId)); return }
+    if (initialVersionId) {
+      void run(async () => {
+        const result = await examActions.command(session.id, { action: 'get-version', versionId: initialVersionId })
+        if (!isVersion(result)) throw new Error(t('failed'))
+        setPendingStart(undefined); setVersion(result.version); setVersionId(result.versionId); setVersionRevision(result.revision); setSealed(result.sealed); setTab(result.sealed ? 'student' : 'rubric'); setView('paper')
+      })
+    }
+  }, [initialAttemptId, initialVersionId, navigationSequence, session.id])
   async function submitAnswer(question: ExamQuestion, response = answerDraftsRef.current[question.id] ?? '') {
     const currentAttempt = attemptRef.current
     if (!currentAttempt) return
@@ -343,6 +360,8 @@ function ExamsWorkspace({ props, session, workspaces, selectWorkspace, initialAt
       {...(examActions.createChineseSheet ? { createChineseSheet: request => { void run(async () => { const saved = await examActions.createChineseSheet!(session.id, request); setVersion(saved.version); setVersionId(saved.versionId); setVersionRevision(saved.revision); setSealed(false); setTab('rubric'); setView('paper'); setRefresh(value => value + 1) }) } } : {})}
       {...(examActions.listChineseWordbook ? { listChineseWordbook: bookId => examActions.listChineseWordbook!(session.id, bookId) } : {})}
       {...(examActions.listChinesePassages ? { listChinesePassages: (bookId, lessonId) => examActions.listChinesePassages!(session.id, bookId, lessonId) } : {})}
+      {...(examActions.listChineseMistakes ? { listChineseMistakes: () => examActions.listChineseMistakes!(session.id) } : {})}
+      learnerGrade={learnerGrade}
       createMentalMathDraft={draft => { void run(async () => { const result = await examActions.command(session.id, { action: 'save-draft', requestId: crypto.randomUUID(), version: draft }); if (!isVersion(result)) throw new Error(t('failed')); setVersion(result.version); setVersionId(result.versionId); setVersionRevision(result.revision); setSealed(false); setTab('rubric'); setView('paper'); setRefresh(value => value + 1) }) }}
       t={t}
       generate={request => { setRetryGeneration(false); void run(async () => { const saved = await examActions.generate(session.id, request); setVersion(saved.version); setVersionId(saved.versionId); setVersionRevision(saved.revision); setSealed(false); setView('paper'); setRefresh(value => value + 1) }).then(success => { if (!success) setRetryGeneration(true) }) }}
@@ -350,7 +369,12 @@ function ExamsWorkspace({ props, session, workspaces, selectWorkspace, initialAt
 
     {version && view === 'paper' && <section className={css.stack}>
       <div className={css.between}><div><h2>{version.title}</h2><p>{version.scopeTitle} · {t('paperStats').replace('{n}', String(version.questions.length)).replace('{p}', String(version.totalPoints))} · v{versionRevision ? model.papers.find(card => card.id === version.paperId)?.versionNumber ?? '' : ''}</p></div><SegmentedControl id="exam-preview" label={t('preview')} value={tab} onChange={setTab} options={[{ value: 'student', label: t('studentPaper') }, { value: 'rubric', label: t('answerGuide') }]} /></div>
-      {tab === 'student' ? <><div className={css.paperPreview}><h2>{version.title}</h2><p>{version.scopeTitle} · {t('paperStats').replace('{n}', String(version.questions.length)).replace('{p}', String(version.totalPoints))}</p>{version.questions.map((question, index) => <article className={css.question} key={question.id}><h3>{index + 1}.</h3><ExamMathText text={question.prompt} t={t} /><ExamListeningPrompt question={question} bookId={version.bookId} sessionId={session.id} useResource={useResource<'student-knowledge'>} synthesizeSpeech={examActions.synthesizeSpeech} t={t} /><small>{question.maxPoints} {t('points')}</small>{question.options.map((option, optionIndex) => <div key={`${optionIndex}:${option}`}><span>{String.fromCharCode(65 + optionIndex)}. </span><ExamMathText text={option} t={t} /></div>)}<div className={css.answerLines} /></article>)}</div><p className={css.note}>{t('studentPrint')}</p></>
+      {tab === 'student' ? <><div className={css.paperPreview}><h2>{version.title}</h2><p>{version.scopeTitle} · {t('paperStats').replace('{n}', String(version.questions.length)).replace('{p}', String(version.totalPoints))}</p>{version.questions.map((question, index) => {
+        const passage = question.passageId ? version.passages?.find(item => item.id === question.passageId) : undefined
+        const prev = index > 0 ? version.questions[index - 1] : undefined
+        const showPassage = !!passage && prev?.passageId !== passage.id
+        return <article className={css.question} key={question.id}>{showPassage && <section className={css.passageBox}><strong>{t('sheetPassageTitle')}：{passage.title}</strong><ExamMathText text={passage.content} t={t} /></section>}<h3>{index + 1}.</h3><ExamMathText text={question.prompt} t={t} />{question.mathDiagram && <MathDiagramSvg diagram={question.mathDiagram} />}<ExamListeningPrompt question={question} bookId={version.bookId} sessionId={session.id} useResource={useResource<'student-knowledge'>} synthesizeSpeech={examActions.synthesizeSpeech} t={t} /><small>{question.maxPoints} {t('points')}</small>{question.options.map((option, optionIndex) => <div key={`${optionIndex}:${option}`}><span>{String.fromCharCode(65 + optionIndex)}. </span><ExamMathText text={option} t={t} /></div>)}<QuestionAnswerArea question={question} t={t} /></article>
+      })}</div><p className={css.note}>{t('studentPrint')}</p></>
         : <ExamDraftEditor sessionId={session.id} transcript={examActions.transcript} version={version} disabled={sealed} {...(books.find(book => book.book.id === version.bookId) ? { book: books.find(book => book.book.id === version.bookId)! } : {})} change={setVersion} t={t} />}
       <div className={css.actions}>{sealed ? <><Button variant="primary" disabled={busy} onClick={() => requestStart(version.paperId, versionId, version.firstMode)}>{t(version.firstMode === 'online' ? 'startOnline' : 'startPaper')}</Button><Button variant="outline" disabled={busy} onClick={() => requestStart(version.paperId, versionId, version.firstMode === 'online' ? 'paper' : 'online')}>{t(version.firstMode === 'online' ? 'startPaper' : 'startOnline')}</Button><Button variant="ghost" disabled={busy} onClick={() => void run(async () => { const key = `new-version:${version.paperId}:${versionId}`; const next = await examActions.command(session.id, { action: 'new-version', requestId: requestId(key), paperId: version.paperId, versionId }); if (!isVersion(next)) throw new Error(t('failed')); requestIds.current.delete(key); setVersion(next.version); setVersionId(next.versionId); setVersionRevision(next.revision); setSealed(false); setTab('rubric') })}>{t('newVersion')}</Button></> : <><Button variant="outline" disabled={busy} onClick={() => void run(() => saveDraft(true))}>{t('save')}</Button><Button variant="primary" disabled={busy || tab !== 'rubric'} onClick={() => void run(async () => { const saved = await saveDraft(); await seal(saved.revision) })}>{t('seal')}</Button></>}</div>
     </section>}
@@ -365,15 +389,23 @@ function ExamsWorkspace({ props, session, workspaces, selectWorkspace, initialAt
         </div>
         <div className={css.progressTrack} role="progressbar" aria-label={t('answeredProgress').replace('{done}', String(answeredCount)).replace('{total}', String(version.questions.length))} aria-valuemin={0} aria-valuemax={version.questions.length} aria-valuenow={answeredCount}><span style={{ width: `${version.questions.length ? Math.round(answeredCount / version.questions.length * 100) : 0}%` }} /></div>
       </div>
-      {version.questions.map((question, index) => <article className={css.question} key={question.id}><div className={css.between}><div><h3>{index + 1}.</h3><ExamMathText text={question.prompt} t={t} /></div><ExamListeningPrompt question={question} bookId={version.bookId} sessionId={session.id} useResource={useResource<'student-knowledge'>} synthesizeSpeech={examActions.synthesizeSpeech} t={t} /><small>{question.maxPoints} {t('points')}</small></div>
+      {version.subject === 'chinese' && version.questions.some(q => q.kind === 'dictation' || q.kind === 'recitation') && <DictationPlayer questions={version.questions} sessionId={session.id} synthesizeSpeech={examActions.synthesizeSpeech} learnerGrade={learnerGrade} t={t} />}
+      {version.questions.map((question, index) => {
+        const passage = question.passageId ? version.passages?.find(item => item.id === question.passageId) : undefined
+        const prev = index > 0 ? version.questions[index - 1] : undefined
+        const showPassage = !!passage && prev?.passageId !== passage.id
+        return <article className={css.question} key={question.id}>
+          {showPassage && <section className={css.passageBox} aria-label={passage.title}><strong>{t('sheetPassageTitle')}：{passage.title}</strong><ExamMathText text={passage.content} t={t} /></section>}
+          <div className={css.between}><div><h3>{index + 1}.</h3><ExamMathText text={question.prompt} t={t} />{question.mathDiagram && <MathDiagramSvg diagram={question.mathDiagram} />}</div><ExamListeningPrompt question={question} bookId={version.bookId} sessionId={session.id} useResource={useResource<'student-knowledge'>} synthesizeSpeech={examActions.synthesizeSpeech} t={t} /><small>{question.maxPoints} {t('points')}</small></div>
         {question.kind === 'single-choice' || question.kind === 'true-false' ? <div className={css.choice}>{(question.kind === 'single-choice' ? question.options : trueFalseOptions(question, t)).map((option, optionIndex) => <label key={`${optionIndex}:${option}`}><input type="radio" name={question.id} checked={(answerDrafts[question.id] ?? answers.get(question.id) ?? '') === option} onChange={() => { setConfirmSubmit(false); dirtyQuestions.current.add(question.id); setAnswerDrafts(value => ({ ...value, [question.id]: option })) }} /><ExamMathText text={option} t={t} /></label>)}</div> : <ExamTextAnswerInput subject={version.subject} question={question} value={answerDrafts[question.id] ?? answers.get(question.id) ?? ''} onChange={next => { setConfirmSubmit(false); dirtyQuestions.current.add(question.id); setAnswerDrafts(value => ({ ...value, [question.id]: next })) }} onBlur={() => { const response = answerDraftsRef.current[question.id] ?? ''; answerQueue.current = answerQueue.current.then(() => submitAnswer(question, response)).catch(reason => setError(reason instanceof Error ? reason.message : t('failed'))) }} t={t} />}
         {version.rules.hintsAllowed && <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(async () => { const key = `hint:${attempt.id}:${question.id}:${attempt.rowRevision}`; const result = await examActions.command(session.id, { action: 'hint', requestId: requestId(key), attemptId: attempt.id, questionId: question.id }); if (!('hint' in result)) throw new Error(t('failed')); requestIds.current.delete(key); setHints(value => ({ ...value, [question.id]: result.hint })); setRefresh(value => value + 1) })}>{t('useHint')}</Button>}{hints[question.id] && <div className={css.note}><ExamMathText text={hints[question.id]!} t={t} /></div>}
         {attempt.feedback?.find(item => item.questionId === question.id) && <p className={css.note}>{t(attempt.feedback.find(item => item.questionId === question.id)!.status)} · {attempt.feedback.find(item => item.questionId === question.id)!.reason}</p>}
-      </article>)}
+      </article>})}
       {confirmSubmit && unansweredCount > 0 ? <div className={css.confirmBox} role="alert"><p>{t('unansweredWarn').replace('{n}', String(unansweredCount))}</p><div className={css.actions}><Button variant="primary" disabled={busy} onClick={() => { setConfirmSubmit(false); void run(submitAttempt) }}>{t('submitConfirm')}</Button><Button variant="outline" disabled={busy} onClick={() => setConfirmSubmit(false)}>{t('continueAnswering')}</Button></div></div> : <Button variant="primary" disabled={busy} onClick={() => { if (unansweredCount > 0) setConfirmSubmit(true); else void run(submitAttempt) }}>{t('submit')}</Button>}
     </section>}
 
     {view === 'print' && version && attempt && <section className={css.stack}>
+      {version.subject === 'chinese' && version.questions.some(q => q.kind === 'dictation' || q.kind === 'recitation') && <DictationPlayer questions={version.questions} sessionId={session.id} synthesizeSpeech={examActions.synthesizeSpeech} learnerGrade={learnerGrade} t={t} />}
       <p className={css.note}>{t('printHelp')}</p>{!model.workspaceId && <p className={css.error} role="status">{t('workspaceQrPending')}</p>}<div ref={printRef}><ExamPaper version={version} attempt={attempt} {...(model.workspaceId ? { workspaceId: model.workspaceId } : {})} t={t} /></div>
       <div className={css.screenOnly + ' ' + css.actions}><Button disabled={!model.workspaceId} onClick={() => void run(async () => { if (!printRef.current) throw new Error(t('failed')); await printExam(printRef.current, t) })}>{t('print')}</Button><Button variant="outline" disabled={busy} onClick={() => void run(async () => { setPairing(await examActions.pair(session.id)) })}>{t('phoneGrant')}</Button><Button variant="ghost" disabled={busy} onClick={() => void run(backToList)}>{t('back')}</Button></div>
       {pairing && <section className={css.qr}><QRCodeSVG title={t('phoneGrant')} size={200} value={JSON.stringify(pairing)} /><p>{t('phoneGrantHelp')}</p><textarea readOnly value={JSON.stringify(pairing)} /></section>}
@@ -389,13 +421,22 @@ function ExamsWorkspace({ props, session, workspaces, selectWorkspace, initialAt
       {version.questions.map((question, index) => {
         const answer = review.find(row => row.questionId === question.id) ?? { questionId: question.id, response: '', status: 'pending' as const, score: null, reason: '' }
         const photoPage = examQuestionPage(version, index)
+        const cropRect = attempt.mode === 'paper' ? examQuestionCropRect(version, index) : undefined
         const expected = question.acceptedAnswers[0] ?? ''
         const showChineseDiff = version.subject === 'chinese' && (question.kind === 'dictation' || question.kind === 'recitation') && !!expected && !!answer.response.trim()
-        return <article className={css.question} key={question.id}><div className={css.between}><div><h3>{index + 1}.</h3><ExamMathText text={question.prompt} t={t} /></div><ExamListeningPrompt question={question} bookId={version.bookId} sessionId={session.id} useResource={useResource<'student-knowledge'>} synthesizeSpeech={examActions.synthesizeSpeech} parent t={t} /><small>{question.maxPoints} {t('points')}</small></div><ConceptLine question={question} t={t} />{/[$\\]/u.test(question.acceptedAnswers.join(' / ')) ? <div><strong>{t('answer')}:</strong><ExamMathText text={question.acceptedAnswers.join(' / ')} t={t} /></div> : <p>{t('answer')}: {question.acceptedAnswers.join(' / ')}</p>}{/[$\\]/u.test(question.rubric) ? <div><strong>{t('rubric')}:</strong><ExamMathText text={question.rubric} t={t} /></div> : <p>{t('rubric')}: {question.rubric}</p>}<AnswerRulesLine question={question} t={t} />
+        const columnProblem = version.subject === 'math' && question.kind === 'written-calculation' ? parseColumnArithmetic(question.prompt) : undefined
+        const columnDiag = columnProblem && answer.response.trim() ? diagnoseColumnWork(columnProblem, parseColumnWorkAnswer(columnProblem, answer.response)) : undefined
+        const passage = question.passageId ? version.passages?.find(item => item.id === question.passageId) : undefined
+        const prevReview = index > 0 ? version.questions[index - 1] : undefined
+        const showPassage = !!passage && prevReview?.passageId !== passage.id
+        return <article className={css.question} key={question.id}>
+          {showPassage && <section className={css.passageBox} aria-label={passage.title}><strong>{t('sheetPassageTitle')}：{passage.title}</strong><ExamMathText text={passage.content} t={t} /></section>}
+          <div className={css.between}><div><h3>{index + 1}.</h3><ExamMathText text={question.prompt} t={t} />{question.mathDiagram && <MathDiagramSvg diagram={question.mathDiagram} />}</div><ExamListeningPrompt question={question} bookId={version.bookId} sessionId={session.id} useResource={useResource<'student-knowledge'>} synthesizeSpeech={examActions.synthesizeSpeech} parent t={t} /><small>{question.maxPoints} {t('points')}</small></div><ConceptLine question={question} t={t} />{/[$\\]/u.test(question.acceptedAnswers.join(' / ')) ? <div><strong>{t('answer')}:</strong><ExamMathText text={question.acceptedAnswers.join(' / ')} t={t} /></div> : <p>{t('answer')}: {question.acceptedAnswers.join(' / ')}</p>}{/[$\\]/u.test(question.rubric) ? <div><strong>{t('rubric')}:</strong><ExamMathText text={question.rubric} t={t} /></div> : <p>{t('rubric')}: {question.rubric}</p>}<AnswerRulesLine question={question} t={t} />
+        {columnDiag && !columnDiag.isCorrect && <div className={css.mathWarn}><strong>{t('columnDiagnosisLabel')}</strong>：{columnDiag.notes.join('；')}</div>}
         {question.rubricSteps && <RubricStepChecklist question={question} t={t} onApply={(score, status) => setReview(value => value.map(row => row.questionId === question.id ? { ...row, score, status } : row))} />}
         {(question.kind === 'dictation' || question.kind === 'recitation') && <small className={css.note}>{t('sheetSuggestedTag').replace('{tag}', t(question.kind === 'dictation' ? 'sheetTagTypo' : 'sheetTagRecitation'))}</small>}
         {showChineseDiff && <div className={css.reviewDiff} aria-label={t('sheetReviewDiff')}><small className={css.note}>{t('sheetReviewDiff')}</small><div>{diffLearnerText(expected, answer.response, { ignorePunctuation: questionAnswerRules(question).ignorePunctuation }).map((part, partIndex) => part.added ? <ins key={partIndex}>{part.value}</ins> : part.removed ? <del key={partIndex}>{part.value}</del> : <span key={partIndex}>{part.value}</span>)}</div></div>}
-        {attempt.mode === 'paper' && photoByPage.get(photoPage) && <ExamImage actions={examActions} sessionId={session.id} attemptId={attempt.id} photoId={photoByPage.get(photoPage)!.id} t={t} />}
+        {attempt.mode === 'paper' && photoByPage.get(photoPage) && <ExamImage actions={examActions} sessionId={session.id} attemptId={attempt.id} photoId={photoByPage.get(photoPage)!.id} {...(cropRect ? { cropRect } : {})} t={t} />}
         <div className={css.fields}><label>{t('response')}<textarea rows={2} value={answer.response} onChange={event => setReview(value => value.map(row => row.questionId === question.id ? { ...row, response: event.target.value, status: 'pending', score: null } : row))} /></label><label>{t('status')}<select value={answer.status} onChange={event => { const status = event.target.value as ReviewedAnswer['status']; setReview(value => value.map(row => row.questionId === question.id ? { ...row, status, score: status === 'correct' ? question.maxPoints : status === 'incorrect' || status === 'blank' ? 0 : null, response: status === 'blank' ? '' : row.response } : row)) }}>{(['pending', 'unreadable', 'correct', 'incorrect', 'partial', 'blank'] as const).map(status => <option key={status} value={status}>{t(status)}</option>)}</select></label><label>{t('score')}<input type="number" min={0} max={question.maxPoints} step={0.5} value={answer.score ?? ''} onChange={event => setReview(value => value.map(row => row.questionId === question.id ? { ...row, score: event.target.value === '' ? null : Number(event.target.value) } : row))} /></label></div>
         <label>{t('reason')}<textarea rows={2} value={answer.reason} onChange={event => setReview(value => value.map(row => row.questionId === question.id ? { ...row, reason: event.target.value } : row))} /></label>
       </article>})}
@@ -408,8 +449,10 @@ function ExamsWorkspace({ props, session, workspaces, selectWorkspace, initialAt
 
 function ExamTextAnswerInput({ subject, question, value, onChange, onBlur, t }: { subject: ExamVersion['subject']; question: ExamQuestion; value: string; onChange(next: string): void; onBlur(): void; t: Translate }) {
   const inputRef = useRef<HTMLInputElement | HTMLTextAreaElement>(null)
-  const multiline = question.kind === 'word-problem' || question.kind === 'written-calculation' || (question.kind === 'mental-math' && !!question.subItems?.length)
+  const columnProblem = subject === 'math' && question.kind === 'written-calculation' ? parseColumnArithmetic(question.prompt) : undefined
+  const multiline = question.kind === 'word-problem' || question.kind === 'written-calculation' || question.kind === 'short-answer' || (question.kind === 'mental-math' && !!question.subItems?.length)
   return <div className={css.stack}>
+    {columnProblem && <MathColumnCalcInput problem={columnProblem} value={value} onChange={onChange} onBlur={onBlur} markHint={t('columnCalcHint')} />}
     <label>{t('answerInput')}{multiline
       ? <textarea ref={inputRef as React.RefObject<HTMLTextAreaElement | null>} rows={3} value={value} onChange={event => onChange(event.target.value)} onBlur={onBlur} />
       : <input ref={inputRef as React.RefObject<HTMLInputElement | null>} value={value} onChange={event => onChange(event.target.value)} onBlur={onBlur} />}</label>
@@ -446,10 +489,39 @@ function AnswerRulesLine({ question, t }: { question: ExamQuestion; t: Translate
   ].filter(Boolean)
   return <small className={css.note}>{t('answerRules')}: {active.length ? active.join(' · ') : t('none')}</small>
 }
-function ExamImage({ actions, sessionId, attemptId, photoId, t }: { actions: ExamActions; sessionId: StudentSessionId; attemptId: string; photoId: string; t: Translate }) {
+function ExamImage({ actions, sessionId, attemptId, photoId, cropRect, t }: { actions: ExamActions; sessionId: StudentSessionId; attemptId: string; photoId: string; cropRect?: ExamQuestionCrop; t: Translate }) {
   const [image, setImage] = useState<{ data: string; mediaType: string } | undefined>(undefined), [failure, setFailure] = useState('')
-  useEffect(() => { let active = true; setImage(undefined); setFailure(''); void actions.image(sessionId, attemptId, photoId).then(value => { if (active) setImage(value) }).catch(reason => { if (active) setFailure(reason instanceof Error ? reason.message : t('failed')) }); return () => { active = false } }, [actions, sessionId, attemptId, photoId, t])
-  return image ? <img className={css.sourceImage} alt={t('sourceImage')} src={`data:${image.mediaType};base64,${image.data}`} /> : <p role={failure ? 'alert' : 'status'} className={css.note}>{failure || t('loading')}</p>
+  const [cropped, setCropped] = useState(!!cropRect)
+  const [croppedUrl, setCroppedUrl] = useState('')
+  useEffect(() => { let active = true; setImage(undefined); setFailure(''); setCroppedUrl(''); void actions.image(sessionId, attemptId, photoId).then(value => { if (active) setImage(value) }).catch(reason => { if (active) setFailure(reason instanceof Error ? reason.message : t('failed')) }); return () => { active = false } }, [actions, sessionId, attemptId, photoId, t])
+  useEffect(() => {
+    if (!image || !cropRect || !cropped) { setCroppedUrl(''); return }
+    let cancelled = false
+    const img = new Image()
+    img.onload = () => {
+      if (cancelled || !img.naturalWidth || !img.naturalHeight) return
+      const sx = Math.floor(cropRect.x * img.naturalWidth), sy = Math.floor(cropRect.y * img.naturalHeight)
+      const sw = Math.max(1, Math.min(img.naturalWidth - sx, Math.ceil(cropRect.width * img.naturalWidth)))
+      const sh = Math.max(1, Math.min(img.naturalHeight - sy, Math.ceil(cropRect.height * img.naturalHeight)))
+      const canvas = document.createElement('canvas')
+      canvas.width = sw; canvas.height = sh
+      const ctx = canvas.getContext('2d')
+      if (!ctx) return
+      ctx.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh)
+      try { setCroppedUrl(canvas.toDataURL('image/jpeg', 0.9)) } catch { setCroppedUrl('') }
+    }
+    img.src = `data:${image.mediaType};base64,${image.data}`
+    return () => { cancelled = true }
+  }, [image, cropRect?.x, cropRect?.y, cropRect?.width, cropRect?.height, cropped])
+  if (!image) return <p role={failure ? 'alert' : 'status'} className={css.note}>{failure || t('loading')}</p>
+  const src = cropped && croppedUrl ? croppedUrl : `data:${image.mediaType};base64,${image.data}`
+  return <div className={css.stack}>
+    {cropRect && <div className={css.actions}>
+      <Button type="button" size="sm" variant={cropped ? 'primary' : 'outline'} onClick={() => setCropped(true)}>{t('cropView')}</Button>
+      <Button type="button" size="sm" variant={!cropped ? 'primary' : 'outline'} onClick={() => setCropped(false)}>{t('fullPageView')}</Button>
+    </div>}
+    <img className={css.sourceImage} alt={t('sourceImage')} data-exam-cropped={cropped && !!cropRect ? 'true' : 'false'} src={src} />
+  </div>
 }
 function CorrectionEditor({ answer, question, t, save }: { answer: ReviewedAnswer; question: ExamQuestion | undefined; t: Translate; save(value: ReviewedAnswer): Promise<void> }) {
   const [value, setValue] = useState(answer), [busy, setBusy] = useState(false), [error, setError] = useState('')

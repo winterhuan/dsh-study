@@ -57,7 +57,7 @@ export declare class ExamStore {
             };
             questions: {
                 id: string;
-                kind: "fill" | "recitation" | "single-choice" | "true-false" | "calculation" | "mental-math" | "written-calculation" | "word-problem" | "dictation";
+                kind: "fill" | "recitation" | "single-choice" | "true-false" | "calculation" | "mental-math" | "written-calculation" | "word-problem" | "dictation" | "short-answer";
                 prompt: string;
                 options: string[];
                 maxPoints: number;
@@ -111,6 +111,71 @@ export declare class ExamStore {
                     gridCount?: number | undefined;
                     wordbookEntryId?: string | undefined;
                 } | undefined;
+                passageId?: string | undefined;
+                mathDiagram?: {
+                    kind: "number-line";
+                    min: number;
+                    max: number;
+                    step: number;
+                    marks: number[];
+                    hops: {
+                        from: number;
+                        to: number;
+                        label?: string | undefined;
+                    }[];
+                    caption?: string | undefined;
+                } | {
+                    kind: "grid-shape";
+                    rows: number;
+                    cols: number;
+                    cells: [number, number][];
+                    unitLabel: string;
+                    caption?: string | undefined;
+                } | {
+                    kind: "clock";
+                    hour: number;
+                    minute: number;
+                    showNumbers: boolean;
+                    caption?: string | undefined;
+                } | {
+                    kind: "labeled-shape";
+                    shape: "rect" | "square" | "triangle" | "trapezoid" | "parallelogram";
+                    labels: {
+                        top?: string | undefined;
+                        right?: string | undefined;
+                        bottom?: string | undefined;
+                        left?: string | undefined;
+                        height?: string | undefined;
+                    };
+                    caption?: string | undefined;
+                } | {
+                    kind: "bar-model";
+                    rows: {
+                        label: string;
+                        segments: {
+                            value: number;
+                            text: string;
+                            unknown: boolean;
+                        }[];
+                    }[];
+                    totalLabel?: string | undefined;
+                    caption?: string | undefined;
+                } | {
+                    kind: "bar-chart";
+                    items: {
+                        label: string;
+                        value: number;
+                    }[];
+                    title?: string | undefined;
+                    yLabel?: string | undefined;
+                    caption?: string | undefined;
+                } | undefined;
+                textbookAsset?: {
+                    bookId: string;
+                    pageId: string;
+                    assetPath: string;
+                    caption?: string | undefined;
+                } | undefined;
                 subItems?: {
                     id: string;
                     prompt: string;
@@ -122,6 +187,12 @@ export declare class ExamStore {
                 }[] | undefined;
             }[];
             totalPoints: number;
+            passages?: {
+                id: string;
+                title: string;
+                content: string;
+                sourceLessonId?: string | undefined;
+            }[] | undefined;
             pageRanges?: {
                 start: number;
                 end: number;
@@ -183,7 +254,7 @@ export declare class ExamStore {
         attempt: ExamAttemptView;
         question: {
             id: string;
-            kind: "fill" | "recitation" | "single-choice" | "true-false" | "calculation" | "mental-math" | "written-calculation" | "word-problem" | "dictation";
+            kind: "fill" | "recitation" | "single-choice" | "true-false" | "calculation" | "mental-math" | "written-calculation" | "word-problem" | "dictation" | "short-answer";
             prompt: string;
             options: string[];
             maxPoints: number;
@@ -236,6 +307,71 @@ export declare class ExamStore {
                 cue?: string | undefined;
                 gridCount?: number | undefined;
                 wordbookEntryId?: string | undefined;
+            } | undefined;
+            passageId?: string | undefined;
+            mathDiagram?: {
+                kind: "number-line";
+                min: number;
+                max: number;
+                step: number;
+                marks: number[];
+                hops: {
+                    from: number;
+                    to: number;
+                    label?: string | undefined;
+                }[];
+                caption?: string | undefined;
+            } | {
+                kind: "grid-shape";
+                rows: number;
+                cols: number;
+                cells: [number, number][];
+                unitLabel: string;
+                caption?: string | undefined;
+            } | {
+                kind: "clock";
+                hour: number;
+                minute: number;
+                showNumbers: boolean;
+                caption?: string | undefined;
+            } | {
+                kind: "labeled-shape";
+                shape: "rect" | "square" | "triangle" | "trapezoid" | "parallelogram";
+                labels: {
+                    top?: string | undefined;
+                    right?: string | undefined;
+                    bottom?: string | undefined;
+                    left?: string | undefined;
+                    height?: string | undefined;
+                };
+                caption?: string | undefined;
+            } | {
+                kind: "bar-model";
+                rows: {
+                    label: string;
+                    segments: {
+                        value: number;
+                        text: string;
+                        unknown: boolean;
+                    }[];
+                }[];
+                totalLabel?: string | undefined;
+                caption?: string | undefined;
+            } | {
+                kind: "bar-chart";
+                items: {
+                    label: string;
+                    value: number;
+                }[];
+                title?: string | undefined;
+                yLabel?: string | undefined;
+                caption?: string | undefined;
+            } | undefined;
+            textbookAsset?: {
+                bookId: string;
+                pageId: string;
+                assetPath: string;
+                caption?: string | undefined;
             } | undefined;
             subItems?: {
                 id: string;

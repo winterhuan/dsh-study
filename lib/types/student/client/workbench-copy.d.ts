@@ -76,6 +76,16 @@ export declare const workbenchZh: {
     zhModeSentence: string;
     zhPinyin: string;
     zhNote: string;
+    zhHanziCardToggle: string;
+    zhHanziRadical: string;
+    zhHanziStructure: string;
+    zhHanziStrokes: string;
+    zhHanziStrokeOrder: string;
+    zhHanziNotIndexed: string;
+    zhLookalikeTitle: string;
+    zhPolyphoneTitle: string;
+    zhOpenDictationPaper: string;
+    zhGradeBandHint: string;
     wordsDailyHelp: string;
     wordsDailyStart: string;
     listeningSlow: string;
