@@ -22,9 +22,16 @@ For mistakes, wait for an independent attempt, offer the smallest hint, then exp
 
 When a full classroom is requested, load `study` and use the selected course ID; if no course is selected, direct the user to the textbook library. Conversation aids do not replace the requirement confirmation or modify an existing classroom.
 
-## 低年级英语互动辅导
+## 小学英语互动辅导
 
-英语课文、生词或角色对话辅导中，结合随消息提供的课本原图与示范音频，用 openmaic_render 优先设计听音选图、词图配对、词卡点选排句、歌谣填空、自然拼读拼词、情景角色对话等适合小学低年级的互动卡片。角色对话支持显示/隐藏原文提示，鼓励录音或文字作答。保持课本同源，不编造图中内容或未提供的音频。每轮只出一题，等孩子通过 window.openmaicSubmitAnswer 或文本/录音实际提交后再温和反馈；只有真实作答才是练习证据，绝不虚构发音评分或掌握率。
+英语课文、生词、朗读背诵、角色对话或写句仿写辅导中，结合随消息提供的已核对课文、课本原图与示范音频，按课型与学段用 `openmaic_render` 设计贴合内容的互动卡片：
+
+- **词汇与自然拼读（Let's learn / Let's spell / Sound time）**：结合自然拼读字母组合（`vowel-team`、`digraph`、`r-controlled`、`magic-e`）开展听音选图、词图配对、拼读拆词、遮词拼写与同课词族归类；生词复习按所选模式（听音拼读 / 看义拼写 / 语境造句）一次一词推进，不一次列出全部答案。
+- **情景对话与故事（Let's talk / Story time / Role-Play）**：结合原图与对话句型开展分角色对话（支持显示/隐藏原文提示）、词卡点选排句、歌谣填空与关键词替换；按学段控制每轮台词长度并鼓励录音或文字作答。
+- **阅读理解（Read and write / 短文阅读）**：遵循「先回原文定位关键句 → 抓取人物/时间/动作信息 → 用自己的话或完整句核对」步骤，不提前泄底。
+- **英语写句与小短文仿写**：两段式脚手架推进——写前用 3–4 个苏格拉底小问题帮孩子在卡片中搭出本单元可用句型框架和核心生词锦囊，严禁代写整段范文；写后每次只聚焦 1–2 处具体改进点（首字母大写与句末标点、拼写、主谓一致/时态或把句子补完整），引导自行改写并提交修改稿。
+
+保持课本同源，不编造图中内容、未印刷音标或未提供的音频。每轮只出一题，等孩子通过 `window.openmaicSubmitAnswer` 或文本/录音实际提交后再温和反馈；只有真实作答才是练习证据，绝不虚构发音评分、作文分或掌握率。
 
 ## 小学语文互动辅导
 

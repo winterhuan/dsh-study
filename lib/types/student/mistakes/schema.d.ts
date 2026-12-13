@@ -27,6 +27,7 @@ export declare const errorTagSchema: z.ZodEnum<{
     polyphone: "polyphone";
     sentence: "sentence";
     pinyin: "pinyin";
+    reading: "reading";
     recitation: "recitation";
     vocabulary: "vocabulary";
     listening: "listening";
@@ -37,7 +38,6 @@ export declare const errorTagSchema: z.ZodEnum<{
     comprehension: "comprehension";
     typo: "typo";
     "word-usage": "word-usage";
-    reading: "reading";
     "reading-condition": "reading-condition";
     modeling: "modeling";
     "unit-format": "unit-format";
@@ -46,6 +46,8 @@ export declare const errorTagSchema: z.ZodEnum<{
 }>;
 /** One parent-confirmed error category tag. */
 export type ErrorTag = z.infer<typeof errorTagSchema>;
+/** One parent-confirmed English error category tag. */
+export type EnglishErrorTag = (typeof ENGLISH_ERROR_TAGS)[number];
 /** One parent-confirmed Chinese error category tag. */
 export type ChineseErrorTag = (typeof CHINESE_ERROR_TAGS)[number];
 /** One parent-confirmed Math error category tag. */
@@ -73,6 +75,7 @@ export declare const mistakeSchema: z.ZodObject<{
         polyphone: "polyphone";
         sentence: "sentence";
         pinyin: "pinyin";
+        reading: "reading";
         recitation: "recitation";
         vocabulary: "vocabulary";
         listening: "listening";
@@ -83,7 +86,6 @@ export declare const mistakeSchema: z.ZodObject<{
         comprehension: "comprehension";
         typo: "typo";
         "word-usage": "word-usage";
-        reading: "reading";
         "reading-condition": "reading-condition";
         modeling: "modeling";
         "unit-format": "unit-format";
@@ -234,6 +236,7 @@ export declare const mistakeCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject<
             polyphone: "polyphone";
             sentence: "sentence";
             pinyin: "pinyin";
+            reading: "reading";
             recitation: "recitation";
             vocabulary: "vocabulary";
             listening: "listening";
@@ -244,7 +247,6 @@ export declare const mistakeCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject<
             comprehension: "comprehension";
             typo: "typo";
             "word-usage": "word-usage";
-            reading: "reading";
             "reading-condition": "reading-condition";
             modeling: "modeling";
             "unit-format": "unit-format";

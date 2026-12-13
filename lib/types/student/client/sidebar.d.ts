@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { type ReactNode } from 'react';
 import type { Context } from '@deepseek-ai/cordis';
 import type { StudentSessionId } from '../types.ts';
 export declare const name = "student";

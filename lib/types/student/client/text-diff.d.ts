@@ -18,4 +18,11 @@ export declare function tokenizeLearnerText(text: string): string[];
 export declare function diffLearnerText(reference: string, actual: string, options?: {
     ignorePunctuation?: boolean;
 }): DiffPart[];
+/**
+ * Character-level spelling diff for English dictation/spelling parent verification.
+ * Highlights missing, inserted or transposed letters without assigning a score.
+ */
+export declare function diffEnglishSpelling(reference: string, actual: string, options?: {
+    caseSensitive?: boolean;
+}): DiffPart[];
 //# sourceMappingURL=text-diff.d.ts.map

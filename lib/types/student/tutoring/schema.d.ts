@@ -61,6 +61,11 @@ export declare const tutoringSelectionSchema: z.ZodDiscriminatedUnion<[z.ZodObje
     lessonId: z.ZodString;
     indexSha256: z.ZodString;
     entryIds: z.ZodArray<z.ZodString>;
+    mode: z.ZodDefault<z.ZodEnum<{
+        "listen-phonics": "listen-phonics";
+        spell: "spell";
+        context: "context";
+    }>>;
 }, z.core.$strict>, z.ZodObject<{
     kind: z.ZodLiteral<"chinese-wordbook">;
     bookId: z.ZodString;

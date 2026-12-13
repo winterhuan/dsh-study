@@ -32,4 +32,18 @@ export declare function buildRecitationSlots(text: string, mode: RecitationMaskM
  * @returns Masked display string for self-review.
  */
 export declare function maskChineseRecitation(text: string, mode: RecitationMaskMode): string;
+/**
+ * Extract confirmed English dialogue lines or sentences for text-backed reading and recitation practice.
+ * Strips folded vocabulary tables, inline Chinese glosses, page furniture and image references.
+ */
+export declare function splitEnglishPassages(pages: readonly string[]): RecitationSegment[];
+/**
+ * Build interactive word-level slots for deterministic four-tier English recitation masking.
+ * Preserves punctuation, spaces and speaker labels (`Name:`).
+ */
+export declare function buildEnglishRecitationSlots(text: string, mode: RecitationMaskMode, focusWords?: ReadonlySet<string>): RecitationMaskSlot[];
+/** Build deterministic four-tier recitation slots for Chinese or English passages. */
+export declare function buildPassageRecitationSlots(text: string, mode: RecitationMaskMode, subject?: 'chinese' | 'english'): RecitationMaskSlot[];
+/** Apply deterministic four-tier recitation masking to Chinese or English text. */
+export declare function maskRecitationText(text: string, mode: RecitationMaskMode, subject?: 'chinese' | 'english'): string;
 //# sourceMappingURL=recitation.d.ts.map

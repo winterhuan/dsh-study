@@ -61,3 +61,32 @@ export function diffLearnerText(reference: string, actual: string, options?: { i
   }
   return merged
 }
+
+/**
+ * Character-level spelling diff for English dictation/spelling parent verification.
+ * Highlights missing, inserted or transposed letters without assigning a score.
+ */
+export function diffEnglishSpelling(reference: string, actual: string, options?: { caseSensitive?: boolean }): DiffPart[] {
+  const caseSensitive = options?.caseSensitive ?? false
+  const refChars = [...reference.normalize('NFKC').trim()]
+  const actChars = [...actual.normalize('NFKC').trim()]
+  const raw = diffArrays(refChars, actChars, {
+    comparator: (left, right) => (caseSensitive ? left : left.toLowerCase()) === (caseSensitive ? right : right.toLowerCase()),
+  })
+  const merged: DiffPart[] = []
+  for (const part of raw) {
+    const value = part.value.join('')
+    if (!value) continue
+    const last = merged.at(-1)
+    if (last && Boolean(last.added) === Boolean(part.added) && Boolean(last.removed) === Boolean(part.removed)) {
+      last.value += value
+    } else {
+      merged.push({
+        value,
+        ...(part.added ? { added: true } : {}),
+        ...(part.removed ? { removed: true } : {}),
+      })
+    }
+  }
+  return merged
+}

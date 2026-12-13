@@ -23,6 +23,7 @@ const recitationSourceSchema = z.object({
     indexSha256: z.string(),
     contentSha256: z.string(),
     title: z.string(),
+    subject: z.enum(['chinese', 'english']).optional(),
     segments: z.array(z.object({ id: z.string(), text: z.string() })).min(1),
   }),
 })
@@ -44,6 +45,7 @@ function TutoringRecitation({ source, sessionId, useResource, t, synthesizeSpeec
     <RecitationPractice
       key={sessionId + ':' + parsed.rpcId + ':' + studentRecitation.contentSha256}
       title={studentRecitation.title}
+      subject={studentRecitation.subject}
       segments={studentRecitation.segments}
       requestId={parsed.rpcId}
       contentSha256={studentRecitation.contentSha256}

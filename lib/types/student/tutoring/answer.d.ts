@@ -97,6 +97,7 @@ export declare function recitationSource(agent: Agent, source: Extract<TutoringA
         indexSha256: string;
         contentSha256: string;
         title: string;
+        subject?: "chinese" | "english";
         segments: import("./recitation.ts").RecitationSegment[];
     };
     segment: {

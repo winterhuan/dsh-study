@@ -12,7 +12,7 @@ import { knowledgeLinks } from './knowledge/links.ts'
 import { mistakeSchema, mistakeLinkKey, type Mistake } from './mistakes/schema.ts'
 import type { RecentEntry } from './tutoring/recent.ts'
 import { tutoringAnswerSchema, tutoringAnswerContent, listeningSource, recitationSource, type TutoringAnswer } from './tutoring/answer.ts'
-import { splitChinesePassages, type RecitationSegment } from './tutoring/recitation.ts'
+import { splitChinesePassages, splitEnglishPassages, type RecitationSegment } from './tutoring/recitation.ts'
 import { tutoringSelectionSchema, type TutoringAudioSelection, type TutoringSelection } from './tutoring/schema.ts'
 import { tutoringMaterial } from './tutoring/material.ts'
 import { isStudentTaskSession } from './task-session.ts'
@@ -25,8 +25,9 @@ import type { StudentPanelRequest, StudentPanelReply } from './types.ts'
 import type { MistakeCommand, MistakeReply } from './mistakes/schema.ts'
 import type { TextbookCommand, TextbookReply } from './textbooks/schema.ts'
 import type { TextbookDevice, TextbookPairing } from './textbooks/service.ts'
-import { chineseDictationPaperRequestSchema, examCommandSchema, examGenerationSchema, mistakeExamRequestSchema, type ChineseDictationPaperRequest, type ExamCommand, type ExamCommandResult, type ExamGenerationRequest, type ExamPaperCard, type ExamVersionReceipt, type MistakeExamRequest } from './exams/schema.ts'
+import { chineseDictationPaperRequestSchema, englishDictationPaperRequestSchema, examCommandSchema, examGenerationSchema, mistakeExamRequestSchema, type ChineseDictationPaperRequest, type EnglishDictationPaperRequest, type ExamCommand, type ExamCommandResult, type ExamGenerationRequest, type ExamPaperCard, type ExamVersionReceipt, type MistakeExamRequest } from './exams/schema.ts'
 import { buildChineseDictationDraft } from './exams/chinese-dictation.ts'
+import { buildEnglishDictationDraft } from './exams/english-dictation.ts'
 import { buildMistakeRedoDraft, generateMistakeVariantDraft, type MistakePaperItem } from './exams/mistake-paper.ts'
 import { recognizeExam } from './exams/recognize.ts'
 import { generateExamQuestions } from './exams/generate.ts'
@@ -63,7 +64,7 @@ import type { StudentTransportConfig, StudentQueryRequest, StudentQueryResult, S
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
     /** Authenticated panel input; source metadata is intent, not verified learning evidence. */
-    'student-panel': { kind: 'user'; rpcId: string; principal?: Principal; studentRequestHash: string; studentIntent?: PanelIntent; studentAudio?: TutoringAudioSelection; studentRecitation?: { bookId: string; lessonId: string; indexSha256: string; contentSha256: string; title: string; segments: RecitationSegment[] }; studentLearning?: { title: string; selection: TutoringSelection; material?: Zod.infer<typeof attemptMaterialSchema> }; studentAttempt?: { question: string; answer: string; recording: boolean; material?: Zod.infer<typeof attemptMaterialSchema> } }
+    'student-panel': { kind: 'user'; rpcId: string; principal?: Principal; studentRequestHash: string; studentIntent?: PanelIntent; studentAudio?: TutoringAudioSelection; studentRecitation?: { bookId: string; lessonId: string; indexSha256: string; contentSha256: string; title: string; subject?: 'chinese' | 'english'; segments: RecitationSegment[] }; studentLearning?: { title: string; selection: TutoringSelection; material?: Zod.infer<typeof attemptMaterialSchema> }; studentAttempt?: { question: string; answer: string; recording: boolean; material?: Zod.infer<typeof attemptMaterialSchema> } }
   }
 }
 
@@ -485,9 +486,74 @@ export class StudentRemote extends TypertRemoteService {
     })
   }
 
-  /** Build a math mistake redo draft (zero-LLM) or transfer-variant consolidation draft for parent sealing.
+  /** Deterministically create an editable English dictation or spelling paper draft without calling a model.
+   * @param sessionId - Authorized main Session.
+   * @param request - Selected English vocabulary entries or confirmed English mistakes and four-line/lined print style.
+   * @param signal - Cancellation before saving the draft.
+   * @returns The saved draft receipt, idempotent by requestId.
+   */
+  @Remote({ resources: { session: sessionId => sessionId } })
+  async createEnglishDictationPaper(sessionId: StudentSessionId, request: EnglishDictationPaperRequest, signal: AbortSignal): Promise<ExamVersionReceipt> {
+    const input = englishDictationPaperRequestSchema.parse(request), agent = await this.textbookAgent(sessionId, signal)
+    const records = this.ctx.studentRecords!, workspace = agent.session.header.cwd!, owner = records.current(workspace).courseOwner(), ownerKey = JSON.stringify(owner)
+    const catalog = await this.knowledge(sessionId, { kind: 'catalog' }, signal)
+    if (catalog.kind !== 'catalog') throw new RemoteError('gateway/bad-request', '请先读取教材目录', {})
+    const book = catalog.books.find(item => item.book.id === input.bookId)
+    if (!book?.index || book.indexState !== 'current' || book.book.enabled === false || book.book.subject !== 'english' || book.index.review.candidateSha256 !== input.indexSha256) throw new RemoteError('gateway/bad-request', '英语教材目录已变化或尚未确认，请刷新后重新选择', {})
+    const lesson = book.index.lessons.find(item => item.id === input.lessonId && !item.supplemental)
+    if (!lesson) throw new RemoteError('gateway/bad-request', '所选课文不属于当前教材目录', {})
+    const concept = book.index.concepts.find(item => item.sources.some(src => src.lessonId === lesson.id)) ?? book.index.concepts[0]
+    const conceptSource = concept?.sources.find(src => src.lessonId === lesson.id) ?? concept?.sources[0]
+    const conceptPage = conceptSource ? book.pages.find(page => page.id === conceptSource.pageId && page.status === 'confirmed' && page.hasContent) : book.pages.find(page => lesson.pageIds.includes(page.id) && page.status === 'confirmed' && page.hasContent)
+    if (!concept || !conceptPage?.contentSha256) throw new RemoteError('gateway/bad-request', '所选课文暂无已审核知识点或已确认课页', {})
+    const examConcept = { bookId: book.book.id, indexSha256: input.indexSha256, lessonId: lesson.id, conceptId: concept.id, conceptTitle: concept.name, pageId: conceptPage.id, contentSha256: conceptPage.contentSha256 }
+
+    let version: import('./exams/schema.ts').ExamVersion
+    if (input.source === 'wordbook') {
+      const entries = await records.run(workspace, async () => records.current(workspace).vocabulary.byIds(ownerKey, input.entryIds!))
+      if (entries.length !== input.entryIds!.length) throw new RemoteError('gateway/bad-request', '部分英语生词已移除，请刷新后重新选择', {})
+      if (entries.some(entry => !entry.sources.some(src => src.bookId === book.book.id))) throw new RemoteError('gateway/bad-request', '所选英语生词必须来自当前英语课本', {})
+      version = buildEnglishDictationDraft(input, { scopeTitle: lesson.title, concept: examConcept }, { entries })
+    } else {
+      const mistakes = await records.run(workspace, async () => {
+        const current = records.current(workspace)
+        const englishBatches = new Set(current.mistakes.batches().filter(b => b.subject === 'english').map(b => b.id))
+        const all = current.mistakes.questions().filter(q => q.confirmed && englishBatches.has(q.batchId))
+        return input.mistakeIds!.map(id => all.find(q => q.id === id)).filter((item): item is Mistake => !!item)
+      })
+      if (mistakes.length !== input.mistakeIds!.length) throw new RemoteError('gateway/bad-request', '部分英语错题已变化或未确认，请刷新后重新选择', {})
+      version = buildEnglishDictationDraft(input, { scopeTitle: lesson.title, concept: examConcept }, { mistakes })
+    }
+
+    const result = await records.run(workspace, async () => {
+      signal.throwIfAborted()
+      const store = records.ensure({ agent, signal })
+      return store.exams.command(ownerKey, owner.learnerId, owner.termId, sessionId, sessionId, { action: 'save-draft', requestId: input.requestId, version })
+    })
+    if (!('version' in result)) throw new RemoteError('gateway/bad-request', '无法保存英语听写试卷草稿', {})
+    return result
+  }
+
+  /** List confirmed English mistakes with reference answers for deterministic re-dictation sheets.
    * @param sessionId - Authorized main Session owning the workspace.
-   * @param request - Selected confirmed math mistakes and redo/variant mode.
+   * @param signal - Cancels store reads.
+   * @returns Confirmed English mistakes suitable for re-dictation.
+   */
+  @Remote({ resources: { session: sessionId => sessionId } })
+  async listEnglishMistakes(sessionId: StudentSessionId, signal: AbortSignal): Promise<Mistake[]> {
+    const agent = await this.textbookAgent(sessionId, signal)
+    const records = this.ctx.studentRecords!, workspace = agent.session.header.cwd!
+    return records.run(workspace, async () => {
+      signal.throwIfAborted()
+      const current = records.current(workspace)
+      const englishBatches = new Set(current.mistakes.batches().filter(b => b.subject === 'english').map(b => b.id))
+      return current.mistakes.questions().filter(q => q.confirmed && englishBatches.has(q.batchId) && q.reference.trim().length > 0)
+    })
+  }
+
+  /** Build a math or English mistake redo draft (zero-LLM) or transfer-variant consolidation draft for parent sealing.
+   * @param sessionId - Authorized main Session owning the workspace.
+   * @param request - Selected confirmed math or English mistakes and redo/variant mode.
    * @param signal - Cancels reads or variant generation.
    * @returns Editable ExamVersionReceipt saved as an unsealed draft.
    */
@@ -498,17 +564,24 @@ export class StudentRemote extends TypertRemoteService {
     const records = this.ctx.studentRecords!, workspace = agent.session.header.cwd!
     const catalog = await this.knowledge(sessionId, { kind: 'catalog' }, signal)
     if (catalog.kind !== 'catalog') throw new RemoteError('gateway/bad-request', '请先刷新教材目录', {})
-    const mathBooks = catalog.books.filter(book => book.book.subject === 'math' && book.book.enabled !== false && book.indexState === 'current' && book.index)
-    if (!mathBooks.length) throw new RemoteError('gateway/bad-request', '请先启用已确认的数学课本后再生成错题试卷', {})
 
-    const { owner, ownerKey, items } = await records.run(workspace, async () => {
+    const { owner, ownerKey, items, subject } = await records.run(workspace, async () => {
       const store = records.current(workspace), owner = store.courseOwner(), ownerKey = JSON.stringify(owner)
       const batches = new Map(store.mistakes.batches().map(batch => [batch.id, batch]))
-      const fallbackBook = mathBooks[0]!
+      const firstRow = store.mistakes.row('question/' + input.mistakeIds[0]!)
+      if (!firstRow?.value) throw new RemoteError('gateway/bad-request', '部分错题已移除，请刷新后重试', {})
+      const firstBatch = batches.get(mistakeSchema.parse(firstRow.value).batchId)
+      const targetSubject = firstBatch?.subject === 'english' ? 'english' : firstBatch?.subject === 'math' ? 'math' : undefined
+      if (!targetSubject) throw new RemoteError('gateway/bad-request', '错题组卷仅支持数学或英语错题本中的题目', {})
+
+      const subjectBooks = catalog.books.filter(book => book.book.subject === targetSubject && book.book.enabled !== false && book.indexState === 'current' && book.index)
+      if (!subjectBooks.length) throw new RemoteError('gateway/bad-request', targetSubject === 'english' ? '请先启用已确认的英语课本后再生成错题试卷' : '请先启用已确认的数学课本后再生成错题试卷', {})
+
+      const fallbackBook = subjectBooks[0]!
       const fallbackConcept = fallbackBook.index!.concepts[0]
       const fallbackSource = fallbackConcept?.sources[0]
       const fallbackPage = fallbackBook.pages.find(p => p.id === fallbackSource?.pageId)
-      if (!fallbackConcept || !fallbackSource) throw new RemoteError('gateway/bad-request', '数学课本暂无已审核知识点', {})
+      if (!fallbackConcept || !fallbackSource) throw new RemoteError('gateway/bad-request', targetSubject === 'english' ? '英语课本暂无已审核知识点' : '数学课本暂无已审核知识点', {})
 
       const resolved: MistakePaperItem[] = []
       let targetBookId: string | undefined
@@ -518,10 +591,10 @@ export class StudentRemote extends TypertRemoteService {
         const question = mistakeSchema.parse(row.value)
         if (!question.confirmed) throw new RemoteError('gateway/bad-request', '只能从已确认的错题生成试卷', {})
         const batch = batches.get(question.batchId)
-        if (batch?.subject !== 'math') throw new RemoteError('gateway/bad-request', '错题组卷仅支持数学错题本中的题目', {})
+        if (batch?.subject !== targetSubject) throw new RemoteError('gateway/bad-request', '同一份错题试卷须选择同一学科的错题', {})
         let matchedConcept: import('./exams/schema.ts').ExamConcept | undefined
         for (const link of question.links) {
-          const book = mathBooks.find(b => b.book.id === link.bookId && (!targetBookId || b.book.id === targetBookId))
+          const book = subjectBooks.find(b => b.book.id === link.bookId && (!targetBookId || b.book.id === targetBookId))
           if (!book?.index) continue
           const concept = book.index.concepts.find(c => c.id === link.conceptId) ?? book.index.concepts.find(c => c.sources.some(s => s.lessonId === link.lessonId || s.pageId === link.pageId)) ?? book.index.concepts[0]
           const src = concept?.sources.find(s => s.pageId === link.pageId) ?? concept?.sources[0]
@@ -537,7 +610,7 @@ export class StudentRemote extends TypertRemoteService {
           }
         }
         if (!matchedConcept) {
-          const book = mathBooks.find(b => b.book.id === targetBookId) ?? fallbackBook
+          const book = subjectBooks.find(b => b.book.id === targetBookId) ?? fallbackBook
           const concept = book.index!.concepts[0]!, src = concept.sources[0]!, page = book.pages.find(p => p.id === src.pageId) ?? fallbackPage
           targetBookId ??= book.book.id
           matchedConcept = {
@@ -548,15 +621,15 @@ export class StudentRemote extends TypertRemoteService {
         }
         resolved.push({ mistake: question, concept: matchedConcept, sourceTitle: batch.title })
       }
-      return { owner, ownerKey, items: resolved }
+      return { owner, ownerKey, items: resolved, subject: targetSubject as 'math' | 'english' }
     })
 
     let version: import('./exams/schema.ts').ExamVersion
     if (input.mode === 'redo') {
-      version = buildMistakeRedoDraft(input, items)
+      version = buildMistakeRedoDraft(input, items, subject)
     } else {
       const lifetime = AbortSignal.any([signal, this.shutdown.signal, AbortSignal.timeout(this.config.assistanceTimeoutMs ?? 120_000)])
-      const task = generateMistakeVariantDraft(this.ctx, agent, input, items, this.config.assistanceTimeoutMs ?? 120_000, lifetime)
+      const task = generateMistakeVariantDraft(this.ctx, agent, input, items, this.config.assistanceTimeoutMs ?? 120_000, lifetime, subject)
       this.jobs.add(task)
       try { version = await task } finally { this.jobs.delete(task) }
     }
@@ -686,7 +759,7 @@ export class StudentRemote extends TypertRemoteService {
     const agent = await this.textbookAgent(sessionId, signal)
     const hash = createHash('sha256').update(canonical(['tutoring', material])).digest('hex')
     let preloadedCatalog: Extract<KnowledgeReply, { kind: 'catalog' }> | undefined
-    let recitationPayload: { bookId: string; lessonId: string; indexSha256: string; contentSha256: string; title: string; segments: RecitationSegment[] } | undefined
+    let recitationPayload: { bookId: string; lessonId: string; indexSha256: string; contentSha256: string; title: string; subject: 'chinese' | 'english'; segments: RecitationSegment[] } | undefined
     const title = material.kind === 'mistake' ? mistakeSchema.parse(agent.ctx.get('studentRecords')!.current(agent.session.header.cwd!).mistakes.row('question/' + material.mistakeId)?.value).stem.slice(0, 160)
       : material.kind === 'mistakes' ? '错题专项 · ' + material.questions.length
       : await this.knowledge(sessionId, { kind: 'catalog' }, signal).then(async catalog => {
@@ -694,7 +767,7 @@ export class StudentRemote extends TypertRemoteService {
         preloadedCatalog = catalog
         const { book, lesson, pages } = selectedKnowledgeLesson(catalog.books, material, { allowSupplemental: material.kind !== 'passage' && material.kind !== 'roleplay' && material.kind !== 'recitation' && material.kind !== 'writing' && material.kind !== 'math-example' && material.kind !== 'math-variant' })
         if (material.kind === 'recitation') {
-          if (book.subject !== 'chinese') throw new RemoteError('gateway/bad-request', '朗读与背诵卡片仅支持语文课本', {})
+          if (book.subject !== 'chinese' && book.subject !== 'english') throw new RemoteError('gateway/bad-request', '朗读与背诵卡片仅支持语文和英语课本', {})
           if (book.enabled === false) throw new RemoteError('gateway/bad-request', '这本课本已停用，请选择当前课本', {})
           const store = agent.ctx.get('studentRecords')!.current(agent.session.header.cwd!)
           const files = workspaceStudyFiles({ agent, signal })
@@ -707,14 +780,14 @@ export class StudentRemote extends TypertRemoteService {
             if (createHash('sha256').update(bytes).digest('hex') !== expected.contentSha256) throw new RemoteError('gateway/bad-request', '课文已更新，请刷新后重新选择', {})
             pageTexts.push(Buffer.from(bytes).toString('utf8'))
           }
-          const segments = splitChinesePassages(pageTexts)
-          if (!segments.length) throw new RemoteError('gateway/bad-request', '本课暂无可切分的中文正文段落', {})
+          const segments = book.subject === 'english' ? splitEnglishPassages(pageTexts) : splitChinesePassages(pageTexts)
+          if (!segments.length) throw new RemoteError('gateway/bad-request', book.subject === 'english' ? '本课暂无可切分的英语正文句子' : '本课暂无可切分的中文正文段落', {})
           const contentSha256 = createHash('sha256').update(JSON.stringify(pages.map(item => item.contentSha256))).digest('hex')
-          recitationPayload = { bookId: book.id, lessonId: lesson.id, indexSha256: material.indexSha256, contentSha256, title: `${book.title} · ${lesson.title}`, segments }
+          recitationPayload = { bookId: book.id, lessonId: lesson.id, indexSha256: material.indexSha256, contentSha256, title: `${book.title} · ${lesson.title}`, subject: book.subject, segments }
         }
         return material.kind === 'roleplay' ? '角色对话 · ' + lesson.title
           : material.kind === 'recitation' ? '朗读与背诵 · ' + lesson.title
-            : material.kind === 'writing' ? '写话伴学 · ' + lesson.title
+            : material.kind === 'writing' ? (book.subject === 'english' ? '英语写句仿写 · ' : '写话伴学 · ') + lesson.title
               : material.kind === 'math-example' ? '例题步步推 · ' + lesson.title
                 : material.kind === 'math-variant' ? '变式一练 · ' + lesson.title
                   : material.kind === 'vocabulary' ? '生词复习 · ' + lesson.title
@@ -751,8 +824,9 @@ export class StudentRemote extends TypertRemoteService {
     const speech = this.config.speech ?? speechConfig({})
     const lifetime = AbortSignal.any([signal, this.shutdown.signal, AbortSignal.timeout(this.config.assistanceTimeoutMs ?? 120000)])
     if (source.kind === 'recitation') {
-      const { segment } = recitationSource(agent, source)
-      const task = readingText(this.ctx, agent, recording, { ...speech, language: 'zh' }, lifetime)
+      const { recitation, segment } = recitationSource(agent, source)
+      const lang = recitation.subject === 'english' ? 'en' : 'zh'
+      const task = readingText(this.ctx, agent, recording, { ...speech, language: lang }, lifetime)
       this.jobs.add(task)
       try {
         const text = await task
@@ -807,7 +881,7 @@ export class StudentRemote extends TypertRemoteService {
     hash: string,
     signal: AbortSignal,
     prepare: () => Promise<Parameters<typeof createUserMessage>[0]['content']>,
-    details: { studentIntent?: PanelIntent; studentAudio?: TutoringAudioSelection; studentRecitation?: { bookId: string; lessonId: string; indexSha256: string; contentSha256: string; title: string; segments: RecitationSegment[] }; studentLearning?: { title: string; selection: TutoringSelection; material?: Zod.infer<typeof attemptMaterialSchema> }; studentAttempt?: { question: string; answer: string; recording: boolean; material?: Zod.infer<typeof attemptMaterialSchema> } },
+    details: { studentIntent?: PanelIntent; studentAudio?: TutoringAudioSelection; studentRecitation?: { bookId: string; lessonId: string; indexSha256: string; contentSha256: string; title: string; subject?: 'chinese' | 'english'; segments: RecitationSegment[] }; studentLearning?: { title: string; selection: TutoringSelection; material?: Zod.infer<typeof attemptMaterialSchema> }; studentAttempt?: { question: string; answer: string; recording: boolean; material?: Zod.infer<typeof attemptMaterialSchema> } },
   ): Promise<StudentPanelReply> {
     const admitted = () => {
       const prior = agent.session.snapshotEvents().flatMap(event => event.type === 'agent/inbox/spliced' ? event.data.inserted : []).find(message => message.source.kind === 'user' && 'rpcId' in message.source && message.source.rpcId === requestId)

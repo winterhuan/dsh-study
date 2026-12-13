@@ -2,9 +2,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
-import type { StudentSessionId, TutoringSelection, VocabularyEntry, VocabularySource } from '../types.ts'
+import type { EnglishWordReviewMode, StudentSessionId, TutoringSelection, VocabularyEntry, VocabularySource } from '../types.ts'
 import type { LearningStatus } from '../profile/schema.ts'
 import type { ExtractedVocabularyCandidate } from '../vocabulary/extract.ts'
+import { englishGradeDefaults } from '../vocabulary/grade-band.ts'
+import { phonicsFamilyKeys } from '../vocabulary/phonics.ts'
 import { selectDailyReviewBatch } from '../vocabulary/review-state.ts'
 import type { KnowledgeBook } from '../knowledge/schema.ts'
 import type { VocabularyActions } from './vocabulary-actions.ts'
@@ -17,6 +19,7 @@ import css from './workbench.module.css'
 type Props = Pick<PropsRuntime<'student.desk'>, 'useResource' | 'sessionId' | 'visible'> & {
   synthesizeSpeech?: SpeakEnglish | undefined
   states?: Record<string, LearningStatus> | undefined
+  learnerGrade?: string | undefined
   active: boolean
   actions: VocabularyActions
   startTutoring?(sessionId: StudentSessionId, selection: TutoringSelection, requestId: string): Promise<void>
@@ -26,14 +29,18 @@ type Props = Pick<PropsRuntime<'student.desk'>, 'useResource' | 'sessionId' | 'v
 }
 
 /** List, edit and review captured terms; only an actual tutor answer becomes evidence. */
-export function VocabularyPanel({ useResource, sessionId, visible, active, actions, startTutoring, openKnowledgeLesson, notify, t, synthesizeSpeech, states = {} }: Props) {
+export function VocabularyPanel({ useResource, sessionId, visible, active, actions, startTutoring, openKnowledgeLesson, notify, t, synthesizeSpeech, states = {}, learnerGrade }: Props) {
+  const gradeDefaults = englishGradeDefaults(learnerGrade)
   const speech = useEnglishSpeaker(synthesizeSpeech ? (request, signal) => synthesizeSpeech(sessionId, request, signal) : undefined)
   useEffect(() => { if (!visible || !active) speech.stop() }, [visible, active, sessionId])
   const [entries, setEntries] = useState<VocabularyEntry[]>([])
   const [refresh, setRefresh] = useState(0), [query, setQuery] = useState('')
   const [bookFilter, setBookFilter] = useState('all'), [lessonFilter, setLessonFilter] = useState('all')
+  const [statusFilter, setStatusFilter] = useState<'all' | 'focus' | 'unpracticed' | 'stable'>('all')
+  const [reviewMode, setReviewMode] = useState<EnglishWordReviewMode>(gradeDefaults.defaultWordReviewMode)
+  useEffect(() => { setReviewMode(gradeDefaults.defaultWordReviewMode) }, [gradeDefaults.band])
   const [selected, setSelected] = useState<string[]>([])
-  const [editing, setEditing] = useState<string>(), [meaning, setMeaning] = useState(''), [reading, setReading] = useState('')
+  const [editing, setEditing] = useState<string>(), [meaning, setMeaning] = useState(''), [reading, setReading] = useState(''), [note, setNote] = useState('')
   const [removing, setRemoving] = useState<string>(), [busy, setBusy] = useState(false), [error, setError] = useState('')
   const requests = useRef(new Map<string, string>()), practice = useRef<{ key: string; id: string } | undefined>(undefined)
   const catalog = useResource<'student-knowledge'>(visible && active ? knowledgeAddress(sessionId, { kind: 'catalog' }, refresh) : '')
@@ -70,10 +77,14 @@ export function VocabularyPanel({ useResource, sessionId, visible, active, actio
     return [source.lessonId, lesson?.title ?? source.lessonId] as const
   }))).entries()]
   const shown = entries.filter(entry => {
-    const text = `${entry.term} ${entry.meaning} ${entry.reading}`.toLocaleLowerCase()
+    const text = `${entry.term} ${entry.meaning} ${entry.reading} ${entry.note}`.toLocaleLowerCase()
     if (query.trim() && !text.includes(query.trim().toLocaleLowerCase())) return false
     if (bookFilter !== 'all' && !entry.sources.some(source => source.bookId === bookFilter)) return false
     if (lessonFilter !== 'all' && !entry.sources.some(source => (bookFilter === 'all' || source.bookId === bookFilter) && source.lessonId === lessonFilter)) return false
+    const status = states[entry.id] ?? 'unknown'
+    if (statusFilter === 'focus' && status !== 'weak' && status !== 'assisted' && status !== 'review' && status !== 'uncertain') return false
+    if (statusFilter === 'unpracticed' && status !== 'unknown') return false
+    if (statusFilter === 'stable' && status !== 'stable' && status !== 'progress') return false
     return true
   })
   const chosen = entries.filter(entry => selected.includes(entry.id))
@@ -84,7 +95,7 @@ export function VocabularyPanel({ useResource, sessionId, visible, active, actio
     const key = `update:${entry.id}:${entry.revision}`
     setBusy(true); setError('')
     try {
-      const reply = await actions.command(sessionId, { action: 'update', requestId: requestId(key), id: entry.id, revision: entry.revision, meaning, reading })
+      const reply = await actions.command(sessionId, { action: 'update', requestId: requestId(key), id: entry.id, revision: entry.revision, meaning, reading, note })
       if (reply.entry) setEntries(previous => previous.map(item => item.id === entry.id ? reply.entry! : item))
       requests.current.delete(key); setEditing(undefined); notify(t('wordsSave'), true)
     } catch (reason) { setError(reason instanceof Error ? reason.message : t('wordsStale')) }
@@ -103,11 +114,26 @@ export function VocabularyPanel({ useResource, sessionId, visible, active, actio
   const daily = selectDailyReviewBatch(entries, states, isCurrentSource)
   const badges = { unknown: 'wordsUnknown', weak: 'wordsWeak', assisted: 'wordsAssisted', uncertain: 'wordsUncertain', review: 'wordsReview', progress: 'wordsProgress', stable: 'wordsStable' } as const
   const badgeTone = (status: string) => status === 'weak' ? css.badgeError : status === 'assisted' || status === 'uncertain' || status === 'review' ? css.badgeWarn : status === 'stable' ? css.badgeSuccess : status === 'progress' ? css.badgeInfo : ''
+  function sameLessonPhonicsPeers(entry: VocabularyEntry, source: VocabularySource): string[] {
+    const keys = phonicsFamilyKeys(entry.term)
+    if (!keys.length) return []
+    const keySet = new Set(keys)
+    const peers: string[] = []
+    for (const candidate of entries) {
+      if (candidate.id === entry.id) continue
+      if (!candidate.sources.some(item => item.bookId === source.bookId && item.lessonId === source.lessonId)) continue
+      if (phonicsFamilyKeys(candidate.term).some(k => keySet.has(k))) peers.push(candidate.term)
+      if (peers.length >= 4) break
+    }
+    return peers
+  }
   async function practiceWords(recommended = false) {
     if (busy || !startTutoring) return
     if (!recommended && (!group || !sameGroup || !group.current || !group.source.indexSha256)) return
     if (recommended && !daily) return
-    const selection: TutoringSelection = recommended ? { kind: 'vocabulary', ...daily! } : { kind: 'vocabulary', bookId: group!.source.bookId, lessonId: group!.source.lessonId, indexSha256: group!.source.indexSha256!, entryIds: selected }
+    const selection: TutoringSelection = recommended
+      ? { kind: 'vocabulary', ...daily!, mode: reviewMode }
+      : { kind: 'vocabulary', bookId: group!.source.bookId, lessonId: group!.source.lessonId, indexSha256: group!.source.indexSha256!, entryIds: selected, mode: reviewMode }
     const key = JSON.stringify(selection)
     if (practice.current?.key !== key) practice.current = { key, id: crypto.randomUUID() }
     setBusy(true); setError('')
@@ -120,29 +146,47 @@ export function VocabularyPanel({ useResource, sessionId, visible, active, actio
     <p className={css.muted}>{t('wordsHint')}</p>
     <section className={css.card} aria-label={t('wordsDaily')}><h3>{t('wordsDaily')}</h3>
       <p>{t('wordsDailyHelp')}</p>
+      <div className={css.filters} role="group" aria-label={t('wordsReviewMode')}>
+        {([
+          ['listen-phonics', 'wordsModePhonics'],
+          ['spell', 'wordsModeSpell'],
+          ['context', 'wordsModeContext'],
+        ] as const).map(([mode, label]) => <Button key={mode} size="sm" variant={reviewMode === mode ? 'primary' : 'outline'} aria-pressed={reviewMode === mode} onClick={() => setReviewMode(mode)}>{t(label)}</Button>)}
+      </div>
       {daily ? <><p>{t('wordsDaily')}: {daily.entryIds.map(id => entries.find(entry => entry.id === id)!.term).join(' · ')}</p><Button disabled={busy || !startTutoring} onClick={() => void practiceWords(true)}>{t('wordsDailyStart')} · {daily.entryIds.length}</Button></> : <p>{t('wordsNoSource')}</p>}
     </section>
     <VocabularyImport key={sessionId} {...{ sessionId, actions, t, books, busy }} imported={() => setRefresh(value => value + 1)} />
     {speech.error && <p role="alert">{t('speechFailed')}</p>}
     {error && <p role="alert" className={css.notice}>{error}</p>}
     <input className={css.input} type="search" aria-label={t('wordsSearch')} placeholder={t('wordsSearch')} value={query} onChange={event => setQuery(event.target.value)} />
-    {bookOptions.length > 0 && <div className={css.filters}>
-      <select aria-label={t('wordsBookFilter')} value={bookFilter} onChange={event => { setBookFilter(event.target.value); setLessonFilter('all') }}><option value="all">{t('wordsAllBooks')}</option>{bookOptions.map(([id, title]) => <option key={id} value={id}>{title}</option>)}</select>
-      <select aria-label={t('wordsLessonFilter')} value={lessonFilter} onChange={event => setLessonFilter(event.target.value)}><option value="all">{t('wordsAllLessons')}</option>{lessonOptions.map(([id, title]) => <option key={id} value={id}>{title}</option>)}</select>
-    </div>}
+    <div className={css.filters}>
+      {bookOptions.length > 0 && <>
+        <select aria-label={t('wordsBookFilter')} value={bookFilter} onChange={event => { setBookFilter(event.target.value); setLessonFilter('all') }}><option value="all">{t('wordsAllBooks')}</option>{bookOptions.map(([id, title]) => <option key={id} value={id}>{title}</option>)}</select>
+        <select aria-label={t('wordsLessonFilter')} value={lessonFilter} onChange={event => setLessonFilter(event.target.value)}><option value="all">{t('wordsAllLessons')}</option>{lessonOptions.map(([id, title]) => <option key={id} value={id}>{title}</option>)}</select>
+      </>}
+      {entries.length > 0 && <select aria-label={t('wordsStatusFilter')} value={statusFilter} onChange={event => setStatusFilter(event.target.value as typeof statusFilter)}>
+        <option value="all">{t('wordsStatusAll')}</option>
+        <option value="focus">{t('wordsStatusFocus')}</option>
+        <option value="unpracticed">{t('wordsStatusUnpracticed')}</option>
+        <option value="stable">{t('wordsStatusStable')}</option>
+      </select>}
+    </div>
     {busy && !entries.length && <div className={css.loading} aria-busy="true" aria-label={t('wordsTitle')}><span /></div>}
     {!entries.length && !busy && <p className={css.notice}>{t('wordsEmpty')}</p>}
     {shown.map(entry => {
       const source = sourceOf(entry)
       const status = states[entry.id] ?? 'unknown'
+      const peers = sameLessonPhonicsPeers(entry, source.source)
       return <article className={css.card} key={entry.id}>
         <div className={css.between}><span className={`${css.badge} ${badgeTone(status)}`} data-status={status}>{t(badges[status])}</span><small>{source.label}</small></div>
         <label><input type="checkbox" aria-label={t('wordsSelect')} checked={selected.includes(entry.id)} disabled={busy || (!selected.includes(entry.id) && selected.length >= 10)} onChange={event => setSelected(previous => event.target.checked ? [...previous, entry.id] : previous.filter(id => id !== entry.id))} /> <strong>{entry.term}</strong>{entry.reading && <small> /{entry.reading}/</small>}</label>
         <PhonicsChips term={entry.term} t={t} />
+        {peers.length > 0 && <small className={css.muted}>{t('wordsPhonicsFamily')}: {peers.join(' · ')}</small>}
         <div className={css.filters}>{([{ key: entry.id, text: entry.term, slow: false, label: 'speechRead' }, { key: entry.id + ':slow', text: entry.term, slow: true, label: 'speechSlow' }, ...(source.source.sentence ? [{ key: entry.id + ':example', text: source.source.sentence, slow: false, label: 'speechExample' }] : [])] as const).map(item => <Button key={item.key} size="sm" variant="outline" aria-pressed={speech.playingKey === item.key} onClick={() => void speech.speak(item.key, item.text, { slow: item.slow })}>{t(speech.playingKey === item.key ? 'speechStop' : item.label as 'speechRead' | 'speechSlow' | 'speechExample')}</Button>)}</div>
         {editing === entry.id ? <form className={css.form} onSubmit={event => { event.preventDefault(); void save(entry) }}>
           <label>{t('wordsMeaning')}<textarea rows={3} maxLength={1000} value={meaning} disabled={busy} onChange={event => setMeaning(event.target.value)} /></label>
           <label>{t('wordsReading')}<input maxLength={120} value={reading} disabled={busy} onChange={event => setReading(event.target.value)} /></label>
+          <label>{t('wordsNote')}<input maxLength={1000} value={note} disabled={busy} onChange={event => setNote(event.target.value)} /></label>
           <div className={css.between}><Button size="sm" type="submit" disabled={busy}>{t('wordsSave')}</Button><Button size="sm" variant="ghost" disabled={busy} onClick={() => setEditing(undefined)}>{t('wordsCancel')}</Button></div>
         </form> : <>
           <p>{entry.meaning || t('wordsMeaningEmpty')}</p>
@@ -150,7 +194,7 @@ export function VocabularyPanel({ useResource, sessionId, visible, active, actio
           <small className={css.muted}>{t('wordsCapturedAt')} · {new Date(entry.createdAt).toLocaleString()}</small>
           {entry.note && <small>{entry.note}</small>}
           {!source.current && <p role="status" className={css.notice}>{t('wordsStale')}</p>}
-          <div className={css.filters}><Button size="sm" variant="outline" disabled={busy} onClick={() => { setEditing(entry.id); setMeaning(entry.meaning); setReading(entry.reading) }}>{t('wordsEdit')}</Button>
+          <div className={css.filters}><Button size="sm" variant="outline" disabled={busy} onClick={() => { setEditing(entry.id); setMeaning(entry.meaning); setReading(entry.reading); setNote(entry.note) }}>{t('wordsEdit')}</Button>
             {openKnowledgeLesson && <Button size="sm" variant="ghost" onClick={() => openKnowledgeLesson(sessionId, source.source.bookId, source.source.lessonId)}>{t('wordsSource')}</Button>}
             {removing === entry.id ? <><Button size="sm" variant="outline" disabled={busy} onClick={() => void remove(entry)}>{t('wordsRemove')}</Button><Button size="sm" variant="ghost" disabled={busy} onClick={() => setRemoving(undefined)}>{t('wordsCancel')}</Button></> : <Button size="sm" variant="ghost" disabled={busy} onClick={() => setRemoving(entry.id)}>{t('wordsRemove')}</Button>}
           </div>

@@ -21,7 +21,7 @@ export function extractVocabularyFromMarkdown(markdown: string, meta: Vocabulary
     if (fenced) continue
     const heading = /^(#{1,6})\s+(.+)$/u.exec(raw)
     if (heading) {
-      if (/^(词汇|单词表|vocabulary|word list)$/iu.test(heading[2]!.trim())) { vocabulary = true; sectionDepth = heading[1]!.length }
+      if (/^(?:词汇|单词表|vocabulary|word list|words in each unit|let['’]s learn|let['’]s spell|sound time|phonics)$/iu.test(heading[2]!.trim())) { vocabulary = true; sectionDepth = heading[1]!.length }
       else if (heading[1]!.length <= sectionDepth) vocabulary = false
       continue
     }
@@ -32,15 +32,28 @@ export function extractVocabularyFromMarkdown(markdown: string, meta: Vocabulary
       const cells = line.split('|').slice(1, -1).map(value => value.trim())
       term = cells[0] ?? ''
       for (const cell of cells.slice(1)) {
-        if (/^\/[^/]+\/$/u.test(cell)) reading = cell.slice(1, -1)
-        else if (/[\u3400-\u9fff]/u.test(cell)) meaning = cell
+        if (/^[/[][^/\]]+[/\]]$/u.test(cell)) reading = cell.slice(1, -1).trim()
+        else if (/[㐀-鿿]/u.test(cell)) meaning = cell
       }
       if (!vocabulary && !meaning) continue
     } else {
-      const gloss = /^([A-Za-z][A-Za-z’'\- ]*?)\s*(?:[（(]([^）)]+)[）)]|\s+-\s+(.+)|\s+([\u3400-\u9fff].*))$/u.exec(line)
-      if (gloss) { term = gloss[1]!.trim(); meaning = (gloss[2] ?? gloss[3] ?? gloss[4] ?? '').trim() }
-      // All-caps isolated lines are signage in illustrations (EXIT, UNDERGROUND), not taught words.
-      else if (/^[A-Za-z][A-Za-z’'\-]*$/u.test(line) && !/^[A-Z]{2,}$/u.test(line) || vocabulary) term = line
+      const ipaGloss = /^([A-Za-z][A-Za-z’'\- ]*?)\s+[/[]([^/\]]{1,80})[/\]]\s*(.*)$/u.exec(line)
+      if (ipaGloss) {
+        term = ipaGloss[1]!.trim()
+        reading = ipaGloss[2]!.trim()
+        meaning = ipaGloss[3]!.trim()
+      } else {
+        const posGloss = /^([A-Za-z][A-Za-z’'\- ]*?)\s+((?:n|v|vt|vi|adj|adv|prep|pron|conj|num|int|art)\.\s*[㐀-鿿].*)$/iu.exec(line)
+        if (posGloss) {
+          term = posGloss[1]!.trim()
+          meaning = posGloss[2]!.trim()
+        } else {
+          const gloss = /^([A-Za-z][A-Za-z’'\- ]*?)\s*(?:[（(]([^）)]+)[）)]|\s+-\s+(.+)|\s+([㐀-鿿].*))$/u.exec(line)
+          if (gloss) { term = gloss[1]!.trim(); meaning = (gloss[2] ?? gloss[3] ?? gloss[4] ?? '').trim() }
+          // All-caps isolated lines are signage in illustrations (EXIT, UNDERGROUND), not taught words.
+          else if (/^[A-Za-z][A-Za-z’'\-]*$/u.test(line) && !/^[A-Z]{2,}$/u.test(line) || vocabulary) term = line
+        }
+      }
     }
     term = term.normalize('NFKC').replace(/’/gu, "'").trim()
     // Proofreading notes such as 「手写：苹果」 mark an annotation label; the gloss is what follows.

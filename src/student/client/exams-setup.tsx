@@ -1,8 +1,9 @@
 /** Parent-selected textbook scope and editable question drafts. */
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { ChineseDictationPaperRequest, ChineseSheetStyle, ChineseWordEntry, ExamGenerationRequest, ExamQuestion, ExamVersion, KnowledgeBook, Mistake, RecitationSegment } from '../types.ts'
+import type { ChineseDictationPaperRequest, ChineseSheetStyle, ChineseWordEntry, EnglishDictationMode, EnglishDictationPaperRequest, EnglishSheetStyle, ExamGenerationRequest, ExamQuestion, ExamVersion, KnowledgeBook, Mistake, RecitationSegment, VocabularyEntry } from '../types.ts'
 import { chineseGradeDefaults } from '../chinese-wordbook/grade-band.ts'
+import { englishGradeDefaults } from '../vocabulary/grade-band.ts'
 import { buildDeterministicMentalMathDraft, MENTAL_MATH_TEMPLATES, type MentalMathTemplate } from '../exams/mental-math.ts'
 import { MATH_DIAGRAM_PRESETS, mathDiagramSchema, type MathDiagram } from '../exams/math-diagram.ts'
 import { verifyMathDraftQuestions } from '../exams/math-check.ts'
@@ -48,15 +49,16 @@ const DIAGRAM_KIND_KEYS: Record<MathDiagram['kind'], Parameters<ExamTranslate>[0
   'bar-chart': 'diagramBarChart',
 }
 /** Build a complete request from the confirmed index shown to the parent. */
-export function ExamSetup({ books, busy, generate, createMentalMathDraft, createChineseSheet, listChineseWordbook, listChinesePassages, listChineseMistakes, learnerGrade, onManageBooks, retryGeneration = false, t }: { books: KnowledgeBook[]; busy: boolean; generate(request: ExamGenerationRequest): void; createMentalMathDraft?(version: ExamVersion): void; createChineseSheet?(request: ChineseDictationPaperRequest): void; listChineseWordbook?(bookId: string): Promise<ChineseWordEntry[]>; listChinesePassages?(bookId: string, lessonId: string): Promise<RecitationSegment[]>; listChineseMistakes?(): Promise<Mistake[]>; learnerGrade?: string | undefined; onManageBooks?: () => void; retryGeneration?: boolean; t: ExamTranslate }) {
+export function ExamSetup({ books, busy, generate, createMentalMathDraft, createChineseSheet, listChineseWordbook, listChinesePassages, listChineseMistakes, createEnglishSheet, listEnglishWordbook, listEnglishMistakes, learnerGrade, onManageBooks, retryGeneration = false, t }: { books: KnowledgeBook[]; busy: boolean; generate(request: ExamGenerationRequest): void; createMentalMathDraft?(version: ExamVersion): void; createChineseSheet?(request: ChineseDictationPaperRequest): void; listChineseWordbook?(bookId: string): Promise<ChineseWordEntry[]>; listChinesePassages?(bookId: string, lessonId: string): Promise<RecitationSegment[]>; listChineseMistakes?(): Promise<Mistake[]>; createEnglishSheet?(request: EnglishDictationPaperRequest): void; listEnglishWordbook?(bookId: string): Promise<VocabularyEntry[]>; listEnglishMistakes?(): Promise<Mistake[]>; learnerGrade?: string | undefined; onManageBooks?: () => void; retryGeneration?: boolean; t: ExamTranslate }) {
   const gradeDefaults = chineseGradeDefaults(learnerGrade)
+  const enGradeDefaults = englishGradeDefaults(learnerGrade)
   const [bookId, setBookId] = useState(''), [lessonId, setLessonId] = useState(''), [conceptIds, setConceptIds] = useState<string[] | undefined>(undefined)
   const [title, setTitle] = useState(''), [kind, setKind] = useState<'quiz' | 'exam'>('quiz'), [mode, setMode] = useState<'online' | 'paper'>('online')
   const [count, setCount] = useState(5), [points, setPoints] = useState(50), [minutes, setMinutes] = useState(0), [hints, setHints] = useState(true)
   const [kinds, setKinds] = useState<ExamQuestion['kind'][]>(['single-choice', 'fill'])
   const [mentalTemplate, setMentalTemplate] = useState<MentalMathTemplate>('add-sub-20')
   const [mentalCount, setMentalCount] = useState(18)
-  const [setupMode, setSetupMode] = useState<'standard' | 'chinese-sheet'>('standard')
+  const [setupMode, setSetupMode] = useState<'standard' | 'chinese-sheet' | 'english-sheet'>('standard')
   const [sheetSource, setSheetSource] = useState<'wordbook' | 'lesson' | 'mistakes'>('wordbook')
   const [sheetStyle, setSheetStyle] = useState<ChineseSheetStyle>(gradeDefaults.defaultDictationStyle)
   const [sheetMode, setSheetMode] = useState<'paper' | 'online'>('paper')
@@ -69,6 +71,14 @@ export function ExamSetup({ books, busy, generate, createMentalMathDraft, create
   const [pickedSegments, setPickedSegments] = useState<number[]>([])
   const [mistakeEntries, setMistakeEntries] = useState<Mistake[]>([])
   const [pickedMistakeIds, setPickedMistakeIds] = useState<string[]>([])
+  const [enSheetSource, setEnSheetSource] = useState<'wordbook' | 'mistakes'>('wordbook')
+  const [enSheetFormat, setEnSheetFormat] = useState<EnglishDictationMode>('listen-spell')
+  const [enSheetStyle, setEnSheetStyle] = useState<EnglishSheetStyle>(enGradeDefaults.defaultDictationStyle)
+  const [enSheetMeaning, setEnSheetMeaning] = useState(true)
+  const [enWordEntries, setEnWordEntries] = useState<VocabularyEntry[]>([])
+  const [pickedEnWordIds, setPickedEnWordIds] = useState<string[]>([])
+  const [enMistakeEntries, setEnMistakeEntries] = useState<Mistake[]>([])
+  const [pickedEnMistakeIds, setPickedEnMistakeIds] = useState<string[]>([])
   const identity = useRef<{ paperId: string; requestId: string; key: string; lastRequest?: ExamGenerationRequest }>({ paperId: crypto.randomUUID(), requestId: crypto.randomUUID(), key: '' })
   const sheetIdentity = useRef<{ paperId: string; requestId: string; key: string }>({ paperId: crypto.randomUUID(), requestId: crypto.randomUUID(), key: '' })
   const available = books.filter(book => book.book.enabled !== false && book.indexState === 'current' && book.index)
@@ -79,32 +89,47 @@ export function ExamSetup({ books, busy, generate, createMentalMathDraft, create
   const selected = (conceptIds ?? concepts.map(concept => concept.id)).filter(id => concepts.some(concept => concept.id === id))
   const visibleKinds: ExamQuestion['kind'][] = book?.book.subject === 'math'
     ? ['single-choice', 'true-false', 'fill', 'calculation', 'mental-math', 'written-calculation', 'word-problem']
-    : book?.book.subject === 'chinese'
+    : book?.book.subject === 'chinese' || book?.book.subject === 'english'
       ? ['single-choice', 'true-false', 'fill', 'short-answer']
       : ['single-choice', 'true-false', 'fill', 'calculation']
   const isChineseBook = book?.book.subject === 'chinese' && !!createChineseSheet
+  const isEnglishBook = book?.book.subject === 'english' && !!createEnglishSheet
 
   useEffect(() => { setSheetStyle(gradeDefaults.defaultDictationStyle) }, [gradeDefaults.band])
+  useEffect(() => { setEnSheetStyle(enGradeDefaults.defaultDictationStyle) }, [enGradeDefaults.band])
 
   useEffect(() => {
-    if (!isChineseBook) { setSetupMode('standard'); return }
-    if (setupMode !== 'chinese-sheet' || !book) return
+    if (setupMode === 'chinese-sheet' && !isChineseBook) { setSetupMode('standard'); return }
+    if (setupMode === 'english-sheet' && !isEnglishBook) { setSetupMode('standard'); return }
+    if (!book) return
     let alive = true
-    if (sheetSource === 'wordbook' && listChineseWordbook) {
-      void listChineseWordbook(book.book.id)
-        .then(entries => { if (alive) { setWordEntries(entries); setPickedWordIds(entries.slice(0, 12).map(item => item.id)) } })
-        .catch(() => { if (alive) { setWordEntries([]); setPickedWordIds([]) } })
-    } else if (sheetSource === 'lesson' && lesson && listChinesePassages) {
-      void listChinesePassages(book.book.id, lesson.id)
-        .then(segments => { if (alive) { setLessonSegments(segments); setPickedSegments(segments.slice(0, 4).map((_, idx) => idx)) } })
-        .catch(() => { if (alive) { setLessonSegments([]); setPickedSegments([]) } })
-    } else if (sheetSource === 'mistakes' && listChineseMistakes) {
-      void listChineseMistakes()
-        .then(items => { if (alive) { setMistakeEntries(items); setPickedMistakeIds(items.slice(0, 12).map(item => item.id)) } })
-        .catch(() => { if (alive) { setMistakeEntries([]); setPickedMistakeIds([]) } })
+    if (setupMode === 'chinese-sheet') {
+      if (sheetSource === 'wordbook' && listChineseWordbook) {
+        void listChineseWordbook(book.book.id)
+          .then(entries => { if (alive) { setWordEntries(entries); setPickedWordIds(entries.slice(0, 12).map(item => item.id)) } })
+          .catch(() => { if (alive) { setWordEntries([]); setPickedWordIds([]) } })
+      } else if (sheetSource === 'lesson' && lesson && listChinesePassages) {
+        void listChinesePassages(book.book.id, lesson.id)
+          .then(segments => { if (alive) { setLessonSegments(segments); setPickedSegments(segments.slice(0, 4).map((_, idx) => idx)) } })
+          .catch(() => { if (alive) { setLessonSegments([]); setPickedSegments([]) } })
+      } else if (sheetSource === 'mistakes' && listChineseMistakes) {
+        void listChineseMistakes()
+          .then(items => { if (alive) { setMistakeEntries(items); setPickedMistakeIds(items.slice(0, 12).map(item => item.id)) } })
+          .catch(() => { if (alive) { setMistakeEntries([]); setPickedMistakeIds([]) } })
+      }
+    } else if (setupMode === 'english-sheet') {
+      if (enSheetSource === 'wordbook' && listEnglishWordbook) {
+        void listEnglishWordbook(book.book.id)
+          .then(entries => { if (alive) { setEnWordEntries(entries); setPickedEnWordIds(entries.slice(0, 12).map(item => item.id)) } })
+          .catch(() => { if (alive) { setEnWordEntries([]); setPickedEnWordIds([]) } })
+      } else if (enSheetSource === 'mistakes' && listEnglishMistakes) {
+        void listEnglishMistakes()
+          .then(items => { if (alive) { setEnMistakeEntries(items); setPickedEnMistakeIds(items.slice(0, 12).map(item => item.id)) } })
+          .catch(() => { if (alive) { setEnMistakeEntries([]); setPickedEnMistakeIds([]) } })
+      }
     }
     return () => { alive = false }
-  }, [isChineseBook, setupMode, sheetSource, book?.book.id, lesson?.id])
+  }, [isChineseBook, isEnglishBook, setupMode, sheetSource, enSheetSource, book?.book.id, lesson?.id])
 
   if (!book) return <div className={css.summary}><p className={css.note}>{t('noBook')}</p>{onManageBooks && <div className={css.actions}><Button size="sm" variant="primary" onClick={onManageBooks}>{t('openManageBooks')}</Button></div>}</div>
 
@@ -177,6 +202,72 @@ export function ExamSetup({ books, busy, generate, createMentalMathDraft, create
       <aside className={css.summary}><p>{t('intro')}</p><p className={css.note}>{t('studentPrint')}</p><Button type="submit" disabled={!canSubmit}>{t(busy ? 'sheetCreating' : 'sheetCreate')}</Button></aside>
     </form>
   }
+  if (isEnglishBook && setupMode === 'english-sheet') {
+    const selectedCount = enSheetSource === 'wordbook' ? pickedEnWordIds.length : pickedEnMistakeIds.length
+    const canSubmit = !busy && !!lesson && !!book.index && selectedCount > 0 && (book.index.concepts.length > 0)
+    return <form className={css.setup} onSubmit={event => {
+      event.preventDefault()
+      if (!canSubmit || !lesson || !book.index) return
+      const fields = {
+        title: title.trim() || `${lesson.title} · ${t('setupModeEnglishSheet')}`,
+        bookId: book.book.id,
+        lessonId: lesson.id,
+        indexSha256: book.index.review.candidateSha256,
+        source: enSheetSource,
+        mode: enSheetFormat,
+        style: enSheetStyle,
+        firstMode: sheetMode,
+        includeAudioPrompt: sheetAudio,
+        includeMeaningPrompt: enSheetMeaning,
+        pointsPerQuestion: sheetPoints,
+        ...(enSheetSource === 'wordbook' ? { entryIds: pickedEnWordIds } : { mistakeIds: pickedEnMistakeIds }),
+      }
+      const key = JSON.stringify(fields)
+      if (sheetIdentity.current.key && sheetIdentity.current.key !== key) sheetIdentity.current = { paperId: crypto.randomUUID(), requestId: crypto.randomUUID(), key }
+      sheetIdentity.current.key = key
+      createEnglishSheet!({ ...fields, paperId: sheetIdentity.current.paperId, requestId: sheetIdentity.current.requestId })
+    }}>
+      <section className={css.stack}>
+        <div className={css.choice}>
+          <Button type="button" size="sm" variant="outline" onClick={() => setSetupMode('standard')}>{t('setupModeStandard')}</Button>
+          <Button type="button" size="sm" variant="primary" aria-pressed="true" onClick={() => setSetupMode('english-sheet')}>{t('setupModeEnglishSheet')}</Button>
+        </div>
+        <label>{t('titleLabel')}<input maxLength={200} value={title} placeholder={`${lesson?.title ?? ''} · ${t('setupModeEnglishSheet')}`} onChange={event => setTitle(event.target.value)} /></label>
+        <label>{t('book')}<select value={book.book.id} onChange={event => { setBookId(event.target.value); setLessonId(''); setConceptIds(undefined) }}>{available.map(item => <option key={item.book.id} value={item.book.id}>{item.book.title} · {t(item.book.subject)}</option>)}</select></label>
+        <label>{t('lesson')}<select value={lesson?.id ?? ''} onChange={event => { setLessonId(event.target.value); setConceptIds(undefined) }}>{lessons.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}</select></label>
+        <div className={css.choice}>
+          <label><input type="radio" name="en-sheet-source" checked={enSheetSource === 'wordbook'} onChange={() => setEnSheetSource('wordbook')} />{t('enSheetSourceWordbook')}</label>
+          {listEnglishMistakes && <label><input type="radio" name="en-sheet-source" checked={enSheetSource === 'mistakes'} onChange={() => setEnSheetSource('mistakes')} />{t('enSheetSourceMistakes')}</label>}
+        </div>
+        <label>{t('enSheetModeLabel')}<select value={enSheetFormat} onChange={event => setEnSheetFormat(event.target.value as EnglishDictationMode)}>
+          <option value="listen-spell">{t('enSheetModeListen')}</option>
+          <option value="meaning-spell">{t('enSheetModeMeaning')}</option>
+          <option value="context-cloze">{t('enSheetModeCloze')}</option>
+        </select></label>
+        <label>{t('sheetStyle')}<select value={enSheetStyle} onChange={event => setEnSheetStyle(event.target.value as EnglishSheetStyle)}>
+          <option value="four-line">{t('enSheetStyleFourLine')}</option>
+          <option value="lined">{t('enSheetStyleLined')}</option>
+        </select></label>
+        <div className={css.fields}>
+          <label>{t('sheetPointsPerItem')}<input type="number" min={1} max={100} value={sheetPoints} onChange={event => setSheetPoints(Number(event.target.value))} /></label>
+          <fieldset><legend>{t('firstMode')}</legend><div className={css.choice}>{(['paper', 'online'] as const).map(value => <label key={value}><input type="radio" name="en-sheet-mode" checked={sheetMode === value} onChange={() => setSheetMode(value)} />{t(value)}</label>)}</div></fieldset>
+        </div>
+        <label className={css.choice}><input type="checkbox" checked={sheetAudio} onChange={event => setSheetAudio(event.target.checked)} />{t('sheetIncludeAudio')}</label>
+        {enSheetFormat === 'listen-spell' && <label className={css.choice}><input type="checkbox" checked={enSheetMeaning} onChange={event => setEnSheetMeaning(event.target.checked)} />{t('enSheetIncludeMeaning')}</label>}
+        {enSheetSource === 'wordbook' ? <fieldset><legend>{t('enSheetSourceWordbook')} · {t('sheetSelectedCount').replace('{n}', String(pickedEnWordIds.length))}</legend>
+          {!enWordEntries.length ? <p className={css.note}>{t('enSheetWordbookEmpty')}</p> : <div className={css.choice}>
+            {enWordEntries.map(entry => <label key={entry.id}><input type="checkbox" checked={pickedEnWordIds.includes(entry.id)} disabled={!pickedEnWordIds.includes(entry.id) && pickedEnWordIds.length >= 24} onChange={event => setPickedEnWordIds(prev => event.target.checked ? [...prev, entry.id] : prev.filter(id => id !== entry.id))} />{entry.term}{entry.meaning ? `（${entry.meaning}）` : ''}</label>)}
+          </div>}
+        </fieldset> : <fieldset><legend>{t('enSheetSourceMistakes')} · {t('sheetSelectedCount').replace('{n}', String(pickedEnMistakeIds.length))}</legend>
+          {!enMistakeEntries.length ? <p className={css.note}>{t('enSheetMistakesEmpty')}</p> : <div className={css.stack}>
+            {enMistakeEntries.map(item => <label key={item.id}><input type="checkbox" checked={pickedEnMistakeIds.includes(item.id)} disabled={!pickedEnMistakeIds.includes(item.id) && pickedEnMistakeIds.length >= 24} onChange={event => setPickedEnMistakeIds(prev => event.target.checked ? [...prev, item.id] : prev.filter(id => id !== item.id))} /> <strong>{item.reference}</strong> <small>（{t('sheetMistakePrev').replace('{a}', item.answer || t('sheetMistakeBlank'))}）</small></label>)}
+          </div>}
+        </fieldset>}
+      </section>
+      <aside className={css.summary}><p>{t('intro')}</p><p className={css.note}>{t('studentPrint')}</p><Button type="submit" disabled={!canSubmit}>{t(busy ? 'enSheetCreating' : 'enSheetCreate')}</Button></aside>
+    </form>
+  }
+
   function buildMentalDraft() {
     if (!book?.index || !lesson || !createMentalMathDraft) return
     const firstConcept = concepts.find(item => selected.includes(item.id)) ?? concepts[0]
@@ -223,6 +314,10 @@ export function ExamSetup({ books, busy, generate, createMentalMathDraft, create
       {isChineseBook && <div className={css.choice}>
         <Button type="button" size="sm" variant="primary" aria-pressed="true" onClick={() => setSetupMode('standard')}>{t('setupModeStandard')}</Button>
         <Button type="button" size="sm" variant="outline" onClick={() => setSetupMode('chinese-sheet')}>{t('setupModeChineseSheet')}</Button>
+      </div>}
+      {isEnglishBook && <div className={css.choice}>
+        <Button type="button" size="sm" variant="primary" aria-pressed="true" onClick={() => setSetupMode('standard')}>{t('setupModeStandard')}</Button>
+        <Button type="button" size="sm" variant="outline" onClick={() => setSetupMode('english-sheet')}>{t('setupModeEnglishSheet')}</Button>
       </div>}
       <label>{t('titleLabel')}<input maxLength={200} value={title} placeholder={lesson?.title} onChange={event => setTitle(event.target.value)} /></label>
       <div className={css.choice}>{(['quiz', 'exam'] as const).map(value => <label key={value}><input type="radio" name="exam-kind" checked={kind === value} onChange={() => setKind(value)} />{t(value)}</label>)}</div><p className={css.note}>{t(kind === 'quiz' ? 'quizHelp' : 'examHelp')}</p>

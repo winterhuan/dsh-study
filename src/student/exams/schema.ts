@@ -73,6 +73,24 @@ export const chineseSheetMetaSchema = z.object({
 }).strict()
 /** Chinese sheet metadata sealed on one dictation or recitation question. */
 export type ChineseSheetMeta = z.infer<typeof chineseSheetMetaSchema>
+/** Printable English four-line handwriting or lined answer style sealed with the paper version. */
+export const englishSheetStyleSchema = z.enum(['four-line', 'lined'])
+/** Printable English sheet style identifier. */
+export type EnglishSheetStyle = z.infer<typeof englishSheetStyleSchema>
+/** Mode of a deterministic English dictation or spelling sheet question. */
+export const englishDictationModeSchema = z.enum(['listen-spell', 'meaning-spell', 'context-cloze'])
+/** English dictation mode identifier. */
+export type EnglishDictationMode = z.infer<typeof englishDictationModeSchema>
+/** Optional English dictation/spelling print and vocabulary linkage metadata. */
+export const englishSheetMetaSchema = z.object({
+  style: englishSheetStyleSchema,
+  mode: englishDictationModeSchema,
+  cue: z.string().trim().max(500).optional(),
+  lineCount: z.number().int().min(1).max(6).optional(),
+  wordbookEntryId: textbookId.optional(),
+}).strict()
+/** English sheet metadata sealed on one dictation or recitation question. */
+export type EnglishSheetMeta = z.infer<typeof englishSheetMetaSchema>
 /** One compact sub-item inside a mental-math question group. */
 export const mentalMathSubItemSchema = z.object({
   id,
@@ -108,6 +126,7 @@ export const examQuestionSchema = z.object({
   audio: examQuestionAudioSchema.optional(),
   audioPrompt: examAudioPromptSchema.optional(),
   chineseSheet: chineseSheetMetaSchema.optional(),
+  englishSheet: englishSheetMetaSchema.optional(),
   passageId: id.optional(),
   mathDiagram: mathDiagramSchema.optional(),
   textbookAsset: examTextbookAssetSchema.optional(),
@@ -121,6 +140,7 @@ export const examQuestionSchema = z.object({
   if (question.kind === 'single-choice' && question.acceptedAnswers.some(answer => !question.options.includes(answer))) ctx.addIssue({ code: 'custom', message: '单选题标准答案必须来自选项' })
   if (question.subItems && question.kind !== 'mental-math') ctx.addIssue({ code: 'custom', message: '只有口算题组可以包含口算小题' })
   if (question.chineseSheet && question.kind !== 'dictation' && question.kind !== 'recitation') ctx.addIssue({ code: 'custom', message: '只有语文听写或默写题可以配置田字格样式' })
+  if (question.englishSheet && question.kind !== 'dictation' && question.kind !== 'recitation') ctx.addIssue({ code: 'custom', message: '只有英语听写或默写题可以配置英语格样式' })
   if (question.rubricSteps) {
     const sum = question.rubricSteps.reduce((acc, step) => acc + step.points, 0)
     if (Math.abs(sum - question.maxPoints) > 0.01) ctx.addIssue({ code: 'custom', message: '分项评分要点分值之和须等于本题分值' })
@@ -312,6 +332,32 @@ export const chineseDictationPaperRequestSchema = z.object({
 })
 /** Validated request to create a deterministic Chinese dictation or recitation paper draft. */
 export type ChineseDictationPaperRequest = z.infer<typeof chineseDictationPaperRequestSchema>
+
+/** Deterministic request to build an English dictation or spelling paper draft without model calls. */
+export const englishDictationPaperRequestSchema = z.object({
+  requestId: id,
+  paperId: id,
+  title: z.string().trim().min(1).max(200),
+  bookId: textbookId,
+  lessonId: textbookId,
+  indexSha256: hash,
+  source: z.enum(['wordbook', 'mistakes']),
+  mode: englishDictationModeSchema.default('listen-spell'),
+  style: englishSheetStyleSchema.default('four-line'),
+  firstMode: attemptModeSchema.default('paper'),
+  includeAudioPrompt: z.boolean().default(true),
+  includeMeaningPrompt: z.boolean().default(true),
+  entryIds: z.array(textbookId).min(1).max(24).optional(),
+  mistakeIds: z.array(textbookId).min(1).max(24).optional(),
+  pointsPerQuestion: z.number().positive().max(100).default(10),
+}).strict().superRefine((value, ctx) => {
+  if (value.source === 'wordbook' && !value.entryIds?.length) ctx.addIssue({ code: 'custom', message: '请至少选择 1 个英语生词' })
+  if (value.source === 'mistakes' && !value.mistakeIds?.length) ctx.addIssue({ code: 'custom', message: '请至少选择 1 道已确认的英语错题' })
+  if (value.entryIds && new Set(value.entryIds).size !== value.entryIds.length) ctx.addIssue({ code: 'custom', message: '所选英语生词不能重复' })
+  if (value.mistakeIds && new Set(value.mistakeIds).size !== value.mistakeIds.length) ctx.addIssue({ code: 'custom', message: '所选错题不能重复' })
+})
+/** Validated request to create a deterministic English dictation or spelling paper draft. */
+export type EnglishDictationPaperRequest = z.infer<typeof englishDictationPaperRequestSchema>
 
 /** Request to create a math mistake redo (zero-LLM) or variant consolidation paper draft. */
 export const mistakeExamRequestSchema = z.object({

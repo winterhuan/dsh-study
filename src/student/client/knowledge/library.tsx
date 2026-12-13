@@ -16,6 +16,7 @@ import { LessonAudioPanel, type AudioActions } from './audio.tsx'
 import { maskWorkedExampleSolutions, splitPageAnnotations } from './annotations.ts'
 import { ChineseRubyText, hasConfirmedChinesePinyin, stripConfirmedChinesePinyin } from './chinese-ruby.tsx'
 import { chineseGradeDefaults } from '../../chinese-wordbook/grade-band.ts'
+import { englishGradeDefaults } from '../../vocabulary/grade-band.ts'
 import { audioBelongsToLesson } from '../../knowledge/audio-schema.ts'
 import { validVocabularyTerm } from '../../vocabulary/schema.ts'
 import type { VocabularyActions } from '../vocabulary-actions.ts'
@@ -205,13 +206,23 @@ function Reader(props: BookProps) {
   const { book, lesson, selection, select, t } = props
   const [roleplayBusy, setRoleplayBusy] = useState(false), [roleplayError, setRoleplayError] = useState('')
   const chineseDefaults = chineseGradeDefaults(props.learnerGrade)
-  const [spacious, setSpacious] = useState(book.book.subject === 'chinese' && chineseDefaults.defaultSpaciousLayout)
+  const englishDefaults = englishGradeDefaults(props.learnerGrade)
+  const [spacious, setSpacious] = useState(
+    book.book.subject === 'chinese'
+      ? chineseDefaults.defaultSpaciousLayout
+      : book.book.subject === 'english'
+        ? englishDefaults.defaultSpaciousLayout
+        : false,
+  )
   const [rubyMode, setRubyMode] = useState<'ruby' | 'plain'>(chineseDefaults.defaultShowRubyPinyin ? 'ruby' : 'plain')
   useEffect(() => {
-    if (book.book.subject !== 'chinese') return
-    setSpacious(chineseDefaults.defaultSpaciousLayout)
-    setRubyMode(chineseDefaults.defaultShowRubyPinyin ? 'ruby' : 'plain')
-  }, [book.book.subject, chineseDefaults.band])
+    if (book.book.subject === 'chinese') {
+      setSpacious(chineseDefaults.defaultSpaciousLayout)
+      setRubyMode(chineseDefaults.defaultShowRubyPinyin ? 'ruby' : 'plain')
+    } else if (book.book.subject === 'english') {
+      setSpacious(englishDefaults.defaultSpaciousLayout)
+    }
+  }, [book.book.subject, chineseDefaults.band, englishDefaults.band])
   const [maskSolutions, setMaskSolutions] = useState(() => {
     try { return window.localStorage.getItem('dsh-study:math-mask-solutions') === '1' } catch { return false }
   })
@@ -242,8 +253,8 @@ function Reader(props: BookProps) {
     </header>
     {(english || chinese || math) && props.startTutoring && lesson && !lesson.supplemental && book.book.enabled !== false && reviewed(book) && pages.length > 0 && pages.length <= 20 && pages.every(page => page.status === 'confirmed' && page.hasContent) && <div className={css.readerActions}>
       {(english || chinese) && (['script', 'blind'] as const).map(mode => <Button key={mode} size="sm" variant="outline" disabled={roleplayBusy} onClick={() => { setRoleplayBusy(true); setRoleplayError(''); void props.startTutoring!(props.sessionId, { kind: 'roleplay', mode, bookId: book.book.id, lessonId: lesson.id, indexSha256: book.index!.review.candidateSha256 }, crypto.randomUUID()).catch(reason => setRoleplayError(reason instanceof Error ? reason.message : t('startFailed'))).finally(() => setRoleplayBusy(false)) }}>{t(chinese ? (mode === 'script' ? 'chineseRoleplayScript' : 'chineseRoleplayBlind') : (mode === 'script' ? 'roleplayScript' : 'roleplayBlind'))}</Button>)}
-      {chinese && <Button size="sm" variant="outline" disabled={roleplayBusy} onClick={() => { setRoleplayBusy(true); setRoleplayError(''); void props.startTutoring!(props.sessionId, { kind: 'recitation', bookId: book.book.id, lessonId: lesson.id, indexSha256: book.index!.review.candidateSha256 }, crypto.randomUUID()).catch(reason => setRoleplayError(reason instanceof Error ? reason.message : t('startFailed'))).finally(() => setRoleplayBusy(false)) }}>{t('chineseRecite')}</Button>}
-      {chinese && <Button size="sm" variant="outline" disabled={roleplayBusy} onClick={() => { setRoleplayBusy(true); setRoleplayError(''); void props.startTutoring!(props.sessionId, { kind: 'writing', bookId: book.book.id, lessonId: lesson.id, indexSha256: book.index!.review.candidateSha256 }, crypto.randomUUID()).catch(reason => setRoleplayError(reason instanceof Error ? reason.message : t('startFailed'))).finally(() => setRoleplayBusy(false)) }}>{t('chineseWriting')}</Button>}
+      {(english || chinese) && <Button size="sm" variant="outline" disabled={roleplayBusy} onClick={() => { setRoleplayBusy(true); setRoleplayError(''); void props.startTutoring!(props.sessionId, { kind: 'recitation', bookId: book.book.id, lessonId: lesson.id, indexSha256: book.index!.review.candidateSha256 }, crypto.randomUUID()).catch(reason => setRoleplayError(reason instanceof Error ? reason.message : t('startFailed'))).finally(() => setRoleplayBusy(false)) }}>{t(chinese ? 'chineseRecite' : 'englishRecite')}</Button>}
+      {(english || chinese) && <Button size="sm" variant="outline" disabled={roleplayBusy} onClick={() => { setRoleplayBusy(true); setRoleplayError(''); void props.startTutoring!(props.sessionId, { kind: 'writing', bookId: book.book.id, lessonId: lesson.id, indexSha256: book.index!.review.candidateSha256 }, crypto.randomUUID()).catch(reason => setRoleplayError(reason instanceof Error ? reason.message : t('startFailed'))).finally(() => setRoleplayBusy(false)) }}>{t(chinese ? 'chineseWriting' : 'englishWriting')}</Button>}
       {math && <Button size="sm" variant="outline" disabled={roleplayBusy} onClick={() => { setRoleplayBusy(true); setRoleplayError(''); void props.startTutoring!(props.sessionId, { kind: 'math-example', bookId: book.book.id, lessonId: lesson.id, indexSha256: book.index!.review.candidateSha256 }, crypto.randomUUID()).catch(reason => setRoleplayError(reason instanceof Error ? reason.message : t('startFailed'))).finally(() => setRoleplayBusy(false)) }}>{t('mathExampleStep')}</Button>}
       {math && <Button size="sm" variant="outline" disabled={roleplayBusy} onClick={() => { setRoleplayBusy(true); setRoleplayError(''); void props.startTutoring!(props.sessionId, { kind: 'math-variant', bookId: book.book.id, lessonId: lesson.id, indexSha256: book.index!.review.candidateSha256 }, crypto.randomUUID()).catch(reason => setRoleplayError(reason instanceof Error ? reason.message : t('startFailed'))).finally(() => setRoleplayBusy(false)) }}>{t('mathVariantPractice')}</Button>}
     </div>}
@@ -409,8 +420,21 @@ function BookPlaylist(props: BookProps) {
     else if (resource.status === 'failed') { read.reject(resource.failure); setRead(undefined) }
   }, [resource, read])
   const chinese = props.book.book.subject === 'chinese'
+  const lessons = reviewed(props.book)?.lessons ?? []
+  const lessonTitleOf = (recording: LessonAudio) => {
+    const matched = lessons.find(item => item.pageIds.some(pageId => recording.pageIds.includes(pageId)))
+    return matched?.title
+  }
+  const canStartListening = (recording: LessonAudio) => {
+    if (!props.startTutoring || !props.book.index || props.book.indexState !== 'current' || props.book.book.enabled === false) return false
+    return props.book.transcripts?.[recording.id]?.state === 'reviewed' && lessons.some(item => item.pageIds.some(pageId => recording.pageIds.includes(pageId)))
+  }
   return <details className={css.playlistBox} onToggle={event => setOpened(event.currentTarget.open)}><summary>{props.t(chinese ? 'chinesePlaylistTitle' : 'playlistTitle')}</summary>
-    {opened && <EnglishPlaylist key={props.book.book.id} recordings={props.book.audio ?? []} titleKey={chinese ? 'chinesePlaylistTitle' : 'playlistTitle'} disclaimerKey={chinese ? 'chinesePlaylistDisclaimer' : 'playlistDisclaimer'} t={props.t} loadAudio={(recording, signal) => new Promise((resolve, reject) => {
+    {opened && <EnglishPlaylist key={props.book.book.id} storageKey={`dsh-study:playlist-speed:${props.book.book.id}`} recordings={props.book.audio ?? []} groupLabelOf={lessonTitleOf} canJumpListening={canStartListening} onJumpListening={recording => {
+      const matched = lessons.find(item => item.pageIds.some(pageId => recording.pageIds.includes(pageId)))
+      if (!matched || !props.startTutoring || !props.book.index) return
+      void props.startTutoring(props.sessionId, { kind: 'audio', bookId: props.book.book.id, lessonId: matched.id, indexSha256: props.book.index.review.candidateSha256, audioId: recording.id, sha256: recording.sha256 }, crypto.randomUUID())
+    }} titleKey={chinese ? 'chinesePlaylistTitle' : 'playlistTitle'} disclaimerKey={chinese ? 'chinesePlaylistDisclaimer' : 'playlistDisclaimer'} t={props.t} loadAudio={(recording, signal) => new Promise((resolve, reject) => {
       setRead({ recording, signal, resolve, reject })
       signal.addEventListener('abort', () => { reject(new Error('aborted')); setRead(previous => previous?.signal === signal ? undefined : previous) }, { once: true })
     })} />}

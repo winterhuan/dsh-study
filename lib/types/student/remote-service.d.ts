@@ -14,7 +14,7 @@ import type { StudentPanelRequest, StudentPanelReply } from './types.ts';
 import type { MistakeCommand, MistakeReply } from './mistakes/schema.ts';
 import type { TextbookCommand, TextbookReply } from './textbooks/schema.ts';
 import type { TextbookDevice, TextbookPairing } from './textbooks/service.ts';
-import { type ChineseDictationPaperRequest, type ExamCommand, type ExamCommandResult, type ExamGenerationRequest, type ExamVersionReceipt, type MistakeExamRequest } from './exams/schema.ts';
+import { type ChineseDictationPaperRequest, type EnglishDictationPaperRequest, type ExamCommand, type ExamCommandResult, type ExamGenerationRequest, type ExamVersionReceipt, type MistakeExamRequest } from './exams/schema.ts';
 import type { KnowledgeRequest, KnowledgeReply } from './knowledge/schema.ts';
 import { type AudioUpload, type LessonAudio } from './knowledge/audio-schema.ts';
 import { type VocabularyCommand, type VocabularyReply } from './vocabulary/schema.ts';
@@ -40,6 +40,7 @@ declare module '@deepseek-ai/dsh-llm' {
                 indexSha256: string;
                 contentSha256: string;
                 title: string;
+                subject?: 'chinese' | 'english';
                 segments: RecitationSegment[];
             };
             studentLearning?: {
@@ -213,9 +214,22 @@ export declare class StudentRemote extends TypertRemoteService {
      * @returns Confirmed Chinese mistakes suitable for re-dictation or re-recitation.
      */
     listChineseMistakes(sessionId: StudentSessionId, signal: AbortSignal): Promise<Mistake[]>;
-    /** Build a math mistake redo draft (zero-LLM) or transfer-variant consolidation draft for parent sealing.
+    /** Deterministically create an editable English dictation or spelling paper draft without calling a model.
+     * @param sessionId - Authorized main Session.
+     * @param request - Selected English vocabulary entries or confirmed English mistakes and four-line/lined print style.
+     * @param signal - Cancellation before saving the draft.
+     * @returns The saved draft receipt, idempotent by requestId.
+     */
+    createEnglishDictationPaper(sessionId: StudentSessionId, request: EnglishDictationPaperRequest, signal: AbortSignal): Promise<ExamVersionReceipt>;
+    /** List confirmed English mistakes with reference answers for deterministic re-dictation sheets.
      * @param sessionId - Authorized main Session owning the workspace.
-     * @param request - Selected confirmed math mistakes and redo/variant mode.
+     * @param signal - Cancels store reads.
+     * @returns Confirmed English mistakes suitable for re-dictation.
+     */
+    listEnglishMistakes(sessionId: StudentSessionId, signal: AbortSignal): Promise<Mistake[]>;
+    /** Build a math or English mistake redo draft (zero-LLM) or transfer-variant consolidation draft for parent sealing.
+     * @param sessionId - Authorized main Session owning the workspace.
+     * @param request - Selected confirmed math or English mistakes and redo/variant mode.
      * @param signal - Cancels reads or variant generation.
      * @returns Editable ExamVersionReceipt saved as an unsealed draft.
      */

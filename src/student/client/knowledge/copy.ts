@@ -1,8 +1,10 @@
 /** Library chrome; textbook excerpts keep their source language. */
 export const NS = 'studentKnowledge' as const
 export const zh = {
-  phonics: '自然拼读', phonicsPattern: '字母组合', phonicsVowel: '元音', phonicsConsonant: '辅音', phonicsOther: '其他字符',
+  phonics: '自然拼读', phonicsPattern: '字母组合', phonicsVowelTeam: '元音组合', phonicsRControlled: 'r 控元音', phonicsMagicE: 'Magic E', phonicsVowel: '元音', phonicsConsonant: '辅音', phonicsOther: '其他字符',
   roleplay: '英语角色对话', roleplayScript: '角色对话（看原文）', roleplayBlind: '角色对话（隐藏原文）',
+  englishRecite: '朗读与背诵', englishWriting: '写句／仿写伴学',
+  playlistJumpListening: '去逐句听读', playlistUngrouped: '其他音频',
   chineseRoleplay: '分角色朗读', chineseRoleplayScript: '分角色朗读（看原文）', chineseRoleplayBlind: '分角色朗读（隐藏原文）',
   chineseRecite: '朗读与背诵', chineseWriting: '写话／习作伴学',
   chineseRubyShow: '显示上方注音', chineseRubyHide: '脱拼读文（隐藏拼音）',
@@ -75,8 +77,10 @@ export const zh = {
   copy: '复制', copied: '已复制',
 }
 export const en: Record<keyof typeof zh, string> = {
-  phonics: 'Phonics', phonicsPattern: 'Letter pattern', phonicsVowel: 'Vowel', phonicsConsonant: 'Consonant', phonicsOther: 'Other character',
+  phonics: 'Phonics', phonicsPattern: 'Letter pattern', phonicsVowelTeam: 'Vowel team', phonicsRControlled: 'R-controlled', phonicsMagicE: 'Magic E', phonicsVowel: 'Vowel', phonicsConsonant: 'Consonant', phonicsOther: 'Other character',
   roleplay: 'English role-play', roleplayScript: 'Role-play (with script)', roleplayBlind: 'Role-play (from memory)',
+  englishRecite: 'Reading & recitation', englishWriting: 'Sentence / writing guidance',
+  playlistJumpListening: 'Sentence practice', playlistUngrouped: 'Other recordings',
   chineseRoleplay: 'Role-play reading', chineseRoleplayScript: 'Role-play reading (with text)', chineseRoleplayBlind: 'Role-play reading (from memory)',
   chineseRecite: 'Reading & recitation', chineseWriting: 'Writing guidance',
   chineseRubyShow: 'Show ruby pinyin', chineseRubyHide: 'Hide pinyin',

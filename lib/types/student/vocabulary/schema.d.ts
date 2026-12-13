@@ -99,6 +99,14 @@ export interface VocabularyReply {
     candidates?: ExtractedVocabularyCandidate[];
     addedCount?: number;
 }
+/** Review mode selected when starting conversational English vocabulary practice. */
+export declare const englishWordReviewModeSchema: z.ZodEnum<{
+    "listen-phonics": "listen-phonics";
+    spell: "spell";
+    context: "context";
+}>;
+/** One English vocabulary review mode. */
+export type EnglishWordReviewMode = z.infer<typeof englishWordReviewModeSchema>;
 /** Normalize case, apostrophes, hyphens and repeated spaces for one stable entry. */
 export declare function normalizeVocabularyTerm(term: string): string;
 /** Accept one to four plain English words, allowing apostrophes and hyphens. */

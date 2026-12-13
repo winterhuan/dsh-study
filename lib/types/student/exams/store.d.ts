@@ -111,6 +111,13 @@ export declare class ExamStore {
                     gridCount?: number | undefined;
                     wordbookEntryId?: string | undefined;
                 } | undefined;
+                englishSheet?: {
+                    style: "four-line" | "lined";
+                    mode: "listen-spell" | "meaning-spell" | "context-cloze";
+                    cue?: string | undefined;
+                    lineCount?: number | undefined;
+                    wordbookEntryId?: string | undefined;
+                } | undefined;
                 passageId?: string | undefined;
                 mathDiagram?: {
                     kind: "number-line";
@@ -306,6 +313,13 @@ export declare class ExamStore {
                 pinyin?: string | undefined;
                 cue?: string | undefined;
                 gridCount?: number | undefined;
+                wordbookEntryId?: string | undefined;
+            } | undefined;
+            englishSheet?: {
+                style: "four-line" | "lined";
+                mode: "listen-spell" | "meaning-spell" | "context-cloze";
+                cue?: string | undefined;
+                lineCount?: number | undefined;
                 wordbookEntryId?: string | undefined;
             } | undefined;
             passageId?: string | undefined;

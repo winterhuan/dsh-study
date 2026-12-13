@@ -1,2 +1,5 @@
 .chips { display: inline-flex; flex-wrap: wrap; gap: 2px; white-space: pre-wrap; font-size: .85em; margin-block: 4px; }
 .chips > span { border-radius: 3px; padding: 1px 3px; }
+.chips > span[data-kind="vowel-team"] { background: color-mix(in srgb, var(--color-info, #2563eb) 16%, transparent); font-weight: 600; }
+.chips > span[data-kind="r-controlled"] { background: color-mix(in srgb, var(--color-warning, #d97706) 18%, transparent); font-weight: 600; }
+.chips > span[data-kind="magic-e"] { background: color-mix(in srgb, var(--color-success, #16a34a) 18%, transparent); text-decoration: underline dotted; font-weight: 600; }

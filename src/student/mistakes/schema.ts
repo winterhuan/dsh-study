@@ -14,6 +14,8 @@ export const MATH_ERROR_TAGS = ['calculation', 'concept', 'reading-condition', '
 export const errorTagSchema = z.enum([...ENGLISH_ERROR_TAGS, ...CHINESE_ERROR_TAGS, ...MATH_ERROR_TAGS])
 /** One parent-confirmed error category tag. */
 export type ErrorTag = z.infer<typeof errorTagSchema>
+/** One parent-confirmed English error category tag. */
+export type EnglishErrorTag = (typeof ENGLISH_ERROR_TAGS)[number]
 /** One parent-confirmed Chinese error category tag. */
 export type ChineseErrorTag = (typeof CHINESE_ERROR_TAGS)[number]
 /** One parent-confirmed Math error category tag. */

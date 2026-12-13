@@ -33,7 +33,9 @@ export async function parseTextbookPage(ctx: Context, store: TextbookStore, page
     ? ' For Chinese textbooks, preserve printed sections using standard level-two headings only when actually printed on the page: ## 识字表, ## 写字表, ## 词语表, ## 多音字, ## 注释, ## 课后练习, ## 日积月累, ## 写话, ## 习作, and ## 原页注音. Never invent unprinted sections or add unprinted pinyin tones to polyphones.'
     : book.subject === 'math'
       ? ' For math textbooks, preserve printed sections using standard level-two headings only when actually printed on the page: ## 例题, ## 试一试, ## 做一做, ## 练一练, ## 整理和复习, ## 思考题, ## 你知道吗, and ## 概念与公式. Keep printed blank placeholders (□, （ ）, ○) verbatim and never fill in answers. Use clean LaTeX for fractions, column layouts, equations and units, and crop every geometry figure, number line, square grid, clock, table and concrete illustration completely.'
-      : ''
+      : book.subject === 'english'
+        ? " For English textbooks, preserve printed sections using standard level-two headings only when actually printed on the page: ## Let's talk, ## Let's learn, ## Let's spell, ## Story time, ## Read and write, ## Sound time, ## Let's chant, ## Song time, ## Vocabulary, ## 单词表, ## 原页注音, and ## IPA. Transcribe comic dialogue speech bubbles in natural reading order with visible speaker labels when printed, keep blank lines (____, ( )) verbatim without filling in answers, preserve printed word-picture labels and crop teaching illustrations completely, and never invent unprinted IPA or Chinese glosses."
+        : ''
   let submitted = false
   const handle = await createImportAgent(ctx, store.workspace, {
     sessionId: brandString<SessionId>(page.job!.sessionId!), agentOptions: route, signal,

@@ -113,6 +113,11 @@ export declare const attemptMaterialSchema: z.ZodObject<{
         lessonId: z.ZodString;
         indexSha256: z.ZodString;
         entryIds: z.ZodArray<z.ZodString>;
+        mode: z.ZodDefault<z.ZodEnum<{
+            "listen-phonics": "listen-phonics";
+            spell: "spell";
+            context: "context";
+        }>>;
     }, z.core.$strict>, z.ZodObject<{
         kind: z.ZodLiteral<"chinese-wordbook">;
         bookId: z.ZodString;
@@ -221,7 +226,7 @@ export interface LearningTopic {
 }
 import type { ChineseWordCategory } from '../chinese-wordbook/schema.ts';
 import type { MathNotebookCategory } from '../math-notebook/schema.ts';
-import type { ChineseErrorTag, MathErrorTag } from '../mistakes/schema.ts';
+import type { ChineseErrorTag, EnglishErrorTag, MathErrorTag } from '../mistakes/schema.ts';
 import type { WritingPortfolioEntry } from '../tutoring/writing-archive.ts';
 /** Descriptive English totals; they never represent mastery or study time. */
 export interface EnglishLearningSummary {
@@ -229,6 +234,12 @@ export interface EnglishLearningSummary {
     listeningLessons: number;
     vocabulary: number;
     vocabularyStates?: Record<string, LearningStatus>;
+    practiceAttempts?: number;
+    practiceLessons?: number;
+    roleplayAttempts?: number;
+    vocabularyAttempts?: number;
+    mistakeTags?: Partial<Record<EnglishErrorTag, number>>;
+    writingPortfolio?: WritingPortfolioEntry[];
 }
 /** Descriptive Chinese totals; they never represent mastery, recitation grades or essay scores. */
 export interface ChineseLearningSummary {

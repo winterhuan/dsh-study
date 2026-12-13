@@ -1,5 +1,5 @@
 import { openClassroom } from './classroom.ts'
-import type { ReactNode } from 'react'
+import { lazy, Suspense, type ComponentProps, type ReactNode } from 'react'
 import { MistakePanel, type MistakeActions } from './mistakes-view.tsx'
 import { NS as mistakeNS, zh as mistakeZh, en as mistakeEn } from './mistakes-copy.ts'
 import { registerModeTab } from './mode.ts'
@@ -43,8 +43,13 @@ import type { KnowledgeGeneration } from '../knowledge/schema.ts'
 import type { TutoringSelection } from '../tutoring/schema.ts'
 import { knowledgeGenerationPrompt } from './prompts.ts'
 import { isStudentTaskSession } from '../task-session.ts'
-import { ExamsPage, type ExamActions } from './exams-view.tsx'
+import type { ExamActions, ExamsPage as ExamsPageType } from './exams-view.tsx'
 import { EXAM_NS, examEn, examZh } from './exams-copy.ts'
+
+const LazyExamsPage = lazy(() => import('./exams-view.tsx').then(mod => ({ default: mod.ExamsPage })))
+function ExamsPanel(props: ComponentProps<typeof ExamsPageType>) {
+  return <Suspense fallback={null}><LazyExamsPage {...props} /></Suspense>
+}
 
 export const name = 'student'
 export const inject = ['slots', 'sessions', 'workspaces', 'uiSession', 'uiWorkspace', 'locale', 'sidebarRightTabs', 'sidebarRight', 'remote', 'resources', 'conversation', 'layout']
@@ -208,11 +213,14 @@ export async function apply(context: Context): Promise<void> {
       async listChineseWordbook(sessionId, bookId) { const result = await scope.remote.student.chineseWordbook(sessionId, { action: 'list', bookId }, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value.entries ?? [] },
       async listChinesePassages(sessionId, bookId, lessonId) { const result = await scope.remote.student.chineseLessonPassages(sessionId, bookId, lessonId, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value },
       async listChineseMistakes(sessionId) { const result = await scope.remote.student.listChineseMistakes(sessionId, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value },
+      async createEnglishSheet(sessionId, request) { const result = await scope.remote.student.createEnglishDictationPaper(sessionId, request, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value },
+      async listEnglishWordbook(sessionId, bookId) { const result = await scope.remote.student.vocabulary(sessionId, { action: 'list', bookId }, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value.entries ?? [] },
+      async listEnglishMistakes(sessionId) { const result = await scope.remote.student.listEnglishMistakes(sessionId, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value },
       async pair(sessionId) { const result = await scope.remote.student.examPair(sessionId, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value },
       async image(sessionId, attemptId, photoId) { const result = await scope.remote.student.examImage(sessionId, attemptId, photoId, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value },
       async recognize(sessionId, attemptId, requestId, revision, allowRetry) { const result = await scope.remote.student.recognizeExam(sessionId, attemptId, requestId, revision, allowRetry, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value },
     }
-    scope.slots.inject('main', () => scope.slots.register({ name: 'main', key: examPanel, locale: EXAM_NS, inject: () => ({ examActions, notify: notifyMistake, hooks: { navigation: examNavigation }, onProfile: () => { requestWorkbenchRoute('profile'); scope.sidebarRight.openTab('student') }, onMistakes: () => { requestKnowledgeSection('mistakes'); scope.layout.selectPanel(knowledgePanel) }, onManageBooks: () => { requestKnowledgeSection('manage'); scope.layout.selectPanel(knowledgePanel) } }) }, ExamsPage))
+    scope.slots.inject('main', () => scope.slots.register({ name: 'main', key: examPanel, locale: EXAM_NS, inject: () => ({ examActions, notify: notifyMistake, hooks: { navigation: examNavigation }, onProfile: () => { requestWorkbenchRoute('profile'); scope.sidebarRight.openTab('student') }, onMistakes: () => { requestKnowledgeSection('mistakes'); scope.layout.selectPanel(knowledgePanel) }, onManageBooks: () => { requestKnowledgeSection('manage'); scope.layout.selectPanel(knowledgePanel) } }) }, ExamsPanel))
     const generation = {
       async openCourse(sessionId: StudentSessionId, id: string) {
         const result = await openLesson(sessionId, id)

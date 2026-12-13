@@ -14,6 +14,7 @@ import { requestKnowledgeLesson } from './knowledge-intent.ts'
 import { readListeningResume, saveListeningResume } from './listening-resume.ts'
 import { reportCompanionListening, reportCompanionSignal } from './companion/companion-bus.ts'
 import type { AudioTranscript } from '../knowledge/transcript.ts'
+import type { VocabularyCommand } from '../types.ts'
 import type { SubmitTutoringAnswer } from './tutoring-answer.tsx'
 import type { SpeakEnglish } from './english-speech.ts'
 import css from './learning.module.css'
@@ -29,11 +30,12 @@ type Props = PropsRuntime<'conversation.chat.user.before'> & PropsLocale<typeof 
   readTranscript(sessionId: PropsRuntime<'conversation.chat.user.before'>['sessionId'], selection: z.infer<typeof audioSource>['studentAudio']): Promise<AudioTranscript | null>
   confirmReceipt(sessionId: PropsRuntime<'conversation.chat.user.before'>['sessionId'], id: string): Promise<boolean>
   submit(sessionId: PropsRuntime<'conversation.chat.user.before'>['sessionId'], ...args: Parameters<SubmitTutoringAnswer>): Promise<void>
+  vocabularyCommand?(sessionId: PropsRuntime<'conversation.chat.user.before'>['sessionId'], request: VocabularyCommand): Promise<unknown>
   openKnowledgeLesson?(sessionId: PropsRuntime<'conversation.chat.user.before'>['sessionId'], bookId: string, lessonId: string): void
 }
 
 /** Load original audio and reviewed timing automatically for a new listening message. */
-function TutoringAudio({ source, sessionId, useResource, t, readTranscript, submit, confirmReceipt, checkReading, openKnowledgeLesson, synthesizeSpeech }: Props) {
+function TutoringAudio({ source, sessionId, useResource, t, readTranscript, submit, confirmReceipt, checkReading, vocabularyCommand, openKnowledgeLesson, synthesizeSpeech }: Props) {
   const [load, setLoad] = useState(0), [ready, setReady] = useState(false)
   const [transcript, setTranscript] = useState<AudioTranscript | null>(null), [error, setError] = useState('')
   const loadGen = useRef(0), alive = useRef(true)
@@ -42,6 +44,27 @@ function TutoringAudio({ source, sessionId, useResource, t, readTranscript, subm
   const binding = selection ? { bookId: selection.studentAudio.bookId, audioId: selection.studentAudio.audioId, sha256: selection.studentAudio.sha256 } : undefined
   const address = binding && load ? knowledgeAddress(sessionId, { kind: 'audio', ...binding }, load) : ''
   const audio = useResource<'student-knowledge'>(address)
+  const catalog = useResource<'student-knowledge'>(selection && ready && selection.studentAudio.lessonId && vocabularyCommand ? knowledgeAddress(sessionId, { kind: 'catalog' }, 0) : '')
+  const book = catalog.value?.kind === 'catalog' ? catalog.value.books.find(item => item.book.id === selection?.studentAudio.bookId) : undefined
+  const lesson = book?.index?.lessons.find(item => item.id === selection?.studentAudio.lessonId)
+  const lessonPage = lesson ? book?.pages.find(page => lesson.pageIds.includes(page.id) && page.status === 'confirmed' && page.hasContent && page.contentSha256) : undefined
+  const addVocabularyWord = vocabularyCommand && book?.book.subject === 'english' && lesson && lessonPage?.contentSha256
+    ? async (term: string, sentence: string) => {
+      await vocabularyCommand(sessionId, {
+        action: 'add',
+        requestId: crypto.randomUUID(),
+        term,
+        source: {
+          bookId: book.book.id,
+          pageId: lessonPage.id,
+          lessonId: lesson.id,
+          ...(book.index?.review.candidateSha256 ? { indexSha256: book.index.review.candidateSha256 } : {}),
+          contentSha256: lessonPage.contentSha256!,
+          sentence: sentence.slice(0, 500),
+        },
+      })
+    }
+    : undefined
   const resume = selection ? readListeningResume(sessionId) : undefined
   const resumeIndex = selection && resume && resume.audioId === binding!.audioId && resume.sha256 === binding!.sha256 && resume.revision === (transcript?.revision ?? 0) ? resume.index : undefined
   function loadMaterial() {
@@ -58,7 +81,7 @@ function TutoringAudio({ source, sessionId, useResource, t, readTranscript, subm
   if (!selection) return null
   if (audio.value?.kind === 'audio' && ready) return <>
     {selection.studentAudio.lessonId && openKnowledgeLesson && <div className={css.actions}><Button size="sm" variant="ghost" onClick={() => openKnowledgeLesson(sessionId, selection.studentAudio.bookId, selection.studentAudio.lessonId!)}>{t('listeningBackLesson')}</Button></div>}
-    <ListeningPractice synthesize={(request, signal) => synthesizeSpeech(sessionId, request, signal)} key={sessionId + selection.rpcId + (transcript?.revision ?? 0)} title={selection.studentLearning?.title} openReview={selection.studentAudio.lessonId && openKnowledgeLesson ? () => openKnowledgeLesson(sessionId, selection.studentAudio.bookId, selection.studentAudio.lessonId!) : undefined} checkReading={(answer, signal) => checkReading(sessionId, answer, signal)} storageKey={'study-listening:' + sessionId + ':' + selection.rpcId + ':' + binding!.sha256} confirmReceipt={id => confirmReceipt(sessionId, id)} src={`data:${audio.value.mediaType};base64,${audio.value.data}`} transcript={transcript} requestId={selection.rpcId} submit={(answer, requestId) => submit(sessionId, answer, requestId)} resumeIndex={resumeIndex} onRecordingChange={active => reportCompanionListening(sessionId, active)} onSubmitted={() => reportCompanionSignal(sessionId, 'encouraging')} onResume={index => { if (selection.studentAudio.lessonId) saveListeningResume({ sessionId, bookId: binding!.bookId, lessonId: selection.studentAudio.lessonId, ...(selection.studentAudio.indexSha256 ? { indexSha256: selection.studentAudio.indexSha256 } : {}), audioId: binding!.audioId, sha256: binding!.sha256, ...(selection.studentLearning?.title ? { title: selection.studentLearning.title } : {}), revision: transcript?.revision ?? 0, index, updatedAt: Date.now() }) }} t={t} />
+    <ListeningPractice synthesize={(request, signal) => synthesizeSpeech(sessionId, request, signal)} key={sessionId + selection.rpcId + (transcript?.revision ?? 0)} title={selection.studentLearning?.title} openReview={selection.studentAudio.lessonId && openKnowledgeLesson ? () => openKnowledgeLesson(sessionId, selection.studentAudio.bookId, selection.studentAudio.lessonId!) : undefined} addVocabularyWord={addVocabularyWord} checkReading={(answer, signal) => checkReading(sessionId, answer, signal)} storageKey={'study-listening:' + sessionId + ':' + selection.rpcId + ':' + binding!.sha256} confirmReceipt={id => confirmReceipt(sessionId, id)} src={`data:${audio.value.mediaType};base64,${audio.value.data}`} transcript={transcript} requestId={selection.rpcId} submit={(answer, requestId) => submit(sessionId, answer, requestId)} resumeIndex={resumeIndex} onRecordingChange={active => reportCompanionListening(sessionId, active)} onSubmitted={() => reportCompanionSignal(sessionId, 'encouraging')} onResume={index => { if (selection.studentAudio.lessonId) saveListeningResume({ sessionId, bookId: binding!.bookId, lessonId: selection.studentAudio.lessonId, ...(selection.studentAudio.indexSha256 ? { indexSha256: selection.studentAudio.indexSha256 } : {}), audioId: binding!.audioId, sha256: binding!.sha256, ...(selection.studentLearning?.title ? { title: selection.studentLearning.title } : {}), revision: transcript?.revision ?? 0, index, updatedAt: Date.now() }) }} t={t} />
   </>
   return <div className={css.actions}>
     <Button size="sm" variant="outline" disabled={!!load && !audio.failure && !error} onClick={() => loadMaterial()}>{t(load && !audio.failure && !error ? 'learningLoadingRecording' : 'learningLoadRecording')}</Button>
@@ -91,6 +114,11 @@ export function registerTutoringAudio(context: Context, synthesizeSpeech: SpeakE
       submit: async (sessionId: Props['sessionId'], answer: Parameters<SubmitTutoringAnswer>[0], requestId: string) => {
         const result = await context.remote.student.answerTutoring(sessionId, answer, requestId, new AbortController().signal)
         if (!result.ok) throw new Error(result.error.message)
+      },
+      vocabularyCommand: async (sessionId: Props['sessionId'], request: VocabularyCommand) => {
+        const result = await context.remote.student.vocabulary(sessionId, request, new AbortController().signal)
+        if (!result.ok) throw new Error(result.error.message)
+        return result.value
       },
       openKnowledgeLesson: (sessionId: Props['sessionId'], bookId: string, lessonId: string) => {
         requestKnowledgeLesson(sessionId, bookId, lessonId)

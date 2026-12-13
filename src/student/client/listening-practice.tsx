@@ -2,7 +2,8 @@ import { readRecording } from './recording.ts'
 import { ReadingReview, type CheckReading } from './reading-review.tsx'
 import { readListeningDraft, saveListeningDraft } from './listening-draft.ts'
 import { diffLearnerText, hasChineseText } from './text-diff.ts'
-import { maskChineseRecitation, type RecitationMaskMode } from '../tutoring/recitation.ts'
+import { maskChineseRecitation, maskRecitationText, type RecitationMaskMode } from '../tutoring/recitation.ts'
+import { validVocabularyTerm } from '../vocabulary/schema.ts'
 import { useTextSpeaker } from './english-speech.ts'
 import type { TtsRequest, TtsReply } from '../tts/config.ts'
 import { useEffect, useRef, useState } from 'react'
@@ -24,9 +25,11 @@ function formatClock(seconds: number): string {
  * @param props - Original recording, reviewed timing, native message identity and admission.
  * @returns Sequential listening controls with explicit microphone use and upload fallback.
  */
-export function ListeningPractice({ synthesize, src, transcript, requestId, submit, t, storageKey, confirmReceipt, checkReading, resumeIndex, onResume, onRecordingChange, onSubmitted, title, openReview }: { synthesize?: ((request: TtsRequest, signal: AbortSignal) => Promise<TtsReply>) | undefined; title?: string | undefined; openReview?: (() => void) | undefined; checkReading?: CheckReading; storageKey?: string; confirmReceipt?(id: string): Promise<boolean>; resumeIndex?: number | undefined; onResume?(index: number): void; onRecordingChange?(active: boolean): void; onSubmitted?(): void; src: string; transcript: AudioTranscript | null; requestId: string; submit: SubmitTutoringAnswer; t: Translate }) {
+export function ListeningPractice({ synthesize, src, transcript, requestId, submit, t, storageKey, confirmReceipt, checkReading, resumeIndex, onResume, onRecordingChange, onSubmitted, title, openReview, addVocabularyWord }: { synthesize?: ((request: TtsRequest, signal: AbortSignal) => Promise<TtsReply>) | undefined; title?: string | undefined; openReview?: (() => void) | undefined; addVocabularyWord?: ((term: string, sentence: string) => Promise<void>) | undefined; checkReading?: CheckReading; storageKey?: string; confirmReceipt?(id: string): Promise<boolean>; resumeIndex?: number | undefined; onResume?(index: number): void; onRecordingChange?(active: boolean): void; onSubmitted?(): void; src: string; transcript: AudioTranscript | null; requestId: string; submit: SubmitTutoringAnswer; t: Translate }) {
   const speech = useTextSpeaker(synthesize)
   const [speed, setSpeed] = useState(1), [comparison, setComparison] = useState<'original' | 'mine' | null>(null)
+  const [pickedWord, setPickedWord] = useState<string>(''), [wordStatus, setWordStatus] = useState<string>(''), [wordBusy, setWordBusy] = useState(false)
+  const [ignorePunctuation, setIgnorePunctuation] = useState(false)
   const comparisonPhase = useRef<'original' | 'mine' | null>(null), comparisonCleanup = useRef<(() => void) | undefined>(undefined)
   const mine = useRef<HTMLAudioElement | null>(null)
   const segments = transcript?.state === 'reviewed' ? transcript.segments : []
@@ -219,16 +222,31 @@ export function ListeningPractice({ synthesize, src, transcript, requestId, subm
     </div>
     {pendingSwitch && <div className={css.switchNotice} role="alert"><p>{t('listeningSwitchWarn')}</p><div className={css.actions}><Button size="sm" variant="outline" onClick={() => pendingSwitch.kind === 'whole' ? applyWhole(pendingSwitch.next) : applySentence(pendingSwitch.next)}>{t('listeningSwitchConfirm')}</Button><Button size="sm" variant="ghost" onClick={() => setPendingSwitch(undefined)}>{t('listeningSwitchStay')}</Button></div></div>}
     {segment && !hidden && !segment.words?.length && <>
-      {hasChineseText(segment.text) && <div className={css.actions + ' ' + css.listeningControls} role="group" aria-label={t('reciteMaskGroup')}>
-        {(['full', 'clue', 'blind'] as const).map(mode => <Button key={mode} size="sm" variant={maskMode === mode ? 'primary' : 'outline'} aria-pressed={maskMode === mode} onClick={() => setMaskMode(mode)}>{t(mode === 'full' ? 'reciteMaskFull' : mode === 'clue' ? 'reciteMaskClue' : 'reciteMaskBlind')}</Button>)}
-      </div>}
+      <div className={css.actions + ' ' + css.listeningControls} role="group" aria-label={t('reciteMaskGroup')}>
+        {(['full', 'keywords', 'clue', 'blind'] as const).map(mode => <Button key={mode} size="sm" variant={maskMode === mode ? 'primary' : 'outline'} aria-pressed={maskMode === mode} onClick={() => setMaskMode(mode)}>{t(mode === 'full' ? 'reciteMaskFull' : mode === 'keywords' ? 'reciteMaskKeywords' : mode === 'clue' ? 'reciteMaskClue' : 'reciteMaskBlind')}</Button>)}
+      </div>
       <p>{hasChineseText(segment.text)
         ? (maskMode === 'full'
           ? segment.text.split(/([，。！？；：、\n]+)/u).map((clause, number) => hasChineseText(clause)
             ? <button key={number} type="button" className={css.word} aria-pressed={speech.playingKey === segment.id + ':zh:' + number} onClick={() => { stopComparison(); player.current?.pause(); void speech.speak(segment.id + ':zh:' + number, clause.trim(), { language: 'zh' }) }}>{clause}</button>
             : clause)
           : maskChineseRecitation(segment.text, maskMode))
-        : segment.text.split(/([A-Za-z]+(?:['’][A-Za-z]+)*)/u).map((word, number) => /[a-z]/iu.test(word) ? <button key={number} type="button" className={css.word} aria-pressed={speech.playingKey === segment.id + ':' + number} onClick={() => { stopComparison(); player.current?.pause(); void speech.speak(segment.id + ':' + number, word, { language: 'en' }) }}>{word}</button> : word)}</p>
+        : (maskMode === 'full'
+          ? segment.text.split(/([A-Za-z]+(?:['’][A-Za-z]+)*)/u).map((word, number) => /[a-z]/iu.test(word)
+            ? <button key={number} type="button" className={css.word} aria-pressed={speech.playingKey === segment.id + ':' + number} onClick={() => { stopComparison(); player.current?.pause(); setPickedWord(word); setWordStatus(''); void speech.speak(segment.id + ':' + number, word, { language: 'en' }) }}>{word}</button>
+            : word)
+          : maskRecitationText(segment.text, maskMode, 'english'))}</p>
+      {!hasChineseText(segment.text) && addVocabularyWord && pickedWord && validVocabularyTerm(pickedWord) && <div className={css.actions + ' ' + css.listeningControls}>
+        <strong>{pickedWord}</strong>
+        <Button size="sm" variant="outline" disabled={wordBusy} onClick={() => {
+          setWordBusy(true); setWordStatus('')
+          void addVocabularyWord(pickedWord, segment.text)
+            .then(() => setWordStatus(t('listeningWordAdded').replace('{word}', pickedWord)))
+            .catch(() => setWordStatus(t('listeningWordFailed')))
+            .finally(() => setWordBusy(false))
+        }}>{t('listeningAddWord')}</Button>
+        {wordStatus && <small role="status">{wordStatus}</small>}
+      </div>}
     </>}
     {speech.error && <p role="alert">{t('speechFailed')}</p>}
     {segment?.words?.length && !hidden ? <p className={css.words} aria-label={t('listeningReference')}>{segment.words.map((word, number) => <button key={number} type="button" className={time >= word.start && time < word.end ? css.wordActive : css.word} onClick={() => { if (player.current) { player.current.currentTime = word.start; void player.current.play().catch(() => {}) } }}>{word.text}</button>)}</p> : null}
@@ -270,7 +288,7 @@ export function ListeningPractice({ synthesize, src, transcript, requestId, subm
     </div>
     {sent && <p role="status">{t('tutoringSaved')}</p>}
     {sent && <section className={css.compare} aria-label={t('listeningCompare')}><h3>{t('listeningCompareTitle')}</h3><p>{t(hasChineseText(reference) ? 'reciteDisclaimer' : 'listeningCompareHelp')}</p>
-      {reference ? <><label>{t('listeningReference')}<p>{reference}</p></label><label>{t('listeningMyAnswer')}<p>{answer || (recording ? t('recentRecording') : '')}</p></label><p aria-label={t('listeningCompare')}>{diffLearnerText(reference, answer).map((part, number) => part.added ? <ins key={number}>{part.value}</ins> : part.removed ? <del key={number}>{part.value}</del> : <span key={number}>{part.value}</span>)}</p></> : <p>{t('listeningNoReference')}</p>}
+      {reference ? <><div className={css.actions + ' ' + css.listeningControls}><label><input type="checkbox" checked={ignorePunctuation} onChange={event => setIgnorePunctuation(event.target.checked)} />{t('reciteIgnorePunct')}</label></div><label>{t('listeningReference')}<p>{reference}</p></label><label>{t('listeningMyAnswer')}<p>{answer || (recording ? t('recentRecording') : '')}</p></label><p aria-label={t('listeningCompare')}>{diffLearnerText(reference, answer, { ignorePunctuation }).map((part, number) => part.added ? <ins key={number}>{part.value}</ins> : part.removed ? <del key={number}>{part.value}</del> : <span key={number}>{part.value}</span>)}</p></> : <p>{t('listeningNoReference')}</p>}
     </section>}
     {storageKey && <p className={css.listeningMeta}>{t('listeningDraftLocal')}</p>}
     {error && <p role="alert">{error}</p>}

@@ -61,6 +61,52 @@ function resolvedRules(question: ExamQuestion): AnswerRules {
   }
 }
 
+const UNAMBIGUOUS_ENGLISH_CONTRACTIONS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/\bi['’]m\b/gu, 'i am'],
+  [/\byou['’]re\b/gu, 'you are'],
+  [/\bwe['’]re\b/gu, 'we are'],
+  [/\bthey['’]re\b/gu, 'they are'],
+  [/\bisn['’]t\b/gu, 'is not'],
+  [/\baren['’]t\b/gu, 'are not'],
+  [/\bwasn['’]t\b/gu, 'was not'],
+  [/\bweren['’]t\b/gu, 'were not'],
+  [/\bdon['’]t\b/gu, 'do not'],
+  [/\bdoesn['’]t\b/gu, 'does not'],
+  [/\bdidn['’]t\b/gu, 'did not'],
+  [/\bcan['’]t\b/gu, 'cannot'],
+  [/\bcan\s+not\b/gu, 'cannot'],
+  [/\bwon['’]t\b/gu, 'will not'],
+  [/\bhaven['’]t\b/gu, 'have not'],
+  [/\bhasn['’]t\b/gu, 'has not'],
+  [/\bhadn['’]t\b/gu, 'had not'],
+  [/\bwouldn['’]t\b/gu, 'would not'],
+  [/\bcouldn['’]t\b/gu, 'could not'],
+  [/\bshouldn['’]t\b/gu, 'should not'],
+  [/\blet['’]s\b/gu, 'let us'],
+  [/\bthat['’]s\b/gu, 'that is'],
+  [/\bwhat['’]s\b/gu, 'what is'],
+  [/\bwhere['’]s\b/gu, 'where is'],
+  [/\bwho['’]s\b/gu, 'who is'],
+  [/\bthere['’]s\b/gu, 'there is'],
+  [/\bi['’]ve\b/gu, 'i have'],
+  [/\byou['’]ve\b/gu, 'you have'],
+  [/\bwe['’]ve\b/gu, 'we have'],
+  [/\bthey['’]ve\b/gu, 'they have'],
+  [/\bi['’]ll\b/gu, 'i will'],
+  [/\byou['’]ll\b/gu, 'you will'],
+  [/\bhe['’]ll\b/gu, 'he will'],
+  [/\bshe['’]ll\b/gu, 'she will'],
+  [/\bit['’]ll\b/gu, 'it will'],
+  [/\bwe['’]ll\b/gu, 'we will'],
+  [/\bthey['’]ll\b/gu, 'they will'],
+]
+
+function expandUnambiguousContractions(text: string): string {
+  let out = text
+  for (const [pattern, replacement] of UNAMBIGUOUS_ENGLISH_CONTRACTIONS) out = out.replace(pattern, replacement)
+  return out
+}
+
 /** Normalize one candidate or learner answer string strictly according to the sealed question rules. */
 export function normalizedAnswer(question: ExamQuestion, value: string): string {
   const rules = resolvedRules(question)
@@ -84,7 +130,9 @@ export function normalizedAnswer(question: ExamQuestion, value: string): string 
     for (const [pattern, replacement] of UNIT_ALIASES) text = text.replace(pattern, replacement)
   }
   if (!rules.caseSensitive) text = text.toLowerCase()
-  if (rules.contractionInsensitive) text = text.replace(/['’]/gu, '')
+  if (rules.contractionInsensitive) {
+    text = expandUnambiguousContractions(text).replace(/['’]/gu, '')
+  }
   if (rules.ignoreHyphen) text = text.replace(/[-‐‑‒–—]/gu, ' ')
   if (rules.ignorePunctuation) text = text.replace(/[.,;:!?"“”‘’()[\]{}，。！？；：、（）《》【】「」『』……—·]/gu, ' ')
   text = rules.ignoreSpaces ? text.replace(/\s+/gu, '') : text.replace(/\s+/gu, ' ').trim()
@@ -100,7 +148,7 @@ export function normalizedAnswer(question: ExamQuestion, value: string): string 
 export function scoreExamAnswer(question: ExamQuestion, response: string): ReviewedAnswer {
   if (!response.trim()) return { questionId: question.id, response, status: 'blank', score: 0, reason: '已确认未作答' }
   if (question.kind === 'short-answer') {
-    return { questionId: question.id, response, status: 'pending', score: null, reason: '语文简答／仿写题需由家长对照参考答案与采分要点核验打分' }
+    return { questionId: question.id, response, status: 'pending', score: null, reason: '简答／仿写题需由家长对照参考答案与采分要点核验打分' }
   }
   if (question.kind === 'mental-math' && question.subItems?.length) {
     const parts = response.split(/\r?\n|[,，;；]+/u).map(item => item.trim()).filter(Boolean)

@@ -15,6 +15,7 @@ export declare const recognitionSchema: z.ZodObject<{
             polyphone: "polyphone";
             sentence: "sentence";
             pinyin: "pinyin";
+            reading: "reading";
             recitation: "recitation";
             vocabulary: "vocabulary";
             listening: "listening";
@@ -25,7 +26,6 @@ export declare const recognitionSchema: z.ZodObject<{
             comprehension: "comprehension";
             typo: "typo";
             "word-usage": "word-usage";
-            reading: "reading";
             "reading-condition": "reading-condition";
             modeling: "modeling";
             "unit-format": "unit-format";
@@ -53,7 +53,7 @@ export declare function recognizeMistakes(ctx: Context, workspace: string, sessi
     stem: string;
     answer: string;
     judgment: "unknown" | "partial" | "wrong";
-    errorTags: ("polyphone" | "sentence" | "pinyin" | "recitation" | "vocabulary" | "listening" | "concept" | "calculation" | "spelling" | "grammar" | "comprehension" | "typo" | "word-usage" | "reading" | "reading-condition" | "modeling" | "unit-format" | "geometry-visual" | "verification")[];
+    errorTags: ("polyphone" | "sentence" | "pinyin" | "reading" | "recitation" | "vocabulary" | "listening" | "concept" | "calculation" | "spelling" | "grammar" | "comprehension" | "typo" | "word-usage" | "reading-condition" | "modeling" | "unit-format" | "geometry-visual" | "verification")[];
     regions: {
         pageId: string;
         x: number;

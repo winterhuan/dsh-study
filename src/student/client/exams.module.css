@@ -18,7 +18,7 @@
 .page label { display: grid; gap: 6px; } .page fieldset { border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); padding: 12px; }
 .page input:not([type='radio']):not([type='checkbox']), .page select, .page textarea { width: 100%; font: inherit; color: inherit; background: var(--dsw-alias-bg-base); border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); padding: 8px 10px; }
 .page textarea { resize: vertical; }
-.choice { display: flex; flex-wrap: wrap; gap: 10px 20px; } .choice label { display: flex; align-items: center; gap: 8px; }
+.choice { display: flex; flex-wrap: wrap; gap: 10px 20px; } .choice label, .page label.choice { display: flex; align-items: center; gap: 8px; }
 .summary, .footer, .error { background: var(--dsw-alias-bg-layer-2); padding: 16px; border-radius: var(--dsw-radius-md); }
 .summary { display: grid; gap: 16px; }
 .footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px; }
@@ -31,7 +31,7 @@
 .sourceImage { display: block; max-width: 100%; max-height: 70vh; object-fit: contain; margin: 12px auto; }
 .qr { display: grid; gap: 12px; justify-items: start; }
 .printArea { display: grid; gap: 18px; overflow: auto; }
-.printPage { background: white; color: black; font: 13px/1.6 sans-serif; width: 190mm; height: 277mm; padding: 8mm; display: grid; grid-template-rows: auto 1fr auto; gap: 6mm; margin: auto; box-sizing: border-box; }
+.printPage { background: white; color: #111; color-scheme: light; --dsw-alias-label-primary: #111; --dsw-alias-label-secondary: #444; --dsw-alias-bg-base: #fff; --dsw-alias-bg-layer-2: #f7f7f7; font: 13px/1.6 sans-serif; width: 190mm; height: 277mm; padding: 8mm; display: grid; grid-template-rows: auto 1fr auto; gap: 6mm; margin: auto; box-sizing: border-box; }
 .printPage header { text-align: center; } .printPage footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; overflow-wrap: anywhere; font-size: 10px; }
 .printQuestions { display: grid; grid-template-rows: repeat(3, minmax(0, 1fr)); gap: 6mm; }
 .printQuestionsDictation { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(3, minmax(0, 1fr)); gap: 5mm 6mm; }
@@ -45,6 +45,12 @@
 .mathWarn { padding: 10px 12px; border: 1px solid var(--dsw-alias-state-warn-primary); border-radius: var(--dsw-radius-md); background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 12%, var(--dsw-alias-bg-base)); }
 .recitationLines { flex: 1; display: grid; gap: 6mm; align-content: start; padding-top: 2mm; }
 .recitationLine { height: 9mm; border-bottom: 1px solid #888; }
+.englishFourLines { flex: 1; display: grid; gap: 5mm; align-content: start; padding-top: 2mm; }
+.englishFourLine { height: 12mm; border-top: 1px solid #666; border-bottom: 1px solid #666; position: relative; background: white; }
+.englishFourLine::before { content: ''; position: absolute; left: 0; right: 0; top: 33.33%; border-top: 1px dashed #888; }
+.englishFourLine::after { content: ''; position: absolute; left: 0; right: 0; top: 66.66%; border-top: 1px solid #c2410c; }
+.englishLines { flex: 1; display: grid; gap: 6mm; align-content: start; padding-top: 2mm; }
+.englishLine { height: 9mm; border-bottom: 1px solid #666; }
 .tianziRow { display: flex; flex-wrap: wrap; gap: 2mm; padding-top: 1mm; }
 .tianziCell { display: flex; flex-direction: column; align-items: center; gap: 1mm; }
 .pinyinLine { min-width: 13mm; height: 5.5mm; font-size: 11px; line-height: 5.5mm; text-align: center; border-top: 1px solid #aaa; border-bottom: 1px solid #aaa; background: repeating-linear-gradient(to bottom, transparent 0, transparent 1.7mm, rgba(0, 0, 0, .18) 1.7mm, rgba(0, 0, 0, .18) 1.85mm); }

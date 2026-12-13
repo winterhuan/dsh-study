@@ -101,7 +101,7 @@ it('mounts VocabularyPanel from the workbench, filters, edits, deletes and start
 
   fireEvent.click(checkboxes[1]!)
   fireEvent.click(screen.getByRole('button', { name: `${en.wordsPractice} · 1` }))
-  await waitFor(() => expect(startTutoring).toHaveBeenCalledWith(sessionId, { kind: 'vocabulary', bookId: 'en-book', lessonId: 'u1', indexSha256: indexSha, entryIds: ['w1'] }, expect.any(String)))
+  await waitFor(() => expect(startTutoring).toHaveBeenCalledWith(sessionId, { kind: 'vocabulary', bookId: 'en-book', lessonId: 'u1', indexSha256: indexSha, entryIds: ['w1'], mode: 'listen-phonics' }, expect.any(String)))
 
   const editButtons = screen.getAllByRole('button', { name: en.wordsEdit })
   fireEvent.click(editButtons[0]!)

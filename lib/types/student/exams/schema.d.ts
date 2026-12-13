@@ -89,6 +89,38 @@ export declare const chineseSheetMetaSchema: z.ZodObject<{
 }, z.core.$strict>;
 /** Chinese sheet metadata sealed on one dictation or recitation question. */
 export type ChineseSheetMeta = z.infer<typeof chineseSheetMetaSchema>;
+/** Printable English four-line handwriting or lined answer style sealed with the paper version. */
+export declare const englishSheetStyleSchema: z.ZodEnum<{
+    "four-line": "four-line";
+    lined: "lined";
+}>;
+/** Printable English sheet style identifier. */
+export type EnglishSheetStyle = z.infer<typeof englishSheetStyleSchema>;
+/** Mode of a deterministic English dictation or spelling sheet question. */
+export declare const englishDictationModeSchema: z.ZodEnum<{
+    "listen-spell": "listen-spell";
+    "meaning-spell": "meaning-spell";
+    "context-cloze": "context-cloze";
+}>;
+/** English dictation mode identifier. */
+export type EnglishDictationMode = z.infer<typeof englishDictationModeSchema>;
+/** Optional English dictation/spelling print and vocabulary linkage metadata. */
+export declare const englishSheetMetaSchema: z.ZodObject<{
+    style: z.ZodEnum<{
+        "four-line": "four-line";
+        lined: "lined";
+    }>;
+    mode: z.ZodEnum<{
+        "listen-spell": "listen-spell";
+        "meaning-spell": "meaning-spell";
+        "context-cloze": "context-cloze";
+    }>;
+    cue: z.ZodOptional<z.ZodString>;
+    lineCount: z.ZodOptional<z.ZodNumber>;
+    wordbookEntryId: z.ZodOptional<z.ZodString>;
+}, z.core.$strict>;
+/** English sheet metadata sealed on one dictation or recitation question. */
+export type EnglishSheetMeta = z.infer<typeof englishSheetMetaSchema>;
 /** One compact sub-item inside a mental-math question group. */
 export declare const mentalMathSubItemSchema: z.ZodObject<{
     id: z.ZodString;
@@ -171,6 +203,20 @@ export declare const examQuestionSchema: z.ZodObject<{
         pinyin: z.ZodOptional<z.ZodString>;
         cue: z.ZodOptional<z.ZodString>;
         gridCount: z.ZodOptional<z.ZodNumber>;
+        wordbookEntryId: z.ZodOptional<z.ZodString>;
+    }, z.core.$strict>>;
+    englishSheet: z.ZodOptional<z.ZodObject<{
+        style: z.ZodEnum<{
+            "four-line": "four-line";
+            lined: "lined";
+        }>;
+        mode: z.ZodEnum<{
+            "listen-spell": "listen-spell";
+            "meaning-spell": "meaning-spell";
+            "context-cloze": "context-cloze";
+        }>;
+        cue: z.ZodOptional<z.ZodString>;
+        lineCount: z.ZodOptional<z.ZodNumber>;
         wordbookEntryId: z.ZodOptional<z.ZodString>;
     }, z.core.$strict>>;
     passageId: z.ZodOptional<z.ZodString>;
@@ -383,6 +429,20 @@ export declare const examVersionSchema: z.ZodObject<{
             pinyin: z.ZodOptional<z.ZodString>;
             cue: z.ZodOptional<z.ZodString>;
             gridCount: z.ZodOptional<z.ZodNumber>;
+            wordbookEntryId: z.ZodOptional<z.ZodString>;
+        }, z.core.$strict>>;
+        englishSheet: z.ZodOptional<z.ZodObject<{
+            style: z.ZodEnum<{
+                "four-line": "four-line";
+                lined: "lined";
+            }>;
+            mode: z.ZodEnum<{
+                "listen-spell": "listen-spell";
+                "meaning-spell": "meaning-spell";
+                "context-cloze": "context-cloze";
+            }>;
+            cue: z.ZodOptional<z.ZodString>;
+            lineCount: z.ZodOptional<z.ZodNumber>;
             wordbookEntryId: z.ZodOptional<z.ZodString>;
         }, z.core.$strict>>;
         passageId: z.ZodOptional<z.ZodString>;
@@ -686,6 +746,20 @@ export declare const examCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
                 gridCount: z.ZodOptional<z.ZodNumber>;
                 wordbookEntryId: z.ZodOptional<z.ZodString>;
             }, z.core.$strict>>;
+            englishSheet: z.ZodOptional<z.ZodObject<{
+                style: z.ZodEnum<{
+                    "four-line": "four-line";
+                    lined: "lined";
+                }>;
+                mode: z.ZodEnum<{
+                    "listen-spell": "listen-spell";
+                    "meaning-spell": "meaning-spell";
+                    "context-cloze": "context-cloze";
+                }>;
+                cue: z.ZodOptional<z.ZodString>;
+                lineCount: z.ZodOptional<z.ZodNumber>;
+                wordbookEntryId: z.ZodOptional<z.ZodString>;
+            }, z.core.$strict>>;
             passageId: z.ZodOptional<z.ZodString>;
             mathDiagram: z.ZodOptional<z.ZodDiscriminatedUnion<[z.ZodObject<{
                 kind: z.ZodLiteral<"clock">;
@@ -963,6 +1037,39 @@ export declare const chineseDictationPaperRequestSchema: z.ZodObject<{
 }, z.core.$strict>;
 /** Validated request to create a deterministic Chinese dictation or recitation paper draft. */
 export type ChineseDictationPaperRequest = z.infer<typeof chineseDictationPaperRequestSchema>;
+/** Deterministic request to build an English dictation or spelling paper draft without model calls. */
+export declare const englishDictationPaperRequestSchema: z.ZodObject<{
+    requestId: z.ZodString;
+    paperId: z.ZodString;
+    title: z.ZodString;
+    bookId: z.ZodString;
+    lessonId: z.ZodString;
+    indexSha256: z.ZodString;
+    source: z.ZodEnum<{
+        mistakes: "mistakes";
+        wordbook: "wordbook";
+    }>;
+    mode: z.ZodDefault<z.ZodEnum<{
+        "listen-spell": "listen-spell";
+        "meaning-spell": "meaning-spell";
+        "context-cloze": "context-cloze";
+    }>>;
+    style: z.ZodDefault<z.ZodEnum<{
+        "four-line": "four-line";
+        lined: "lined";
+    }>>;
+    firstMode: z.ZodDefault<z.ZodEnum<{
+        online: "online";
+        paper: "paper";
+    }>>;
+    includeAudioPrompt: z.ZodDefault<z.ZodBoolean>;
+    includeMeaningPrompt: z.ZodDefault<z.ZodBoolean>;
+    entryIds: z.ZodOptional<z.ZodArray<z.ZodString>>;
+    mistakeIds: z.ZodOptional<z.ZodArray<z.ZodString>>;
+    pointsPerQuestion: z.ZodDefault<z.ZodNumber>;
+}, z.core.$strict>;
+/** Validated request to create a deterministic English dictation or spelling paper draft. */
+export type EnglishDictationPaperRequest = z.infer<typeof englishDictationPaperRequestSchema>;
 /** Request to create a math mistake redo (zero-LLM) or variant consolidation paper draft. */
 export declare const mistakeExamRequestSchema: z.ZodObject<{
     requestId: z.ZodString;

@@ -3,44 +3,50 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/english-learning-spec.md
 /:
-  en: ceb34c03f6c17274
-  zh: 9c0ade72ca14160c
+  en: bfb6eaa639178fe7
+  zh: 00985a7dbb7862fe
 /study-listening-and-english-learning:
   en: 956f2645f64708e0
   zh: e0f1dba6bccdb7b8
 /study-listening-and-english-learning/summary:
-  en: caae2fd23b8f73be
-  zh: b9fed58a0e8133f6
+  en: 46e186b32854d2ae
+  zh: 682e3d150f2324fb
 /study-listening-and-english-learning/table-of-contents:
-  en: 9ec5679e266aad0f
-  zh: df84ab4fc84cb47f
+  en: 4f1994ec168477f7
+  zh: 6cb6b40c1615a71d
+/study-listening-and-english-learning/scope-and-phases:
+  en: f9524eb2a7bbce2c
+  zh: ea472cc1a3de1a92
 /study-listening-and-english-learning/entry-and-readiness:
   en: ae0bcdac27f7c346
   zh: 8f9b0e6100678437
-/study-listening-and-english-learning/sentence-practice-and-reading-self-review:
-  en: d0c56ac8774eea29
-  zh: adba9ab5bdaf4b6e
+/study-listening-and-english-learning/sentence-practice-text-backed-recitation-and-reading-self-review:
+  en: af477166531cd207
+  zh: a65d6b9f03277a43
 /study-listening-and-english-learning/resume:
   en: 5e88f0c93572fb0e
   zh: 5584e44e611fc5a3
 /study-listening-and-english-learning/transcript-drafts-language-and-word-timing:
-  en: d46ab9aca70b167d
-  zh: c61789428582cd34
-/study-listening-and-english-learning/english-reading:
-  en: 5e2a6c0a0c57ce38
-  zh: c54985a662921f65
-/study-listening-and-english-learning/vocabulary-notebook:
-  en: f6f7c4f942316244
-  zh: 1b6c7dff6d570f7f
-/study-listening-and-english-learning/courses-workbench-and-profile:
-  en: 2cc9d3fe6611ee00
-  zh: a80132c7ea5951be
+  en: 5a0816463b42aa41
+  zh: eb05d333e5b5dbe0
+/study-listening-and-english-learning/textbook-parsing-and-english-reading:
+  en: c652e8a3437135b5
+  zh: ac7b57e6123d01cf
+/study-listening-and-english-learning/vocabulary-notebook-and-phonics:
+  en: a09de9b314cbedab
+  zh: 2f1d380055831b16
+/study-listening-and-english-learning/english-dictation-sheets-mistakes-and-exams:
+  en: b1f9fe2240f8930a
+  zh: 2f9d869393aee595
+/study-listening-and-english-learning/grade-adaptation-role-play-writing-and-profile:
+  en: 831f70e086f84ebd
+  zh: d655380d2399fc29
 /study-listening-and-english-learning/acceptance:
-  en: eb8f87f5e83eac47
-  zh: 2e759403fea8df22
+  en: 404c4d73fa13a7c3
+  zh: 1cd08a4aa086d82e
 /study-listening-and-english-learning/further-exploration:
-  en: e0bba4f23f6ff73d
-  zh: 687b1326b53c5747
+  en: 6ce7856917fc87d4
+  zh: de8ccda2e9245dab
 /study-listening-and-english-learning/dev-note:
-  en: ddc1469c98ceccdc
-  zh: d19a25f544b6b861
+  en: 8147705a16e67680
+  zh: 3b151390a9031741

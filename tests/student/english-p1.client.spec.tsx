@@ -74,7 +74,7 @@ it('shows honest badges and starts 1–8 current same-lesson words with weak wor
   render(panel(command, { states: vocabularyReviewStates(entries, rows, now), startTutoring }))
   for (const key of ['wordsUnknown', 'wordsWeak', 'wordsAssisted', 'wordsUncertain', 'wordsReview', 'wordsProgress', 'wordsStable'] as const) await screen.findByText(en[key])
   fireEvent.click(screen.getByRole('button', { name: en.wordsDailyStart + ' · 6' }))
-  await waitFor(() => expect(startTutoring).toHaveBeenCalledWith(sessionId, { kind: 'vocabulary', bookId: source.bookId, lessonId: source.lessonId, indexSha256: source.indexSha256, entryIds: ['weak', 'assisted', 'review', 'uncertain', 'unknown', 'progress'] }, expect.any(String)))
+  await waitFor(() => expect(startTutoring).toHaveBeenCalledWith(sessionId, { kind: 'vocabulary', bookId: source.bookId, lessonId: source.lessonId, indexSha256: source.indexSha256, entryIds: ['weak', 'assisted', 'review', 'uncertain', 'unknown', 'progress'], mode: 'listen-phonics' }, expect.any(String)))
 })
 function media() {
   return { play: vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined), pause: vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {}), load: vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {}) }

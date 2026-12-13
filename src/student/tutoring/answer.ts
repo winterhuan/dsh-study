@@ -76,7 +76,7 @@ export async function tutoringAnswerContent(agent: Agent, store: StudentRecordSt
   } else if (source.kind === 'recitation') {
     const { recitation, segment } = recitationSource(agent, source)
     question = recitation.title + ' · ' + segment.text
-    context = `语文朗读与背诵 ${recitation.title}（${segment.id}）：${segment.text}`
+    context = `${recitation.subject === 'english' ? '英语' : '语文'}朗读与背诵 ${recitation.title}（${segment.id}）：${segment.text}`
   } else {
     const { audio, segment } = listeningSource(agent, store, source)
     question = audio.title + (segment ? ' · ' + segment.start + '–' + segment.end + 's：' + segment.text : ' · 整段录音')

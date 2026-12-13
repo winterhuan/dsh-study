@@ -79,6 +79,11 @@ declare const entry: z.ZodObject<{
             lessonId: z.ZodString;
             indexSha256: z.ZodString;
             entryIds: z.ZodArray<z.ZodString>;
+            mode: z.ZodDefault<z.ZodEnum<{
+                "listen-phonics": "listen-phonics";
+                spell: "spell";
+                context: "context";
+            }>>;
         }, z.core.$strict>, z.ZodObject<{
             kind: z.ZodLiteral<"chinese-wordbook">;
             bookId: z.ZodString;
@@ -213,6 +218,7 @@ export declare class StudentRecent extends Service {
             lessonId: string;
             indexSha256: string;
             entryIds: string[];
+            mode: "listen-phonics" | "spell" | "context";
         } | {
             kind: "chinese-wordbook";
             bookId: string;

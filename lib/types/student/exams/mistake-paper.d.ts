@@ -9,12 +9,13 @@ export interface MistakePaperItem {
     concept: ExamConcept;
     sourceTitle: string;
 }
-/** Build a zero-LLM redo paper draft directly from confirmed math mistakes while hiding prior wrong answers.
+/** Build a zero-LLM redo paper draft directly from confirmed math or English mistakes while hiding prior wrong answers.
  * @param request - Validated mistake exam request (`mode: 'redo'`).
- * @param items - Confirmed math mistakes with resolved textbook concepts from the same active math book.
+ * @param items - Confirmed mistakes with resolved textbook concepts from the same active book.
+ * @param subject - Subject of the mistake set (`'math'` by default for backward compatibility).
  * @returns Validated ExamVersion draft ready for parent review and sealing.
  */
-export declare function buildMistakeRedoDraft(request: MistakeExamRequest, items: readonly MistakePaperItem[]): ExamVersion;
-/** Generate a transfer-variant consolidation draft from confirmed math mistakes through a restricted native session. */
-export declare function generateMistakeVariantDraft(ctx: Context, agent: Agent, request: MistakeExamRequest, items: readonly MistakePaperItem[], timeoutMs: number, signal: AbortSignal): Promise<ExamVersion>;
+export declare function buildMistakeRedoDraft(request: MistakeExamRequest, items: readonly MistakePaperItem[], subject?: 'math' | 'english'): ExamVersion;
+/** Generate a transfer-variant consolidation draft from confirmed math or English mistakes through a restricted native session. */
+export declare function generateMistakeVariantDraft(ctx: Context, agent: Agent, request: MistakeExamRequest, items: readonly MistakePaperItem[], timeoutMs: number, signal: AbortSignal, subject?: 'math' | 'english'): Promise<ExamVersion>;
 //# sourceMappingURL=mistake-paper.d.ts.map

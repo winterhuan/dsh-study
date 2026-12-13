@@ -1,7 +1,7 @@
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots';
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store';
 import type { StudentSessionId } from '../types.ts';
-import type { ChineseDictationPaperRequest, ChineseWordEntry, ExamCommand, ExamCommandResult, ExamGenerationRequest, ExamAttemptView, ExamVersionReceipt, RecitationSegment, TextbookPairing } from '../types.ts';
+import type { ChineseDictationPaperRequest, ChineseWordEntry, EnglishDictationPaperRequest, ExamCommand, ExamCommandResult, ExamGenerationRequest, ExamAttemptView, ExamVersionReceipt, RecitationSegment, TextbookPairing, VocabularyEntry } from '../types.ts';
 import { EXAM_NS } from './exams-copy.ts';
 import type { AudioActions } from './knowledge/audio.tsx';
 import type { SpeakEnglish } from './english-speech.ts';
@@ -14,6 +14,9 @@ export interface ExamActions {
     listChineseWordbook?(sessionId: StudentSessionId, bookId: string): Promise<ChineseWordEntry[]>;
     listChinesePassages?(sessionId: StudentSessionId, bookId: string, lessonId: string): Promise<RecitationSegment[]>;
     listChineseMistakes?(sessionId: StudentSessionId): Promise<import('../types.ts').Mistake[]>;
+    createEnglishSheet?(sessionId: StudentSessionId, request: EnglishDictationPaperRequest): Promise<ExamVersionReceipt>;
+    listEnglishWordbook?(sessionId: StudentSessionId, bookId: string): Promise<VocabularyEntry[]>;
+    listEnglishMistakes?(sessionId: StudentSessionId): Promise<import('../types.ts').Mistake[]>;
     pair(sessionId: StudentSessionId): Promise<TextbookPairing>;
     image(sessionId: StudentSessionId, attemptId: string, photoId: string): Promise<{
         data: string;

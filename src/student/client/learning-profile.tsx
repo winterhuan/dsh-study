@@ -182,7 +182,11 @@ export function LearningProfile({ sessionId, data, available, actions, topicId, 
           <article className={css.card} aria-label={t('wbEnglish')}>
             <div className={css.between}><strong>{t('wbEnglish')}</strong><span className={badgeClass('info')}>{t('english')}</span></div>
             <small>{t('wbEnglishListening').replace('{n}', String(data.english.listeningAttempts)).replace('{m}', String(data.english.listeningLessons))}</small>
+            {data.english.practiceAttempts !== undefined && <small>{t('wbEnglishPractice').replace('{n}', String(data.english.practiceAttempts)).replace('{m}', String(data.english.practiceLessons ?? 0))}</small>}
+            {((data.english.roleplayAttempts ?? 0) > 0 || (data.english.vocabularyAttempts ?? 0) > 0) && <small>{t('wbEnglishActivity').replace('{r}', String(data.english.roleplayAttempts ?? 0)).replace('{v}', String(data.english.vocabularyAttempts ?? 0))}</small>}
             <small>{t('wbEnglishWords').replace('{n}', String(data.english.vocabulary))}</small>
+            {data.english.mistakeTags && Object.keys(data.english.mistakeTags).length > 0 && <small>{t('wbEnglishMistakes')}：{Object.entries(data.english.mistakeTags).map(([tag, count]) => `${t(tag === 'spelling' ? 'tagSpelling' : tag === 'grammar' ? 'tagGrammar' : tag === 'vocabulary' ? 'tagVocabulary' : tag === 'comprehension' ? 'tagComprehension' : 'tagListening')} ${count}`).join(' · ')}</small>}
+            {!!data.english.writingPortfolio?.length && <WritingPortfolio subject="english" entries={data.english.writingPortfolio} openSession={id => { void run(() => actions.openSession(id)) }} t={t} />}
           </article>
         )}
         {data.chinese && (subject === 'all' || subject === 'chinese') && (

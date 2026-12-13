@@ -15,7 +15,7 @@ import { vocabularyReviewStates } from '../vocabulary/review-state.ts'
 import { chineseWordReviewStates } from '../chinese-wordbook/review-state.ts'
 import { deriveWritingPortfolio } from '../tutoring/writing-archive.ts'
 import { mathNotebookReviewStates } from '../math-notebook/review-state.ts'
-import { CHINESE_ERROR_TAGS, MATH_ERROR_TAGS, type ChineseErrorTag, type MathErrorTag } from '../mistakes/schema.ts'
+import { CHINESE_ERROR_TAGS, ENGLISH_ERROR_TAGS, MATH_ERROR_TAGS, type ChineseErrorTag, type EnglishErrorTag, type MathErrorTag } from '../mistakes/schema.ts'
 import { examEvidence } from '../exams/evidence.ts'
 import { setTimeout } from 'node:timers/promises'
 
@@ -123,9 +123,39 @@ export class StudentProfile extends TypertRemoteService {
     const englishBooks = new Set(catalog.kind === 'catalog' ? catalog.books.filter(book => book.book.subject === 'english').map(book => book.book.id) : [])
     const chineseBooks = new Set(catalog.kind === 'catalog' ? catalog.books.filter(book => book.book.subject === 'chinese').map(book => book.book.id) : [])
     const mathBooks = new Set(catalog.kind === 'catalog' ? catalog.books.filter(book => book.book.subject === 'math').map(book => book.book.id) : [])
-    const listening = authorized.filter(row => row.selection?.kind === 'audio' && englishBooks.has(row.selection.bookId))
+    const listening = authorized.filter(row => (row.selection?.kind === 'audio' || row.selection?.kind === 'recitation') && englishBooks.has(row.selection.bookId))
+    const englishPractice = authorized.filter(row =>
+      (row.exam && englishBooks.has(row.exam.bookId))
+      || (row.selection && 'bookId' in row.selection && englishBooks.has(row.selection.bookId))
+      || (row.courseMaterial && englishBooks.has(row.courseMaterial.bookId)),
+    )
+    const englishRoleplay = authorized.filter(row => row.selection?.kind === 'roleplay' && englishBooks.has(row.selection.bookId))
+    const englishVocabPractice = authorized.filter(row => row.selection?.kind === 'vocabulary' && englishBooks.has(row.selection.bookId))
+    const englishBatches = new Set(store.mistakes.batches().filter(batch => batch.subject === 'english').map(batch => batch.id))
+    const englishTagSet = new Set<string>(ENGLISH_ERROR_TAGS)
+    const englishMistakeTags: Partial<Record<EnglishErrorTag, number>> = {}
+    for (const question of store.mistakes.questions()) {
+      if (!question.confirmed || !englishBatches.has(question.batchId)) continue
+      for (const tag of question.errorTags) {
+        if (!englishTagSet.has(tag)) continue
+        const key = tag as EnglishErrorTag
+        englishMistakeTags[key] = (englishMistakeTags[key] ?? 0) + 1
+      }
+    }
+    const englishWritingPortfolio = deriveWritingPortfolio(authorized, englishBooks)
     const vocabularyStates = Object.fromEntries(Object.entries(vocabularyReviewStates(store.vocabulary.list(ownerKey), authorized, Date.now())).filter(([, state]) => state !== 'unknown'))
-    const english = { vocabularyStates, listeningAttempts: listening.length, listeningLessons: new Set(listening.flatMap(row => row.selection && 'lessonId' in row.selection ? [row.selection.lessonId] : [])).size, vocabulary: store.vocabulary.count(ownerKey) }
+    const english = {
+      vocabularyStates,
+      listeningAttempts: listening.length,
+      listeningLessons: new Set(listening.flatMap(row => row.selection && 'lessonId' in row.selection ? [row.selection.lessonId] : [])).size,
+      vocabulary: store.vocabulary.count(ownerKey),
+      practiceAttempts: englishPractice.length,
+      practiceLessons: new Set(englishPractice.flatMap(row => row.exam ? [row.exam.lessonId] : row.selection && 'lessonId' in row.selection ? [row.selection.lessonId] : [])).size,
+      roleplayAttempts: englishRoleplay.length,
+      vocabularyAttempts: englishVocabPractice.length,
+      mistakeTags: englishMistakeTags,
+      ...(englishWritingPortfolio.length ? { writingPortfolio: englishWritingPortfolio } : {}),
+    }
     const chineseReading = authorized.filter(row => (row.selection?.kind === 'recitation' || row.selection?.kind === 'audio') && chineseBooks.has(row.selection.bookId))
     const chineseEntries = store.chineseWordbook.list(ownerKey)
     const wordbookByCategory = { 'char-read': 0, 'char-write': 0, word: 0, polyphone: 0, sentence: 0 }

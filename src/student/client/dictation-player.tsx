@@ -1,34 +1,38 @@
-/** Hands-free sequential dictation broadcaster for Chinese paper and online dictation sheets. */
+/** Hands-free sequential dictation broadcaster for Chinese and English paper/online dictation sheets. */
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ExamQuestion, StudentSessionId } from '../types.ts'
 import { chineseGradeDefaults } from '../chinese-wordbook/grade-band.ts'
+import { englishGradeDefaults } from '../vocabulary/grade-band.ts'
 import { useTextSpeaker, type SpeakText } from './english-speech.ts'
 import type { ExamTranslate } from './exams-copy.ts'
 import css from './exams.module.css'
 
 /**
- * Automatically read Chinese dictation prompts in sequence with configurable repeats and pause intervals.
- * Strictly hides target Chinese answers so learners can write independently on printed tianzi sheets.
+ * Automatically read Chinese or English dictation prompts in sequence with configurable repeats and pause intervals.
+ * Strictly hides target answers so learners can write independently on printed tianzi or four-line sheets.
  */
 export function DictationPlayer({
   questions,
   sessionId,
   synthesizeSpeech,
   learnerGrade,
+  subject = 'chinese',
   t,
 }: {
   questions: readonly ExamQuestion[]
   sessionId: StudentSessionId
   synthesizeSpeech?: SpeakText | undefined
   learnerGrade?: string | undefined
+  subject?: 'chinese' | 'english'
   t: ExamTranslate
 }) {
+  const isEnglish = subject === 'english'
   const playable = questions
     .map((question, number) => ({ question, number: number + 1, text: question.audioPrompt?.kind === 'tts' ? question.audioPrompt.text : undefined }))
     .filter((item): item is { question: ExamQuestion; number: number; text: string } => Boolean(item.text))
 
-  const defaults = chineseGradeDefaults(learnerGrade)
+  const defaults = isEnglish ? englishGradeDefaults(learnerGrade) : chineseGradeDefaults(learnerGrade)
   const [repeats, setRepeats] = useState<1 | 2 | 3>(defaults.dictationRepeats)
   const [pauseSeconds, setPauseSeconds] = useState<5 | 8 | 10 | 15>(defaults.dictationPauseSeconds)
   const [slow, setSlow] = useState<boolean>(defaults.dictationSlowSpeed)
@@ -94,7 +98,8 @@ export function DictationPlayer({
       for (let rep = 1; rep <= repeats; rep += 1) {
         if (!activeRef.current || runIdRef.current !== runId) break
         setRepeatRound(rep)
-        await speaker.speak(`dictation:${item.question.id}:${rep}:${runId}`, `第${item.number}题。${item.text}`, { slow, language: 'zh', waitForEnd: true })
+        const spoken = isEnglish ? `Number ${item.number}. ${item.text}` : `第${item.number}题。${item.text}`
+        await speaker.speak(`dictation:${item.question.id}:${rep}:${runId}`, spoken, { slow, language: isEnglish ? 'en' : 'zh', waitForEnd: true })
         if (!activeRef.current || runIdRef.current !== runId) break
         if (rep < repeats) {
           const ok = await waitSeconds(2, runId)
@@ -121,7 +126,7 @@ export function DictationPlayer({
     <div className={css.between}>
       <div>
         <h3>{t('dictationPlayerTitle')}</h3>
-        <p className={css.note}>{t('dictationPlayerHelp')}</p>
+        <p className={css.note}>{t(isEnglish ? 'dictationPlayerEnglishHelp' : 'dictationPlayerHelp')}</p>
       </div>
       <span className={css.state}>
         {t('dictationPlayerProgress')

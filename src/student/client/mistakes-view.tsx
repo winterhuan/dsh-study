@@ -193,11 +193,11 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, useResourc
               await api.practiceGroup!(selection, groupRequest.current.id)
               groupRequest.current = undefined; setPracticeIds([])
             })}>{t('practiceSelected')}</Button>}
-            {subject === 'math' && api.createMistakeExam && <>
+            {(subject === 'math' || subject === 'english') && api.createMistakeExam && <>
               {(['redo', 'variant'] as const).map(examMode => <Button key={examMode} size="sm" variant={examMode === 'redo' ? 'outline' : 'ghost'} disabled={busy || !practiceIds.some(id => filtered.some(row => row.value.id === id))} onClick={() => void run(async () => {
                 const chosenIds = filtered.filter(row => practiceIds.includes(row.value.id)).map(row => row.value.id).slice(0, 20)
                 if (!chosenIds.length) return
-                const title = `${t('mathNotebook')} · ${tagFilter ? t(ERROR_TAG_KEYS[tagFilter]) : t(examMode === 'redo' ? 'mathExamRedo' : 'mathExamVariant')}`
+                const title = `${t(subject === 'english' ? 'englishNotebook' : 'mathNotebook')} · ${tagFilter ? t(ERROR_TAG_KEYS[tagFilter]) : t(examMode === 'redo' ? 'mathExamRedo' : 'mathExamVariant')}`
                 const reqKey = JSON.stringify({ examMode, chosenIds, title })
                 if (examPaperRequest.current?.key !== reqKey) examPaperRequest.current = { key: reqKey, requestId: crypto.randomUUID(), paperId: crypto.randomUUID() }
                 await api.createMistakeExam!({
@@ -219,7 +219,7 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, useResourc
             const source = batches.find(b => b.value.id === row.value.batchId)?.value
             return <article className={css.questionRow} key={row.key}>
               <button className={css.previewButton} aria-label={`${t('viewQuestion')} · ${row.value.number || t('noNumber')}`} onClick={() => openQuestion(row.value, row.revision, false)}>{source && <MistakePreview {...{ active, t }} session={sessionId} batch={source} q={row.value} useResource={useResource<'student-mistakes'>} />}</button>
-              <div>{(groupLink || (subject === 'math' && api.createMistakeExam)) && <label className={css.practiceChoice}><input type="checkbox" checked={practiceIds.includes(row.value.id)} disabled={busy || (!practiceIds.includes(row.value.id) && practiceIds.length >= (groupLink ? 5 : 20))} onChange={event => setPracticeIds(ids => event.target.checked ? [...ids, row.value.id] : ids.filter(id => id !== row.value.id))} />{t(groupLink ? 'selectPractice' : 'mathExamSelect')}</label>}<div className={css.stemExcerpt}><Text text={row.value.stem.slice(0, 500)} t={t} /></div><small>{source?.title} · {row.value.number || t('noNumber')}{row.value.regions.length > 1 && ` · ${row.value.regions.length} ${t('sourceRegion')}`}</small>
+              <div>{(groupLink || ((subject === 'math' || subject === 'english') && api.createMistakeExam)) && <label className={css.practiceChoice}><input type="checkbox" checked={practiceIds.includes(row.value.id)} disabled={busy || (!practiceIds.includes(row.value.id) && practiceIds.length >= (groupLink ? 5 : 20))} onChange={event => setPracticeIds(ids => event.target.checked ? [...ids, row.value.id] : ids.filter(id => id !== row.value.id))} />{t(groupLink ? 'selectPractice' : 'mathExamSelect')}</label>}<div className={css.stemExcerpt}><Text text={row.value.stem.slice(0, 500)} t={t} /></div><small>{source?.title} · {row.value.number || t('noNumber')}{row.value.regions.length > 1 && ` · ${row.value.regions.length} ${t('sourceRegion')}`}</small>
                 <div className={css.metadata}><span>{t(row.value.judgment)}</span><span>{t(!row.value.links.length ? 'unlinked' : !catalogReady ? 'catalogUnknown' : stale(row.value) ? 'stale' : 'linkedCount')}</span>{row.value.errorTags.map(tag => <span key={tag}>{t(ERROR_TAG_KEYS[tag])}</span>)}</div>
               </div><div className={css.rowActions}><Button size="sm" variant="outline" onClick={() => openQuestion(row.value, row.revision, false)}>{t('viewQuestion')}</Button><Button size="sm" variant="outline" onClick={() => openQuestion(row.value, row.revision, true)}>{t('edit')}</Button></div>
             </article>

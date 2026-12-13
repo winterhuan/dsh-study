@@ -43,6 +43,11 @@ export const vocabularyCommandSchema = z.discriminatedUnion('action', [
 export type VocabularyCommand = z.infer<typeof vocabularyCommandSchema>
 /** Bounded notebook reply; list returns entries and mutations return one entry or a deletion. */
 export interface VocabularyReply { entries?: VocabularyEntry[]; entry?: VocabularyEntry; removed?: string; candidates?: ExtractedVocabularyCandidate[]; addedCount?: number }
+/** Review mode selected when starting conversational English vocabulary practice. */
+export const englishWordReviewModeSchema = z.enum(['listen-phonics', 'spell', 'context'])
+/** One English vocabulary review mode. */
+export type EnglishWordReviewMode = z.infer<typeof englishWordReviewModeSchema>
+
 /** Normalize case, apostrophes, hyphens and repeated spaces for one stable entry. */
 export function normalizeVocabularyTerm(term: string): string {
   return term.normalize('NFKC').trim().replace(/’/gu, "'").replace(/[‐‑‒–—]/gu, '-').replace(/\s+/gu, ' ').toLowerCase()

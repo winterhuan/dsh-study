@@ -1,11 +1,7 @@
-declare const labels: {
-    readonly digraph: "phonicsPattern";
-    readonly vowel: "phonicsVowel";
-    readonly consonant: "phonicsConsonant";
-    readonly other: "phonicsOther";
-};
-type PhonicsKey = 'phonics' | typeof labels[keyof typeof labels];
-/** Compact, localized letter patterns for a single supported English word. */
+import { type PhonicsChunkKind } from '../vocabulary/phonics.ts';
+declare const labels: Record<PhonicsChunkKind, 'phonicsPattern' | 'phonicsVowelTeam' | 'phonicsRControlled' | 'phonicsMagicE' | 'phonicsVowel' | 'phonicsConsonant' | 'phonicsOther'>;
+type PhonicsKey = 'phonics' | typeof labels[PhonicsChunkKind];
+/** Compact, localized letter patterns for a bounded English word or 1–4 word phrase. */
 export declare function PhonicsChips({ term, t }: {
     term: string;
     t(key: PhonicsKey): string;
