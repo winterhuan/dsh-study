@@ -19,8 +19,9 @@ export interface ListeningResume {
   completedCount?: number | undefined
   updatedAt: number
 }
-const positions = resumeStorage<ListeningResume>('study:listening-resume', (a, b) => a.bookId === b.bookId && a.audioId === b.audioId && a.sha256 === b.sha256 && a.revision === b.revision)
+const positions = resumeStorage<ListeningResume>('study:listening-resume', (a, b) => a.bookId === b.bookId && a.lessonId === b.lessonId && a.audioId === b.audioId && a.sha256 === b.sha256 && a.revision === b.revision)
 /** Prefer this session's recording, then another in the same workspace. */
 export const readListeningResume = positions.read
 /** Save unfinished listening progress or clear the completed recording. */
 export const saveListeningResume = positions.save
+export const removeListeningResume = positions.remove

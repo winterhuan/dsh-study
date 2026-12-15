@@ -12,6 +12,7 @@ export declare function useResumeUpdates(): void;
 export declare function resumeStorage<T extends Position>(key: string, same: (left: T, right: T) => boolean): {
     read: (sessionId: StudentSessionId, workspace?: string) => T | undefined;
     save: (value: T) => void;
+    remove: (value: T) => void;
 };
 export {};
 //# sourceMappingURL=resume-storage.d.ts.map

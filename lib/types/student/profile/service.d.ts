@@ -1,4 +1,3 @@
-/** Authorized, read-only evidence aggregation and explicit personal-profile edits. */
 import type { Context } from '@deepseek-ai/cordis';
 import { TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol';
 import { z } from 'zod';

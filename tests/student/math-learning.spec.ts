@@ -24,15 +24,19 @@ import { tutoringAnswerSchema } from '../../src/student/tutoring/answer.ts'
 import { tutoringSelectionSchema } from '../../src/student/tutoring/schema.ts'
 import type { LearningEvidence, StudentSessionId } from '../../src/student/types.ts'
 
-const dirs: string[] = []
+const stores: StudentRecordStore[] = []
 function tempStore() {
   const dir = mkdtempSync(join(tmpdir(), 'study-math-'))
-  dirs.push(dir)
-  return new StudentRecordStore(join(dir, 'records.sqlite'), dir)
+  const store = new StudentRecordStore(join(dir, 'records.sqlite'), dir)
+  stores.push(store)
+  return store
 }
 
 afterEach(() => {
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
+  for (const store of stores.splice(0)) {
+    store.close()
+    rmSync(store.workspace, { recursive: true, force: true })
+  }
 })
 
 const digest = 'a'.repeat(64)

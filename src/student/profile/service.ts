@@ -1,4 +1,5 @@
 /** Authorized, read-only evidence aggregation and explicit personal-profile edits. */
+import { lessonSource } from '../notebooks/sources.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { SessionId } from '@deepseek-ai/dsh-session'
@@ -8,6 +9,7 @@ import type { StudentTransportConfig } from '../types.ts'
 import { profileCommandSchema, type ProfileCommand, type PersonalProfile, type LearningProfileView, type LearningEvidence, type RecentLearningActivity, type ExamPendingSummary, type PendingAudioSummary } from './schema.ts'
 import { rewardCommandSchema, type RewardCommand, type RewardResult } from '../rewards/schema.ts'
 import { courseEvidence } from '../records/courses.ts'
+import { learningSessions } from '../learning-sessions.ts'
 import { isStudentTaskSession } from '../task-session.ts'
 import { practiceContext, weeklyReview } from './review.ts'
 import type { TutoringSelection } from '../tutoring/schema.ts'
@@ -61,7 +63,7 @@ export class StudentProfile extends TypertRemoteService {
     const rows: LearningEvidence[] = []
     const activities: RecentLearningActivity[] = []
     let partial = false
-    const sessions = (await this.ctx.sessionQuery.listSessions(signal)).filter(({ header }) => header.cwd === agent.session.header.cwd && !header.parentSession && header.origin !== 'subagent' && !isStudentTaskSession(header.id) && this.ctx.remoteAccess.allows({ kind: 'session', id: header.id }))
+    const sessions = await learningSessions(this.ctx, agent.session.header.cwd!, signal)
     for (const { header } of sessions) {
       signal.throwIfAborted()
       let observation
@@ -167,7 +169,8 @@ export class StudentProfile extends TypertRemoteService {
       } else if ('entryIds' in sel) {
         const notebook = sel.kind === 'vocabulary' ? store.vocabulary : sel.kind === 'chinese-wordbook' ? store.chineseWordbook : store.mathNotebook
         const current = notebook.byIds(ownerKey, sel.entryIds)
-        const entryIds = sel.entryIds.filter(id => current.some(entry => entry.id === id))
+        const subject = sel.kind === 'vocabulary' ? 'english' : sel.kind === 'chinese-wordbook' ? 'chinese' : 'math'
+        const entryIds = sel.entryIds.filter(id => current.some(entry => entry.id === id && lessonSource(books, subject, entry.sources, sel)))
         topic.selection = entryIds.length ? { ...sel, entryIds } : null
       }
     }
@@ -326,7 +329,7 @@ export class StudentProfile extends TypertRemoteService {
       english,
       chinese,
       math,
-      recentActivities,
+      recentActivities: recentActivities.filter(item => this.ctx.remoteAccess.allows({ kind: 'session', id: item.sessionId })),
       examSummary,
       mistakeStates,
       parentOverview,
@@ -410,8 +413,7 @@ export class StudentProfile extends TypertRemoteService {
     const agent = await this.agent(sessionId, signal)
     const cwd = agent.session.header.cwd!
     const store = this.ctx.studentRecords.current(cwd)
-    const sessions = (await this.ctx.sessionQuery.listSessions(signal))
-      .filter(({ header }) => header.cwd === cwd && !header.parentSession && header.origin !== 'subagent' && !isStudentTaskSession(header.id) && this.ctx.remoteAccess.allows({ kind: 'session', id: header.id }))
+    const sessions = (await learningSessions(this.ctx, cwd, signal))
       .map(item => `${item.header.id}:${item.live ? 1 : 0}:${item.persisted ? 1 : 0}`)
       .sort()
       .join(',')

@@ -37,11 +37,16 @@ it('keeps a sealed version immutable, scores unanswered answers, and counts retr
   const started = f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'start', requestId: 'start-online', paperId: 'paper', versionId: saved.versionId, mode: 'online' })
   expect('id' in started).toBe(true)
   const attempt = started as Extract<typeof started, { id: string }>
+  for (const requestId of ['first-hint', 'repeat-hint']) {
+    expect(f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'hint', requestId, attemptId: attempt.id, questionId: 'q1' })).toMatchObject({ hintCount: 1 })
+  }
+  expect(f.store.getAttempt(attempt.id)).toMatchObject({ hintedQuestionIds: ['q1'], answers: [] })
   const answer = { questionId: 'q1', response: '35', hintCount: 0, updatedAt: 100 }
   const first = f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'answer', requestId: 'answer-q1', attemptId: attempt.id, answer }) as typeof attempt
   const retried = f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'answer', requestId: 'answer-q1', attemptId: attempt.id, answer }) as typeof attempt
   expect(retried.rowRevision).toBe(first.rowRevision)
   expect(retried.answers).toHaveLength(1)
+  expect(f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'answer', requestId: 'slow-clock', attemptId: attempt.id, answer: { ...answer, updatedAt: 1 } })).toMatchObject({ answers: [{ hintCount: 1, updatedAt: expect.any(Number) }] })
 
   const submitted = f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'submit', requestId: 'submit-online', attemptId: attempt.id }) as typeof attempt
   expect(submitted.review.map(row => [row.status, row.score])).toEqual([['correct', 5], ['blank', 0]])

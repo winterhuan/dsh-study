@@ -10,6 +10,14 @@ import { scoreExamAnswer } from './scoring.ts'
 import { captureSchema, mistakeSchema, type Capture, type Mistake } from '../mistakes/schema.ts'
 import { examCommandSchema, examPageRanges, examPhotoSchema, examQuestionPage, examVersionSchema, type ExamAttemptView, type ExamCommand, type ExamCommandResult, type ExamPaperCard, type ExamPhoto, type ExamVersion, type ExamVersionReceipt, type ReviewedAnswer } from './schema.ts'
 
+function requireSheetReferences(version: ExamVersion) {
+  for (const question of version.questions) {
+    if (!question.chineseSheet && !question.englishSheet) continue
+    const reference = question.concepts[0]!
+    if (!reference.pageId || !reference.contentSha256) throw new ExamError('invalid', '请先为听写题关联来源课页')
+  }
+}
+
 export class ExamError extends Error {
   constructor(readonly code: 'invalid' | 'missing' | 'conflict' | 'unavailable', message: string) { super(message) }
 }
@@ -81,6 +89,7 @@ export class ExamStore {
       startedAt: Number(row.started_at), ...(row.submitted_at == null ? {} : { submittedAt: Number(row.submitted_at) }),
       ...(row.actual_date == null ? {} : { actualDate: String(row.actual_date) }),
       ...(row.duration_minutes == null ? {} : { durationMinutes: Number(row.duration_minutes) }),
+      hintedQuestionIds: [...hintCounts.keys()],
       answers: parsedAnswers.map(answer => ({ ...answer, hintCount: hintCounts.get(answer.questionId) ?? 0 })),
       ...(row.mode === 'online' && row.state === 'in-progress' && version.body.rules.feedback === 'per-question' ? { feedback: parsedAnswers.map(answer => scoreExamAnswer(version.body.questions.find(question => question.id === answer.questionId)!, answer.response)) } : {}),
       review: JSON.parse(String(row.review_json)),
@@ -165,6 +174,7 @@ export class ExamStore {
   }
   private saveDraft(owner: string, requestId: string, input: ExamVersion, versionId?: string, revision?: number): ExamVersionReceipt {
     const version = examVersionSchema.parse(input)
+    requireSheetReferences(version)
     return this.run(owner, requestId, { action: 'save-draft', version, versionId, revision }, () => {
       const current = this.db.prepare("SELECT exam_versions.*,exam_papers.owner FROM exam_versions JOIN exam_papers USING(paper_id) WHERE paper_id=? AND status='draft' ORDER BY version_number DESC LIMIT 1").get(version.paperId) as Record<string, unknown> | undefined
       if (versionId !== undefined) {
@@ -263,6 +273,7 @@ export class ExamStore {
     return this.run(owner, requestId, { action: 'seal', paperId, versionId, revision }, () => {
       const row = this.version(versionId)
       if (row.owner !== owner || row.paper_id !== paperId || row.status !== 'draft' || Number(row.row_revision) !== revision) throw new ExamError('conflict', '试卷版本已变化，请刷新后核对')
+      requireSheetReferences(row.body)
       const now = Date.now()
       this.db.prepare("UPDATE exam_versions SET status='sealed',sealed_at=?,row_revision=row_revision+1 WHERE version_id=? AND row_revision=? AND status='draft'").run(now, versionId, revision)
       this.db.prepare('UPDATE exam_papers SET updated_at=?,row_revision=row_revision+1 WHERE paper_id=?').run(now, paperId)
@@ -298,7 +309,6 @@ export class ExamStore {
       const answers = JSON.parse(String(row.answers_json)) as import('./schema.ts').ExamAnswerInput[]
       const hintCount = Number((this.db.prepare('SELECT COUNT(*) AS n FROM exam_hints WHERE attempt_id=? AND question_id=?').get(attemptId, input.questionId) as Record<string, unknown>).n)
       const next = { ...input, hintCount }, index = answers.findIndex(item => item.questionId === input.questionId)
-      if (index >= 0 && answers[index]!.updatedAt > input.updatedAt) throw new ExamError('conflict', '已有更新的答案，请刷新后核对')
       next.updatedAt = Date.now()
       if (index >= 0) answers[index] = next; else answers.push(next)
       this.db.prepare('UPDATE exam_attempts SET answers_json=?,row_revision=row_revision+1 WHERE attempt_id=?').run(json(answers), attemptId)
@@ -309,7 +319,10 @@ export class ExamStore {
     return this.run(owner, requestId, { action: 'hint', attemptId, questionId }, () => {
       const row = this.attemptRow(attemptId); this.assertOwner(row, owner); const version = this.version(String(row.version_id)).body
       if (!version.questions.some(question => question.id === questionId) || row.mode !== 'online' || row.state !== 'in-progress' || !version.rules.hintsAllowed) throw new ExamError('invalid', '当前作答不能使用提示')
-      this.db.prepare('INSERT INTO exam_hints VALUES(?,?,?,?)').run(requestId, attemptId, questionId, Date.now())
+      if (!this.hintedQuestionIds(attemptId).has(questionId)) {
+        this.db.prepare('INSERT INTO exam_hints VALUES(?,?,?,?)').run(requestId, attemptId, questionId, Date.now())
+        this.db.prepare('UPDATE exam_attempts SET row_revision=row_revision+1 WHERE attempt_id=?').run(attemptId)
+      }
       return { attemptId, questionId, hintCount: Number((this.db.prepare('SELECT COUNT(*) AS n FROM exam_hints WHERE attempt_id=? AND question_id=?').get(attemptId, questionId) as Record<string, unknown>).n), hint: version.questions.find(question => question.id === questionId)!.hint }
     })
   }

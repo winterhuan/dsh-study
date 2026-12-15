@@ -1,4 +1,5 @@
 /** Workbench vocabulary notebook; review material reaches the tutor only through a real answer. */
+import { currentSource, lessonSource } from '../notebooks/sources.ts'
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
@@ -57,9 +58,7 @@ export function VocabularyPanel({ useResource, sessionId, visible, active, actio
     return requests.current.get(key)!
   }
   function isCurrentSource(source: VocabularySource) {
-    const book = books?.find(item => item.book.id === source.bookId)
-    const page = book?.pages.find(item => item.id === source.pageId)
-    return !!book && book.book.subject === 'english' && book.book.enabled !== false && book.indexState === 'current' && !!book.index?.lessons.some(lesson => lesson.id === source.lessonId && lesson.pageIds.includes(source.pageId)) && !!page && page.hasContent && page.status === 'confirmed' && page.contentSha256 === source.contentSha256 && (!source.indexSha256 || book.indexState === 'current' && book.index?.review.candidateSha256 === source.indexSha256)
+    return !!currentSource(books, 'english', source)
   }
   function sourceOf(entry: VocabularyEntry) {
     const preferred = entry.sources.find(source => (bookFilter === 'all' || source.bookId === bookFilter) && (lessonFilter === 'all' || source.lessonId === lessonFilter) && isCurrentSource(source))
@@ -68,7 +67,8 @@ export function VocabularyPanel({ useResource, sessionId, visible, active, actio
       ?? entry.sources[0]!
     const book = books?.find(item => item.book.id === preferred.bookId)
     const lesson = book?.index?.lessons.find(item => item.id === preferred.lessonId)
-    return { source: preferred, book, current: isCurrentSource(preferred), label: [book?.book.title ?? preferred.bookId, lesson?.title ?? preferred.lessonId].join(' · ') }
+    const resolved = lessonSource(books ?? [], 'english', entry.sources, { bookId: preferred.bookId, lessonId: preferred.lessonId })
+    return { source: resolved ?? preferred, book, current: !!resolved, label: [book?.book.title ?? preferred.bookId, lesson?.title ?? preferred.lessonId].join(' · ') }
   }
   const bookOptions = [...new Map(entries.flatMap(entry => entry.sources.map(source => [source.bookId, books?.find(item => item.book.id === source.bookId)?.book.title ?? source.bookId] as const))).entries()]
   const lessonOptions = [...new Map(entries.flatMap(entry => entry.sources.filter(source => bookFilter === 'all' || source.bookId === bookFilter).map(source => {
@@ -89,7 +89,7 @@ export function VocabularyPanel({ useResource, sessionId, visible, active, actio
   })
   const chosen = entries.filter(entry => selected.includes(entry.id))
   const group = chosen.length ? sourceOf(chosen[0]!) : undefined
-  const sameGroup = !!group && chosen.every(entry => entry.sources.some(source => source.bookId === group.source.bookId && source.lessonId === group.source.lessonId && source.indexSha256 === group.source.indexSha256 && isCurrentSource(source)))
+  const sameGroup = !!group && chosen.every(entry => entry.sources.some(source => source.bookId === group.source.bookId && source.lessonId === group.source.lessonId && isCurrentSource(source)))
   async function save(entry: VocabularyEntry) {
     if (busy) return
     const key = `update:${entry.id}:${entry.revision}`
@@ -111,7 +111,7 @@ export function VocabularyPanel({ useResource, sessionId, visible, active, actio
     } catch (reason) { setError(reason instanceof Error ? reason.message : t('wordsStale')) }
     finally { setBusy(false) }
   }
-  const daily = selectDailyReviewBatch(entries, states, isCurrentSource)
+  const daily = selectDailyReviewBatch(entries, states, source => currentSource(books, 'english', source)?.source.indexSha256 ?? false)
   const badges = { unknown: 'wordsUnknown', weak: 'wordsWeak', assisted: 'wordsAssisted', uncertain: 'wordsUncertain', review: 'wordsReview', progress: 'wordsProgress', stable: 'wordsStable' } as const
   const badgeTone = (status: string) => status === 'weak' ? css.badgeError : status === 'assisted' || status === 'uncertain' || status === 'review' ? css.badgeWarn : status === 'stable' ? css.badgeSuccess : status === 'progress' ? css.badgeInfo : ''
   function sameLessonPhonicsPeers(entry: VocabularyEntry, source: VocabularySource): string[] {
@@ -121,7 +121,7 @@ export function VocabularyPanel({ useResource, sessionId, visible, active, actio
     const peers: string[] = []
     for (const candidate of entries) {
       if (candidate.id === entry.id) continue
-      if (!candidate.sources.some(item => item.bookId === source.bookId && item.lessonId === source.lessonId)) continue
+      if (!candidate.sources.some(item => item.bookId === source.bookId && item.lessonId === source.lessonId && isCurrentSource(item))) continue
       if (phonicsFamilyKeys(candidate.term).some(k => keySet.has(k))) peers.push(candidate.term)
       if (peers.length >= 4) break
     }
@@ -182,7 +182,7 @@ export function VocabularyPanel({ useResource, sessionId, visible, active, actio
         <label><input type="checkbox" aria-label={t('wordsSelect')} checked={selected.includes(entry.id)} disabled={busy || (!selected.includes(entry.id) && selected.length >= 10)} onChange={event => setSelected(previous => event.target.checked ? [...previous, entry.id] : previous.filter(id => id !== entry.id))} /> <strong>{entry.term}</strong>{entry.reading && <small> /{entry.reading}/</small>}</label>
         <PhonicsChips term={entry.term} t={t} />
         {peers.length > 0 && <small className={css.muted}>{t('wordsPhonicsFamily')}: {peers.join(' · ')}</small>}
-        <div className={css.filters}>{([{ key: entry.id, text: entry.term, slow: false, label: 'speechRead' }, { key: entry.id + ':slow', text: entry.term, slow: true, label: 'speechSlow' }, ...(source.source.sentence ? [{ key: entry.id + ':example', text: source.source.sentence, slow: false, label: 'speechExample' }] : [])] as const).map(item => <Button key={item.key} size="sm" variant="outline" aria-pressed={speech.playingKey === item.key} onClick={() => void speech.speak(item.key, item.text, { slow: item.slow })}>{t(speech.playingKey === item.key ? 'speechStop' : item.label as 'speechRead' | 'speechSlow' | 'speechExample')}</Button>)}</div>
+        <div className={css.filters}>{([{ key: entry.id, text: entry.term, slow: false, label: 'speechRead' }, { key: entry.id + ':slow', text: entry.term, slow: true, label: 'speechSlow' }, ...(source.current && source.source.sentence ? [{ key: entry.id + ':example', text: source.source.sentence, slow: false, label: 'speechExample' }] : [])] as const).map(item => <Button key={item.key} size="sm" variant="outline" aria-pressed={speech.playingKey === item.key} onClick={() => void speech.speak(item.key, item.text, { slow: item.slow })}>{t(speech.playingKey === item.key ? 'speechStop' : item.label as 'speechRead' | 'speechSlow' | 'speechExample')}</Button>)}</div>
         {editing === entry.id ? <form className={css.form} onSubmit={event => { event.preventDefault(); void save(entry) }}>
           <label>{t('wordsMeaning')}<textarea rows={3} maxLength={1000} value={meaning} disabled={busy} onChange={event => setMeaning(event.target.value)} /></label>
           <label>{t('wordsReading')}<input maxLength={120} value={reading} disabled={busy} onChange={event => setReading(event.target.value)} /></label>
@@ -190,7 +190,7 @@ export function VocabularyPanel({ useResource, sessionId, visible, active, actio
           <div className={css.between}><Button size="sm" type="submit" disabled={busy}>{t('wordsSave')}</Button><Button size="sm" variant="ghost" disabled={busy} onClick={() => setEditing(undefined)}>{t('wordsCancel')}</Button></div>
         </form> : <>
           <p>{entry.meaning || t('wordsMeaningEmpty')}</p>
-          {source.source.sentence && <small>{t('wordsSentence')}: {source.source.sentence}</small>}
+          {source.current && source.source.sentence && <small>{t('wordsSentence')}: {source.source.sentence}</small>}
           <small className={css.muted}>{t('wordsCapturedAt')} · {new Date(entry.createdAt).toLocaleString()}</small>
           {entry.note && <small>{entry.note}</small>}
           {!source.current && <p role="status" className={css.notice}>{t('wordsStale')}</p>}

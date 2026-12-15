@@ -50,7 +50,7 @@ An attempt progresses through draft or in-progress, submitted or awaiting pages,
 
 The online form saves answers to the current attempt and resumes that attempt after navigation or refresh. Submission evaluates only rules stored in its sealed version. Deterministic objective answers may be scored automatically; no model-produced score is final. The result preserves every question, including unanswered items.
 
-The Host records each hint event before showing a hint. Exam mode makes no hint available before submission. The online result is stored as one assessment source, separate from OpenMAIC's official classroom result.
+The Host timestamps writes and counts each hinted question once per attempt. Resuming restores revealed hints, and a retake starts with none. The browser keeps unsaved answers by workspace and attempt until the Host saves them. Recovery requires an online attempt still in progress with the same row revision. Exam mode makes no hint available before submission. The online result is stored as one assessment source, separate from OpenMAIC's official classroom result.
 
 <a id="printed-papers-and-phone-return"></a>
 ## Printed papers and Phone return

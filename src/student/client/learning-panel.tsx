@@ -1,5 +1,5 @@
 /** Sidebar material selection defers the learning-mode decision until a lesson is chosen. */
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { StudentSessionId } from '../types.ts'
@@ -9,7 +9,8 @@ import { audioBelongsToLesson } from '../knowledge/audio-schema.ts'
 import { knowledgeAddress } from './resource.ts'
 import { mistakeAddress } from './mistakes-resource.ts'
 import { requestKnowledgeSection } from './knowledge-intent.ts'
-import { readListeningResume } from './listening-resume.ts'
+import { matchesListeningResume } from './listening-recovery.ts'
+import { readListeningResume, removeListeningResume } from './listening-resume.ts'
 import type { TranscriptSummary } from '../knowledge/schema.ts'
 import type { Translate } from './locales.ts'
 import css from './workbench.module.css'
@@ -58,7 +59,19 @@ export function LearningPanel({ sessionId, workspace, visible, useResource, star
     finally { lock.current = false; setBusy(false) }
   }
   const resume = readListeningResume(sessionId, workspace)
-  const audio = books.flatMap(item => item.indexState === 'current' ? (item.audio ?? []).flatMap(recording => item.index!.lessons.filter(row => row.pageIds.every(id => item.pages.some(page => page.id === id && page.status === 'confirmed' && page.hasContent)) && audioBelongsToLesson(recording, row)).map(row => ({ recording, row, book: item, summary: item.transcripts?.[recording.id], resume: resume?.audioId === recording.id && resume.sha256 === recording.sha256 ? resume : undefined }))) : [])
+  const audio = books.flatMap(item => item.indexState === 'current' ? (item.audio ?? []).flatMap(recording => {
+    const summary = item.transcripts?.[recording.id]
+    return item.index!.lessons.filter(row => row.pageIds.every(id => item.pages.some(page => page.id === id && page.status === 'confirmed' && page.hasContent)) && audioBelongsToLesson(recording, row)).map(row => ({
+      recording, row, book: item, summary,
+      resume: resume && summary?.state === 'reviewed' && matchesListeningResume(resume, {
+        bookId: item.book.id, lessonId: row.id, indexSha256: item.index!.review.candidateSha256,
+        audioId: recording.id, sha256: recording.sha256, revision: summary.revision, total: summary.segments,
+      }) ? resume : undefined,
+    }))
+  }) : [])
+  useEffect(() => {
+    if (resume && catalog.status === 'live' && catalog.value?.kind === 'catalog' && !audio.some(item => item.resume)) removeListeningResume(resume)
+  }, [catalog.value, catalog.status, resume?.updatedAt])
   const questions = (mistakes.value?.rows ?? []).flatMap(row => row.value && 'stem' in row.value && row.value.confirmed ? [{ question: row.value, revision: row.revision }] : []).filter(({ question }) => {
     const batch = mistakes.value?.rows.find(row => row.value && 'subject' in row.value && row.value.id === question.batchId)?.value
     return matches(question.number + ' ' + question.stem, batch && 'subject' in batch ? batch.subject : '')

@@ -11,6 +11,7 @@ import type { CheckReading } from './reading-review.tsx'
 import { ListeningPractice } from './listening-practice.tsx'
 import { takeAudioAutoOpen } from './auto-open.ts'
 import { requestKnowledgeLesson } from './knowledge-intent.ts'
+import { matchesListeningResume } from './listening-recovery.ts'
 import { readListeningResume, saveListeningResume } from './listening-resume.ts'
 import { reportCompanionListening, reportCompanionSignal } from './companion/companion-bus.ts'
 import type { AudioTranscript } from '../knowledge/transcript.ts'
@@ -67,7 +68,9 @@ function TutoringAudio({ source, sessionId, useSessions, useResource, t, readTra
     }
     : undefined
   const resume = selection ? readListeningResume(sessionId, workspace) : undefined
-  const matching = selection && resume && resume.bookId === binding!.bookId && resume.audioId === binding!.audioId && resume.sha256 === binding!.sha256 && resume.revision === (transcript?.revision ?? 0) ? resume : undefined
+  const matching = selection && resume && transcript?.state === 'reviewed' && matchesListeningResume(resume, {
+    ...selection.studentAudio, revision: transcript.revision, total: transcript.segments.length,
+  }) ? resume : undefined
   function loadMaterial() {
     if (!selection) return
     const current = ++loadGen.current

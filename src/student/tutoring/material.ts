@@ -1,3 +1,4 @@
+import { lessonSource } from '../notebooks/sources.ts'
 import { createHash } from 'node:crypto'
 import type { AttachmentStore, AttachmentAdmissionPart } from '@deepseek-ai/dsh-attachment'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
@@ -126,14 +127,14 @@ export async function tutoringMaterial(
     if (book.enabled === false) throw new Error('这本课本已停用，请选择当前课本')
     const entries = store.vocabulary.byIds(JSON.stringify(store.courseOwner()), selection.entryIds)
     if (entries.length !== selection.entryIds.length || new Set(selection.entryIds).size !== selection.entryIds.length) throw new Error('生词已更新，请刷新后重新选择')
-    if (entries.some(entry => !entry.sources.some(source => source.bookId === book.id && source.lessonId === lesson.id))) throw new Error('所选生词不属于当前课文')
+    if (entries.some(entry => !lessonSource(books, 'english', entry.sources, selection))) throw new Error('所选生词不属于当前课文')
     const modePrompt = selection.mode === 'spell'
       ? '请采用【看义拼写】模式带我复习以下英语生词。一次只出一词：给出中文释义或遮盖目标词的原句语境（绝不直接露出完整拼写），用 openmaic_render 提供可提交作答控件，等我实际拼写后再核对错漏字母并给最小提示（如自然拼读音节或首字母提示）；不要一次列出全部答案，不宣称已掌握。'
       : selection.mode === 'context'
         ? '请采用【语境造句与句型套用】模式带我复习以下英语生词。一次只出一词：给出贴近小学生活的具体英文情境或半句对话，引导我用该词补全句子或独立造一句英文；用 openmaic_render 提供可提交作答控件，等我实际提交后再围绕拼写、语法搭配与句意温和反馈，不代写整句范例，不宣称已掌握。'
         : '请采用【听音辨词与自然拼读】模式带我复习以下英语生词。一次只问一个词：引导我听音认词、辨析自然拼读字母组合或看词说义，用 openmaic_render 提供可提交作答控件，鼓励录音或文字作答；等我实际回答后再给最小提示或讲解，不要一次列出全部答案，不宣称已掌握，不虚构发音评分。'
     const lines = entries.map(entry => {
-      const sentence = entry.sources.find(source => source.bookId === book.id && source.lessonId === lesson.id && source.sentence)?.sentence
+      const sentence = lessonSource(books, 'english', entry.sources, selection)?.sentence
       return `- [targetId=${entry.id}] ${entry.term}${entry.reading ? ` [${entry.reading}]` : ''}${entry.meaning ? `：${entry.meaning}` : '：释义待补充；请先让我回忆或猜测，不要直接给出答案'}${entry.note ? `（备注：${entry.note}）` : ''}${sentence ? `｜原句：${sentence}` : ''}`
     })
     return [text(`${modePrompt}每词反馈时在 study_learning_feedback 中传入对应的 targetId，确保拼错或隐藏题干时仍准确归属到该词条。\n\n来源：${book.title} · ${lesson.title}\n\n${lines.join('\n')}`)]
@@ -144,7 +145,7 @@ export async function tutoringMaterial(
     if (book.subject !== 'chinese') throw new Error('语文字词复习仅支持语文课本')
     const entries = store.chineseWordbook.byIds(JSON.stringify(store.courseOwner()), selection.entryIds)
     if (entries.length !== selection.entryIds.length || new Set(selection.entryIds).size !== selection.entryIds.length) throw new Error('语文字词已更新，请刷新后重新选择')
-    if (entries.some(entry => !entry.sources.some(source => source.bookId === book.id && source.lessonId === lesson.id))) throw new Error('所选字词不属于当前课文')
+    if (entries.some(entry => !lessonSource(books, 'chinese', entry.sources, selection))) throw new Error('所选字词不属于当前课文')
     const categoryNames = { 'char-read': '会认字', 'char-write': '会写字', word: '词语', polyphone: '多音字', sentence: '好句名言' } as const
     const modePrompt = selection.mode === 'dictate'
       ? '请采用【语境听写】模式带我复习以下语文字词。一次只出一题：必须先给出教材原句或明确组词语境来消除同音词歧义（例如“前进的进”），不要直接暴露目标汉字；用 openmaic_render 提供可提交作答控件，等我实际提交后再核对错别字并给最小提示。注意提醒线上打字不等同手写掌握，不宣称已掌握。'
@@ -152,7 +153,7 @@ export async function tutoringMaterial(
         ? '请采用【造句与仿用】模式带我复习以下语文字词或好句。一次只出一题：给出贴近小学生活的具体情境，引导我用该词语造句或仿写好句；用 openmaic_render 提供作答控件，等我提交真实句子后再围绕通顺度与用词贴切度温和反馈，不代写范文，不宣称已掌握。'
         : '请采用【认读与辨析】模式带我复习以下语文字词。一次只问一个字或词：可让我读准字音、口头组词、辨析形近字或在不同语境中选出多音字正确读音；未提供拼音的词条不凭空编造未核对注音。用 openmaic_render 提供可提交作答控件，等我实际回答后再给最小提示，不要一次列出全部答案，不宣称已掌握。'
     const lines = entries.map(entry => {
-      const sentence = entry.sources.find(source => source.bookId === book.id && source.lessonId === lesson.id && source.sentence)?.sentence
+      const sentence = lessonSource(books, 'chinese', entry.sources, selection)?.sentence
       return `- [targetId=${entry.id}] [${categoryNames[entry.category]}] ${entry.term}${entry.pinyin ? `（${entry.pinyin}）` : ''}${entry.meaning ? `：${entry.meaning}` : '：释义待补充'}${sentence ? `｜原句：${sentence}` : ''}`
     })
     return [text(`${modePrompt}每题反馈时在 study_learning_feedback 中传入对应的 targetId，确保准确归属到该字词。\n\n来源：${book.title} · ${lesson.title}\n\n${lines.join('\n')}`)]
@@ -163,7 +164,7 @@ export async function tutoringMaterial(
     if (book.subject !== 'math') throw new Error('数学公式与方法本复习仅支持数学课本')
     const entries = store.mathNotebook.byIds(JSON.stringify(store.courseOwner()), selection.entryIds)
     if (entries.length !== selection.entryIds.length || new Set(selection.entryIds).size !== selection.entryIds.length) throw new Error('数学条目已更新，请刷新后重新选择')
-    if (entries.some(entry => !entry.sources.some(source => source.bookId === book.id && source.lessonId === lesson.id))) throw new Error('所选数学条目不属于当前课文')
+    if (entries.some(entry => !lessonSource(books, 'math', entry.sources, selection))) throw new Error('所选数学条目不属于当前课文')
     const categoryNames = { formula: '公式与运算律', unit: '单位与进率', method: '算理与解题模型', pitfall: '易错提醒' } as const
     const modePrompt = selection.mode === 'flaw'
       ? '请采用【辨析找错】模式带我复习以下数学公式与方法。一次只出一题：设计一道贴合该条目的典型易错说法或错误算式，让我判断对错并说出理由；用 openmaic_render 提供可提交作答控件，等我实际作答后再给最小提示，不提前公布答案，不宣称已掌握。'
@@ -171,7 +172,7 @@ export async function tutoringMaterial(
         ? '请采用【情境套用出题】模式带我复习以下数学公式与方法。一次只出一题：给出贴近小学生活且数值符合学段的新情境，引导我先选出合适的公式或数量关系，再列式计算并核对单位；用 openmaic_render 提供可提交作答控件，等我实际提交后再反馈，不代算，不宣称已掌握。'
         : '请采用【遮结论自测】模式带我复习以下数学公式与方法。一次只问一条：先隐藏结论、公式或换算进率，通过具象小问题引导我回忆并讲清推导思路；用 openmaic_render 提供可提交作答控件，等我实际作答后再揭示并核对，不一次列出全部答案，不宣称已掌握。'
     const lines = entries.map(entry => {
-      const sourceExcerpt = entry.sources.find(source => source.bookId === book.id && source.lessonId === lesson.id && source.excerpt)?.excerpt
+      const sourceExcerpt = lessonSource(books, 'math', entry.sources, selection)?.excerpt
       return `- [targetId=${entry.id}] [${categoryNames[entry.category]}] ${entry.title}${entry.expression ? `：${entry.expression}` : '：要点待补充'}${entry.example ? `｜例题：${entry.example}` : ''}${sourceExcerpt ? `｜课本原句：${sourceExcerpt}` : ''}`
     })
     return [text(`${modePrompt}每题反馈时在 study_learning_feedback 中传入对应的 targetId，确保准确归属到该条目。\n\n来源：${book.title} · ${lesson.title}\n\n${lines.join('\n')}`)]

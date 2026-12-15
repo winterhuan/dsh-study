@@ -1,6 +1,13 @@
 /** Browser-local text only; native admission remains the authority for submitted answers. */
 import { z } from 'zod'
+const scope = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('whole') }),
+  z.object({ kind: z.literal('sentence'), segmentId: z.string().min(1) }),
+])
+export type ListeningScope = z.infer<typeof scope>
 const schema = z.object({
+  scope: scope.optional(), wholeCount: z.number().int().nonnegative().default(0),
+  countedReceipt: z.string().optional(),
   revision: z.number().int().nonnegative(), index: z.number().int().nonnegative(), answer: z.string().max(8000),
   request: z.object({ id: z.string().max(160), payload: z.string().max(12000) }).optional(),
   receipt: z.string().max(160).optional(), hadRecording: z.boolean(),

@@ -18,11 +18,19 @@ export function vocabularyReviewStates(entries: VocabularyEntry[], evidence: Lea
 }
 
 /** Pick up to eight words from one current lesson, led by greatest need. */
-export function selectDailyReviewBatch(entries: VocabularyEntry[], states: Record<string, LearningStatus>, isCurrentSource: (source: VocabularySource) => boolean, max = 8): { bookId: string; lessonId: string; indexSha256: string; entryIds: string[] } | undefined {
+export function selectDailyReviewBatch(entries: VocabularyEntry[], states: Record<string, LearningStatus>, isCurrentSource: (source: VocabularySource) => boolean | string, max = 8): { bookId: string; lessonId: string; indexSha256: string; entryIds: string[] } | undefined {
   const priority: LearningStatus[] = ['weak', 'assisted', 'review', 'uncertain', 'unknown', 'progress']
   const ranked = entries.filter(entry => priority.includes(states[entry.id] ?? 'unknown')).sort((a, b) => priority.indexOf(states[a.id] ?? 'unknown') - priority.indexOf(states[b.id] ?? 'unknown'))
-  const source = ranked.flatMap(entry => entry.sources).find(source => source.indexSha256 && isCurrentSource(source))
-  if (!source?.indexSha256 || max < 1) return
-  const entryIds = ranked.filter(entry => entry.sources.some(item => item.bookId === source.bookId && item.lessonId === source.lessonId && item.indexSha256 === source.indexSha256 && isCurrentSource(item))).slice(0, Math.min(8, Math.floor(max))).map(entry => entry.id)
-  return { bookId: source.bookId, lessonId: source.lessonId, indexSha256: source.indexSha256, entryIds }
+  const resolve = (source: VocabularySource) => {
+    const current = isCurrentSource(source)
+    return typeof current === 'string' ? current : current ? source.indexSha256 : undefined
+  }
+  const source = ranked.flatMap(entry => entry.sources).find(item => resolve(item))
+  if (!source || max < 1) return
+  const indexSha256 = resolve(source)!
+  const entryIds = ranked
+    .filter(entry => entry.sources.some(item => item.bookId === source.bookId && item.lessonId === source.lessonId && resolve(item) === indexSha256))
+    .slice(0, Math.min(8, Math.floor(max)))
+    .map(entry => entry.id)
+  return { bookId: source.bookId, lessonId: source.lessonId, indexSha256, entryIds }
 }

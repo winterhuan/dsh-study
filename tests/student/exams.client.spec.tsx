@@ -1,3 +1,4 @@
+import { AttemptSession } from '../../src/student/client/exams-attempt-session.ts'
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -58,7 +59,7 @@ it('shows sealed answer rules on the review page and invalidates score suggestio
     id: 'attempt-1', code: 'AB12CD', paperId: 'paper-1', versionId: 'ver-1', versionNumber: 1,
     title: sealedVersion.title, subject: 'english', scopeTitle: 'Unit 1', mode: 'online', state: 'review',
     startedAt: 100, expectedPageCount: 1, submittedAt: 200,
-    answers: [{ questionId: 'q1', response: 'big-cat', hintCount: 0, updatedAt: 150 }],
+    hintedQuestionIds: [], answers: [{ questionId: 'q1', response: 'big-cat', hintCount: 0, updatedAt: 150 }],
     review: [{ questionId: 'q1', response: 'big-cat', status: 'correct', score: 10, reason: 'Matched rule' }],
     photos: [], rowRevision: 2,
   }
@@ -107,7 +108,7 @@ it('renders true-false choices as radios, tracks progress with unanswered submit
     id: 'attempt-tf', code: 'TF1234', paperId: 'paper-1', versionId: 'ver-tf', versionNumber: 1,
     title: tfVersion.title, subject: 'english', scopeTitle: 'Unit 1', mode: 'online', state: 'in-progress',
     startedAt: Date.now() - 5000, expectedPageCount: 1, submittedAt: null,
-    answers: [], review: [], photos: [], rowRevision: 1,
+    hintedQuestionIds: [], answers: [], review: [], photos: [], rowRevision: 1,
   }
   const submittedAttempt: ExamAttemptView = { ...activeAttempt, state: 'review', submittedAt: Date.now(), review: tfVersion.questions.map(q => ({ questionId: q.id, response: '', status: 'pending', score: null, reason: '' })) }
   const command = vi.fn(async (_id, request) => {
@@ -173,7 +174,7 @@ it('creates an attempt only after explicit confirmation, including a paper sitti
   const attempt: ExamAttemptView = {
     id: 'new-attempt', code: 'NEW123', paperId: 'paper-1', versionId: 'ver-1', versionNumber: 1,
     title: baseVersion.title, subject: 'english', scopeTitle: 'Unit 1', mode: 'paper', state: 'in-progress',
-    startedAt: Date.now(), submittedAt: null, expectedPageCount: 1, answers: [], review: [], photos: [], rowRevision: 1,
+    startedAt: Date.now(), submittedAt: null, expectedPageCount: 1, hintedQuestionIds: [], answers: [], review: [], photos: [], rowRevision: 1,
   }
   const command = vi.fn(async (_id, request) => request.action === 'get-version'
     ? { paperId: 'paper-1', versionId: 'ver-1', versionNumber: 1, sealed: true, version: baseVersion, revision: 1 }
@@ -193,4 +194,28 @@ it('creates an attempt only after explicit confirmation, including a paper sitti
   await screen.findByText(examEn.printHelp)
   expect(command.mock.calls.filter(([, request]) => request.action === 'start')).toEqual([[sessionId, expect.objectContaining({ paperId: 'paper-1', versionId: 'ver-1', mode: 'paper' })]])
   expect(screen.queryByRole('button', { name: examEn.confirmStart })).toBeNull()
+})
+
+it('restores only pending input on the same workspace, attempt and revision', async () => {
+  const current = { id: 'a', state: 'in-progress', mode: 'online', rowRevision: 1 } as ExamAttemptView
+  const write = vi.fn(async () => ({ ...current, rowRevision: 2 }))
+  const open = (workspace = 'w', attempt = current) => new AttemptSession(workspace, attempt, write, vi.fn(), vi.fn())
+  const first = open()
+  first.edit('q', 'local')
+  first.close()
+  expect(open('other').dirty).toBe(false)
+  expect(open('w', { ...current, id: 'b' }).dirty).toBe(false)
+  const resumed = open()
+  expect(resumed.drafts).toEqual({ q: 'local' })
+  const saved = resumed.flush()
+  resumed.edit('q', 'new')
+  await saved
+  resumed.close()
+  expect(write).toHaveBeenCalledTimes(2)
+  expect(write).toHaveBeenLastCalledWith('a', expect.objectContaining({ answer: expect.objectContaining({ response: 'new' }) }))
+  const next = open()
+  next.edit('q', 'outdated')
+  next.close()
+  expect(open('w', { ...current, rowRevision: 3 }).dirty).toBe(false)
+  expect(open().dirty).toBe(false)
 })

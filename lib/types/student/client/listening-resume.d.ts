@@ -21,4 +21,5 @@ export interface ListeningResume {
 export declare const readListeningResume: (sessionId: StudentSessionId, workspace?: string) => ListeningResume | undefined;
 /** Save unfinished listening progress or clear the completed recording. */
 export declare const saveListeningResume: (value: ListeningResume) => void;
+export declare const removeListeningResume: (value: ListeningResume) => void;
 //# sourceMappingURL=listening-resume.d.ts.map

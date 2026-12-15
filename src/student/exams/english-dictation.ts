@@ -1,4 +1,5 @@
 /** Deterministic builder for English four-line/lined vocabulary dictation and mistake re-dictation drafts. */
+import { dictationSentence } from './dictation-sources.ts'
 import type { VocabularyEntry } from '../vocabulary/schema.ts'
 import type { Mistake } from '../mistakes/schema.ts'
 import {
@@ -42,7 +43,7 @@ function firstLetterCue(term: string): string {
  */
 export function buildEnglishDictationDraft(
   input: EnglishDictationPaperRequest,
-  scope: { scopeTitle: string; concept: ExamConcept },
+  scope: { scopeTitle: string; concept: ExamConcept; entryConcepts?: ReadonlyMap<string, ExamConcept> },
   items: { entries?: readonly VocabularyEntry[]; mistakes?: readonly Mistake[] },
 ): ExamVersion {
   const questions: ExamQuestion[] = []
@@ -63,9 +64,10 @@ export function buildEnglishDictationDraft(
     const entries = items.entries ?? []
     if (!entries.length) throw new Error('未找到可生成听写卷的英语生词')
     for (const [index, entry] of entries.entries()) {
-      const lessonSource = entry.sources.find(src => src.bookId === input.bookId && src.lessonId === input.lessonId) ?? entry.sources[0]
+      const concept = scope.entryConcepts?.get(entry.id) ?? scope.concept
+      const sentence = dictationSentence(entry, concept)
       const meaning = entry.meaning.trim()
-      const cloze = maskEnglishTermInSentence(entry.term, lessonSource?.sentence)
+      const cloze = maskEnglishTermInSentence(entry.term, sentence)
       const clue = firstLetterCue(entry.term)
       let prompt: string
       let cue: string | undefined
@@ -94,7 +96,7 @@ export function buildEnglishDictationDraft(
       }
 
       const spokenText = cloze && input.mode === 'context-cloze'
-        ? `${entry.term}. ${lessonSource?.sentence?.replace(/\s+/gu, ' ').trim() ?? ''}`.trim()
+        ? `${entry.term}. ${sentence?.replace(/\s+/gu, ' ').trim() ?? ''}`.trim()
         : entry.term
 
       questions.push({
@@ -117,7 +119,7 @@ export function buildEnglishDictationDraft(
           wordbookEntryId: entry.id,
         },
         rubric: `逐字母核对「${entry.term}」拼写与大小写${meaning ? `（${meaning}）` : ''}。`,
-        concepts: [scope.concept],
+        concepts: [concept],
       })
     }
   } else {

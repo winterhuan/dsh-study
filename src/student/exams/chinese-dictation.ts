@@ -1,4 +1,5 @@
 /** Deterministic builder for Chinese grid-ruled dictation and poem/passage recitation paper drafts. */
+import { dictationSentence } from './dictation-sources.ts'
 import type { ChineseWordEntry } from '../chinese-wordbook/schema.ts'
 import type { Mistake } from '../mistakes/schema.ts'
 import { maskChineseRecitation, type RecitationSegment } from '../tutoring/recitation.ts'
@@ -41,7 +42,7 @@ function maskedContextCue(term: string, allTerms: readonly string[], sentence?: 
  */
 export function buildChineseDictationDraft(
   input: ChineseDictationPaperRequest,
-  scope: { scopeTitle: string; concept: ExamConcept },
+  scope: { scopeTitle: string; concept: ExamConcept; entryConcepts?: ReadonlyMap<string, ExamConcept> },
   items: { entries?: readonly ChineseWordEntry[]; segments?: readonly RecitationSegment[]; mistakes?: readonly Mistake[] },
 ): ExamVersion {
   const questions: ExamQuestion[] = []
@@ -63,8 +64,9 @@ export function buildChineseDictationDraft(
     if (!entries.length) throw new Error('未找到可生成听写卷的语文字词')
     const allTerms = entries.map(item => item.term)
     for (const [index, entry] of entries.entries()) {
-      const lessonSource = entry.sources.find(src => src.bookId === input.bookId && src.lessonId === input.lessonId) ?? entry.sources[0]
-      const cue = maskedContextCue(entry.term, allTerms, lessonSource?.sentence, entry.meaning)
+      const concept = scope.entryConcepts?.get(entry.id) ?? scope.concept
+      const sentence = dictationSentence(entry, concept)
+      const cue = maskedContextCue(entry.term, allTerms, sentence, entry.meaning)
       const pinyin = entry.pinyin.trim() || undefined
       const gridCount = hanLength(entry.term)
       const prompt = input.style === 'pinyin-tianzi' && pinyin
@@ -91,7 +93,7 @@ export function buildChineseDictationDraft(
           wordbookEntryId: entry.id,
         },
         rubric: `逐字核对「${entry.term}」的笔画、偏旁与字形，勿忽略错别字。`,
-        concepts: [scope.concept],
+        concepts: [concept],
       })
     }
   } else if (input.source === 'mistakes') {

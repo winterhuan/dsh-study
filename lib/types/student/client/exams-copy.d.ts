@@ -280,6 +280,8 @@ export declare const examZh: {
     readonly savedDraftNotice: "试卷草稿已保存";
     readonly sealedNotice: "试卷版本已固定，可以开始作答";
     readonly reviewSavedNotice: "核验进度已保存";
+    readonly rebindConcept: "请重新关联课文、课页和知识点";
+    readonly restoredAnswers: "已恢复本机未保存的答案";
     readonly focusExitHint: "离开会自动保存当前已填答案";
     readonly studentSection: "学生作答与成绩";
     readonly parentSection: "家长出卷与管理";

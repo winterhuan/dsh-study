@@ -53,5 +53,11 @@ export function resumeStorage<T extends Position>(key: string, same: (left: T, r
       window.dispatchEvent(new Event(event))
     } catch { /* Storage can be unavailable during practice. */ }
   }
-  return { read, save }
+  function remove(value: T) {
+    const all = readAll()
+    if (all[value.sessionId]?.updatedAt !== value.updatedAt) return
+    delete all[value.sessionId]
+    try { localStorage.setItem(key, JSON.stringify(all)); window.dispatchEvent(new Event(event)) } catch { /* Storage is optional. */ }
+  }
+  return { read, save, remove }
 }

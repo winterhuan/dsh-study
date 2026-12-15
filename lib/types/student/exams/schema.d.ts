@@ -611,6 +611,7 @@ export interface ExamPaperCard {
 }
 /** Current answers, review state, photos and result for one online or paper attempt. */
 export interface ExamAttemptView {
+    workspaceId?: string;
     id: string;
     code: string;
     paperId: string;
@@ -627,6 +628,7 @@ export interface ExamAttemptView {
     actualDate?: string;
     durationMinutes?: number;
     answers: ExamAnswerInput[];
+    hintedQuestionIds: string[];
     review: ReviewedAnswer[];
     photos: ExamPhoto[];
     result?: {

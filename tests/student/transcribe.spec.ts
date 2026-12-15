@@ -8,7 +8,7 @@ import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { createServer, type ServerResponse } from 'node:http'
-import { mkdtemp, rm, stat } from 'node:fs/promises'
+import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, onTestFinished, vi } from 'vitest'
@@ -164,8 +164,10 @@ it('checks learner speech locally even with external configuration and never sup
   await localFixture(f.ctx)
   // The fixture decoder emits PCM for both source formats, independently of the input container.
   vi.mocked(f.ctx.subprocess.spawn).mockRestore()
+  const pcm = join(f.ctx.studentRecords.root, 'fixture.pcm')
+  await writeFile(pcm, localPcm())
   const actual = f.ctx.subprocess.spawn.bind(f.ctx.subprocess)
-  vi.spyOn(f.ctx.subprocess, 'spawn').mockImplementation(spec => actual({ ...spec, argv: [process.execPath, '-e', "require('fs').writeFileSync(process.argv[1], Buffer.from(process.argv[2], 'base64'))", spec.argv.at(-1)!, localPcm().toString('base64')] }))
+  vi.spyOn(f.ctx.subprocess, 'spawn').mockImplementation(spec => actual({ ...spec, argv: [process.execPath, '-e', "require('fs').copyFileSync(process.argv[2], process.argv[1])", spec.argv.at(-1)!, pcm] }))
   const text = await readingText(f.ctx, f.agent, { mediaType: 'audio/webm', data: Buffer.from('webm').toString('base64') }, f.config, new AbortController().signal)
   expect(text).toBe('First. Second.')
   expect(upload).not.toHaveBeenCalled()

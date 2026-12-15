@@ -98,8 +98,8 @@ describe('Chinese wordbook extraction, isolated storage and review states', () =
     expect(inferChineseWordCategory('床前明月光，疑是地上霜。')).toBe('sentence')
 
     const dir = mkdtempSync(join(tmpdir(), 'study-zh-wordbook-'))
+    const store = new StudentRecordStore(join(dir, 'records.sqlite'), dir)
     try {
-      const store = new StudentRecordStore(join(dir, 'records.sqlite'), dir)
       const owner = JSON.stringify({ learnerId: 'child', termId: 't1' })
       // Add English entry and Chinese entry to confirm complete table isolation
       store.vocabulary.command(owner, { action: 'add', requestId: 'en-1', term: 'apple', source: { ...source, bookId: 'en-book' } }, 100)
@@ -142,6 +142,7 @@ describe('Chinese wordbook extraction, isolated storage and review states', () =
       const batch = selectChineseDailyReviewBatch([entry], states, () => true)
       expect(batch?.entryIds).toEqual([entry.id])
     } finally {
+      store.close()
       rmSync(dir, { recursive: true, force: true })
     }
   })

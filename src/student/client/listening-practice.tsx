@@ -1,6 +1,7 @@
 import { readRecording } from './recording.ts'
 import { ReadingReview, type CheckReading } from './reading-review.tsx'
-import { readListeningDraft, saveListeningDraft } from './listening-draft.ts'
+import { recoverScope } from './listening-recovery.ts'
+import { readListeningDraft, type ListeningScope, saveListeningDraft } from './listening-draft.ts'
 import { diffLearnerText, hasChineseText } from './text-diff.ts'
 import { maskChineseRecitation, maskRecitationText, type RecitationMaskMode } from '../tutoring/recitation.ts'
 import { validVocabularyTerm } from '../vocabulary/schema.ts'
@@ -34,28 +35,40 @@ export function ListeningPractice({ synthesize, src, transcript, requestId, subm
   const mine = useRef<HTMLAudioElement | null>(null)
   const segments = transcript?.state === 'reviewed' ? transcript.segments : []
   const [restored] = useState(() => { try { return { draft: storageKey ? readListeningDraft(storageKey) : undefined, failed: false } } catch { return { draft: undefined, failed: true } } })
-  const staleDraft = !!restored.draft && restored.draft.revision !== (transcript?.revision ?? 0)
+  const savedScope = restored.draft && recoverScope(restored.draft, segments)
+  const staleDraft = !!restored.draft && (restored.draft.revision !== (transcript?.revision ?? 0)
+    || (savedScope?.kind === 'sentence' && segments[restored.draft.index]?.id !== savedScope.segmentId)
+    || (!savedScope && !!(restored.draft.answer || restored.draft.receipt || restored.draft.hadRecording)))
+  const [practicing, setPracticing] = useState(false)
+  const [wholeCount, setWholeCount] = useState(staleDraft ? 0 : restored.draft?.wholeCount ?? 0)
+  const counted = useRef(staleDraft ? undefined : restored.draft?.countedReceipt)
   const [stale, setStale] = useState(staleDraft), [hydrated, setHydrated] = useState(!restored.draft?.receipt)
   const [draftError, setDraftError] = useState(restored.failed), [lostRecording, setLostRecording] = useState(!!restored.draft?.hadRecording)
   const receipt = useRef(restored.draft?.receipt)
   const [index, setIndex] = useState(!staleDraft ? Math.min(restored.draft?.index ?? resumeIndex ?? 0, Math.max(0, segments.length - 1)) : 0), [hidden, setHidden] = useState(true), [loop, setLoop] = useState(false)
   const [maskMode, setMaskMode] = useState<RecitationMaskMode>('full')
-  const [whole, setWhole] = useState(segments.length === 0)
-  const [completed, setCompleted] = useState<string[]>(!staleDraft ? restored.draft?.completed ?? resumeCompleted ?? [] : [])
+  const [whole, setWhole] = useState(segments.length === 0 || savedScope?.kind === 'whole')
+  const [completed, setCompleted] = useState<string[]>(() => staleDraft ? [] : segments.filter(item => (restored.draft?.completed ?? resumeCompleted ?? []).includes(item.id) && (restored.draft?.scope || item.id !== 'whole')).map(item => item.id))
   const [time, setTime] = useState(0)
   const [pendingSwitch, setPendingSwitch] = useState<{ kind: 'whole'; next: boolean } | { kind: 'sentence'; next: number } | undefined>(undefined)
   const segment = whole ? undefined : segments[index]
-  const currentKey = whole ? 'whole' : segment?.id ?? ''
+  const scope: ListeningScope = segment ? { kind: 'sentence', segmentId: segment.id } : { kind: 'whole' }
+  function markSubmitted(id: string) {
+    if (scope.kind === 'sentence') setCompleted(previous => previous.includes(scope.segmentId) ? previous : [...previous, scope.segmentId])
+    else if (counted.current !== id) { counted.current = id; setWholeCount(n => n + 1) }
+  }
   const reference = segment?.text ?? (segments.length ? segments.map(item => item.text).join(' ') : '')
   function applyWhole(next: boolean) {
     setPendingSwitch(undefined)
     if (next === whole) return
     setWhole(next); setAnswer(''); replaceRecording(undefined); setSent(false); setHidden(true); receipt.current = undefined
+    request.current = undefined; setLostRecording(false); setPracticing(true)
     if (player.current) { player.current.pause(); player.current.currentTime = next ? 0 : segments[index]?.start ?? 0 }
   }
   function applySentence(next: number) {
     setPendingSwitch(undefined)
     setWhole(false); setIndex(next); setAnswer(''); replaceRecording(undefined); setSent(false); setHidden(true); receipt.current = undefined
+    request.current = undefined; setLostRecording(false); setPracticing(true)
     if (player.current) { player.current.pause(); player.current.currentTime = segments[next]?.start ?? 0 }
   }
   function chooseWhole(next: boolean) {
@@ -76,6 +89,7 @@ export function ListeningPractice({ synthesize, src, transcript, requestId, subm
   const alive = useRef(true), busy = useRef(false), acquiring = useRef(false), timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const request = useRef<{ payload: string; id: string } | undefined>(!staleDraft ? restored.draft?.request : undefined)
   function replaceRecording(value: Recording | undefined) {
+    if (value) setPracticing(true)
     stopComparison()
     setChecking(false); setPrevious(value ? recording : undefined); setRecording(value); setReview(undefined); setRecordingVersion(version => version + 1)
   }
@@ -83,19 +97,19 @@ export function ListeningPractice({ synthesize, src, transcript, requestId, subm
     let active = true
     const id = restored.draft?.receipt
     if (!id || !confirmReceipt || staleDraft) { setHydrated(true); return }
-    void confirmReceipt(id).then(accepted => { if (active) { setSent(accepted); if (accepted) { setLostRecording(false); setCompleted(previous => previous.includes(currentKey) ? previous : [...previous, currentKey]) } } }).catch(() => { if (active) setDraftError(true) }).finally(() => { if (active) setHydrated(true) })
+    void confirmReceipt(id).then(accepted => { if (active) { setSent(accepted); if (accepted) { setLostRecording(false); markSubmitted(id) } } }).catch(() => { if (active) setDraftError(true) }).finally(() => { if (active) setHydrated(true) })
     return () => { active = false }
   }, [storageKey])
   useEffect(() => {
     if (!storageKey || !hydrated || stale) return
-    try { saveListeningDraft(storageKey, { revision: transcript?.revision ?? 0, index, answer, completed, hadRecording: !!recording || lostRecording, ...(request.current && !recording && !lostRecording ? { request: request.current } : {}), ...(receipt.current ? { receipt: receipt.current } : {}) }) }
+    try { saveListeningDraft(storageKey, { revision: transcript?.revision ?? 0, index, scope, answer, completed, wholeCount, countedReceipt: counted.current, hadRecording: !!recording || lostRecording, ...(request.current && !recording && !lostRecording ? { request: request.current } : {}), ...(receipt.current ? { receipt: receipt.current } : {}) }) }
     catch { setDraftError(true) }
-  }, [storageKey, hydrated, stale, index, answer, recording, sent, pending, lostRecording, transcript?.revision, completed])
+  }, [storageKey, hydrated, stale, index, answer, recording, sent, pending, lostRecording, transcript?.revision, completed, whole, wholeCount])
   useEffect(() => {
-    if (stale || !hydrated || whole) return
+    if (!practicing || stale || !hydrated || whole) return
     const completedSentences = completed.filter(id => segments.some(item => item.id === id)).length
     onResume?.(index, { total: segments.length, completedCount: completedSentences, completed })
-  }, [index, whole, stale, hydrated, completed.length, segments.length])
+  }, [practicing, index, whole, stale, hydrated, completed.length, segments.length])
   useEffect(() => {
     if ((!recording || sent) && !recordingNow) return
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = '' }
@@ -198,17 +212,17 @@ export function ListeningPractice({ synthesize, src, transcript, requestId, subm
   }
   const locked = checking || pending || asking || recordingNow || !hydrated || stale
   return <section className={css.card} aria-label={t('listeningPractice')}>
-    <div className={css.listeningHeader}><strong>{segments.length ? t('listeningProgress').replace('{n}', String(index + 1)).replace('{total}', String(segments.length)) : t('listeningWholeMode')}</strong>{title && <small>{title}</small>}<small>{t('listeningCompleted').replace('{n}', String(completed.length))}</small></div>
+    <div className={css.listeningHeader}><strong>{segment ? t('listeningProgress').replace('{n}', String(index + 1)).replace('{total}', String(segments.length)) : t('listeningWholeMode')}</strong>{title && <small>{title}</small>}<small>{t('listeningCompleted').replace('{n}', String(completed.length))}</small>{wholeCount > 0 && <small>{t('listeningWholeCount').replace('{n}', String(wholeCount))}</small>}</div>
     <p className={css.listeningMeta}>{t('listeningAnyMethod')}</p>
     {draftError && <p role="alert">{t('listeningDraftFailed')}</p>}
     {lostRecording && !sent && <p role="status">{t('listeningRecordingLost')}</p>}
-    {stale && <div role="alert"><p>{t('listeningDraftStale')}</p>{!!segments.length && <select aria-label={t('learningChoose')} value={index} onChange={event => { setIndex(Number(event.target.value)); setWhole(false) }}>{segments.map((item, number) => <option key={item.id} value={number}>{number + 1} · {item.text}</option>)}</select>}<Button size="sm" onClick={() => { setStale(false); request.current = undefined; receipt.current = undefined; setSent(false) }}>{t('listeningChooseAgain')}</Button></div>}
+    {stale && <div role="alert"><p>{t('listeningDraftStale')}</p>{!!segments.length && <select aria-label={t('learningChoose')} value={whole ? -1 : index} onChange={event => { const value = Number(event.target.value); setIndex(Math.max(0, value)); setWhole(value < 0) }}><option value={-1}>{t('listeningWholeMode')}</option>{segments.map((item, number) => <option key={item.id} value={number}>{number + 1} · {item.text}</option>)}</select>}<Button size="sm" onClick={() => { setPracticing(true); setStale(false); request.current = undefined; receipt.current = undefined; setSent(false) }}>{t('listeningChooseAgain')}</Button></div>}
     {!segments.length && <div className={css.actions}><p>{t('listeningWhole')}</p>{openReview && <Button size="sm" variant="outline" onClick={openReview}>{t('listeningReviewSentences')}</Button>}</div>}
     {!!segments.length && <div className={css.actions} role="group" aria-label={t('listeningMode')}>
-      <Button size="sm" variant={whole ? 'outline' : 'primary'} aria-pressed={!whole} onClick={() => chooseWhole(false)}>{t('listeningSentenceMode')}</Button>
-      <Button size="sm" variant={whole ? 'primary' : 'outline'} aria-pressed={whole} onClick={() => chooseWhole(true)}>{t('listeningWholeMode')}</Button>
+      <Button size="sm" variant={whole ? 'outline' : 'primary'} disabled={locked} aria-pressed={!whole} onClick={() => chooseWhole(false)}>{t('listeningSentenceMode')}</Button>
+      <Button size="sm" variant={whole ? 'primary' : 'outline'} disabled={locked} aria-pressed={whole} onClick={() => chooseWhole(true)}>{t('listeningWholeMode')}</Button>
     </div>}
-    <audio ref={player} className={css.tutoringAudio} controls src={src} preload="metadata" aria-label={t('learningRecording')} loop={loop && !segment && !comparison} onPlay={event => { if (segment && (event.currentTarget.currentTime < segment.start || event.currentTarget.currentTime >= segment.end)) event.currentTarget.currentTime = segment.start }} onTimeUpdate={event => {
+    <audio ref={player} className={css.tutoringAudio} controls src={src} preload="metadata" aria-label={t('learningRecording')} loop={loop && !segment && !comparison} onPlay={event => { setPracticing(true); if (segment && (event.currentTarget.currentTime < segment.start || event.currentTarget.currentTime >= segment.end)) event.currentTarget.currentTime = segment.start }} onTimeUpdate={event => {
       if (!hidden && segment?.words?.length) setTime(event.currentTarget.currentTime)
       if (comparisonPhase.current) return
       if (!segment || event.currentTarget.currentTime < segment.end) return
@@ -253,7 +267,7 @@ export function ListeningPractice({ synthesize, src, transcript, requestId, subm
     {segment?.words?.length && !hidden ? <p className={css.words} aria-label={t('listeningReference')}>{segment.words.map((word, number) => <button key={number} type="button" className={time >= word.start && time < word.end ? css.wordActive : css.word} onClick={() => { if (player.current) { player.current.currentTime = word.start; void player.current.play().catch(() => {}) } }}>{word.text}</button>)}</p> : null}
     <div className={css.listeningGroup}>
       <h3>{t('listeningStepListen')}</h3>
-      <label className={css.editor}>{t('listeningHeard')}<textarea maxLength={8000} disabled={pending || !hydrated} value={answer} onChange={event => { setPendingSwitch(undefined); setAnswer(event.target.value); setSent(false); receipt.current = undefined }} /></label>
+      <label className={css.editor}>{t('listeningHeard')}<textarea maxLength={8000} disabled={pending || !hydrated} value={answer} onChange={event => { setPendingSwitch(undefined); setPracticing(true); setAnswer(event.target.value); setSent(false); receipt.current = undefined }} /></label>
     </div>
     <div className={css.listeningGroup}>
       <h3>{t('listeningStepRead')}</h3>
@@ -274,16 +288,17 @@ export function ListeningPractice({ synthesize, src, transcript, requestId, subm
     </div>
     <div className={css.actions}><Button size="sm" variant={sent ? 'outline' : 'primary'} disabled={locked || sent || (!answer.trim() && !recording)} onClick={() => {
       if (busy.current) return
+      setPracticing(true)
       const input: TutoringAnswer = { source: { kind: 'listening', requestId, segmentId: segment?.id ?? '', transcriptRevision: transcript?.revision ?? 0 }, answer: answer.trim(), ...(recording ? { recording } : {}), ...(review ? { readingReview: review } : {}) }
       const payload = JSON.stringify(input)
       if (request.current?.payload !== payload) request.current = { payload, id: crypto.randomUUID() }
       receipt.current = request.current.id
       if (storageKey) {
-        try { saveListeningDraft(storageKey, { revision: transcript?.revision ?? 0, index, answer, completed, hadRecording: !!recording, receipt: request.current.id, ...(!recording ? { request: request.current } : {}) }) }
+        try { saveListeningDraft(storageKey, { revision: transcript?.revision ?? 0, index, scope, answer, completed, wholeCount, countedReceipt: counted.current, hadRecording: !!recording, receipt: request.current.id, ...(!recording ? { request: request.current } : {}) }) }
         catch { setDraftError(true) }
       }
       busy.current = true; setPending(true); setError('')
-      void submit(input, request.current.id).then(() => { if (alive.current) { setSent(true); setCompleted(previous => previous.includes(currentKey) ? previous : [...previous, currentKey]); onSubmitted?.() } }).catch(reason => { if (alive.current) setError(reason instanceof Error ? reason.message : t('tutoringFailed')) }).finally(() => { busy.current = false; if (alive.current) setPending(false) })
+      void submit(input, request.current.id).then(() => { if (alive.current) { setSent(true); markSubmitted(receipt.current!); onSubmitted?.() } }).catch(reason => { if (alive.current) setError(reason instanceof Error ? reason.message : t('tutoringFailed')) }).finally(() => { busy.current = false; if (alive.current) setPending(false) })
     }}>{t(pending ? 'tutoringSending' : sent ? 'tutoringSent' : 'tutoringSend')}</Button>
       {segment && index < segments.length - 1 && <Button size="sm" variant={sent ? 'primary' : 'outline'} disabled={!sent || locked} onClick={() => chooseSentence(index + 1)}>{t('listeningNext')}</Button>}
     </div>

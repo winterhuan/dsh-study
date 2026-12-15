@@ -6,6 +6,7 @@ import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-cli
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { StudentSessionId } from '../types.ts'
 import { knowledgeAddress } from './resource.ts'
+import { AttemptSession } from './exams-attempt-session.ts'
 import { examAddress } from './exams-resource.ts'
 import { useLibraryWorkspace } from './knowledge/library.tsx'
 import { ExamDraftEditor, ExamSetup, questionAnswerRules } from './exams-setup.tsx'
@@ -78,7 +79,7 @@ export function ExamsPage(props: Props) {
   const { session, workspaces, selectWorkspace } = useLibraryWorkspace(sessions, source)
   const initialAttemptId = navigation.attemptId ?? props.initialAttemptId
   const initialVersionId = navigation.versionId
-  return session ? <ExamsWorkspace key={session.id} props={props} session={session} workspaces={workspaces} selectWorkspace={selectWorkspace} {...(initialAttemptId ? { initialAttemptId } : {})} {...(initialVersionId ? { initialVersionId } : {})} navigationSequence={navigation.sequence} /> : <main className={css.root}><div className={css.page}><h1>{props.t('title')}</h1><p>{props.t('empty')}</p></div></main>
+  return session ? <ExamsWorkspace key={session.cwd} props={props} session={session} workspaces={workspaces} selectWorkspace={selectWorkspace} {...(initialAttemptId ? { initialAttemptId } : {})} {...(initialVersionId ? { initialVersionId } : {})} navigationSequence={navigation.sequence} /> : <main className={css.root}><div className={css.page}><h1>{props.t('title')}</h1><p>{props.t('empty')}</p></div></main>
 }
 
 function ExamsWorkspace({ props, session, workspaces, selectWorkspace, initialAttemptId, initialVersionId, navigationSequence }: { props: Props; session: { id: StudentSessionId; cwd?: string }; workspaces: { id: StudentSessionId; cwd?: string }[]; selectWorkspace(cwd: string): void; initialAttemptId?: string; initialVersionId?: string; navigationSequence: number }) {
@@ -101,9 +102,8 @@ function ExamsWorkspace({ props, session, workspaces, selectWorkspace, initialAt
   const [elapsedSeconds, setElapsedSeconds] = useState(0)
   const requestIds = useRef(new Map<string, string>())
   const transcriptionRequests = useRef(new Map<string, string>())
-  const answerRequests = useRef(new Map<string, { requestId: string; answer: { questionId: string; response: string; hintCount: number; updatedAt: number } }>())
-  const answerTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>())
-  const answerQueue = useRef<Promise<void>>(Promise.resolve())
+  const active = useRef<AttemptSession | undefined>(undefined)
+  useEffect(() => () => active.current?.close(), [])
   const printRef = useRef<HTMLDivElement>(null)
   const catalog = useResource<'student-knowledge'>(knowledgeAddress(session.id, { kind: 'catalog' }, catalogRefresh))
   const records = useResource<'student-exams'>(examAddress(session.id, { kind: 'list' }, refresh))
@@ -149,7 +149,7 @@ function ExamsWorkspace({ props, session, workspaces, selectWorkspace, initialAt
     if (!isAttempt(result)) throw new Error(t('failed'))
     requestIds.current.delete(key)
     setPendingStart(undefined)
-    setAttempt(result); setConfirmSubmit(false); setAnswerDrafts(Object.fromEntries(result.answers.map(answer => [answer.questionId, answer.response]))); setReview(result.review.length ? result.review : version ? emptyReview(version) : []); setView(selectedMode === 'online' ? 'attempt' : 'print'); setRefresh(value => value + 1)
+    openAttempt(result, version!); setReview(result.review.length ? result.review : version ? emptyReview(version) : []); setView(selectedMode === 'online' ? 'attempt' : 'print'); setRefresh(value => value + 1)
     setDateDraft(result.actualDate ?? ''); setDurationDraft(result.durationMinutes?.toString() ?? '')
   }
   async function loadVersion(card: ExamPaperCard) {
@@ -166,56 +166,57 @@ function ExamsWorkspace({ props, session, workspaces, selectWorkspace, initialAt
     const versionReply = await examActions.command(session.id, { action: 'get-version', versionId: value.versionId })
     if (!isVersion(versionReply)) throw new Error(t('failed'))
     setVersion(versionReply.version); setVersionId(value.versionId); setVersionRevision(versionReply.revision); setSealed(versionReply.sealed)
-    setAttempt(value); setAnswerDrafts(Object.fromEntries(value.answers.map(answer => [answer.questionId, answer.response]))); setReview(value.review.length ? value.review : emptyReview(versionReply.version))
+    openAttempt(value, versionReply.version); setReview(value.review.length ? value.review : emptyReview(versionReply.version))
     setDateDraft(value.actualDate ?? ''); setDurationDraft(value.durationMinutes?.toString() ?? '')
     setView(value.state === 'confirmed' ? 'result' : value.mode === 'paper' && value.state === 'in-progress' ? 'print' : value.state === 'review' || value.state === 'submitted' || value.mode === 'paper' ? 'review' : 'attempt')
   }
   const loadedNavigation = useRef(-1)
-  const attemptRef = useRef(attempt)
-  attemptRef.current = attempt
-  const answerDraftsRef = useRef(answerDrafts)
-  answerDraftsRef.current = answerDrafts
-  const dirtyQuestions = useRef(new Set<string>())
-  useEffect(() => { dirtyQuestions.current.clear() }, [attempt?.id])
+  function openAttempt(value: ExamAttemptView, paper: ExamVersion) {
+    active.current?.close()
+    const queue = new AttemptSession(value.workspaceId ?? model.workspaceId ?? session.cwd!, value, async (attemptId, entry) => {
+      const result = await examActions.command(session.id, { action: 'answer', attemptId, ...entry })
+      if (!isAttempt(result) || result.id !== attemptId) throw new Error(t('failed'))
+      return result
+    }, () => {
+      if (active.current !== queue) return
+      setAnswerDrafts(queue.drafts)
+      setAttempt(queue.current)
+    }, reason => { if (active.current === queue) setError(reason instanceof Error ? reason.message : t('failed')) })
+    active.current = queue
+    setAttempt(value)
+    setConfirmSubmit(false)
+    setHints(Object.fromEntries(paper.questions.filter(q => value.hintedQuestionIds.includes(q.id)).map(q => [q.id, q.hint])))
+    setAnswerDrafts(queue.drafts)
+    if (queue.dirty) { props.notify?.(t('restoredAnswers'), true); queue.schedule() }
+  }
+
+  function edit(questionId: string, response: string) {
+    if (lock.current) return
+    setConfirmSubmit(false)
+    active.current?.edit(questionId, response)
+  }
+  async function flushBeforeLeave() {
+    if (view === 'attempt') await active.current?.flush()
+    else if (view === 'review' && attempt && version && (JSON.stringify(review) !== JSON.stringify(attempt.review) || dateDraft !== (attempt.actualDate ?? '') || durationDraft !== (attempt.durationMinutes?.toString() ?? ''))) await saveReview()
+    else if (view === 'paper' && version && !sealed) await saveDraft()
+  }
   useEffect(() => {
-    if ((!initialAttemptId && !initialVersionId) || loadedNavigation.current === navigationSequence) return
+    if (busy || (!initialAttemptId && !initialVersionId) || loadedNavigation.current === navigationSequence) return
     loadedNavigation.current = navigationSequence
-    if (initialAttemptId) { void run(() => loadAttempt(initialAttemptId)); return }
+    if (initialAttemptId) { void run(async () => { await flushBeforeLeave(); await loadAttempt(initialAttemptId) }); return }
     if (initialVersionId) {
       void run(async () => {
+        await flushBeforeLeave()
         const result = await examActions.command(session.id, { action: 'get-version', versionId: initialVersionId })
         if (!isVersion(result)) throw new Error(t('failed'))
         setPendingStart(undefined); setVersion(result.version); setVersionId(result.versionId); setVersionRevision(result.revision); setSealed(result.sealed); setTab(result.sealed ? 'student' : 'rubric'); setView('paper')
       })
     }
-  }, [initialAttemptId, initialVersionId, navigationSequence, session.id])
-  async function submitAnswer(question: ExamQuestion, response = answerDraftsRef.current[question.id] ?? '') {
-    const currentAttempt = attemptRef.current
-    if (!currentAttempt) return
-    const key = `answer:${currentAttempt.id}:${question.id}:${response}`
-    let receipt = answerRequests.current.get(key)
-    if (!receipt) {
-      receipt = { requestId: crypto.randomUUID(), answer: { questionId: question.id, response, hintCount: currentAttempt.answers.find(answer => answer.questionId === question.id)?.hintCount ?? 0, updatedAt: Date.now() } }
-      answerRequests.current.set(key, receipt)
-    }
-    const result = await examActions.command(session.id, { action: 'answer', requestId: receipt.requestId, attemptId: currentAttempt.id, answer: receipt.answer })
-    if (!isAttempt(result)) throw new Error(t('failed'))
-    answerRequests.current.delete(key)
-    attemptRef.current = result
-    if ((answerDraftsRef.current[question.id] ?? '') === response) dirtyQuestions.current.delete(question.id)
-    setAttempt(result)
-  }
+  }, [initialAttemptId, initialVersionId, navigationSequence, session.id, busy])
   async function submitAttempt() {
-    if (!session || !attemptRef.current) return
-    for (const timer of answerTimers.current.values()) clearTimeout(timer)
-    answerTimers.current.clear()
-    await answerQueue.current
-    const currentAttempt = attemptRef.current
-    const saved = new Map(currentAttempt.answers.map(item => [item.questionId, item.response]))
-    for (const question of version?.questions ?? []) {
-      const response = answerDraftsRef.current[question.id] ?? ''
-      if ((saved.get(question.id) ?? '') !== response) await submitAnswer(question, response)
-    }
+    const currentAttempt = attempt
+    if (!currentAttempt) return
+    await flushBeforeLeave()
     const key = `submit:${currentAttempt.id}`
     const result = await examActions.command(session.id, { action: 'submit', requestId: requestId(key), attemptId: currentAttempt.id })
     if (!isAttempt(result)) throw new Error(t('failed'))
@@ -257,21 +258,13 @@ function ExamsWorkspace({ props, session, workspaces, selectWorkspace, initialAt
     } catch (error) { transcriptionRequests.current.delete(key); setRetryTranscription(true); throw error }
   }
   useEffect(() => {
-    if (view !== 'attempt' || !attempt || !version) return
-    for (const question of version.questions) {
-      if (!Object.hasOwn(answerDrafts, question.id)) continue
-      const response = answerDrafts[question.id] ?? ''
-      if (attempt.answers.find(answer => answer.questionId === question.id)?.response === response) continue
-      const key = `${attempt.id}:${question.id}`
-      const old = answerTimers.current.get(key)
-      if (old) clearTimeout(old)
-      answerTimers.current.set(key, setTimeout(() => {
-        answerTimers.current.delete(key)
-        answerQueue.current = answerQueue.current.then(() => submitAnswer(question, response)).catch(reason => { setError(reason instanceof Error ? reason.message : t('failed')) })
-      }, 500))
+    if (view !== 'attempt') return
+    function warn(event: BeforeUnloadEvent) {
+      if (active.current?.dirty) { event.preventDefault(); event.returnValue = '' }
     }
-    return () => { for (const timer of answerTimers.current.values()) clearTimeout(timer); answerTimers.current.clear() }
-  }, [answerDrafts, attempt?.id, attempt?.answers, version?.questions, view])
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [view])
   useEffect(() => {
     if (!attempt || !records.value?.attempts) return
     const latest = records.value.attempts.find(item => item.id === attempt.id)
@@ -281,16 +274,9 @@ function ExamsWorkspace({ props, session, workspaces, selectWorkspace, initialAt
     setAttempt(latest)
     if (view === 'review') { setReview(latest.review); setDateDraft(latest.actualDate ?? ''); setDurationDraft(latest.durationMinutes?.toString() ?? '') }
     if (view === 'attempt') {
-      const prevSaved = new Map(attempt.answers.map(answer => [answer.questionId, answer.response]))
-      setAnswerDrafts(current => {
-        const next: Record<string, string> = {}
-        for (const answer of latest.answers) next[answer.questionId] = answer.response
-        // Preserve in-progress local edits (including reverting back to an earlier value) until flushed.
-        for (const [questionId, value] of Object.entries(current)) {
-          if (dirtyQuestions.current.has(questionId) || value !== (prevSaved.get(questionId) ?? '')) next[questionId] = value
-        }
-        return next
-      })
+      active.current?.update(latest)
+      if (version) setHints(Object.fromEntries(version.questions.filter(q => latest.hintedQuestionIds.includes(q.id)).map(q => [q.id, q.hint])))
+      if (latest.state !== 'in-progress') { setReview(latest.review); setView('review') }
     }
     if (latest.state === 'confirmed') setView('result')
   }, [records.value?.attempts, attempt?.id])
@@ -315,18 +301,8 @@ function ExamsWorkspace({ props, session, workspaces, selectWorkspace, initialAt
   }, [view, attempt?.id, attempt?.startedAt])
   async function backToList() {
     setConfirmSubmit(false)
-    if (view === 'attempt' && version && attempt) {
-      for (const timer of answerTimers.current.values()) clearTimeout(timer)
-      answerTimers.current.clear()
-      await answerQueue.current
-      const latestAttempt = attemptRef.current ?? attempt
-      const saved = new Map(latestAttempt.answers.map(item => [item.questionId, item.response]))
-      for (const question of version.questions) {
-        const response = answerDraftsRef.current[question.id] ?? ''
-        if ((saved.get(question.id) ?? '') !== response) await submitAnswer(question, response)
-      }
-    } else if (view === 'review' && attempt && version && (JSON.stringify(review) !== JSON.stringify(attempt.review) || dateDraft !== (attempt.actualDate ?? '') || durationDraft !== (attempt.durationMinutes?.toString() ?? ''))) await saveReview()
-    else if (view === 'paper' && version && !sealed) await saveDraft()
+    await flushBeforeLeave()
+    active.current?.close()
     setPendingStart(undefined); setRefresh(value => value + 1); setView('list')
   }
   const answeredCount = version ? version.questions.filter(question => (answerDrafts[question.id] ?? answers.get(question.id) ?? '').trim().length > 0).length : 0
@@ -343,7 +319,7 @@ function ExamsWorkspace({ props, session, workspaces, selectWorkspace, initialAt
         <Button variant="ghost" disabled={busy} onClick={() => setPendingStart(undefined)}>{t('cancel')}</Button>
       </div>
     </section>}
-    {workspaces.length > 1 && view !== 'attempt' && <label className={css.workspace}>{t('workspace')}<select value={session.cwd} onChange={event => selectWorkspace(event.target.value)}>{workspaces.map(item => <option key={item.id} value={item.cwd}>{item.cwd}</option>)}</select></label>}
+    {workspaces.length > 1 && view !== 'attempt' && <label className={css.workspace}>{t('workspace')}<select value={session.cwd} disabled={busy} onChange={event => { const cwd = event.target.value; void run(async () => { await flushBeforeLeave(); selectWorkspace(cwd) }) }}>{workspaces.map(item => <option key={item.id} value={item.cwd}>{item.cwd}</option>)}</select></label>}
     {error && <p className={css.error} role="alert">{error}</p>}
     {records.status === 'failed' && <p className={css.error} role="alert">{records.failure?.message ?? t('failed')}</p>}
     {view === 'list' && <section className={css.stack}>
@@ -403,8 +379,8 @@ function ExamsWorkspace({ props, session, workspaces, selectWorkspace, initialAt
         return <article className={css.question} key={question.id}>
           {showPassage && <section className={css.passageBox} aria-label={passage.title}><strong>{t('sheetPassageTitle')}：{passage.title}</strong><ExamMathText text={passage.content} t={t} /></section>}
           <div className={css.between}><div><h3>{index + 1}.</h3><ExamMathText text={question.prompt} t={t} />{question.mathDiagram && <MathDiagramSvg diagram={question.mathDiagram} />}</div><ExamListeningPrompt question={question} bookId={version.bookId} sessionId={session.id} useResource={useResource<'student-knowledge'>} synthesizeSpeech={examActions.synthesizeSpeech} t={t} /><small>{question.maxPoints} {t('points')}</small></div>
-        {question.kind === 'single-choice' || question.kind === 'true-false' ? <div className={css.choice}>{(question.kind === 'single-choice' ? question.options : trueFalseOptions(question, t)).map((option, optionIndex) => <label key={`${optionIndex}:${option}`}><input type="radio" name={question.id} checked={(answerDrafts[question.id] ?? answers.get(question.id) ?? '') === option} onChange={() => { setConfirmSubmit(false); dirtyQuestions.current.add(question.id); setAnswerDrafts(value => ({ ...value, [question.id]: option })) }} /><ExamMathText text={option} t={t} /></label>)}</div> : <ExamTextAnswerInput subject={version.subject} question={question} value={answerDrafts[question.id] ?? answers.get(question.id) ?? ''} onChange={next => { setConfirmSubmit(false); dirtyQuestions.current.add(question.id); setAnswerDrafts(value => ({ ...value, [question.id]: next })) }} onBlur={() => { const response = answerDraftsRef.current[question.id] ?? ''; answerQueue.current = answerQueue.current.then(() => submitAnswer(question, response)).catch(reason => setError(reason instanceof Error ? reason.message : t('failed'))) }} t={t} />}
-        {version.rules.hintsAllowed && <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(async () => { const key = `hint:${attempt.id}:${question.id}:${attempt.rowRevision}`; const result = await examActions.command(session.id, { action: 'hint', requestId: requestId(key), attemptId: attempt.id, questionId: question.id }); if (!('hint' in result)) throw new Error(t('failed')); requestIds.current.delete(key); setHints(value => ({ ...value, [question.id]: result.hint })); setRefresh(value => value + 1) })}>{t('useHint')}</Button>}{hints[question.id] && <div className={css.note}><ExamMathText text={hints[question.id]!} t={t} /></div>}
+        {question.kind === 'single-choice' || question.kind === 'true-false' ? <div className={css.choice}>{(question.kind === 'single-choice' ? question.options : trueFalseOptions(question, t)).map((option, optionIndex) => <label key={`${optionIndex}:${option}`}><input type="radio" name={question.id} checked={(answerDrafts[question.id] ?? answers.get(question.id) ?? '') === option} onChange={() => edit(question.id, option)} /><ExamMathText text={option} t={t} /></label>)}</div> : <ExamTextAnswerInput subject={version.subject} question={question} value={answerDrafts[question.id] ?? answers.get(question.id) ?? ''} onChange={next => edit(question.id, next)} onBlur={() => { void active.current?.flush().catch(reason => setError(reason instanceof Error ? reason.message : t('failed'))) }} t={t} />}
+        {version.rules.hintsAllowed && !Object.hasOwn(hints, question.id) && <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(async () => { const key = `hint:${attempt.id}:${question.id}:${attempt.rowRevision}`; const result = await examActions.command(session.id, { action: 'hint', requestId: requestId(key), attemptId: attempt.id, questionId: question.id }); if (!('hint' in result) || result.attemptId !== attempt.id || active.current?.current.id !== attempt.id) throw new Error(t('failed')); requestIds.current.delete(key); setHints(value => ({ ...value, [question.id]: result.hint })); setRefresh(value => value + 1) })}>{t('useHint')}</Button>}{hints[question.id] && <div className={css.note}><ExamMathText text={hints[question.id]!} t={t} /></div>}
         {attempt.feedback?.find(item => item.questionId === question.id) && <p className={css.note}>{t(attempt.feedback.find(item => item.questionId === question.id)!.status)} · {attempt.feedback.find(item => item.questionId === question.id)!.reason}</p>}
       </article>})}
       {confirmSubmit && unansweredCount > 0 ? <div className={css.confirmBox} role="alert"><p>{t('unansweredWarn').replace('{n}', String(unansweredCount))}</p><div className={css.actions}><Button variant="primary" disabled={busy} onClick={() => { setConfirmSubmit(false); void run(submitAttempt) }}>{t('submitConfirm')}</Button><Button variant="outline" disabled={busy} onClick={() => setConfirmSubmit(false)}>{t('continueAnswering')}</Button></div></div> : <Button variant="primary" disabled={busy} onClick={() => { if (unansweredCount > 0) setConfirmSubmit(true); else void run(submitAttempt) }}>{t('submit')}</Button>}

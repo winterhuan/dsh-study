@@ -1,4 +1,5 @@
 /** Parent-selected textbook scope and editable question drafts. */
+import { conceptOptions, entryConcepts, sameConcept } from '../exams/dictation-sources.ts'
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ChineseDictationPaperRequest, ChineseSheetStyle, ChineseWordEntry, EnglishDictationMode, EnglishDictationPaperRequest, EnglishSheetStyle, ExamGenerationRequest, ExamQuestion, ExamVersion, KnowledgeBook, Mistake, RecitationSegment, VocabularyEntry } from '../types.ts'
@@ -106,7 +107,7 @@ export function ExamSetup({ books, busy, generate, createMentalMathDraft, create
     if (setupMode === 'chinese-sheet') {
       if (sheetSource === 'wordbook' && listChineseWordbook) {
         void listChineseWordbook(book.book.id)
-          .then(entries => { if (alive) { setWordEntries(entries); setPickedWordIds(entries.slice(0, 12).map(item => item.id)) } })
+          .then(rows => { if (alive) { const entries = rows.filter(entry => entryConcepts(book, 'chinese', entry, lesson?.id ?? '').length); setWordEntries(entries); setPickedWordIds(entries.slice(0, 12).map(item => item.id)) } })
           .catch(() => { if (alive) { setWordEntries([]); setPickedWordIds([]) } })
       } else if (sheetSource === 'lesson' && lesson && listChinesePassages) {
         void listChinesePassages(book.book.id, lesson.id)
@@ -120,7 +121,7 @@ export function ExamSetup({ books, busy, generate, createMentalMathDraft, create
     } else if (setupMode === 'english-sheet') {
       if (enSheetSource === 'wordbook' && listEnglishWordbook) {
         void listEnglishWordbook(book.book.id)
-          .then(entries => { if (alive) { setEnWordEntries(entries); setPickedEnWordIds(entries.slice(0, 12).map(item => item.id)) } })
+          .then(rows => { if (alive) { const entries = rows.filter(entry => entryConcepts(book, 'english', entry, lesson?.id ?? '').length); setEnWordEntries(entries); setPickedEnWordIds(entries.slice(0, 12).map(item => item.id)) } })
           .catch(() => { if (alive) { setEnWordEntries([]); setPickedEnWordIds([]) } })
       } else if (enSheetSource === 'mistakes' && listEnglishMistakes) {
         void listEnglishMistakes()
@@ -204,7 +205,7 @@ export function ExamSetup({ books, busy, generate, createMentalMathDraft, create
   }
   if (isEnglishBook && setupMode === 'english-sheet') {
     const selectedCount = enSheetSource === 'wordbook' ? pickedEnWordIds.length : pickedEnMistakeIds.length
-    const canSubmit = !busy && !!lesson && !!book.index && selectedCount > 0 && (book.index.concepts.length > 0)
+    const canSubmit = !busy && !!lesson && !!book.index && selectedCount > 0 && concepts.length > 0
     return <form className={css.setup} onSubmit={event => {
       event.preventDefault()
       if (!canSubmit || !lesson || !book.index) return
@@ -360,6 +361,7 @@ export function questionAnswerRules(question: ExamQuestion) {
 }
 /** All answer and rule edits appear exclusively in the scoring-guide tab. */
 export function ExamDraftEditor({ version, book, change, t, disabled = false, sessionId, transcript }: { sessionId?: StudentSessionId; transcript?: AudioActions['transcript']; version: ExamVersion; book?: KnowledgeBook; change(value: ExamVersion): void; t: ExamTranslate; disabled?: boolean }) {
+  const options = book ? conceptOptions(book, version.subject) : []
   const mathWarnings = version.subject === 'math' ? verifyMathDraftQuestions(version.questions) : []
   const warningsByQuestion = new Map(mathWarnings.map(item => [item.questionId, item]))
   const update = (question: ExamQuestion) => {
@@ -379,6 +381,8 @@ export function ExamDraftEditor({ version, book, change, t, disabled = false, se
     {version.questions.map((question, index) => {
     const rules = questionAnswerRules(question)
     const warn = warningsByQuestion.get(question.id)
+    const reference = question.concepts[0]!
+    const selectedOption = options.findIndex(option => sameConcept(option, reference))
     return <article className={css.question} key={question.id}>
     <h3>{t('question')} {index + 1} · {t(examKindKeys[question.kind])}</h3>
     {warn && <p className={css.mathWarn} role="alert">{warn.message}</p>}
@@ -402,10 +406,17 @@ export function ExamDraftEditor({ version, book, change, t, disabled = false, se
       </>}
     </div><small className={css.note}>{t('answerRulesHelp')}</small></fieldset>
     <label>{t('rubric')}<textarea disabled={disabled} rows={2} value={question.rubric} onChange={event => update({ ...question, rubric: event.target.value })} /></label><label>{t('hint')}<textarea disabled={disabled} rows={2} value={question.hint} onChange={event => update({ ...question, hint: event.target.value })} /></label>
-    <label>{t('concept')}<select disabled={disabled} value={question.concepts[0]!.conceptId} onChange={event => {
-      const concept = book?.index?.concepts.find(item => item.id === event.target.value), source = concept?.sources[0], page = book?.pages.find(page => page.id === source?.pageId)
-      if (concept && source && page?.contentSha256 && book?.index) update({ ...question, concepts: [{ bookId: book.book.id, indexSha256: book.index.review.candidateSha256, conceptId: concept.id, conceptTitle: concept.name, lessonId: source.lessonId, pageId: source.pageId, contentSha256: page.contentSha256 }] })
-    }}>{book?.index?.concepts.map(concept => <option key={concept.id} value={concept.id}>{concept.name}</option>) ?? <option value={question.concepts[0]!.conceptId}>{question.concepts[0]!.conceptTitle}</option>}</select></label>
+    <label>{t('concept')}<select disabled={disabled} value={selectedOption} onChange={event => {
+      const option = options[Number(event.target.value)]
+      if (option) update({ ...question, concepts: [option] })
+    }}>
+      {selectedOption < 0 && <option value={-1} disabled>{reference.conceptTitle} · {disabled ? reference.lessonId : t('rebindConcept')}</option>}
+      {options.map((option, number) => {
+        const lesson = book?.index?.lessons.find(item => item.id === option.lessonId)
+        const page = book?.pages.find(item => item.id === option.pageId)
+        return <option key={number} value={number}>{lesson?.title} · {page?.printedPage || page?.position} · {option.conceptTitle}</option>
+      })}
+    </select></label>
   </article>
   })}</div>
 }

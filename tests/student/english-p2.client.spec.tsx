@@ -150,7 +150,7 @@ it('plays only the requested recording and stops at the selected end, with 0.75 
 })
 it('keeps hidden listening text out of the online attempt while admitting actual answers', async () => {
   media()
-  const attempt: ExamAttemptView = { id: 'attempt', code: 'P21234', paperId: 'paper', versionId: 'v1', versionNumber: 1, title: version.title, subject: 'english', scopeTitle: version.scopeTitle, mode: 'online', state: 'in-progress', startedAt: Date.now(), expectedPageCount: 1, submittedAt: null, answers: [], review: [], photos: [], rowRevision: 1 }
+  const attempt: ExamAttemptView = { id: 'attempt', code: 'P21234', paperId: 'paper', versionId: 'v1', versionNumber: 1, title: version.title, subject: 'english', scopeTitle: version.scopeTitle, mode: 'online', state: 'in-progress', startedAt: Date.now(), expectedPageCount: 1, submittedAt: null, hintedQuestionIds: [], answers: [], review: [], photos: [], rowRevision: 1 }
   const command = vi.fn(async (_id: string, request: ExamCommand) => {
     if (request.action === 'get-version') return { paperId: 'paper', versionId: 'v1', versionNumber: 1, sealed: true, version, revision: 1 }
     if (request.action === 'answer') return { ...attempt, answers: [request.answer] }

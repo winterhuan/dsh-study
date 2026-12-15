@@ -47,6 +47,7 @@ export declare const zh: {
     listeningSentenceMode: string;
     listeningWholeMode: string;
     listeningProgress: string;
+    listeningWholeCount: string;
     listeningCompleted: string;
     listeningPrevious: string;
     listeningCompare: string;

@@ -1,6 +1,21 @@
 /** Browser-local text only; native admission remains the authority for submitted answers. */
 import { z } from 'zod';
+declare const scope: z.ZodDiscriminatedUnion<[z.ZodObject<{
+    kind: z.ZodLiteral<"whole">;
+}, z.core.$strip>, z.ZodObject<{
+    kind: z.ZodLiteral<"sentence">;
+    segmentId: z.ZodString;
+}, z.core.$strip>], "kind">;
+export type ListeningScope = z.infer<typeof scope>;
 declare const schema: z.ZodObject<{
+    scope: z.ZodOptional<z.ZodDiscriminatedUnion<[z.ZodObject<{
+        kind: z.ZodLiteral<"whole">;
+    }, z.core.$strip>, z.ZodObject<{
+        kind: z.ZodLiteral<"sentence">;
+        segmentId: z.ZodString;
+    }, z.core.$strip>], "kind">>;
+    wholeCount: z.ZodDefault<z.ZodNumber>;
+    countedReceipt: z.ZodOptional<z.ZodString>;
     revision: z.ZodNumber;
     index: z.ZodNumber;
     answer: z.ZodString;

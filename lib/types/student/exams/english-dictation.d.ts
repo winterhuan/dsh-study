@@ -1,4 +1,3 @@
-/** Deterministic builder for English four-line/lined vocabulary dictation and mistake re-dictation drafts. */
 import type { VocabularyEntry } from '../vocabulary/schema.ts';
 import type { Mistake } from '../mistakes/schema.ts';
 import { type EnglishDictationPaperRequest, type ExamConcept, type ExamVersion } from './schema.ts';
@@ -9,6 +8,7 @@ import { type EnglishDictationPaperRequest, type ExamConcept, type ExamVersion }
 export declare function buildEnglishDictationDraft(input: EnglishDictationPaperRequest, scope: {
     scopeTitle: string;
     concept: ExamConcept;
+    entryConcepts?: ReadonlyMap<string, ExamConcept>;
 }, items: {
     entries?: readonly VocabularyEntry[];
     mistakes?: readonly Mistake[];

@@ -1,4 +1,5 @@
 /** Workbench math formula and method notebook; review reaches the tutor only through real answers. */
+import { currentSource, lessonSource } from '../notebooks/sources.ts'
 import { useEffect, useRef, useState } from 'react'
 import { Button, MarkdownText } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
@@ -74,14 +75,8 @@ export function MathNotebookPanel({ useResource, sessionId, visible, active, act
   }
 
   function isCurrentSource(source: MathNotebookSource) {
-    const book = books?.find(item => item.book.id === source.bookId)
-    const page = book?.pages.find(item => item.id === source.pageId)
-    return !!book && book.book.subject === 'math' && book.book.enabled !== false && book.indexState === 'current'
-      && !!book.index?.lessons.some(lesson => lesson.id === source.lessonId && lesson.pageIds.includes(source.pageId))
-      && !!page && page.hasContent && page.status === 'confirmed' && page.contentSha256 === source.contentSha256
-      && (!source.indexSha256 || book.index?.review.candidateSha256 === source.indexSha256)
+    return !!currentSource(books, 'math', source)
   }
-
   function sourceOf(entry: MathNotebookEntry) {
     const preferred = entry.sources.find(source => (bookFilter === 'all' || source.bookId === bookFilter) && (lessonFilter === 'all' || source.lessonId === lessonFilter) && isCurrentSource(source))
       ?? entry.sources.find(source => (bookFilter === 'all' || source.bookId === bookFilter) && (lessonFilter === 'all' || source.lessonId === lessonFilter))
@@ -89,7 +84,8 @@ export function MathNotebookPanel({ useResource, sessionId, visible, active, act
       ?? entry.sources[0]!
     const book = books?.find(item => item.book.id === preferred.bookId)
     const lesson = book?.index?.lessons.find(item => item.id === preferred.lessonId)
-    return { source: preferred, book, current: isCurrentSource(preferred), label: [book?.book.title ?? preferred.bookId, lesson?.title ?? preferred.lessonId].join(' · ') }
+    const resolved = lessonSource(books ?? [], 'math', entry.sources, { bookId: preferred.bookId, lessonId: preferred.lessonId })
+    return { source: resolved ?? preferred, book, current: !!resolved, label: [book?.book.title ?? preferred.bookId, lesson?.title ?? preferred.lessonId].join(' · ') }
   }
 
   const bookOptions = [...new Map(entries.flatMap(entry => entry.sources.map(source => [source.bookId, books?.find(item => item.book.id === source.bookId)?.book.title ?? source.bookId] as const))).entries()]
@@ -110,7 +106,7 @@ export function MathNotebookPanel({ useResource, sessionId, visible, active, act
 
   const chosen = entries.filter(entry => selected.includes(entry.id))
   const group = chosen.length ? sourceOf(chosen[0]!) : undefined
-  const sameGroup = !!group && chosen.every(entry => entry.sources.some(source => source.bookId === group.source.bookId && source.lessonId === group.source.lessonId && source.indexSha256 === group.source.indexSha256 && isCurrentSource(source)))
+  const sameGroup = !!group && chosen.every(entry => entry.sources.some(source => source.bookId === group.source.bookId && source.lessonId === group.source.lessonId && isCurrentSource(source)))
 
   async function save(entry: MathNotebookEntry) {
     if (busy) return
@@ -135,7 +131,7 @@ export function MathNotebookPanel({ useResource, sessionId, visible, active, act
     finally { setBusy(false) }
   }
 
-  const daily = selectMathDailyReviewBatch(entries, states, isCurrentSource)
+  const daily = selectMathDailyReviewBatch(entries, states, source => currentSource(books, 'math', source)?.source.indexSha256 ?? false)
   const badges = { unknown: 'wordsUnknown', weak: 'wordsWeak', assisted: 'wordsAssisted', uncertain: 'wordsUncertain', review: 'wordsReview', progress: 'wordsProgress', stable: 'wordsStable' } as const
   const badgeTone = (status: string) => status === 'weak' ? css.badgeError : status === 'assisted' || status === 'uncertain' || status === 'review' ? css.badgeWarn : status === 'stable' ? css.badgeSuccess : status === 'progress' ? css.badgeInfo : ''
 

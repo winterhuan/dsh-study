@@ -74,8 +74,8 @@ describe('Chinese v1.1 grid-ruled dictation and recitation paper workflow', () =
 
   it('links missed dictation items to Chinese mistakes with typo tag, updates wordbook states, and syncs on regrade', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'study-zh-dictation-'))
+    const store = new StudentRecordStore(join(dir, 'records.sqlite'), dir)
     try {
-      const store = new StudentRecordStore(join(dir, 'records.sqlite'), dir)
       const ownerObj = { learnerId: 'child', termId: 't1' }
       const owner = JSON.stringify(ownerObj)
       const w1 = store.chineseWordbook.command(owner, { action: 'add', requestId: 'wb-1', term: '明月', category: 'word', pinyin: 'míng yuè', source: { bookId: 'zh-book', pageId: 'p1', lessonId: 'l1', contentSha256: digest, indexSha256: indexDigest, sentence: '床前明月光' } }, 100).entry!
@@ -137,6 +137,7 @@ describe('Chinese v1.1 grid-ruled dictation and recitation paper workflow', () =
       const nextStates = chineseWordReviewStates([w1, w2], examEvidence(store.exams, owner), Date.parse('2026-12-13T18:00:00Z'))
       expect(nextStates[w1.id]).toBe('uncertain')
     } finally {
+      store.close()
       rmSync(dir, { recursive: true, force: true })
     }
   })

@@ -264,7 +264,7 @@ it('preserves dirty exam drafts (including reverting to prior value) across 3s p
   const initialAttempt = {
     id: 'att-1', paperId: 'p1', versionId: 'v1', code: 'CODE1', expectedPageCount: 1, versionNumber: 1, title: 'Math Quiz', subject: 'math' as const, scopeTitle: 'Unit 1',
     mode: 'online' as const, state: 'in-progress' as const, startedAt: Date.now(),
-    answers: [{ questionId: 'q1', response: '2', hintCount: 0, updatedAt: 1 }],
+    hintedQuestionIds: [], answers: [{ questionId: 'q1', response: '2', hintCount: 0, updatedAt: 1 }],
     review: [], photos: [], rowRevision: 1,
   }
   let polledAttempts = [initialAttempt]

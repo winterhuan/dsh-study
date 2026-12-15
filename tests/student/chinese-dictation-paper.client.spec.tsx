@@ -104,7 +104,7 @@ describe('Chinese v1.1 dictation and recitation paper UI', () => {
     const attempt: ExamAttemptView = {
       id: 'att-1', code: 'ZH1234', paperId: 'paper-1', versionId: 'v1', versionNumber: 1, title: version.title, subject: 'chinese',
       scopeTitle: version.scopeTitle, mode: 'online', state: 'review', startedAt: 1000, expectedPageCount: 1, submittedAt: 2000,
-      answers: [{ questionId: 'q1', response: '明曰', hintCount: 0, updatedAt: 2000 }],
+      hintedQuestionIds: [], answers: [{ questionId: 'q1', response: '明曰', hintCount: 0, updatedAt: 2000 }],
       review: [{ questionId: 'q1', response: '明曰', status: 'incorrect', score: 0, reason: '字形不匹配' }],
       photos: [], rowRevision: 1,
     }

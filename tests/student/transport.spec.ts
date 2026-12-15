@@ -190,6 +190,7 @@ it('filters recent history by workspace and per-session access without activatin
   onTestFinished(() => peer.dispose())
   const result = await ctx.typertGateway.invoke({ peer, namespace: 'student', method: 'recentLearning', args: { sessionId: id } })
   expect(result).toMatchObject({ partial: false, rows: expect.arrayContaining([expect.objectContaining({ sessionId: 'visible', answer: 'answer' })]) })
+  expect(result).toMatchObject({ rows: [expect.objectContaining({ sessionId: 'visible' })] })
   for (const hidden of ['private', 'outside', 'child']) expect(JSON.stringify(result)).not.toContain('"sessionId":"' + hidden + '"')
   expect(resolve).not.toHaveBeenCalled()
 })
