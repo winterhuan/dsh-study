@@ -33,6 +33,8 @@ import { buildChineseDictationDraft } from './exams/chinese-dictation.ts'
 import { buildEnglishDictationDraft } from './exams/english-dictation.ts'
 import { buildMistakeRedoDraft, generateMistakeVariantDraft, type MistakePaperItem } from './exams/mistake-paper.ts'
 import { recognizeExam } from './exams/recognize.ts'
+import { commandSchema as workbookCommand, type WorkbookCommand, type WorkbookReply } from './workbooks/schema.ts'
+import { recognizeWorkbook } from './workbooks/recognize.ts'
 import { generateExamQuestions } from './exams/generate.ts'
 import { readKnowledge, selectedGenerationScope } from './knowledge/read.ts'
 import type { KnowledgeRequest, KnowledgeReply } from './knowledge/schema.ts'
@@ -285,6 +287,39 @@ export class StudentRemote extends TypertRemoteService {
   @Remote({ resources: { session: sessionId => sessionId } })
   async examPair(sessionId: StudentSessionId, signal: AbortSignal): Promise<TextbookPairing> {
     return this.ctx.studentTextbooks.pair(await this.textbookAgent(sessionId, signal), { exams: true })
+  }
+
+  /** Read, transcribe or review workbook pages for the active learner and term.
+   * @param sessionId - Authorized main session.
+   * @param request - Page operation with the revision observed by the caller.
+   * @param signal - Cancels catalog reads and model work.
+   * @returns A scoped directory, selected page or image.
+   */
+  @Remote({ resources: { session: sessionId => sessionId } })
+  async workbooks(sessionId: StudentSessionId, request: WorkbookCommand, signal: AbortSignal): Promise<WorkbookReply> {
+    const c = workbookCommand.parse(request), agent = await this.textbookAgent(sessionId, signal)
+    const records = this.ctx.studentRecords!, workspace = agent.session.header.cwd!
+    const store = records.ensure({ agent, signal }), owner = JSON.stringify(store.courseOwner())
+    const check = () => {
+      signal.throwIfAborted()
+      if (JSON.stringify(store.courseOwner()) !== owner) throw new Error('学习档案已变化，请刷新')
+    }
+    if (c.action === 'recognize') {
+      const page = store.workbooks.page(owner,c.pageId)
+      if (page.state !== 'photo' || page.revision !== c.revision) throw new Error('练习页已变化，请刷新')
+      const list = await store.workbooks.command(owner,sessionId,{action:'list'},[])
+      const w = list.books?.find(b=>b.id===page.workbookId&&!b.archived)
+      const catalog = await this.knowledge(sessionId,{kind:'catalog'},signal)
+      const book = catalog.kind==='catalog' && catalog.books.find(b=>b.book.id===w?.bookId && b.book.enabled!==false && b.book.subject===w.subject && b.indexState==='current')
+      if (!book || !book.index) throw new Error('请先确认教材目录')
+      const patch = await recognizeWorkbook(this.ctx,agent,store.workbooks,page,book,this.config.assistanceTimeoutMs??120_000,signal)
+      return records.run(workspace,async()=>{check();return store.workbooks.candidate(owner,page.id,c.revision,patch)})
+    }
+    return records.run(workspace,async()=>{
+      const catalog = ['list','image','page','archive'].includes(c.action) ? undefined : await this.knowledge(sessionId,{kind:'catalog'},signal)
+      check()
+      return store.workbooks.command(owner,sessionId,c,catalog?.kind==='catalog'?catalog.books:[])
+    })
   }
 
   /** Read or mutate Study papers and attempts in the authorized workspace.

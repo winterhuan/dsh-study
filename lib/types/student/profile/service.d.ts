@@ -16,6 +16,7 @@ declare const querySchema: z.ZodObject<{
         exam: "exam";
         conversation: "conversation";
         classroom: "classroom";
+        workbook: "workbook";
     }>>;
     outcome: z.ZodOptional<z.ZodEnum<{
         unknown: "unknown";

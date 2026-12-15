@@ -182,6 +182,7 @@ export declare const workbenchZh: {
     wbIndependent: string;
     wbHelped: string;
     wbHintUnknown: string;
+    wbWorkbooks: string;
     wbTutor: string;
     wbOfficial: string;
     wbExam: string;

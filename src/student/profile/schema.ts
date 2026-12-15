@@ -37,7 +37,7 @@ export type LearningAssessment = z.infer<typeof assessmentSchema>
 export interface LearningEvidence {
   id: string; at: number | null; sessionId: StudentSessionId; title: string
   question: string; answer: string; feedback: string; recording: boolean
-  source: 'conversation' | 'classroom' | 'exam'; outcome: LearningAssessment['outcome']; hint: LearningAssessment['hint']
+  source: 'conversation' | 'classroom' | 'exam' | 'workbook'; outcome: LearningAssessment['outcome']; hint: LearningAssessment['hint']
   assessed?: boolean; targetId?: string
   selection?: TutoringSelection; conceptId?: string; courseMaterial?: { bookId: string; unit: string }; courseId?: string; grade?: number | null; exam?: { attemptId: string; questionId: string; versionId: string; paperId: string; bookId: string; pageId?: string; contentSha256?: string; wordbookEntryId?: string; code: string; maxPoints: number; conceptId: string; lessonId: string; indexSha256: string; conceptTitle: string }
 }

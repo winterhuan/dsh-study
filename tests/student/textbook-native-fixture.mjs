@@ -55,6 +55,29 @@ export function apply(ctx, config) {
       const adjudicator = names.includes('textbook_review_submit')
       const organizer = names.includes('textbook_organization_submit')
       const recognizer = names.includes('mistake_submit')
+      const workbookAssist = names.includes('study_assist_submit')
+      if (workbookAssist) {
+        assert.deepEqual(names, ['study_assist_submit'])
+        if (options.messages.at(-1)?.role === 'tool') { yield { type: 'finish', reason: { kind: 'stop' } }; return }
+        const parts = options.messages.filter(message => message.role === 'user').flatMap(message => message.content)
+        const input = JSON.parse(parts.find(part => part.type === 'text' && part.text.startsWith('{')).text)
+        const images = parts.filter(part => part.type === 'image')
+        assert.ok(images.length >= 1, 'Workbook transcription must receive at least one photo')
+        const hasKey = images.length > 1
+        const questions = input.printedQuestions?.length
+          ? input.printedQuestions.map((q, i) => ({ number: q.number, prompt: q.prompt, response: i === 0 ? '34' : '37', reference: hasKey ? (i === 0 ? '35' : '37') : '', visibility: 'readable', teacher: i === 0 ? 'wrong' : 'none' }))
+          : [
+              { number: '1', prompt: '计算：27 + 8 = （ ）', response: '34', reference: hasKey ? '35' : '', visibility: 'readable', teacher: 'wrong' },
+              { number: '2', prompt: '计算：46 - 9 = （ ）', response: '', reference: hasKey ? '37' : '', visibility: 'blank', teacher: 'none' },
+            ]
+        const args = { json: JSON.stringify({ title: `同步练习 · 第 ${input.page} 页`, lessons: input.lessons?.[0]?.id ? [input.lessons[0].id] : [], questions }) }
+        const id = randomUUID()
+        yield { type: 'block-start', index: 0, blockType: 'tool-call' }
+        yield { type: 'tool-call-delta', index: 0, id, name: 'study_assist_submit', argumentsDelta: JSON.stringify(args) }
+        yield { type: 'block-end', index: 0, block: { type: 'tool-call', id, name: 'study_assist_submit', arguments: JSON.stringify(args) } }
+        yield { type: 'finish', reason: { kind: 'tool-calls' } }
+        return
+      }
       if (parser || generator || recognizer || adjudicator || organizer) {
         const active = ctx.agents.get(options.sessionId)
         assert.match(active.session.header.cwd, /student-imports/u, 'Import workers must use a separate background project')

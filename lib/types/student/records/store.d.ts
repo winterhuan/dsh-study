@@ -5,6 +5,7 @@ import type { StudyFiles } from '../files/read.ts';
 import { MistakeStore } from '../mistakes/store.ts';
 import { LessonAudioStore } from '../knowledge/audio-store.ts';
 import { ExamStore } from '../exams/store.ts';
+import { WorkbookStore } from '../workbooks/store.ts';
 import { VocabularyStore } from '../vocabulary/store.ts';
 import { ChineseWordbookStore } from '../chinese-wordbook/store.ts';
 import { MathNotebookStore } from '../math-notebook/store.ts';
@@ -32,6 +33,7 @@ export declare class StudentRecordStore {
     readonly learningProfile: LearningProfileStore;
     readonly learningRewards: LearningRewardStore;
     readonly exams: ExamStore;
+    readonly workbooks: WorkbookStore;
     readonly vocabulary: VocabularyStore;
     readonly chineseWordbook: ChineseWordbookStore;
     readonly mathNotebook: MathNotebookStore;

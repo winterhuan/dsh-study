@@ -15,6 +15,7 @@ import type { MistakeCommand, MistakeReply } from './mistakes/schema.ts';
 import type { TextbookCommand, TextbookReply } from './textbooks/schema.ts';
 import type { TextbookDevice, TextbookPairing } from './textbooks/service.ts';
 import { type ChineseDictationPaperRequest, type EnglishDictationPaperRequest, type ExamCommand, type ExamCommandResult, type ExamGenerationRequest, type ExamVersionReceipt, type MistakeExamRequest } from './exams/schema.ts';
+import { type WorkbookCommand, type WorkbookReply } from './workbooks/schema.ts';
 import type { KnowledgeRequest, KnowledgeReply } from './knowledge/schema.ts';
 import { type AudioUpload, type LessonAudio } from './knowledge/audio-schema.ts';
 import { type VocabularyCommand, type VocabularyReply } from './vocabulary/schema.ts';
@@ -180,6 +181,13 @@ export declare class StudentRemote extends TypertRemoteService {
      * @returns Pairing credentials scoped to exam uploads in this workspace.
      */
     examPair(sessionId: StudentSessionId, signal: AbortSignal): Promise<TextbookPairing>;
+    /** Read, transcribe or review workbook pages for the active learner and term.
+     * @param sessionId - Authorized main session.
+     * @param request - Page operation with the revision observed by the caller.
+     * @param signal - Cancels catalog reads and model work.
+     * @returns A scoped directory, selected page or image.
+     */
+    workbooks(sessionId: StudentSessionId, request: WorkbookCommand, signal: AbortSignal): Promise<WorkbookReply>;
     /** Read or mutate Study papers and attempts in the authorized workspace.
      * @param sessionId - Authorized main Session that owns the workspace records.
      * @param request - Validated read or mutation, including request IDs and revisions for writes.

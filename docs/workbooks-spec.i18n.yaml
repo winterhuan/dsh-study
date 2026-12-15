@@ -1,0 +1,28 @@
+# Bilingual-pair consistency record for workbooks-spec.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/workbooks-spec.md
+/:
+  en: 09aa1d3f8c3976e6
+  zh: 7ba93eb4709566f4
+/study-companion-workbooks:
+  en: 5b3ca7d835bffd66
+  zh: 81fd4fe472662d4b
+/study-companion-workbooks/summary:
+  en: f6b4d20af06a52d9
+  zh: ea6dca9266d0a77a
+/study-companion-workbooks/contents:
+  en: f38d9b74b4452e36
+  zh: eed092a39a2ac3bf
+/study-companion-workbooks/import-and-match:
+  en: f1f0d8c71d979804
+  zh: abcffdfb8315500f
+/study-companion-workbooks/answer-and-confirm:
+  en: 45d20b0e7f41848b
+  zh: 3f43d60bd452ee43
+/study-companion-workbooks/acceptance:
+  en: 4061b1563af40ee0
+  zh: 33d88ad3b515b364
+/study-companion-workbooks/dev-note:
+  en: 5e5582586143d954
+  zh: e75bbfeef470e445

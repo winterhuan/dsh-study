@@ -255,7 +255,11 @@ export async function apply(context: Context): Promise<void> {
       async remove(sessionId, bookId, audioId) { const result = await scope.remote.student.textbookAudioRemove(sessionId, bookId, audioId, new AbortController().signal); if (!result.ok) throw new Error(result.error.message) },
       notify: notifyMistake,
     }
-    scope.slots.inject('student.knowledge.textbooks', () => scope.slots.register({ name: 'student.knowledge.textbooks', locale: knowledgeNS, inject: () => ({ embedded: true, startTutoring, generation, vocabulary, chineseWordbook, mathNotebook, synthesizeSpeech, startLesson: (sessionId: StudentSessionId, selection: import('../knowledge/schema.ts').KnowledgeLessonSelection, requestId: string) => startTutoring(sessionId, { kind: 'passage', ...selection }, requestId), audioActions, async setBookEnabled(id: StudentSessionId, book: import('../types.ts').Textbook) {
+    scope.slots.inject('student.knowledge.textbooks', () => scope.slots.register({ name: 'student.knowledge.textbooks', locale: knowledgeNS, inject: () => ({ embedded: true, workbook: async (id: StudentSessionId, command: import('../types.ts').WorkbookCommand, signal: AbortSignal) => {
+      const result = await scope.remote.student.workbooks(id, command, signal)
+      if (!result.ok) throw new Error(result.error.message)
+      return result.value
+    }, startTutoring, generation, vocabulary, chineseWordbook, mathNotebook, synthesizeSpeech, startLesson: (sessionId: StudentSessionId, selection: import('../knowledge/schema.ts').KnowledgeLessonSelection, requestId: string) => startTutoring(sessionId, { kind: 'passage', ...selection }, requestId), audioActions, async setBookEnabled(id: StudentSessionId, book: import('../types.ts').Textbook) {
       await textbookActions(id).command({ action: 'set-enabled', bookId: book.id, revision: book.revision, enabled: book.enabled === false })
     }, async pairPhone(id: StudentSessionId) {
       const result = await scope.remote.student.mistakePair(id, new AbortController().signal)

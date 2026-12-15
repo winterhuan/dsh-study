@@ -1,6 +1,8 @@
 /** SQLite owns one current value per entity; deletion retains only a synchronization marker. */
 import type { DatabaseSync } from 'node:sqlite';
-import { type Capture, type Mistake, type MistakeRow, type MistakeCommand } from './schema.ts';
+import { type Capture, type Mistake, type MistakeRow, type MistakeCommand, type SourcePage } from './schema.ts';
+/** Source paths depend only on host-generated IDs, never filenames or labels. */
+export declare const workbookPhotoPath: (id: string) => string;
 /** Used only by the owning StudentRecordStore connection. */
 export declare class MistakeStore {
     private readonly db;
@@ -60,6 +62,9 @@ export declare class MistakeStore {
     }[]): void;
     /** Photo bytes are durable before their metadata becomes visible; repeated uploads reuse their page. */
     upload(batchId: string, pageId: string, bytes: Buffer): Promise<MistakeRow>;
+    /** Retain an independent source for a workbook or a linked mistake before publishing metadata. */
+    retainPhoto(pageId: string, bytes: Buffer, mistakeBatch?: string): Promise<SourcePage>;
+    private storePhoto;
     /** Prune metadata first; an interrupted file removal is retried on the next read. */
     cleanup(batchId: string): void;
     /** Internal cleanup advances the cursor while preserving the client's last retry receipt. */

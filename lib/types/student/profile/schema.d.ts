@@ -178,7 +178,7 @@ export interface LearningEvidence {
     answer: string;
     feedback: string;
     recording: boolean;
-    source: 'conversation' | 'classroom' | 'exam';
+    source: 'conversation' | 'classroom' | 'exam' | 'workbook';
     outcome: LearningAssessment['outcome'];
     hint: LearningAssessment['hint'];
     assessed?: boolean;

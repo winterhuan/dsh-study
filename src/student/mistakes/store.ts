@@ -7,8 +7,10 @@ import { join } from 'node:path'
 import sharp from 'sharp'
 import { materialBytes, materialBytesAsync } from '../records/textbooks.ts'
 import { TextbookError, textbookId } from '../textbooks/schema.ts'
-import { captureSchema, mistakeSchema, missing, type Capture, type Mistake, type MistakeRow, type MistakeCommand } from './schema.ts'
+import { captureSchema, mistakeSchema, missing, type Capture, type Mistake, type MistakeRow, type MistakeCommand, type SourcePage } from './schema.ts'
 const hash = (bytes: string | Uint8Array) => createHash('sha256').update(bytes).digest('hex')
+/** Source paths depend only on host-generated IDs, never filenames or labels. */
+export const workbookPhotoPath = (id: string) => '.study/workbook-sources/' + textbookId.parse(id) + '/original'
 /** Used only by the owning StudentRecordStore connection. */
 export class MistakeStore {
   private readonly previews = new Map<string, Promise<Buffer>>()
@@ -124,11 +126,21 @@ export class MistakeStore {
     if (prior) { if (prior.sha256 !== fingerprint) throw new TextbookError('conflict', '这张照片已存在，请使用新的照片编号'); return this.row('batch/' + batchId)! }
     if (batch.pages.some(page => page.state === 'running')) throw new TextbookError('conflict', '整份试卷正在识别，请完成后再补拍并重新识别')
     if (batch.closed || batch.pages.length >= 40) throw new TextbookError('invalid', '录入已完成或超过 40 张照片，请新建录入')
+    batch.pages.push(await this.storePhoto(this.path(batchId, pageId), pageId, bytes))
+    return this.write('batch/' + batchId, this.row('batch/' + batchId)!.revision, 'upload-' + pageId, { pageId, fingerprint }, () => batch)
+  }
+  /** Retain an independent source for a workbook or a linked mistake before publishing metadata. */
+  async retainPhoto(pageId: string, bytes: Buffer, mistakeBatch?: string): Promise<SourcePage> {
+    const path = mistakeBatch ? this.path(mistakeBatch, pageId) : workbookPhotoPath(pageId)
+    return this.storePhoto(path, pageId, bytes)
+  }
+  private async storePhoto(path: string, pageId: string, bytes: Buffer): Promise<SourcePage> {
+    const fingerprint = hash(bytes)
     if (!bytes.length || bytes.length > 20 * 1024 * 1024) throw new TextbookError('invalid', '请选择 20 MB 以内的照片')
     const image = sharp(bytes, { limitInputPixels: 60_000_000 }), metadata = await image.metadata()
     if (!['jpeg', 'png', 'webp'].includes(metadata.format ?? '')) throw new TextbookError('invalid', '请选择 JPEG、PNG 或 WebP 照片')
     await image.clone().resize({ width: 1, height: 1 }).toBuffer()
-    const path = this.path(batchId, pageId), parts = path.split('/'); let directory = this.workspace
+    const parts = path.split('/'); let directory = this.workspace
     for (const part of parts.slice(0, -1)) {
       directory = join(directory, part)
       if ((await lstat(directory).catch(() => undefined))?.isSymbolicLink()) throw new TextbookError('invalid', '资料目录不能是符号链接')
@@ -138,8 +150,7 @@ export class MistakeStore {
     for (const p of [target, temp]) if ((await lstat(p).catch(() => undefined))?.isSymbolicLink()) throw new TextbookError('invalid', '资料文件不能是符号链接')
     await writeFile(temp, bytes, { mode: 0o600, flush: true }); await rename(temp, target)
     const rotated = [5, 6, 7, 8].includes(metadata.orientation ?? 1)
-    batch.pages.push({ id: pageId, sha256: fingerprint, mediaType: metadata.format === 'jpeg' ? 'image/jpeg' : metadata.format === 'png' ? 'image/png' : 'image/webp', width: (rotated ? metadata.height : metadata.width)!, height: (rotated ? metadata.width : metadata.height)!, state: 'received', error: '', requestId: '' })
-    return this.write('batch/' + batchId, this.row('batch/' + batchId)!.revision, 'upload-' + pageId, { pageId, fingerprint }, () => batch)
+    return { id: pageId, sha256: fingerprint, mediaType: metadata.format === 'jpeg' ? 'image/jpeg' : metadata.format === 'png' ? 'image/png' : 'image/webp', width: (rotated ? metadata.height : metadata.width)!, height: (rotated ? metadata.width : metadata.height)!, state: 'received', error: '', requestId: '' }
   }
   /** Prune metadata first; an interrupted file removal is retried on the next read. */
   cleanup(batchId: string): void {

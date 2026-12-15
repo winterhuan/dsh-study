@@ -24,7 +24,7 @@ import { setTimeout } from 'node:timers/promises'
 
 declare module '@deepseek-ai/cordis' { interface Context { studentProfile: StudentProfile } }
 const querySchema = z.object({
-  source: z.enum(['conversation', 'classroom', 'exam']).optional(),
+  source: z.enum(['conversation', 'classroom', 'exam', 'workbook']).optional(),
   outcome: z.enum(['correct', 'incorrect', 'unknown']).optional(), unassessedOnly: z.boolean().optional(),
   weekly: z.boolean().optional(), offset: z.number().int().nonnegative().max(1000000).optional(), topicId: z.string().max(1000).optional(), courseId: z.string().max(160).optional(), evidenceId: z.string().max(500).optional(), rewardOffset: z.number().int().nonnegative().max(1000000).optional(),
 }).strict()
@@ -109,6 +109,7 @@ export class StudentProfile extends TypertRemoteService {
       }
     }
     rows.push(...examEvidence(store.exams, ownerKey).map(item => ({ ...item, assessed: true })))
+    rows.push(...store.workbooks.evidence(ownerKey))
     const visible = rows.filter(row => this.ctx.remoteAccess.allows({ kind: 'session', id: row.sessionId })).sort((a, b) => (b.at ?? 0) - (a.at ?? 0) || a.id.localeCompare(b.id))
     const seenActivity = new Set<string>()
     const recentActivities = activities
