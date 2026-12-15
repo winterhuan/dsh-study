@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { CompanionStage } from '../../src/student/client/companion/CompanionStage.tsx'
 import { CompanionOverlay } from '../../src/student/client/companion/CompanionOverlay.tsx'
 import { createCompanionRig } from '../../src/student/client/companion/avatar-3d-rig.ts'
-import { clearCompanionBus, publishCompanionContext, reportAssistantReply, reportCompanionListening, reportCompanionSignal, setCompanionExamQuiet } from '../../src/student/client/companion/companion-bus.ts'
+import { clearCompanionBus, publishCompanionContext, reportAssistantReply, reportCompanionListening, reportCompanionSignal, setCompanionExamQuiet, setStudyAudio, updateCompanionPrefs } from '../../src/student/client/companion/companion-bus.ts'
 import { TtsSettings } from '../../src/student/client/tts-settings.tsx'
 import { en } from '../../src/student/client/locales.ts'
 import { en as settingsEn } from '../../src/student/client/openmaic-settings-copy.ts'
@@ -20,9 +20,12 @@ it('switches between cartoon tutor and adventure personas, persists preference, 
   expect(screen.getByRole('img', { name: en.compCharTeacher }).getAttribute('data-companion-character')).toBe('teacher')
   expect(screen.getByText(en.compPendingRewards.replace('{n}', '2'))).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: en.compActRewards }))
-  expect(onAction).toHaveBeenCalledWith('rewards')
+  expect(onAction).toHaveBeenCalledWith('rewards', undefined)
 
+  expect(screen.getAllByRole('button')).toHaveLength(4)
+  fireEvent.click(screen.getByRole('button', { name: en.compMore }))
   fireEvent.click(screen.getByRole('button', { name: en.compCharOtter }))
+  fireEvent.click(screen.getByRole('button', { name: en.compDone }))
   expect(screen.getByRole('img', { name: en.compCharOtter }).getAttribute('data-companion-character')).toBe('otter')
 
   fireEvent.click(screen.getByRole('button', { name: en.compCollapse }))
@@ -34,7 +37,7 @@ it('switches between cartoon tutor and adventure personas, persists preference, 
   expect(screen.getByRole('img', { name: en.compCharOtter })).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: en.compExpand }))
   fireEvent.click(screen.getByRole('button', { name: en.compActOnboarding }))
-  expect(onAction).toHaveBeenCalledWith('onboarding')
+  expect(onAction).toHaveBeenCalledWith('onboarding', undefined)
 })
 
 it('reacts to thinking, listening and encouragement signals and plays host TTS or falls back to browser speech', async () => {
@@ -69,7 +72,9 @@ it('reacts to thinking, listening and encouragement signals and plays host TTS o
   await waitFor(() => expect(screen.getByRole('img').getAttribute('data-companion-mood')).toBe('celebrating'))
 
   // Auto-read settled assistant reply through host TTS -> browser fallback
+  fireEvent.click(screen.getByRole('button', { name: en.compMore }))
   fireEvent.click(screen.getByRole('checkbox', { name: en.compAutoSpeak }))
+  fireEvent.click(screen.getByRole('button', { name: en.compDone }))
   reportAssistantReply('s2', 1, 'Great thinking! Try breaking 17 into 10 and 7.')
   await waitFor(() => expect(synthesize).toHaveBeenCalledWith(expect.objectContaining({ text: 'Great thinking! Try breaking 17 into 10 and 7.', language: 'en' }), expect.any(AbortSignal)))
   await waitFor(() => expect(speak).toHaveBeenCalledOnce())
@@ -106,35 +111,60 @@ it('builds, animates and cleanly disposes all four 3D companion rigs and toggles
   }
 
   render(<CompanionStage sessionId="s3" visible working={false} pendingRewards={0} showOnboarding={false} onAction={vi.fn()} t={t} />)
-  const toggle = screen.getByRole('button', { name: en.compToggle3d })
-  expect(toggle.textContent).toBe(en.compRender3d)
-  fireEvent.click(toggle)
-  expect(toggle.textContent).toBe(en.compRender2d)
+  fireEvent.click(screen.getByRole('button', { name: en.compMore }))
+  const toggle = screen.getByRole('combobox', { name: en.compToggle3d }) as HTMLSelectElement
+  expect(toggle.value).toBe('3d')
+  fireEvent.change(toggle, { target: { value: '2d' } })
+  expect(toggle.value).toBe('2d')
 })
 
-it('docks floating CompanionOverlay at bottom-right by default, cycles to bottom-left and sidebar, and hides during formal exams', async () => {
-  publishCompanionContext({
-    sessionId: 'dock-s1',
-    visible: true,
-    working: false,
-    pendingRewards: 0,
-    showOnboarding: false,
-    onAction: vi.fn(),
-  })
+it('uses automatic docking, preserves manual placement and silences both mounts in exams', async () => {
+  const context = { sessionId: 'dock-s1', visible: true, working: false, pendingRewards: 0, showOnboarding: false, onAction: vi.fn() }
+  publishCompanionContext(context)
   render(<CompanionOverlay t={t} useSessions={(() => ({})) as never} useResource={(() => ({ status: 'idle' })) as never} />)
-  expect(document.querySelector('[data-companion-dock="bottom-right"]')).toBeTruthy()
+  expect(screen.getByRole('button', { name: en.compExpand })).toBeTruthy()
+  act(() => publishCompanionContext({ ...context, embedded: true }))
+  expect(document.querySelector('[data-companion-dock]')).toBeNull()
+  act(() => updateCompanionPrefs({ placement: 'bottom-right' }))
+  fireEvent.click(screen.getByRole('button', { name: en.compMore }))
+  fireEvent.change(screen.getByRole('combobox', { name: en.compSwitchPlacement }), { target: { value: 'bottom-left' } })
+  expect(document.querySelector('[data-companion-dock="bottom-left"]')).toBeTruthy()
+  act(() => setCompanionExamQuiet(true))
+  expect(document.querySelector('[data-companion-dock]')).toBeNull()
+  act(() => setCompanionExamQuiet(false))
+  expect(document.querySelector('[data-companion-dock="bottom-left"]')).toBeTruthy()
+  act(() => updateCompanionPrefs({ placement: 'sidebar' }))
+  expect(document.querySelector('[data-companion-dock]')).toBeNull()
+  render(<CompanionStage {...context} t={t} />)
+  act(() => setCompanionExamQuiet(true))
+  expect(screen.queryByLabelText(en.compTitle)).toBeNull()
+})
 
-  // Cycle bottom-right -> bottom-left -> sidebar
-  fireEvent.click(screen.getByRole('button', { name: en.compSwitchPlacement }))
-  await waitFor(() => expect(document.querySelector('[data-companion-dock="bottom-left"]')).toBeTruthy())
-
-  // Formal exam attempt silences and hides the floating overlay
-  setCompanionExamQuiet(true)
-  await waitFor(() => expect(document.querySelector('[data-companion-dock]')).toBeNull())
-  setCompanionExamQuiet(false)
-  await waitFor(() => expect(document.querySelector('[data-companion-dock="bottom-left"]')).toBeTruthy())
-
-  // Switching to sidebar unmounts the floating overlay so only the sidebar copy renders
-  fireEvent.click(screen.getByRole('button', { name: en.compSwitchPlacement }))
-  await waitFor(() => expect(document.querySelector('[data-companion-dock]')).toBeNull())
+it('speaks the prompt rather than an old reply, aborts preparation and ignores late speech', async () => {
+  let finish!: (value: { mode: 'browser' }) => void
+  const synthesize = vi.fn((_request: unknown, _signal: AbortSignal) => new Promise<{ mode: 'browser' }>(resolve => { finish = resolve }))
+  const speak = vi.fn(), cancel = vi.fn()
+  vi.stubGlobal('speechSynthesis', { speak, cancel })
+  vi.stubGlobal('SpeechSynthesisUtterance', class {})
+  reportAssistantReply('quiet', 1, 'Prior reply')
+  updateCompanionPrefs({ autoSpeak: true })
+  render(<CompanionStage sessionId="quiet" visible working={false} resumeListeningSentence={4} resumeTitle="At the Park"
+    synthesize={synthesize} pendingRewards={3} showOnboarding={false} onAction={vi.fn()} t={t} />)
+  expect(synthesize).not.toHaveBeenCalled()
+  act(() => reportAssistantReply('quiet', 2, 'Late history', Date.now() - 60_000))
+  expect(synthesize).not.toHaveBeenCalled()
+  expect(screen.getByText('At the Park')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: en.compSpeak }))
+  expect(synthesize.mock.calls[0]?.[0]).toMatchObject({ text: en.compResumeListening.replace('{n}', '4') })
+  expect(screen.getByRole('button', { name: en.compStop })).toBeTruthy()
+  const owner = {}
+  act(() => setStudyAudio(owner, true, true))
+  expect(synthesize.mock.calls[0]?.[1].aborted).toBe(true)
+  expect(screen.queryByRole('button', { name: en.compSpeak })).toBeNull()
+  act(() => reportAssistantReply('quiet', 3, 'Never replay'))
+  await act(async () => finish({ mode: 'browser' }))
+  act(() => setStudyAudio(owner, false))
+  expect(synthesize).toHaveBeenCalledTimes(1)
+  expect(speak).not.toHaveBeenCalled()
+  expect(cancel).not.toHaveBeenCalled()
 })

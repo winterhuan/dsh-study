@@ -4,5 +4,5 @@ import type { NS } from '../locales.ts';
  * @param props - Shell overlay runtime and studentDesk locale helper.
  * @returns Floating dock container or null when docked inside the sidebar or silenced during formal exams.
  */
-export declare function CompanionOverlay({ t }: PropsRuntime<'shell.overlay'> & PropsLocale<typeof NS>): import("react").JSX.Element | null;
+export declare function CompanionOverlay({ t }: PropsRuntime<'shell.overlay'> & PropsLocale<typeof NS>): import("react").ReactPortal | null;
 //# sourceMappingURL=CompanionOverlay.d.ts.map

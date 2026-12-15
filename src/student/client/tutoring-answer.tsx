@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { TutoringAnswer } from '../tutoring/answer.ts'
+import { useRecordingPriority } from './companion/audio-priority.ts'
+import { firstStep } from './companion/practice-hint.ts'
+import { useActiveExercise } from './companion/active-exercise.ts'
+import { isCompanionExamQuiet } from './companion/companion-bus.ts'
 import type { Translate } from './locales.ts'
 import css from './learning.module.css'
 import { readRecording } from './recording.ts'
@@ -16,7 +20,7 @@ export type SubmitTutoringAnswer = (answer: TutoringAnswer, requestId: string) =
  * @param props - Teaching source, localized labels and native admission callback.
  * @returns An answer form beside its teaching aid.
  */
-export function TutoringAnswerForm({ callId, sourceKind = 'aid', initialQuestion = '', children, submit, t, defaultCollapsed = false, autoSubmitFromFrame = false }: { callId: string; sourceKind?: 'aid' | 'turn'; initialQuestion?: string; children?: ReactNode; submit?: SubmitTutoringAnswer; t: Translate; defaultCollapsed?: boolean; autoSubmitFromFrame?: boolean }) {
+export function TutoringAnswerForm({ sessionId, draftHint, callId, sourceKind = 'aid', initialQuestion = '', children, submit, t, defaultCollapsed = false, autoSubmitFromFrame = false }: { sessionId?: string; draftHint?: ((prompt: string) => void) | undefined; callId: string; sourceKind?: 'aid' | 'turn'; initialQuestion?: string; children?: ReactNode; submit?: SubmitTutoringAnswer; t: Translate; defaultCollapsed?: boolean; autoSubmitFromFrame?: boolean }) {
   const container = useRef<HTMLDivElement>(null)
   const answerInputRef = useRef<HTMLTextAreaElement>(null)
   const submitButton = useRef<HTMLButtonElement>(null)
@@ -31,6 +35,20 @@ export function TutoringAnswerForm({ callId, sourceKind = 'aid', initialQuestion
   const [captured, setCaptured] = useState(false)
   const [pending, setPending] = useState(false), [error, setError] = useState(''), [sent, setSent] = useState(false)
   const request = useRef<{ payload: string; id: string } | undefined>(undefined), busy = useRef(false)
+  useRecordingPriority(asking || recordingNow)
+  const [hintFor, setHintFor] = useState<string>()
+  const hint = firstStep(question, t)
+  const identity = JSON.stringify([sessionId, callId, targetId, question])
+  const shown = hint && hintFor === identity
+  const draftRef = useRef(draftHint)
+  draftRef.current = draftHint
+  const canHint = !!sessionId && open && !sent && !pending && !asking && !recordingNow && !!(hint || draftHint)
+  function requestHint() {
+    if (!canHint || isCompanionExamQuiet() || busy.current) return
+    if (hint) setHintFor(identity)
+    else draftRef.current?.(t('compDraft').replace('{question}', () => question.trim() || t('compCurrent')))
+  }
+  const exercise = useActiveExercise(sessionId, open && !sent, shown ? hint : undefined, canHint ? requestHint : undefined)
   const submitRef = useRef(submit)
   submitRef.current = submit
 
@@ -125,11 +143,13 @@ export function TutoringAnswerForm({ callId, sourceKind = 'aid', initialQuestion
     return () => removeEventListener('message', receive)
   }, [callId, autoSubmitFromFrame, recording])
 
-  return <div ref={container}>{children}{submit && (open ? <form className={css.editor + (captured && !sent ? ' ' + css.editorReady : '')} onSubmit={event => {
+  return <div ref={container}>{children}{submit && (open ? <form data-study-practice="" {...exercise} className={css.editor + (captured && !sent ? ' ' + css.editorReady : '')} onSubmit={event => {
     event.preventDefault()
     sendAnswer(question, answer)
   }}>
     {question && <p className={css.listeningMeta}>{question}</p>}
+    {canHint && (shown ? <p role="status">{hint}</p> :
+      <Button type="button" size="sm" variant="ghost" onClick={requestHint}>{t(hint ? 'compHint' : 'compDraftAction')}</Button>)}
     {(() => {
       const col = question && /竖式/u.test(question) ? parseColumnArithmetic(question) : undefined
       return col ? <MathColumnCalcInput problem={col} value={answer} onChange={next => { setAnswer(next); setSent(false) }} disabled={pending} markHint={t('mathColumnCalcHint')} /> : null

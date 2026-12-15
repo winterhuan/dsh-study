@@ -21,6 +21,7 @@ import { readListeningResume } from './listening-resume.ts'
 import { readRecitationResume } from './recitation-resume.ts'
 import { requestKnowledgeSection } from './knowledge-intent.ts'
 import { clearWorkbenchRouteIntent, readWorkbenchRouteIntent, subscribeWorkbenchRouteIntent } from './workbench-intent.ts'
+import { nextResume, type CompanionActionKind } from './companion/companion-guide.ts'
 import { CompanionStage } from './companion/CompanionStage.tsx'
 import {
   clearCompanionContext,
@@ -29,6 +30,7 @@ import {
   reportCompanionSignal,
   subscribeCompanionBus,
   type CompanionPlacement,
+  type CompanionLiveContext,
 } from './companion/companion-bus.ts'
 import { tutoringPrompt } from './prompts.ts'
 import type { TtsReply, TtsRequest } from '../tts/config.ts'
@@ -41,7 +43,7 @@ type HomeClassroomAnswers = z.infer<typeof homeAnswersSchema>['answers']
 function contentValue(value: StudentJsonValue | undefined): value is StudentJsonValue & LearningContent {
   return !!value && typeof value === 'object' && 'catalog' in value && 'learnerId' in value && 'termId' in value
 }
-type Props = { t: Translate; openExams?: () => void; openExamAttempt?(sessionId: import('../types.ts').StudentSessionId, attemptId: string): void; synthesizeSpeech?: (sessionId: import('../types.ts').StudentSessionId, request: TtsRequest, signal: AbortSignal) => Promise<TtsReply>; rewardCommand(sessionId: import('../types.ts').StudentSessionId, command: import('../rewards/schema.ts').RewardCommand): Promise<import('../rewards/schema.ts').RewardResult> } & Playback & PropsRuntime<'student.desk'>
+type Props = { openDesk?: () => void; t: Translate; openExams?: () => void; openExamAttempt?(sessionId: import('../types.ts').StudentSessionId, attemptId: string): void; synthesizeSpeech?: (sessionId: import('../types.ts').StudentSessionId, request: TtsRequest, signal: AbortSignal) => Promise<TtsReply>; rewardCommand(sessionId: import('../types.ts').StudentSessionId, command: import('../rewards/schema.ts').RewardCommand): Promise<import('../rewards/schema.ts').RewardResult> } & Playback & PropsRuntime<'student.desk'>
 type Route = 'home' | 'courses' | 'library' | 'profile' | 'rewards' | 'words'
 const statuses = { planned: 'courseDraft', unknown: 'openmaicUnknown', generating: 'openmaicGenerating', ready: 'openmaicReady', failed: 'openmaicFailed' } as const
 /** Session identity resets local navigation and drafts before another learner is rendered. */
@@ -83,6 +85,11 @@ function Workbench(props: Props) {
   useResumeUpdates()
   const resumeListening = readListeningResume(sessionId, props.workspace)
   const resumeRecitation = readRecitationResume(sessionId, props.workspace)
+  const resume = props.startTutoring ? nextResume(sessionId, resumeListening, resumeRecitation) : undefined
+  const [resumeFailed, setResumeFailed] = useState(false)
+  const [inlineAction, setInlineAction] = useState<CompanionActionKind>()
+  const embedded = visible && route === 'home' && (companionPlacement === 'sidebar' || companionPlacement === 'auto')
+  const targetKey = JSON.stringify([sessionId, props.workspace, primaryExam?.attemptId, resume, topic?.id, topic?.selection, course?.id])
   const working = props.running || props.pending
   function openManageBooks() { requestKnowledgeSection('manage'); props.openKnowledge() }
   function openMistakesSection() { requestKnowledgeSection('mistakes'); props.openKnowledge() }
@@ -130,7 +137,7 @@ function Workbench(props: Props) {
   }
   async function run(action: () => Promise<void>) {
     if (lock.current) return
-    lock.current = true; setBusy(true); setError('')
+    lock.current = true; setBusy(true); setError(''); setResumeFailed(false)
     try { await action() } catch (reason) { setError(reason instanceof Error ? reason.message : t('menuUnavailable')) }
     finally { lock.current = false; setBusy(false) }
   }
@@ -144,7 +151,8 @@ function Workbench(props: Props) {
   }
   async function startResumeListening() {
     if (!resumeListening || !props.startTutoring || !resumeListening.indexSha256) return
-    const selection = { kind: 'audio' as const, bookId: resumeListening.bookId, lessonId: resumeListening.lessonId, indexSha256: resumeListening.indexSha256, audioId: resumeListening.audioId, sha256: resumeListening.sha256 }
+    if (JSON.stringify(readListeningResume(sessionId, props.workspace)) !== JSON.stringify(resumeListening)) throw new Error(t('compChanged'))
+    const selection = { resumeRevision: resumeListening.revision, kind: 'audio' as const, bookId: resumeListening.bookId, lessonId: resumeListening.lessonId, indexSha256: resumeListening.indexSha256, audioId: resumeListening.audioId, sha256: resumeListening.sha256 }
     const key = JSON.stringify(selection)
     if (request.current?.key !== key) request.current = { key, id: crypto.randomUUID() }
     await props.startTutoring(sessionId, selection, request.current.id)
@@ -152,7 +160,8 @@ function Workbench(props: Props) {
   }
   async function startResumeRecitation() {
     if (!resumeRecitation || !props.startTutoring) return
-    const selection = { kind: 'recitation' as const, bookId: resumeRecitation.bookId, lessonId: resumeRecitation.lessonId, indexSha256: resumeRecitation.indexSha256 }
+    if (JSON.stringify(readRecitationResume(sessionId, props.workspace)) !== JSON.stringify(resumeRecitation)) throw new Error(t('compChanged'))
+    const selection = { resumeContentSha256: resumeRecitation.contentSha256, kind: 'recitation' as const, bookId: resumeRecitation.bookId, lessonId: resumeRecitation.lessonId, indexSha256: resumeRecitation.indexSha256 }
     const key = JSON.stringify(selection)
     if (request.current?.key !== key) request.current = { key, id: crypto.randomUUID() }
     await props.startTutoring(sessionId, selection, request.current.id)
@@ -165,15 +174,30 @@ function Workbench(props: Props) {
     if (opened.status !== 'opened') throw new Error(t('classroomUnavailable'))
     props.notify(t('menuPlaying'), true); setRefresh(value => value + 1)
   }
-  function handleCompanionAction(kind: import('./companion/companion-guide.ts').CompanionActionKind) {
+  function handleCompanionAction(kind: CompanionActionKind, shownKey?: string) {
+    if (lock.current || working) return
+    if (shownKey !== targetKey) { props.notify(t('compChanged'), false); return }
+    if (!visible && (kind === 'rewards' || kind === 'library')) props.openDesk?.()
     if (kind === 'onboarding') { openManageBooks(); return }
     if (kind === 'exam') {
       if (primaryExam && props.openExamAttempt) { props.openExamAttempt(primaryExam.sourceSessionId, primaryExam.attemptId); return }
       props.openExams?.(); return
     }
     if (kind === 'rewards') { setRewardEntry(value => value + 1); navigate('rewards'); return }
-    if (kind === 'listening') { void run(startResumeListening); return }
-    if (kind === 'recitation') { void run(startResumeRecitation); return }
+    if (kind === 'listening' || kind === 'recitation') {
+      void run(async () => {
+        const current = nextResume(sessionId, readListeningResume(sessionId, props.workspace), readRecitationResume(sessionId, props.workspace))
+        try {
+          if (kind !== current?.kind || JSON.stringify(resume) !== JSON.stringify(current)) throw new Error(t('compChanged'))
+          await (kind === 'listening' ? startResumeListening() : startResumeRecitation())
+        } catch (reason) {
+          if (!visible) props.openDesk?.()
+          setResumeFailed(true)
+          throw reason
+        }
+      })
+      return
+    }
     if (kind === 'practice' && topic) { void run(() => practice(topic)); return }
     if (kind === 'course' && course) { void run(openPrimaryCourse); return }
     navigate('library')
@@ -189,52 +213,41 @@ function Workbench(props: Props) {
     return subscribeCompanionBus(sync)
   }, [])
 
+  const companion: CompanionLiveContext = {
+    sessionId, visible, embedded, working, busy, targetKey,
+    rewardTheme: profile?.rewards.settings.theme,
+    pendingRewards: profile?.rewards.pendingTotal ?? 0,
+    showOnboarding,
+    inProgressExamTitle: primaryExam?.title,
+    resumeTitle: resume?.value.title,
+    resumeListeningSentence: resume?.kind === 'listening' ? resume.value.index + 1 : undefined,
+    resumeRecitationSentence: resume?.kind === 'recitation' ? resume.value.index + 1 : undefined,
+    recommendedTopicTitle: topic?.selection && props.startTutoring && profileAvailable ? topic.title : undefined,
+    readyCourseTitle: available && course?.status === 'ready' ? course.title : undefined,
+    synthesize: companionSynthRef.current ? (req, signal) => companionSynthRef.current!(sessionId, req, signal) : undefined,
+    onAction: (kind, key) => companionActionRef.current(kind, key),
+  }
   useEffect(() => {
-    publishCompanionContext({
-      sessionId,
-      visible,
-      working,
-      rewardTheme: profile?.rewards.settings.theme,
-      pendingRewards: profile?.rewards.pendingTotal ?? 0,
-      showOnboarding,
-      inProgressExamTitle: primaryExam?.title,
-      resumeListeningSentence: resumeListening?.indexSha256 ? resumeListening.index + 1 : undefined,
-      resumeRecitationSentence: resumeRecitation ? resumeRecitation.index + 1 : undefined,
-      recommendedTopicTitle: topic?.title,
-      readyCourseTitle: course?.status === 'ready' ? course.title : undefined,
-      synthesize: companionSynthRef.current ? (req, signal) => companionSynthRef.current!(sessionId, req, signal) : undefined,
-      onAction: kind => companionActionRef.current(kind),
-    })
-  }, [sessionId, visible, working, profile?.rewards.settings.theme, profile?.rewards.pendingTotal, showOnboarding, primaryExam?.title, resumeListening?.indexSha256, resumeListening?.index, resumeRecitation?.index, topic?.title, course?.status, course?.title])
+    publishCompanionContext(companion)
+  }, [sessionId, visible, embedded, working, busy, targetKey, companion.rewardTheme, companion.pendingRewards,
+    showOnboarding, companion.inProgressExamTitle, companion.recommendedTopicTitle, companion.readyCourseTitle])
 
   useEffect(() => () => clearCompanionContext(sessionId), [sessionId])
 
   return <section className={css.sidebar} aria-label={t('wbTitle')}>
+    {visible && !embedded && <div data-companion-slot="" style={{ display: 'contents' }} />}
     {route !== 'home' && <header className={css.header}><Button size="sm" variant="ghost" onClick={() => navigate('home')}>{t('wbHome')}</Button>{route !== 'library' && route !== 'rewards' && <Button size="sm" variant="ghost" onClick={back}>{t('wbBack')}</Button>}</header>}
-    {error && <p className={css.notice} role="alert">{error}</p>}
-    {route === 'home' && <div className={css.stack}>
+    {error && <div className={css.notice} role="alert">{error}
+      {resumeFailed && <Button size="sm" variant="ghost" onClick={() => navigate('library')}>{t('wbLibrary')}</Button>}
+    </div>}
+    {route === 'home' && <div className={css.stack} data-study-home="">
       <div className={css.between}><div><h2>{profile?.profile.fields.name || t('wbLearner')}</h2><small>{profile?.profile.fields.grade}</small></div><Button size="sm" variant="ghost" onClick={() => { setEvidenceId(''); setTopicId(''); setEvidenceCourseId(''); setPage(0); navigate('profile') }}>{t('wbProfile')}</Button></div>
-      {companionPlacement === 'sidebar' && <CompanionStage
-        sessionId={sessionId}
-        visible={visible && route === 'home'}
-        working={working}
-        rewardTheme={profile?.rewards.settings.theme}
-        pendingRewards={profile?.rewards.pendingTotal ?? 0}
-        showOnboarding={showOnboarding}
-        inProgressExamTitle={primaryExam?.title}
-        resumeListeningSentence={resumeListening?.indexSha256 ? resumeListening.index + 1 : undefined}
-        resumeRecitationSentence={resumeRecitation ? resumeRecitation.index + 1 : undefined}
-        recommendedTopicTitle={topic?.title}
-        readyCourseTitle={course?.status === 'ready' ? course.title : undefined}
-        synthesize={props.synthesizeSpeech ? (req, signal) => props.synthesizeSpeech!(sessionId, req, signal) : undefined}
-        onAction={handleCompanionAction}
-        t={t}
-      />}
+      {embedded && <CompanionStage {...companion} onInlineAction={setInlineAction} t={t} />}
       {showOnboarding && <article className={css.onboardingCard} aria-label={t('wbStartTitle')}>
         <h3>{t('wbStartTitle')}</h3>
         <p>{t('wbStartHelp')}</p>
         <ol className={css.onboardingSteps}><li>{t('wbStartStep1')}</li><li>{t('wbStartStep2')}</li><li>{t('wbStartStep3')}</li></ol>
-        <Button variant="primary" size="sm" onClick={openManageBooks}>{t('wbStartImport')}</Button>
+        {inlineAction !== 'onboarding' && <Button variant="primary" size="sm" onClick={openManageBooks}>{t('wbStartImport')}</Button>}
       </article>}
       {summary && summary.total > 0 && <article className={css.card} aria-label={t('wbSessionSummaryTitle')}>
         <div className={css.between}>
@@ -252,7 +265,7 @@ function Workbench(props: Props) {
         <header className={css.between}><h3>{t('wbExamTodoTitle')}</h3>{props.openExams && <Button size="sm" variant="ghost" onClick={() => props.openExams?.()}>{t('wbExams')}</Button>}</header>
         {inProgressExams.slice(0, 2).map(item => <article className={css.card} key={item.attemptId}>
           <div className={css.between}><strong>{item.title}</strong><span className={css.badge}>{item.code}</span></div>
-          {props.openExamAttempt && <Button size="sm" variant="primary" onClick={() => props.openExamAttempt!(item.sourceSessionId, item.attemptId)}>{t('wbExamContinue')}</Button>}
+          {(inlineAction !== 'exam' || item !== primaryExam) && props.openExamAttempt && <Button size="sm" variant="primary" onClick={() => props.openExamAttempt!(item.sourceSessionId, item.attemptId)}>{t('wbExamContinue')}</Button>}
         </article>)}
         {awaitingExams.slice(0, 2).map(item => <article className={css.card} key={item.attemptId}>
           <div className={css.between}><strong>{item.title}</strong><span className={css.badge}>{t(item.state === 'awaiting-pages' ? 'wbExamAwaitingPages' : 'wbExamReview')}</span></div>
@@ -269,7 +282,7 @@ function Workbench(props: Props) {
               return prereqTopic ? <Button key={pre.topicId} size="sm" variant="ghost" disabled={!profileAvailable || busy || working} onClick={() => void run(() => practice(prereqTopic))}>{t('wbPrereqPractice')}：{pre.title}</Button> : null
             })}
           </div>}
-          <div className={css.between}><Button variant="outline" disabled={!profileAvailable || busy || working} onClick={() => void run(() => practice(topic))}>{t('wbPractice')}</Button><Button size="sm" variant="ghost" onClick={() => { setEvidenceId(''); setTopicId(topic.id); setEvidenceCourseId(''); setPage(0); navigate('profile') }}>{t('wbEvidence')} · {topic.evidenceCount}</Button></div>
+          <div className={css.between}>{inlineAction !== 'practice' && <Button variant="outline" disabled={!profileAvailable || busy || working} onClick={() => void run(() => practice(topic))}>{t('wbPractice')}</Button>}<Button size="sm" variant="ghost" onClick={() => { setEvidenceId(''); setTopicId(topic.id); setEvidenceCourseId(''); setPage(0); navigate('profile') }}>{t('wbEvidence')} · {topic.evidenceCount}</Button></div>
         </article> : progressTopic ? <article className={css.card}>
           <small>{t('wbProgressSuggestionTitle')}</small>
           <h2>{progressTopic.title}</h2>
@@ -283,12 +296,12 @@ function Workbench(props: Props) {
           {courseNeedsResultSync && <p className={css.notice} role="status">{t('wbCourseResultsPending')}</p>}
           {course.error && <p role="alert">{course.error}</p>}{course.warning && <p role="status">{course.warning}</p>}
           <div className={css.filters}>
-            <Button variant="primary" disabled={!available || busy || course.status === 'failed' && course.retryable === false} onClick={() => void run(async () => {
+            {inlineAction !== 'course' && <Button variant="primary" disabled={!available || busy || course.status === 'failed' && course.retryable === false} onClick={() => void run(async () => {
               if (course.status !== 'ready') { await props.prepareLesson(sessionId, course.id, course.status === 'failed' && course.retryable === true); return }
               const opened = await props.openLesson(sessionId, course.id)
               if (opened.status !== 'opened') throw new Error(t('classroomUnavailable'))
               props.notify(t('menuPlaying'), true); setRefresh(value => value + 1)
-            })}><IconPlayOutlineRegular />{t(course.status === 'ready' ? 'wbResume' : course.status === 'generating' ? 'openmaicQuery' : course.status === 'failed' && course.retryable ? 'contentRetryStep' : 'contentPrepare')}</Button>
+            })}><IconPlayOutlineRegular />{t(course.status === 'ready' ? 'wbResume' : course.status === 'generating' ? 'openmaicQuery' : course.status === 'failed' && course.retryable ? 'contentRetryStep' : 'contentPrepare')}</Button>}
             {course.status === 'ready' && props.readResult && <Button size="sm" variant="outline" disabled={busy} onClick={() => void run(async () => {
               setCourseMessage('')
               const value = await props.readResult!(sessionId, course.id)
@@ -315,11 +328,11 @@ function Workbench(props: Props) {
         </div>}
         {!data && courseResource.status !== 'failed' && courseResource.status !== 'live' && <div className={css.loading} aria-busy="true" aria-label={t('menuLoading')}><span /></div>}
       </section>
-      <section className={css.section}><h3>{t('wbSelf')}</h3>
-        {resumeListening && props.startTutoring && resumeListening.indexSha256 && <Button variant="outline" className={css.choice} disabled={busy || working} onClick={() => void run(startResumeListening)}><strong>{t('listeningResume').replace('{n}', String(resumeListening.index + 1))}</strong>{resumeListening.title && <small>{resumeListening.title}</small>}</Button>}
-        {resumeRecitation && props.startTutoring && <Button variant="outline" className={css.choice} disabled={busy || working} onClick={() => void run(startResumeRecitation)}><strong>{t('reciteResume').replace('{n}', String(resumeRecitation.index + 1))}</strong>{resumeRecitation.title && <small>{resumeRecitation.title}</small>}</Button>}
+      {inlineAction !== 'library' && <section className={css.section}><h3>{t('wbSelf')}</h3>
+        {inlineAction !== 'listening' && resumeListening && props.startTutoring && resumeListening.indexSha256 && <Button variant="outline" className={css.choice} disabled={busy || working} onClick={() => void run(startResumeListening)}><strong>{t('listeningResume').replace('{n}', String(resumeListening.index + 1))}</strong>{resumeListening.title && <small>{resumeListening.title}</small>}</Button>}
+        {inlineAction !== 'recitation' && resumeRecitation && props.startTutoring && <Button variant="outline" className={css.choice} disabled={busy || working} onClick={() => void run(startResumeRecitation)}><strong>{t('reciteResume').replace('{n}', String(resumeRecitation.index + 1))}</strong>{resumeRecitation.title && <small>{resumeRecitation.title}</small>}</Button>}
         <Button variant="outline" className={css.choice} onClick={() => navigate('library')}><span><IconLayersOutlineRegular /> {t('wbLibrary')}</span><small>{t('wbMaterials')}</small></Button>
-      </section>
+      </section>}
       <section className={css.section}><h3>{t('wbExploreSection')}</h3>
         {(props.vocabulary || props.chineseWordbook || props.mathNotebook) && <Button variant="outline" className={css.choice} onClick={() => navigate('words')}><strong>{(() => {
           const count = [props.vocabulary, props.chineseWordbook, props.mathNotebook].filter(Boolean).length

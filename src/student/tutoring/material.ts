@@ -237,6 +237,9 @@ export async function tutoringMaterial(
   const audio = store.audio.list(book.id).find(item => item.id === selection.audioId && item.sha256 === selection.sha256 && audioBelongsToLesson(item, lesson))
   if (!audio) throw new Error('音频已更新或移除，请刷新后重新选择')
   const transcript = store.audio.transcript(audio.id, audio.sha256)
+  if (selection.resumeRevision !== undefined && selection.resumeRevision !== (transcript?.revision ?? 0)) {
+    throw new Error('分句已更新，请重新选择听读材料')
+  }
   const sentences = transcript?.state === 'reviewed'
     ? excerpt(transcript.segments.map(segment => `${segment.start}–${segment.end}s ${segment.text}`).join('\n'))
     : ''

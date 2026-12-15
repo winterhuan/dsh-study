@@ -75,7 +75,7 @@ function TutoringRecitation({ source, sessionId, useSessions, useResource, t, sy
       synthesize={(request, signal) => synthesizeSpeech(sessionId, request, signal)}
       checkReading={(answer, signal) => checkReading(sessionId, answer, signal)}
       submit={(answer, requestId) => submit(sessionId, answer, requestId)}
-      onRecordingChange={active => reportCompanionListening(sessionId, active)}
+      sessionId={sessionId} onRecordingChange={active => reportCompanionListening(sessionId, active)}
       onSubmitted={() => reportCompanionSignal(sessionId, 'encouraging')}
       t={t}
     />

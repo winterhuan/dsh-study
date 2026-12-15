@@ -10,7 +10,7 @@ import { NS } from './locales.ts'
 import { TeachingAid } from '../../client/TeachingAid.tsx'
 import { openmaicMetaFrom } from '../../fragment.ts'
 
-type Props = PropsRuntime<'conversation.chat.turnTail'> & PropsLocale<typeof NS> & { submit?: (sessionId: PropsRuntime<'conversation.chat.turnTail'>['sessionId'], ...args: Parameters<SubmitTutoringAnswer>) => Promise<void> }
+type Props = PropsRuntime<'conversation.chat.turnTail'> & PropsLocale<typeof NS> & { draftHint?: (sessionId: PropsRuntime<'conversation.chat.turnTail'>['sessionId'], prompt: string) => void; submit?: (sessionId: PropsRuntime<'conversation.chat.turnTail'>['sessionId'], ...args: Parameters<SubmitTutoringAnswer>) => Promise<void> }
 const aidNames = new Set(['openmaic_widget', 'openmaic_slide', 'openmaic_render'])
 const boundSource = z.object({ material: z.object({ selection: z.object({ kind: z.string() }) }).optional() })
 const learningSource = z.object({ studentLearning: boundSource.optional(), studentAttempt: boundSource.optional() })
@@ -35,7 +35,7 @@ function hasBuiltInSubmitForm(toolName: string, block: ToolResultNode): boolean 
  * @param props - native Session hooks, Turn identity and locale.
  * @returns no contribution for other presets or Turns without teaching aids.
  */
-export function TeachingAids({ turn, useSessions, sessionId, useChat, t, submit }: Props) {
+export function TeachingAids({ turn, useSessions, sessionId, useChat, t, submit, draftHint }: Props) {
   const preset = useSessions(state => state.byId[sessionId]?.projectionValues?.agentPreset)
   const snapshot = useChat(value => value)
   const turnKeys = snapshot.locations.getTurn(turn.turn)
@@ -47,8 +47,9 @@ export function TeachingAids({ turn, useSessions, sessionId, useChat, t, submit 
     return data.blocks.flatMap(block => block.kind === 'text' ? [block.text] : [])
   }).join('\n').trim() : ''
   useEffect(() => {
-    if (preset === 'student' && settledText) reportAssistantReply(sessionId, turn.turn, settledText)
-  }, [preset, sessionId, turn.turn, settledText])
+    if (preset === 'student' && settledText && turn.end) reportAssistantReply(sessionId, turn.turn, settledText, turn.end.time)
+  }, [preset, sessionId, turn.turn, turn.end, settledText])
+  const hintProps = { sessionId, draftHint: draftHint ? (prompt: string) => draftHint(sessionId, prompt) : undefined }
   const aids = turnKeys.flatMap(key => {
     const node = snapshot.nodes.get(key)
     return node?.kind === 'tool-call' ? results((node as ChatNode<'tool-call'>).data.root) : []
@@ -67,13 +68,13 @@ export function TeachingAids({ turn, useSessions, sessionId, useChat, t, submit 
       break
     }
     if (!bound) return null
-    return <TutoringAnswerForm key={`turn-${turn.turn}`} callId={`turn-${turn.turn}`} sourceKind="turn" initialQuestion={settledText.slice(-300)} t={t} defaultCollapsed submit={async (answer, requestId) => { await submit(sessionId, answer, requestId); reportCompanionSignal(sessionId, 'encouraging') }} />
+    return <TutoringAnswerForm {...hintProps} key={`turn-${turn.turn}`} callId={`turn-${turn.turn}`} sourceKind="turn" initialQuestion={settledText.slice(-300)} t={t} defaultCollapsed submit={async (answer, requestId) => { await submit(sessionId, answer, requestId); reportCompanionSignal(sessionId, 'encouraging') }} />
   }
   return <section className="student-teaching-aids" aria-label={t('teachingAids')}>
     <h3>{t('teachingAids')}</h3><p>{t('teachingAidsHelp')}</p>
     {aids.map(block => {
       const toolName = block.call?.name ?? block.name
-      return <TutoringAnswerForm key={block.callId} callId={block.callId} t={t} defaultCollapsed={hasBuiltInInteraction(toolName, block)} autoSubmitFromFrame={hasBuiltInSubmitForm(toolName, block)} {...(submit ? { submit: async (answer, requestId) => { await submit(sessionId, answer, requestId); reportCompanionSignal(sessionId, 'encouraging') } } : {})}><TeachingAid callId={block.callId} block={block} toolName={toolName} t={t} /></TutoringAnswerForm>
+      return <TutoringAnswerForm {...hintProps} key={block.callId} callId={block.callId} t={t} defaultCollapsed={hasBuiltInInteraction(toolName, block)} autoSubmitFromFrame={hasBuiltInSubmitForm(toolName, block)} {...(submit ? { submit: async (answer, requestId) => { await submit(sessionId, answer, requestId); reportCompanionSignal(sessionId, 'encouraging') } } : {})}><TeachingAid callId={block.callId} block={block} toolName={toolName} t={t} /></TutoringAnswerForm>
     })}
   </section>
 }
@@ -81,11 +82,12 @@ export function TeachingAids({ turn, useSessions, sessionId, useChat, t, submit 
 /**
  * Register discovery in the existing completed-reply surface.
  * @param context - native conversation and slot services.
+ * @param draftHint - append a question without sending it.
  */
-export function registerTeachingAids(context: Context): void {
+export function registerTeachingAids(context: Context, draftHint: NonNullable<Props['draftHint']>): void {
   context.slots.inject('conversation.chat.turnTail', () => context.slots.register({
     name: 'conversation.chat.turnTail', id: 'student-teaching-aids', order: 24, locale: NS,
-    inject: () => ({ submit: async (sessionId: Props['sessionId'], answer: Parameters<SubmitTutoringAnswer>[0], requestId: string) => {
+    inject: () => ({ draftHint, submit: async (sessionId: Props['sessionId'], answer: Parameters<SubmitTutoringAnswer>[0], requestId: string) => {
       const result = await context.remote.student.answerTutoring(sessionId, answer, requestId, new AbortController().signal)
       if (!result.ok) throw new Error(result.error.message)
     } }),

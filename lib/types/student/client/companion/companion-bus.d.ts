@@ -4,10 +4,10 @@ import type { RewardTheme } from '../../rewards/schema.ts';
 import type { CompanionCharacter, CompanionMood } from './avatar-renderer.ts';
 import type { CompanionActionKind } from './companion-guide.ts';
 /** Where the learning companion docks in the viewport. */
-export type CompanionPlacement = 'bottom-right' | 'bottom-left' | 'sidebar';
+export type CompanionPlacement = 'auto' | 'bottom-right' | 'bottom-left' | 'sidebar';
 /** Persisted user preferences shared between the floating overlay and sidebar stage. */
 export interface CompanionPrefs {
-    character?: CompanionCharacter;
+    character?: CompanionCharacter | undefined;
     collapsed: boolean;
     autoSpeak: boolean;
     rate: number;
@@ -22,16 +22,26 @@ export interface CompanionReply {
     at: number;
 }
 export interface CompanionSignal {
+    at: number;
     mood: Extract<CompanionMood, 'encouraging' | 'celebrating'>;
     sequence: number;
 }
 export interface CompanionBusState {
+    exercise?: {
+        owner: object;
+        hint?: string;
+        ask?: () => void;
+    } | undefined;
     reply?: CompanionReply;
     listening: boolean;
     signal?: CompanionSignal;
 }
 /** Live learning session context published by the active Student workbench for the global floating companion. */
 export interface CompanionLiveContext {
+    embedded?: boolean | undefined;
+    busy?: boolean | undefined;
+    resumeTitle?: string | undefined;
+    targetKey?: string | undefined;
     sessionId: string;
     visible: boolean;
     working: boolean;
@@ -44,9 +54,20 @@ export interface CompanionLiveContext {
     recommendedTopicTitle?: string | undefined;
     readyCourseTitle?: string | undefined;
     synthesize?: ((request: TtsRequest, signal: AbortSignal) => Promise<TtsReply>) | undefined;
-    onAction(kind: CompanionActionKind): void;
+    onAction(kind: CompanionActionKind, targetKey?: string): void;
 }
-/** Read current companion preferences (defaulting to bottom-right floating 3D placement). */
+/** Stop pending synthesis synchronously before a recorder or another voice takes over. */
+export declare function onCompanionInterrupt(stop: () => void): () => void;
+/** A release affects only its owner, even when playback overlaps a recording. */
+export declare function setStudyAudio(owner: object, active: boolean, recording?: boolean): void;
+/** Which higher-priority activity currently owns the audio output. */
+export declare function companionAudioState(): 'recording' | 'playback' | 'free';
+/** Keep only the most recently activated exercise, never a previous card's answer. */
+export declare function setCompanionExercise(sessionId: string, owner: object, exercise?: {
+    hint?: string;
+    ask?: () => void;
+}): void;
+/** Read current companion preferences, preserving existing manual placement. */
 export declare function readCompanionPrefs(): CompanionPrefs;
 /** Update and persist companion preferences, notifying both sidebar and floating overlay surfaces. */
 export declare function updateCompanionPrefs(patch: Partial<CompanionPrefs>): CompanionPrefs;
@@ -63,7 +84,7 @@ export declare function isCompanionExamQuiet(): boolean;
 /** Read current companion signals for one session. */
 export declare function readCompanionBus(sessionId: string): CompanionBusState;
 /** Record the latest settled assistant reply text for a session so the companion can summarize or speak it. */
-export declare function reportAssistantReply(sessionId: string, turn: number, text: string): void;
+export declare function reportAssistantReply(sessionId: string, turn: number, text: string, completedAt?: number): void;
 /** Update whether the learner is actively recording audio in this session. */
 export declare function reportCompanionListening(sessionId: string, listening: boolean): void;
 /** Trigger a brief encouragement or celebration pulse after a real submission or reward claim. */

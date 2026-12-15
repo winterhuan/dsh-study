@@ -8,7 +8,7 @@ English | [中文](learning-companion-spec.zh.md)
 
 ## Summary
 
-This specification defines the interactive learning companion (Study Companion), which defaults to a draggable bottom-right floating overlay and can also dock at the bottom-left or top of the right learning workbench. Built on a pluggable renderer contract, it ships with four switchable personas—a cartoon tutor plus the three adventure characters (otter, fox and astronaut)—rendered by default as Three.js 3D figurines with automatic 2D SVG fallback, reacting to live session, listening, practice and reward states with one-click guidance actions. Speech playback supports local offline synthesis, optional external OpenAI-compatible or MiMo speech APIs with real-time audio RMS lip-sync, and automatic browser SpeechSynthesis fallback.
+The learning companion offers one prompt and at most one learning action in the workbench or beside the conversation. It uses real resume positions, submission receipts and the current question. It does not create a second chat, generate plans, predict scores or contact a model in the background.
 
 ## Table of Contents
 
@@ -23,22 +23,20 @@ This specification defines the interactive learning companion (Study Companion),
 <a id="personas"></a>
 ## Stage and personas
 
-The learning companion defaults to a floating dock in the bottom-right corner (`shell.overlay`) so it stays accessible across conversation, knowledge library and collapsed-sidebar views. A single button cycles placement between Bottom-right, Bottom-left and Workbench (embedded at the top of the right sidebar), and floating mode supports dragging within safe viewport bounds as well as minimizing into a compact pill. Only one avatar instance renders at a time, and formal exam attempts automatically silence and hide the floating overlay. Learner preferences (selected persona, 3D/2D mode, dock placement, drag offset, collapsed state, playback rate and auto-read toggle) persist in local browser storage.
+Automatic docking embeds the companion on the visible workbench home and shows a compact portrait when the workbench closes. Bottom left, bottom right and workbench are explicit alternatives. Preserve existing character, placement, drag offset, collapse, rate and auto-read preferences in the browser. Messages and rewards never undo manual collapse. After zoom, drag, content or keyboard changes, avoid the composer, send, audio and submission controls. Fall back to a compact entry when space is scarce and allow explicit expansion on small screens. Formal exams suppress all companion surfaces and speech.
 
-Four switchable companion personas are provided: cartoon tutor, ocean otter, forest fox and space astronaut. The stage defaults to a self-contained Three.js 3D figurine (with soft studio lighting, subtle pointer gaze tracking, natural blinking, live audio-driven mouth movement, and six emotional poses with 3D props) and lets learners toggle between 3D and 2D modes at any time; when WebGL is unavailable or lost, it falls back seamlessly to the layered animated SVG renderer. When no persona has been chosen manually, the initial persona matches the active adventure theme and otherwise defaults to the cartoon tutor. Visual rendering stays behind the `AvatarRenderer` interface so future Rive, Live2D or VRM rigs can plug in without changing the guidance state machine or audio pipeline.
+Target 320 × 144 CSS pixels when expanded, allowing longer copy to wrap. The compact portrait is about 48 pixels. The unframed bust sits beside the main action, read or stop, more and collapse controls. More offers teacher, otter, fox, astronaut or adventure theme following, 3D or illustrated rendering, placement, rate and auto-read. Mount one stage, falling back to illustration on WebGL loss or unavailability. Characters change greetings and gestures, not learning rules. Reduced motion retains text and static poses.
 
 <a id="guidance"></a>
 ## Contextual guidance and state machine
 
-The companion transitions across six states derived strictly from existing real learning signals without invoking extra model calls or inventing mastery claims:
+Recording, original audio and dictation take priority over companion speech. Acknowledge receipt only on successful submission and celebrate briefly on an actual claim. The active exercise precedes pending tasks. Idle order is onboarding, unfinished test, listening or recitation, targeted practice, ready class, pending marks and material selection. Resume the original test attempt. Keep other workbench choices without repeating the same action.
 
-1. Thinking while the assistant is running or generating teaching aids;
-2. Listening while the learner is actively recording read-aloud audio;
-3. Speaking with live mouth movement while reading guidance or assistant replies aloud;
-4. Encouraging or celebrating briefly after real answer submissions or claimed growth marks;
-5. Idle with one contextual prompt and at most one direct action button prioritized by pending growth goals, cold-start textbook onboarding, resumable listening sentences, recommended focused practice, ready courses or browsing the library.
+Prefer a current-session position over one from the same workspace, then the most recently updated listening or recitation position. Use known titles and sentence positions only. Position is not a completion count. Recheck source and revision on activation; offer reselection on change instead of opening a different lesson. Restore segments and recitation masks without reading hidden text as guidance.
 
-When a conversation turn settles, the workbench receives the assistant's plain text reply. With Auto-read replies enabled, the companion speaks each new reply automatically after cleaning markdown; auto-read defaults to off to stay unobtrusive while manual Read aloud / Stop remains one click away.
+Only an explicit request in the current ordinary answer form reveals a first step for that question. For example, guide regrouping subtraction toward a round number without giving the result. If no hint is available, append a request to the current composer for the learner to send. Clear stale hints when questions change. Tests keep their own hint controls and records with no companion bypass.
+
+Read guidance speaks the current prompt. Listen to tutor reply separately plays the settled reply. Auto-read defaults off and reads newly completed replies once after activation. Cancellation also works during synthesis. Collapse, session change, exam entry, recording, original audio and dictation stop playback; late responses cannot play or interrupt other players.
 
 <a id="tts-lipsync"></a>
 ## Tiered TTS and lip-sync
@@ -60,7 +58,11 @@ The Study built-in plugin configuration page exposes a Companion voice (TTS) sec
 <a id="acceptance"></a>
 ## Acceptance
 
-Acceptance covers: switching and persisting all four personas; collapsing and expanding with clean audio teardown; state transitions across thinking, listening, speaking, encouraging and celebrating along with direct action callbacks; Host TTS caching, external HTTPS enforcement, non-macOS `auto` browser fallback and browser `speechSynthesis` fallback; and editing and saving voice settings on the Study plugin configuration page. Verification runs `typecheck`, `build`, `vitest`, repository `hygiene` and `doc-sync`, plus visual checks in an isolated real DSH profile.
+- Use an isolated real DSH profile at desktop, 390 and 320 pixel widths. Check at most four common controls, a clickable collapsed avatar and unobstructed input and submit controls. Switch all four characters, reload, switch illustration mode and simulate WebGL loss to verify persistence and fallback.
+- Save listening and recitation positions together. Check current session priority and recency in the same workspace. Change the text or recording segments and expect a prompt to select again. Resume the original quiz attempt.
+- Activate an ordinary exercise. Reveal the first step only on request and clear it on question change or close. For unsupported questions, check the draft and verify zero sends.
+- Recording, original audio and dictation interrupt pending narration. Switching sessions, collapsing or entering and leaving a formal exam never replays old replies. Verify receipts and celebrations require successful submissions and claims respectively.
+- Run `typecheck`, `build`, `vitest`, `hygiene` and `doc-sync`. Check Host caching, external endpoint validation, automatic fallback and saving voice settings.
 
 <a id="further-exploration"></a>
 ## Further Exploration

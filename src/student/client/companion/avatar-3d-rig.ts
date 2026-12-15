@@ -146,13 +146,16 @@ function buildFaceFeatures(
 export function createCompanionRig(character: CompanionCharacter): CompanionRigHandle {
   const c = createCollector()
   const scene = new Scene()
-  const camera = new PerspectiveCamera(32, 1, 0.1, 30)
-  camera.position.set(0, 0.45, 4.35)
-  camera.lookAt(0, 0.22, 0)
+  const camera = new PerspectiveCamera(24, 1, 0.1, 30)
+  camera.position.set(0, 0.42, character === 'astronaut' ? 4.94 : 4.62)
+  camera.lookAt(0, character === 'astronaut' ? 0.48 : 0.39, 0)
 
   // Soft studio lighting so figures stay luminous in both light and dark UI themes
-  scene.add(new HemisphereLight(0xfff8f0, 0x8ea2c8, 1.4))
-  scene.add(new AmbientLight(0xffffff, 0.35))
+  scene.add(new HemisphereLight(0xfff8f0, 0x8ea2c8, 1.95))
+  scene.add(new AmbientLight(0xffffff, 0.77))
+  const fill = new DirectionalLight(0xffebe1, 0.82)
+  fill.position.set(-1, 1, 4)
+  scene.add(fill)
   const keyLight = new DirectionalLight(0xfffaf2, 1.45)
   keyLight.position.set(2.8, 4.2, 3.6)
   scene.add(keyLight)
@@ -162,19 +165,6 @@ export function createCompanionRig(character: CompanionCharacter): CompanionRigH
 
   const root = new Group()
   scene.add(root)
-
-  // Subtle floating stage disc beneath the character
-  const stageRing = new Mesh(
-    c.geo(new CylinderGeometry(0.76, 0.82, 0.06, 32)),
-    c.mat(makeMat(
-      character === 'otter' ? 0x8ec5be : character === 'fox' ? 0x99bd82 : character === 'astronaut' ? 0x8e92c8 : 0x89aed4,
-      0.55,
-      0.08,
-      { transparent: true, opacity: 0.42 },
-    )),
-  )
-  stageRing.position.set(0, -0.96, 0)
-  root.add(stageRing)
 
   const characterGroup = new Group()
   root.add(characterGroup)
@@ -209,7 +199,7 @@ export function createCompanionRig(character: CompanionCharacter): CompanionRigH
     const shirtMat = c.mat(makeMat(0xf9f6ef, 0.5, 0.02))
     const tieMat = c.mat(makeMat(0xe2795e, 0.48, 0.04))
     const frameMat = c.mat(makeMat(0x4b403c, 0.25, 0.55))
-    const lensMat = c.mat(makeMat(0xffffff, 0.08, 0.1, { transparent: true, opacity: 0.22 }))
+    const lensMat = c.mat(makeMat(0xffffff, 0.08, 0.1, { transparent: true, opacity: 0.065 }))
     const shoeMat = c.mat(makeMat(0x4b3d39, 0.45, 0.1))
 
     // Torso
@@ -245,14 +235,17 @@ export function createCompanionRig(character: CompanionCharacter): CompanionRigH
     headPivot.add(headMesh)
 
     const hairCrown = new Mesh(c.geo(new SphereGeometry(0.655, 28, 22)), hairMat)
-    hairCrown.position.set(0, 0.07, -0.06)
-    hairCrown.scale.set(1.06, 0.98, 1.02)
+    hairCrown.position.set(0, 0.115, -0.175)
+    hairCrown.scale.set(1.08, 1.02, 0.99)
     const hairBun = new Mesh(c.geo(new SphereGeometry(0.24, 20, 18)), hairMat)
     hairBun.position.set(0, 0.58, -0.26)
     const bangLeft = new Mesh(c.geo(new SphereGeometry(0.28, 18, 16)), hairMat)
-    bangLeft.position.set(-0.26, 0.34, 0.42); bangLeft.scale.set(1.15, 0.72, 0.62)
     const bangRight = new Mesh(c.geo(new SphereGeometry(0.28, 18, 16)), hairMat)
-    bangRight.position.set(0.26, 0.34, 0.42); bangRight.scale.set(1.15, 0.72, 0.62)
+    for (const [bang, dir] of [[bangLeft, -1], [bangRight, 1]] as const) {
+      bang.position.set(0.24 * dir, 0.389, 0.41)
+      bang.scale.set(1.12, 0.58, 0.55)
+      bang.rotation.z = -0.27 * dir
+    }
     headPivot.add(hairCrown, hairBun, bangLeft, bangRight)
 
     // Round glasses
@@ -270,7 +263,7 @@ export function createCompanionRig(character: CompanionCharacter): CompanionRigH
     bridge.position.set(0, 0.04, 0.59)
     headPivot.add(bridge)
 
-    face = buildFaceFeatures(headPivot, c, { z: 0.56, eyeY: 0.03, eyeSep: 0.23, mouthY: -0.22, inkHex: 0x342925, blushHex: 0xec9a88 })
+    face = buildFaceFeatures(headPivot, c, { z: 0.6, eyeY: 0.03, eyeSep: 0.23, mouthY: -0.22, inkHex: 0x342925, blushHex: 0xec9a88 })
   } else if (character === 'otter') {
     const furMat = c.mat(makeMat(0xb57f54, 0.58, 0.02))
     const darkFurMat = c.mat(makeMat(0x8e5f3d, 0.6, 0.02))
@@ -333,7 +326,7 @@ export function createCompanionRig(character: CompanionCharacter): CompanionRigH
       }
     }
 
-    face = buildFaceFeatures(headPivot, c, { z: 0.55, eyeY: 0.05, eyeSep: 0.24, mouthY: -0.22, inkHex: 0x3b2f29, blushHex: 0xdc9980, noseHex: 0x3f332c })
+    face = buildFaceFeatures(headPivot, c, { z: 0.59, eyeY: 0.05, eyeSep: 0.24, mouthY: -0.22, inkHex: 0x3b2f29, blushHex: 0xdc9980, noseHex: 0x3f332c })
   } else if (character === 'fox') {
     const orangeMat = c.mat(makeMat(0xd98c4a, 0.54, 0.03))
     const deepOrangeMat = c.mat(makeMat(0xc37438, 0.56, 0.03))
@@ -386,7 +379,7 @@ export function createCompanionRig(character: CompanionCharacter): CompanionRigH
       headPivot.add(ear, inner)
     }
 
-    face = buildFaceFeatures(headPivot, c, { z: 0.55, eyeY: 0.03, eyeSep: 0.24, mouthY: -0.23, inkHex: 0x3e2f26, blushHex: 0xe9a38c, noseHex: 0x45352b })
+    face = buildFaceFeatures(headPivot, c, { z: 0.59, eyeY: 0.03, eyeSep: 0.24, mouthY: -0.23, inkHex: 0x3e2f26, blushHex: 0xe9a38c, noseHex: 0x45352b })
   } else {
     // Space astronaut
     const suitMat = c.mat(makeMat(0xf2efe7, 0.38, 0.08))
@@ -394,7 +387,7 @@ export function createCompanionRig(character: CompanionCharacter): CompanionRigH
     const skinMat = c.mat(makeMat(0xfde1ca, 0.46, 0.02))
     const hairMat = c.mat(makeMat(0x4b4059, 0.55, 0.05))
     const visorBackMat = c.mat(makeMat(0x283552, 0.35, 0.15))
-    const glassMat = c.mat(makeMat(0xdceeff, 0.08, 0.16, { transparent: true, opacity: 0.26 }))
+    const glassMat = c.mat(makeMat(0xdceeff, 0.08, 0.16, { transparent: true, opacity: 0.09 }))
     antennaTipMat = c.mat(makeMat(0xf4be49, 0.25, 0.15, { emissive: 0xf4be49, emissiveIntensity: 0.35 }))
 
     const torso = new Mesh(c.geo(new CapsuleGeometry(0.44, 0.36, 14, 24)), suitMat)
@@ -425,14 +418,15 @@ export function createCompanionRig(character: CompanionCharacter): CompanionRigH
     // Helmet shell + interior dark back + visible inner face + glossy transparent glass dome
     const helmetShell = new Mesh(c.geo(new SphereGeometry(0.68, 28, 24)), suitMat)
     helmetShell.position.set(0, 0.02, -0.06)
+    helmetShell.scale.z = 0.68
     const visorRim = new Mesh(c.geo(new TorusGeometry(0.51, 0.055, 14, 32)), trimMat)
     visorRim.position.set(0, 0.01, 0.36)
     const visorBack = new Mesh(c.geo(new SphereGeometry(0.52, 24, 20)), visorBackMat)
     visorBack.position.set(0, 0.01, 0.02)
     const innerHead = new Mesh(c.geo(new SphereGeometry(0.45, 24, 20)), skinMat)
-    innerHead.position.set(0, -0.02, 0.16)
+    innerHead.position.set(0, -0.02, 0.225)
     const innerHair = new Mesh(c.geo(new SphereGeometry(0.47, 22, 18)), hairMat)
-    innerHair.position.set(0, 0.14, 0.11); innerHair.scale.set(1.02, 0.65, 0.92)
+    innerHair.position.set(0, 0.23, 0.22); innerHair.scale.set(0.85, 0.43, 0.73)
     const glassDome = new Mesh(c.geo(new SphereGeometry(0.55, 28, 22)), glassMat)
     glassDome.position.set(0, 0.01, 0.24)
     glassDome.renderOrder = 2
@@ -444,7 +438,7 @@ export function createCompanionRig(character: CompanionCharacter): CompanionRigH
     tip.position.set(0, 0.94, -0.04)
     headPivot.add(helmetShell, visorRim, visorBack, innerHead, innerHair, glassDome, rod, tip)
 
-    face = buildFaceFeatures(headPivot, c, { z: 0.56, eyeY: 0.01, eyeSep: 0.18, mouthY: -0.18, inkHex: 0x2e2636, blushHex: 0xeb9b8a })
+    face = buildFaceFeatures(headPivot, c, { z: 0.66, eyeY: 0.01, eyeSep: 0.18, mouthY: -0.18, inkHex: 0x2e2636, blushHex: 0xeb9b8a })
   }
 
   // 3D mood props (floating thinking bubbles, listening pulse rings, celebration stars)
@@ -512,8 +506,8 @@ export function createCompanionRig(character: CompanionCharacter): CompanionRigH
 
       // Subtle breathing, jump or sway
       let targetY = motion ? Math.sin(time * 2.2) * 0.032 : 0
-      let targetHeadY = state.pointerX * 0.28
-      let targetHeadX = -state.pointerY * 0.16
+      let targetHeadY = motion * state.pointerX * 0.22
+      let targetHeadX = -motion * state.pointerY * 0.12
       let targetHeadZ = motion ? Math.sin(time * 1.1) * 0.03 : 0
       let targetLeftArmZ = -0.2
       let targetLeftArmX = 0
@@ -536,10 +530,12 @@ export function createCompanionRig(character: CompanionCharacter): CompanionRigH
         targetRightArmZ = 0.35 + Math.abs(gesture) * 0.32
         targetRightArmX = -0.28 - gesture * 0.14
       } else if (state.mood === 'celebrating' || state.mood === 'encouraging') {
-        targetY = motion ? Math.abs(Math.sin(time * 5.6)) * 0.14 : 0
+        targetY = motion ? Math.abs(Math.sin(time * 5.6)) * 0.055 : 0
         const wave = motion ? Math.sin(time * 9.5) * 0.24 : 0
-        targetLeftArmZ = -2.35 + wave
-        targetRightArmZ = 2.35 - wave
+        targetLeftArmZ = celebrating ? -1.85 + wave : -0.22
+        targetRightArmZ = character === 'teacher' ? 1.7 - wave : 1.95 - wave
+        if (character === 'fox') targetHeadZ = 0.1
+        if (character === 'otter') targetHeadX += motion * Math.sin(time * 6) * 0.08
       }
 
       smoothHeadY += (targetHeadY - smoothHeadY) * factor
@@ -566,7 +562,7 @@ export function createCompanionRig(character: CompanionCharacter): CompanionRigH
         waveRing2.scale.setScalar(1.06 - Math.sin(time * 5.2) * 0.12)
       }
 
-      starGroup.visible = state.mood === 'celebrating' || state.mood === 'encouraging'
+      starGroup.visible = celebrating
       if (starGroup.visible && motion) {
         starGroup.rotation.y = time * 1.4
         starA.rotation.x = time * 2.2

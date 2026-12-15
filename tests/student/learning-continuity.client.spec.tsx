@@ -199,7 +199,7 @@ it('renders session summary, exam todos, classroom sync reminder, recent activit
   expect(screen.getByText(en.wbCourseResultsPending)).toBeTruthy()
   expect(screen.getByText('Unit 2 Animals')).toBeTruthy()
 
-  fireEvent.click(screen.getByRole('button', { name: en.wbExamContinue }))
+  fireEvent.click(screen.getByRole('button', { name: en.compActExam }))
   expect(openExamAttempt).toHaveBeenCalledWith(s1, 'ex-in')
 
   fireEvent.click(screen.getByRole('button', { name: en.wbOpenSession }))

@@ -7,11 +7,11 @@ import type { CompanionActionKind } from './companion-guide.ts'
 const PREFS_STORAGE_KEY = 'study-companion-prefs:v1'
 
 /** Where the learning companion docks in the viewport. */
-export type CompanionPlacement = 'bottom-right' | 'bottom-left' | 'sidebar'
+export type CompanionPlacement = 'auto' | 'bottom-right' | 'bottom-left' | 'sidebar'
 
 /** Persisted user preferences shared between the floating overlay and sidebar stage. */
 export interface CompanionPrefs {
-  character?: CompanionCharacter
+  character?: CompanionCharacter | undefined
   collapsed: boolean
   autoSpeak: boolean
   rate: number
@@ -28,11 +28,13 @@ export interface CompanionReply {
 }
 
 export interface CompanionSignal {
+  at: number
   mood: Extract<CompanionMood, 'encouraging' | 'celebrating'>
   sequence: number
 }
 
 export interface CompanionBusState {
+  exercise?: { owner: object; hint?: string; ask?: () => void } | undefined
   reply?: CompanionReply
   listening: boolean
   signal?: CompanionSignal
@@ -40,6 +42,10 @@ export interface CompanionBusState {
 
 /** Live learning session context published by the active Student workbench for the global floating companion. */
 export interface CompanionLiveContext {
+  embedded?: boolean | undefined
+  busy?: boolean | undefined
+  resumeTitle?: string | undefined
+  targetKey?: string | undefined
   sessionId: string
   visible: boolean
   working: boolean
@@ -52,7 +58,7 @@ export interface CompanionLiveContext {
   recommendedTopicTitle?: string | undefined
   readyCourseTitle?: string | undefined
   synthesize?: ((request: TtsRequest, signal: AbortSignal) => Promise<TtsReply>) | undefined
-  onAction(kind: CompanionActionKind): void
+  onAction(kind: CompanionActionKind, targetKey?: string): void
 }
 
 const DEFAULT_PREFS: CompanionPrefs = {
@@ -60,7 +66,7 @@ const DEFAULT_PREFS: CompanionPrefs = {
   autoSpeak: false,
   rate: 1,
   renderMode: '3d',
-  placement: 'bottom-right',
+  placement: 'auto',
   offsetX: 0,
   offsetY: 0,
 }
@@ -71,6 +77,42 @@ let sequence = 0
 let cachedPrefs: CompanionPrefs | undefined
 let liveContext: CompanionLiveContext | undefined
 let examQuiet = false
+const audioOwners = new Set<object>()
+const recordingOwners = new Set<object>()
+const interruptions = new Set<() => void>()
+
+/** Stop pending synthesis synchronously before a recorder or another voice takes over. */
+export function onCompanionInterrupt(stop: () => void): () => void {
+  interruptions.add(stop)
+  return () => { interruptions.delete(stop) }
+}
+
+/** A release affects only its owner, even when playback overlaps a recording. */
+export function setStudyAudio(owner: object, active: boolean, recording = false): void {
+  if (active === audioOwners.has(owner)) return
+  if (active) {
+    audioOwners.add(owner)
+    if (recording) recordingOwners.add(owner)
+    for (const stop of interruptions) stop()
+  } else {
+    audioOwners.delete(owner)
+    recordingOwners.delete(owner)
+  }
+  emit()
+}
+
+/** Which higher-priority activity currently owns the audio output. */
+export function companionAudioState(): 'recording' | 'playback' | 'free' {
+  return recordingOwners.size ? 'recording' : audioOwners.size ? 'playback' : 'free'
+}
+
+/** Keep only the most recently activated exercise, never a previous card's answer. */
+export function setCompanionExercise(sessionId: string, owner: object, exercise?: { hint?: string; ask?: () => void }): void {
+  const current = readCompanionBus(sessionId)
+  if (!exercise && current.exercise?.owner !== owner) return
+  stateBySession.set(sessionId, { ...current, exercise: exercise ? { owner, ...exercise } : undefined })
+  emit()
+}
 
 function emit(): void {
   for (const listener of listeners) listener()
@@ -98,7 +140,7 @@ function loadPrefsFromStorage(): CompanionPrefs {
   }
 }
 
-/** Read current companion preferences (defaulting to bottom-right floating 3D placement). */
+/** Read current companion preferences, preserving existing manual placement. */
 export function readCompanionPrefs(): CompanionPrefs {
   cachedPrefs ??= loadPrefsFromStorage()
   return cachedPrefs
@@ -135,6 +177,7 @@ export function readCompanionContext(): CompanionLiveContext | undefined { retur
 export function setCompanionExamQuiet(quiet: boolean): void {
   if (examQuiet === quiet) return
   examQuiet = quiet
+  if (quiet) for (const stop of interruptions) stop()
   emit()
 }
 
@@ -143,17 +186,18 @@ export function isCompanionExamQuiet(): boolean { return examQuiet }
 
 /** Read current companion signals for one session. */
 export function readCompanionBus(sessionId: string): CompanionBusState {
-  return stateBySession.get(sessionId) ?? { listening: false }
+  return stateBySession.get(sessionId) ?? idle
 }
+const idle: CompanionBusState = { listening: false }
 
 /** Record the latest settled assistant reply text for a session so the companion can summarize or speak it. */
-export function reportAssistantReply(sessionId: string, turn: number, text: string): void {
+export function reportAssistantReply(sessionId: string, turn: number, text: string, completedAt = Date.now()): void {
   const trimmed = text.trim()
   if (!trimmed) return
   const current = readCompanionBus(sessionId)
   if (current.reply && current.reply.turn > turn) return
   if (current.reply && current.reply.turn === turn && current.reply.text === trimmed) return
-  stateBySession.set(sessionId, { ...current, reply: { turn, text: trimmed, at: Date.now() } })
+  stateBySession.set(sessionId, { ...current, reply: { turn, text: trimmed, at: completedAt } })
   emit()
 }
 
@@ -161,6 +205,7 @@ export function reportAssistantReply(sessionId: string, turn: number, text: stri
 export function reportCompanionListening(sessionId: string, listening: boolean): void {
   const current = readCompanionBus(sessionId)
   if (current.listening === listening) return
+  if (listening) for (const stop of interruptions) stop()
   stateBySession.set(sessionId, { ...current, listening })
   emit()
 }
@@ -168,7 +213,7 @@ export function reportCompanionListening(sessionId: string, listening: boolean):
 /** Trigger a brief encouragement or celebration pulse after a real submission or reward claim. */
 export function reportCompanionSignal(sessionId: string, mood: CompanionSignal['mood']): void {
   const current = readCompanionBus(sessionId)
-  stateBySession.set(sessionId, { ...current, signal: { mood, sequence: ++sequence } })
+  stateBySession.set(sessionId, { ...current, signal: { mood, at: Date.now(), sequence: ++sequence } })
   emit()
 }
 
@@ -194,6 +239,8 @@ const spokenTurns = new Map<string, number>()
 export function clearCompanionBus(): void {
   stateBySession.clear()
   spokenTurns.clear()
+  audioOwners.clear()
+  recordingOwners.clear()
   cachedPrefs = undefined
   liveContext = undefined
   examQuiet = false

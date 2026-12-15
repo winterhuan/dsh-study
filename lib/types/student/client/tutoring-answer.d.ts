@@ -7,7 +7,9 @@ export type SubmitTutoringAnswer = (answer: TutoringAnswer, requestId: string) =
  * @param props - Teaching source, localized labels and native admission callback.
  * @returns An answer form beside its teaching aid.
  */
-export declare function TutoringAnswerForm({ callId, sourceKind, initialQuestion, children, submit, t, defaultCollapsed, autoSubmitFromFrame }: {
+export declare function TutoringAnswerForm({ sessionId, draftHint, callId, sourceKind, initialQuestion, children, submit, t, defaultCollapsed, autoSubmitFromFrame }: {
+    sessionId?: string;
+    draftHint?: ((prompt: string) => void) | undefined;
     callId: string;
     sourceKind?: 'aid' | 'turn';
     initialQuestion?: string;

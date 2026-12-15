@@ -7,6 +7,7 @@ import { englishGradeDefaults } from '../vocabulary/grade-band.ts'
 import { useTextSpeaker, type SpeakText } from './english-speech.ts'
 import type { ExamTranslate } from './exams-copy.ts'
 import css from './exams.module.css'
+import { setStudyAudio } from './companion/companion-bus.ts'
 
 /**
  * Automatically read Chinese or English dictation prompts in sequence with configurable repeats and pause intervals.
@@ -54,6 +55,7 @@ export function DictationPlayer({
   }, [defaults.band])
 
   function stopPlayback() {
+    setStudyAudio(activeRef, false)
     activeRef.current = false
     runIdRef.current += 1
     if (timerRef.current) { clearTimeout(timerRef.current); timerRef.current = undefined }
@@ -89,6 +91,7 @@ export function DictationPlayer({
     if (!playable.length) return
     const runId = ++runIdRef.current
     activeRef.current = true
+    setStudyAudio(activeRef, true)
     setRunning(true)
 
     for (let i = startIndex; i < playable.length; i += 1) {
@@ -113,6 +116,7 @@ export function DictationPlayer({
       }
     }
     if (runIdRef.current === runId) {
+      setStudyAudio(activeRef, false)
       activeRef.current = false
       setRunning(false)
       setCountdown(0)

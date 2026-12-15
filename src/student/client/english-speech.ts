@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { StudentSessionId } from '../types.ts'
 import type { TtsRequest, TtsReply } from '../tts/config.ts'
 import { hasChineseText } from './text-diff.ts'
+import { setStudyAudio } from './companion/companion-bus.ts'
 
 /** Cancellable TTS callback scoped to a student session. */
 export type SpeakEnglish = (sessionId: StudentSessionId, request: TtsRequest, signal: AbortSignal) => Promise<TtsReply>
@@ -21,6 +22,7 @@ export function createEnglishSpeaker(options: { synthesize?: ((request: TtsReque
   let controller: AbortController | undefined, audio: HTMLAudioElement | undefined, utterance: SpeechSynthesisUtterance | undefined
   let playingKey: string | null = null
   function stop() {
+    setStudyAudio(stop, false)
     if (currentSpeaker === stop) currentSpeaker = undefined
     controller?.abort(); controller = undefined
     if (audio) { audio.onended = null; audio.onerror = null; audio.pause(); audio.removeAttribute('src'); audio = undefined }
@@ -34,6 +36,7 @@ export function createEnglishSpeaker(options: { synthesize?: ((request: TtsReque
     if (same) return
     currentSpeaker?.()
     currentSpeaker = stop
+    setStudyAudio(stop, true)
     const task = new AbortController(); controller = task
     const language = resolveLanguage(text, opts?.language)
     const waitEnd = opts?.waitForEnd === true

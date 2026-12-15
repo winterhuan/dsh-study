@@ -800,6 +800,9 @@ export class StudentRemote extends TypertRemoteService {
           const segments = book.subject === 'english' ? splitEnglishPassages(pageTexts) : splitChinesePassages(pageTexts)
           if (!segments.length) throw new RemoteError('gateway/bad-request', book.subject === 'english' ? '本课暂无可切分的英语正文句子' : '本课暂无可切分的中文正文段落', {})
           const contentSha256 = createHash('sha256').update(JSON.stringify(pages.map(item => item.contentSha256))).digest('hex')
+          if (material.resumeContentSha256 && material.resumeContentSha256 !== contentSha256) {
+            throw new RemoteError('gateway/bad-request', '背诵内容已更新，请重新选择课文', {})
+          }
           recitationPayload = { bookId: book.id, lessonId: lesson.id, indexSha256: material.indexSha256, contentSha256, title: `${book.title} · ${lesson.title}`, subject: book.subject, segments }
         }
         return material.kind === 'roleplay' ? '角色对话 · ' + lesson.title

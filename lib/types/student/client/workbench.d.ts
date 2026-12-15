@@ -3,6 +3,7 @@ import { type Playback } from './learning-content.tsx';
 import type { TtsReply, TtsRequest } from '../tts/config.ts';
 import type { Translate } from './locales.ts';
 type Props = {
+    openDesk?: () => void;
     t: Translate;
     openExams?: () => void;
     openExamAttempt?(sessionId: import('../types.ts').StudentSessionId, attemptId: string): void;

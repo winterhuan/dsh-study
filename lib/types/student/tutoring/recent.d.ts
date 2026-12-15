@@ -41,6 +41,7 @@ declare const entry: z.ZodObject<{
             lessonId: z.ZodString;
             indexSha256: z.ZodString;
             kind: z.ZodLiteral<"recitation">;
+            resumeContentSha256: z.ZodOptional<z.ZodString>;
         }, z.core.$strict>, z.ZodObject<{
             bookId: z.ZodString;
             lessonId: z.ZodString;
@@ -63,6 +64,7 @@ declare const entry: z.ZodObject<{
             kind: z.ZodLiteral<"audio">;
             audioId: z.ZodString;
             sha256: z.ZodString;
+            resumeRevision: z.ZodOptional<z.ZodNumber>;
         }, z.core.$strict>, z.ZodObject<{
             kind: z.ZodLiteral<"mistakes">;
             questions: z.ZodArray<z.ZodObject<{
@@ -181,6 +183,7 @@ export declare class StudentRecent extends Service {
                     lessonId: string;
                     indexSha256: string;
                     kind: "recitation";
+                    resumeContentSha256?: string | undefined;
                 } | {
                     bookId: string;
                     lessonId: string;
@@ -203,6 +206,7 @@ export declare class StudentRecent extends Service {
                     kind: "audio";
                     audioId: string;
                     sha256: string;
+                    resumeRevision?: number | undefined;
                 } | {
                     kind: "mistakes";
                     questions: {
@@ -278,6 +282,7 @@ export declare class StudentRecent extends Service {
                     lessonId: string;
                     indexSha256: string;
                     kind: "recitation";
+                    resumeContentSha256?: string | undefined;
                 } | {
                     bookId: string;
                     lessonId: string;
@@ -300,6 +305,7 @@ export declare class StudentRecent extends Service {
                     kind: "audio";
                     audioId: string;
                     sha256: string;
+                    resumeRevision?: number | undefined;
                 } | {
                     kind: "mistakes";
                     questions: {
@@ -378,6 +384,7 @@ export declare class StudentRecent extends Service {
             lessonId: string;
             indexSha256: string;
             kind: "recitation";
+            resumeContentSha256?: string | undefined;
         } | {
             bookId: string;
             lessonId: string;
@@ -400,6 +407,7 @@ export declare class StudentRecent extends Service {
             kind: "audio";
             audioId: string;
             sha256: string;
+            resumeRevision?: number | undefined;
         } | {
             kind: "mistakes";
             questions: {

@@ -8,6 +8,8 @@ import { validVocabularyTerm } from '../vocabulary/schema.ts'
 import { useTextSpeaker } from './english-speech.ts'
 import type { TtsRequest, TtsReply } from '../tts/config.ts'
 import { useEffect, useRef, useState } from 'react'
+import { useActiveExercise } from './companion/active-exercise.ts'
+import { useRecordingPriority } from './companion/audio-priority.ts'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { AudioTranscript } from '../knowledge/transcript.ts'
 import type { TutoringAnswer } from '../tutoring/answer.ts'
@@ -26,7 +28,7 @@ function formatClock(seconds: number): string {
  * @param props - Original recording, reviewed timing, native message identity and admission.
  * @returns Sequential listening controls with explicit microphone use and upload fallback.
  */
-export function ListeningPractice({ synthesize, src, transcript, requestId, submit, t, storageKey, confirmReceipt, checkReading, resumeIndex, resumeCompleted, onResume, onRecordingChange, onSubmitted, title, openReview, addVocabularyWord }: { synthesize?: ((request: TtsRequest, signal: AbortSignal) => Promise<TtsReply>) | undefined; title?: string | undefined; openReview?: (() => void) | undefined; addVocabularyWord?: ((term: string, sentence: string) => Promise<void>) | undefined; checkReading?: CheckReading; storageKey?: string; confirmReceipt?(id: string): Promise<boolean>; resumeIndex?: number | undefined; resumeCompleted?: string[] | undefined; onResume?(index: number, meta: { total: number; completedCount: number; completed: string[] }): void; onRecordingChange?(active: boolean): void; onSubmitted?(): void; src: string; transcript: AudioTranscript | null; requestId: string; submit: SubmitTutoringAnswer; t: Translate }) {
+export function ListeningPractice({ sessionId, synthesize, src, transcript, requestId, submit, t, storageKey, confirmReceipt, checkReading, resumeIndex, resumeCompleted, onResume, onRecordingChange, onSubmitted, title, openReview, addVocabularyWord }: { synthesize?: ((request: TtsRequest, signal: AbortSignal) => Promise<TtsReply>) | undefined; sessionId?: string; title?: string | undefined; openReview?: (() => void) | undefined; addVocabularyWord?: ((term: string, sentence: string) => Promise<void>) | undefined; checkReading?: CheckReading; storageKey?: string; confirmReceipt?(id: string): Promise<boolean>; resumeIndex?: number | undefined; resumeCompleted?: string[] | undefined; onResume?(index: number, meta: { total: number; completedCount: number; completed: string[] }): void; onRecordingChange?(active: boolean): void; onSubmitted?(): void; src: string; transcript: AudioTranscript | null; requestId: string; submit: SubmitTutoringAnswer; t: Translate }) {
   const speech = useTextSpeaker(synthesize)
   const [speed, setSpeed] = useState(1), [comparison, setComparison] = useState<'original' | 'mine' | null>(null)
   const [pickedWord, setPickedWord] = useState<string>(''), [wordStatus, setWordStatus] = useState<string>(''), [wordBusy, setWordBusy] = useState(false)
@@ -210,8 +212,10 @@ export function ListeningPractice({ synthesize, src, transcript, requestId, subm
       if (alive.current) setError(t('listeningMicFailed'))
     } finally { acquiring.current = false; if (alive.current) setAsking(false) }
   }
+  const exercise = useActiveExercise(sessionId, !sent)
+  useRecordingPriority(asking || recordingNow)
   const locked = checking || pending || asking || recordingNow || !hydrated || stale
-  return <section className={css.card} aria-label={t('listeningPractice')}>
+  return <section data-study-practice="" {...exercise} className={css.card} aria-label={t('listeningPractice')}>
     <div className={css.listeningHeader}><strong>{segment ? t('listeningProgress').replace('{n}', String(index + 1)).replace('{total}', String(segments.length)) : t('listeningWholeMode')}</strong>{title && <small>{title}</small>}<small>{t('listeningCompleted').replace('{n}', String(completed.length))}</small>{wholeCount > 0 && <small>{t('listeningWholeCount').replace('{n}', String(wholeCount))}</small>}</div>
     <p className={css.listeningMeta}>{t('listeningAnyMethod')}</p>
     {draftError && <p role="alert">{t('listeningDraftFailed')}</p>}

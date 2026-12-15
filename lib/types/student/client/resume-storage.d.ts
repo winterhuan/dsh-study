@@ -1,5 +1,10 @@
 import type { StudentSessionId } from '../types.ts';
 interface Position {
+    bookId: string;
+    lessonId: string;
+    index: number;
+    title?: string | undefined;
+    completed?: string[] | undefined;
     sessionId: StudentSessionId;
     workspace?: string | undefined;
     updatedAt: number;

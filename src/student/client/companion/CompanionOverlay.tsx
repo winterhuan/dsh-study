@@ -1,5 +1,6 @@
 /** Global shell.overlay companion dock so the 3D companion can stay visible at bottom-right or bottom-left across views. */
 import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { NS } from '../locales.ts'
 import { CompanionStage } from './CompanionStage.tsx'
@@ -9,6 +10,7 @@ import {
   readCompanionPrefs,
   subscribeCompanionBus,
 } from './companion-bus.ts'
+import { observeStudyMedia } from './audio-priority.ts'
 import css from './companion.module.css'
 
 /** Render the floating 3D companion at bottom-right or bottom-left whenever a Student session is active and not docked in the sidebar.
@@ -22,6 +24,7 @@ export function CompanionOverlay({ t }: PropsRuntime<'shell.overlay'> & PropsLoc
     examQuiet: isCompanionExamQuiet(),
   }))
 
+  useEffect(observeStudyMedia, [])
   useEffect(() => {
     const sync = () => setSnapshot({
       prefs: readCompanionPrefs(),
@@ -33,26 +36,10 @@ export function CompanionOverlay({ t }: PropsRuntime<'shell.overlay'> & PropsLoc
   }, [])
 
   const { prefs, context, examQuiet } = snapshot
-  if (!context || prefs.placement === 'sidebar' || examQuiet) return null
+  if (!context || prefs.placement === 'sidebar' || (prefs.placement === 'auto' && context.embedded) || examQuiet) return null
 
-  const positionClass = prefs.placement === 'bottom-left' ? css.dockBottomLeft : css.dockBottomRight
-  return <div className={css.floatingDock + ' ' + positionClass} data-companion-dock={prefs.placement}>
-    <CompanionStage
-      floating
-      sessionId={context.sessionId}
-      visible
-      working={context.working}
-      rewardTheme={context.rewardTheme}
-      pendingRewards={context.pendingRewards}
-      showOnboarding={context.showOnboarding}
-      inProgressExamTitle={context.inProgressExamTitle}
-      resumeListeningSentence={context.resumeListeningSentence}
-      resumeRecitationSentence={context.resumeRecitationSentence}
-      recommendedTopicTitle={context.recommendedTopicTitle}
-      readyCourseTitle={context.readyCourseTitle}
-      synthesize={context.synthesize}
-      onAction={context.onAction}
-      t={t}
-    />
-  </div>
+  // The shell overlay sits beneath the workbench tab's own stacking context.
+  return createPortal(<div className={css.floatingDock} data-companion-dock={prefs.placement}>
+    <CompanionStage key={context.sessionId} {...context} floating visible t={t} />
+  </div>, document.body)
 }

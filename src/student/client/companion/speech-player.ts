@@ -67,6 +67,7 @@ export function createCompanionSpeechPlayer(options: CompanionSpeechOptions): Co
   let beatTimer: ReturnType<typeof setInterval> | undefined
   let disposed = false
   let generation = 0
+  let utteranceOwner: SpeechSynthesisUtterance | undefined
 
   function stopAnim(): void {
     if (rafId) { cancelAnimationFrame(rafId); rafId = 0 }
@@ -89,7 +90,8 @@ export function createCompanionSpeechPlayer(options: CompanionSpeechOptions): Co
       void audioCtx.close().catch(() => {})
       audioCtx = undefined
     }
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    if (utteranceOwner) {
+      utteranceOwner = undefined
       try { window.speechSynthesis.cancel() } catch {}
     }
     stopAnim()
@@ -159,6 +161,7 @@ export function createCompanionSpeechPlayer(options: CompanionSpeechOptions): Co
         if (token === generation) finishHostAudio()
         resolve()
       }
+      controller?.signal.addEventListener('abort', () => resolve(), { once: true })
       element.onerror = () => {
         if (token === generation) finishHostAudio()
         reject(new Error('Audio playback failed'))
@@ -194,14 +197,17 @@ export function createCompanionSpeechPlayer(options: CompanionSpeechOptions): Co
         options.onMouth(0.85)
       }
       utterance.onend = () => {
+        if (utteranceOwner === utterance) utteranceOwner = undefined
         if (token === generation) { stopAnim(); options.onPlaying(false) }
         resolve()
       }
       utterance.onerror = () => {
+        if (utteranceOwner === utterance) utteranceOwner = undefined
         if (token === generation) { stopAnim(); options.onPlaying(false) }
         reject(new Error('Browser speech failed'))
       }
-      window.speechSynthesis.cancel()
+      controller?.signal.addEventListener('abort', () => resolve(), { once: true })
+      utteranceOwner = utterance
       window.speechSynthesis.speak(utterance)
     })
   }
@@ -235,6 +241,9 @@ export function createCompanionSpeechPlayer(options: CompanionSpeechOptions): Co
         await playBrowserSpeech(text, language, rate, token)
       } catch (reason) {
         if (disposed || token !== generation) return
+        utteranceOwner = undefined
+        stopAnim()
+        options.onPlaying(false)
         options.onError?.(reason instanceof Error ? reason.message : 'Speech unavailable')
       }
     },

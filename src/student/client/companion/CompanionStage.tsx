@@ -1,7 +1,7 @@
 /** Interactive learning companion stage supporting bottom-right/bottom-left floating dock, drag repositioning, and sidebar embedding. */
-import { Component, Suspense, lazy, useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react'
-import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { TtsReply, TtsRequest } from '../../tts/config.ts'
+import { Component, Suspense, lazy, useEffect, useLayoutEffect, useSyncExternalStore, useRef, useState, type PointerEvent, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import { Button, IconChevronDownOutlineRegular, IconEllipsisOutlineRegular, IconSpeakerOutlineRegular, IconStopFillRegular, Modal, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { RewardTheme } from '../../rewards/schema.ts'
 import type { Translate } from '../locales.ts'
 import type { AvatarRenderer, CompanionCharacter, CompanionMood } from './avatar-renderer.ts'
@@ -13,10 +13,13 @@ import {
   setCompanionLastSpokenTurn,
   subscribeCompanionBus,
   updateCompanionPrefs,
-  type CompanionBusState,
+  companionAudioState,
+  onCompanionInterrupt,
+  isCompanionExamQuiet,
+  type CompanionLiveContext,
   type CompanionPlacement,
-  type CompanionPrefs,
 } from './companion-bus.ts'
+import { useCompanionDock } from './companion-dock.ts'
 import { deriveCompanionGuide, type CompanionActionKind } from './companion-guide.ts'
 import { createCompanionSpeechPlayer, type CompanionSpeechPlayer, type SpeechEngineKind } from './speech-player.ts'
 import css from './companion.module.css'
@@ -31,7 +34,7 @@ class AvatarChunkBoundary extends Component<{ fallback: ReactNode; onError: () =
 }
 
 const CHARACTERS: readonly CompanionCharacter[] = ['teacher', 'otter', 'fox', 'astronaut']
-const PLACEMENTS: readonly CompanionPlacement[] = ['bottom-right', 'bottom-left', 'sidebar']
+const PLACEMENTS: readonly CompanionPlacement[] = ['auto', 'bottom-right', 'bottom-left', 'sidebar']
 const CHARACTER_LABELS = {
   teacher: 'compCharTeacher',
   otter: 'compCharOtter',
@@ -39,6 +42,7 @@ const CHARACTER_LABELS = {
   astronaut: 'compCharAstronaut',
 } as const
 const PLACEMENT_LABELS = {
+  auto: 'compAuto',
   'bottom-right': 'compPlaceRight',
   'bottom-left': 'compPlaceLeft',
   sidebar: 'compPlaceSidebar',
@@ -51,22 +55,10 @@ function defaultCharacterForTheme(theme: RewardTheme | null | undefined): Compan
   return 'teacher'
 }
 
-export interface CompanionStageProps {
-  sessionId: string
-  visible: boolean
-  working: boolean
-  floating?: boolean | undefined
-  rewardTheme?: RewardTheme | null | undefined
-  pendingRewards: number
-  showOnboarding: boolean
-  inProgressExamTitle?: string | undefined
-  resumeListeningSentence?: number | undefined
-  resumeRecitationSentence?: number | undefined
-  recommendedTopicTitle?: string | undefined
-  readyCourseTitle?: string | undefined
-  synthesize?: ((request: TtsRequest, signal: AbortSignal) => Promise<TtsReply>) | undefined
+export interface CompanionStageProps extends CompanionLiveContext {
+  onInlineAction?: (kind: CompanionActionKind | undefined) => void
+  floating?: boolean
   renderer?: AvatarRenderer | undefined
-  onAction(kind: CompanionActionKind): void
   t: Translate
 }
 
@@ -90,14 +82,26 @@ export function CompanionStage({
   synthesize,
   renderer,
   onAction,
+  busy,
+  targetKey,
+  resumeTitle,
+  onInlineAction,
   t,
 }: CompanionStageProps) {
-  const [prefs, setPrefs] = useState<CompanionPrefs>(() => readCompanionPrefs())
+  const prefs = useSyncExternalStore(subscribeCompanionBus, readCompanionPrefs)
+  const bus = useSyncExternalStore(subscribeCompanionBus, () => readCompanionBus(sessionId))
+  const audio = useSyncExternalStore(subscribeCompanionBus, companionAudioState)
+  const quiet = useSyncExternalStore(subscribeCompanionBus, isCompanionExamQuiet)
+  const [settings, setSettings] = useState(false)
+  const [dialog, setDialog] = useState(false)
+  const [narrow, setNarrow] = useState(() => window.innerWidth < 640)
+  const [typing, setTyping] = useState(false)
+  const [playback, setPlayback] = useState<'guide' | 'reply'>()
+  const playbackId = useRef(0)
   const [mouthOpen, setMouthOpen] = useState(0)
   const [speaking, setSpeaking] = useState(false)
   const [engine, setEngine] = useState<SpeechEngineKind | undefined>(undefined)
   const [speechError, setSpeechError] = useState('')
-  const [bus, setBus] = useState<CompanionBusState>(() => readCompanionBus(sessionId))
   const [pulseMood, setPulseMood] = useState<Extract<CompanionMood, 'encouraging' | 'celebrating'> | undefined>(undefined)
   const [dragOffset, setDragOffset] = useState<{ x: number; y: number } | undefined>(undefined)
   const [avatar3dReady, setAvatar3dReady] = useState(false)
@@ -108,12 +112,16 @@ export function CompanionStage({
   const playerRef = useRef<CompanionSpeechPlayer | undefined>(undefined)
   const mouthOpenRef = useRef<number>(0)
   const lastMouthSync = useRef<number>(0)
-  const lastSignalSeq = useRef<number>(0)
   const synthesizeRef = useRef(synthesize)
   synthesizeRef.current = synthesize
 
   const character = prefs.character ?? defaultCharacterForTheme(rewardTheme)
-  const { collapsed, autoSpeak, rate, renderMode, placement } = prefs
+  const { autoSpeak, rate, renderMode, placement } = prefs
+  const compact = prefs.collapsed || narrow || (floating && (typing || placement === 'auto'))
+  const { blocked, slot } = useCompanionDock(stageRef, floating, placement === 'bottom-left', compact, dragOffset ?? { x: prefs.offsetX, y: prefs.offsetY })
+  const collapsed = !dialog && (compact || (floating && blocked))
+  const muted = quiet || !visible || collapsed || bus.listening || audio !== 'free'
+  const mood = speaking ? 'speaking' : undefined
   const direct3dMouthRef = useRef(false)
   direct3dMouthRef.current = !renderer && !collapsed && renderMode === '3d' && avatar3dReady && !avatar3dFallback
 
@@ -122,24 +130,34 @@ export function CompanionStage({
   }, [renderMode])
 
   useEffect(() => {
-    const sync = () => {
-      setBus(readCompanionBus(sessionId))
-      setPrefs(readCompanionPrefs())
+    const resize = () => setNarrow((window.visualViewport?.width ?? window.innerWidth) < 640)
+    const focus = (event: FocusEvent) => {
+      const node = event.target
+      if (!(node instanceof HTMLElement) || node.closest('[role=dialog]')) return
+      setTyping(event.type === 'focusin' && node.matches('textarea,input:not([type=checkbox]),[contenteditable=true]'))
     }
-    sync()
-    return subscribeCompanionBus(sync)
-  }, [sessionId])
+    window.addEventListener('resize', resize)
+    window.visualViewport?.addEventListener('resize', resize)
+    document.addEventListener('focusin', focus)
+    document.addEventListener('focusout', focus)
+    return () => {
+      window.removeEventListener('resize', resize)
+      window.visualViewport?.removeEventListener('resize', resize)
+      document.removeEventListener('focusin', focus)
+      document.removeEventListener('focusout', focus)
+    }
+  }, [])
 
   useEffect(() => {
     const signal = bus.signal
-    if (!signal || signal.sequence === lastSignalSeq.current) return
-    lastSignalSeq.current = signal.sequence
+    const remaining = signal ? signal.at + 2400 - Date.now() : 0
+    if (!signal || remaining <= 0) { setPulseMood(undefined); return }
     setPulseMood(signal.mood)
-    const timer = window.setTimeout(() => setPulseMood(undefined), 3500)
+    const timer = window.setTimeout(() => setPulseMood(undefined), remaining)
     return () => window.clearTimeout(timer)
   }, [bus.signal])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const player = createCompanionSpeechPlayer({
       synthesize: (request, signal) => synthesizeRef.current ? synthesizeRef.current(request, signal) : Promise.resolve({ mode: 'browser' }),
       onMouth: value => {
@@ -156,19 +174,36 @@ export function CompanionStage({
       onError: message => setSpeechError(message),
     })
     playerRef.current = player
-    return () => { player.dispose(); playerRef.current = undefined }
+    const unsubscribe = onCompanionInterrupt(stop)
+    return () => { unsubscribe(); playbackId.current++; player.dispose(); playerRef.current = undefined }
   }, [sessionId])
 
-  useEffect(() => {
-    if (!visible) playerRef.current?.stop()
-  }, [visible])
+  function stop() {
+    playbackId.current++
+    playerRef.current?.stop()
+    setPlayback(undefined)
+  }
+
+  function play(source: 'guide' | 'reply', text: string) {
+    if (muted || companionAudioState() !== 'free' || isCompanionExamQuiet() || !playerRef.current) return
+    setSpeechError('')
+    const id = ++playbackId.current
+    setPlayback(source)
+    void playerRef.current.play(text, rate).finally(() => {
+      if (id === playbackId.current) setPlayback(undefined)
+    })
+  }
+
+  useLayoutEffect(() => { if (muted) stop() }, [muted])
 
   const guide = deriveCompanionGuide({
     working,
-    listening: bus.listening,
+    listening: bus.listening || audio === 'recording',
+    playingMaterial: audio === 'playback',
+    character,
+    exercise: bus.exercise,
     speaking,
     signalMood: pulseMood,
-    latestReplyText: bus.reply?.text,
     pendingRewards,
     showOnboarding,
     inProgressExamTitle,
@@ -178,48 +213,31 @@ export function CompanionStage({
     readyCourseTitle,
   }, t)
 
+  const enabledAt = useRef(Date.now())
+  const observed = useRef(bus.reply?.turn ?? -1)
+  useLayoutEffect(() => {
+    enabledAt.current = Date.now()
+    observed.current = readCompanionBus(sessionId).reply?.turn ?? -1
+  }, [sessionId, autoSpeak, muted])
   useEffect(() => {
-    if (!visible || collapsed || !autoSpeak || working || !bus.reply) return
-    if (bus.reply.turn <= getCompanionLastSpokenTurn(sessionId)) return
-    setCompanionLastSpokenTurn(sessionId, bus.reply.turn)
-    setSpeechError('')
-    void playerRef.current?.play(bus.reply.text, rate)
-  }, [sessionId, visible, collapsed, autoSpeak, working, bus.reply?.turn, bus.reply?.text, rate])
+    const reply = bus.reply
+    if (!reply || reply.turn <= observed.current) return
+    if (!muted && autoSpeak && working) return
+    observed.current = reply.turn
+    if (muted || !autoSpeak || reply.at < enabledAt.current || reply.turn <= getCompanionLastSpokenTurn(sessionId)) return
+    setCompanionLastSpokenTurn(sessionId, reply.turn)
+    play('reply', reply.text)
+  }, [sessionId, muted, autoSpeak, working, bus.reply])
 
   useEffect(() => {
-    if (!floating || typeof window === 'undefined') return
-    const clampCurrent = () => {
-      const current = readCompanionPrefs()
-      if (current.offsetX === 0 && current.offsetY === 0) return
-      const clamped = clampOffset(current.offsetX, current.offsetY)
-      if (clamped.x !== current.offsetX || clamped.y !== current.offsetY) {
-        updateCompanionPrefs({ offsetX: clamped.x, offsetY: clamped.y })
-      }
-    }
-    clampCurrent()
-    window.addEventListener('resize', clampCurrent)
-    return () => window.removeEventListener('resize', clampCurrent)
-  }, [floating, placement, collapsed])
+    if (playback === 'guide') stop()
+  }, [guide.message, targetKey])
 
-  function chooseCharacter(next: CompanionCharacter): void {
-    updateCompanionPrefs({ character: next })
-  }
-
-  function cycleCharacter(): void {
-    const next = CHARACTERS[(CHARACTERS.indexOf(character) + 1) % CHARACTERS.length]!
-    chooseCharacter(next)
-  }
-
-  function cyclePlacement(): void {
-    const next = PLACEMENTS[(PLACEMENTS.indexOf(placement) + 1) % PLACEMENTS.length]!
+  function choosePlacement(next: CompanionPlacement) {
     setDragOffset(undefined)
+    setDialog(false)
+    setSettings(false)
     updateCompanionPrefs({ placement: next, offsetX: 0, offsetY: 0 })
-  }
-
-  function toggleSpeak(): void {
-    setSpeechError('')
-    if (speaking) { playerRef.current?.stop(); return }
-    void playerRef.current?.play(guide.spokenText, rate)
   }
 
   function clampOffset(x: number, y: number): { x: number; y: number } {
@@ -261,13 +279,12 @@ export function CompanionStage({
   }
 
   const personaLabel = t(CHARACTER_LABELS[character])
-  const placementLabel = t(PLACEMENT_LABELS[placement])
   const avatarProps = {
-    character, mood: guide.mood, mouthOpen, mouthOpenRef, speaking, label: personaLabel,
+    character, mood: mood ?? guide.mood, mouthOpen, mouthOpenRef, speaking, label: personaLabel,
     onReady: () => { setAvatar3dReady(true); setAvatar3dFallback(false) },
     onFallback: () => { setAvatar3dReady(false); setAvatar3dFallback(true) },
   }
-  const svgFallback = <SvgCompanionAvatar character={character} mood={guide.mood} mouthOpen={mouthOpen} speaking={speaking} label={personaLabel} />
+  const svgFallback = <SvgCompanionAvatar character={character} mood={mood ?? guide.mood} mouthOpen={mouthOpen} speaking={speaking} label={personaLabel} />
   const avatarNode = renderer
     ? renderer(avatarProps)
     : renderMode === '3d' && !avatar3dFallback
@@ -275,89 +292,97 @@ export function CompanionStage({
           <Suspense fallback={svgFallback}><LazyThreeCompanionAvatar {...avatarProps} /></Suspense>
         </AvatarChunkBoundary>
       : svgFallback
-  const effectiveOffset = dragOffset ?? { x: prefs.offsetX, y: prefs.offsetY }
-  const floatingStyle = floating && (effectiveOffset.x !== 0 || effectiveOffset.y !== 0)
-    ? { transform: `translate3d(${effectiveOffset.x}px, ${effectiveOffset.y}px, 0)` }
-    : undefined
-
-  if (collapsed) {
-    return <section
-      ref={stageRef}
-      className={css.collapsed + (floating ? ' ' + css.floatingCard : '')}
-      style={floatingStyle}
-      aria-label={t('compTitle')}
-      data-companion-placement={placement}
-    >
-      <div
-        className={css.collapsedInfo + (floating ? ' ' + css.dragHandle : '')}
-        title={floating ? t('compDragHint') : undefined}
-        onPointerDown={onDragStart}
-        onPointerMove={onDragMove}
-        onPointerUp={onDragEnd}
-        onPointerCancel={onDragEnd}
-      >
-        <div className={css.avatarWrap}><SvgCompanionAvatar character={character} mood={guide.mood} mouthOpen={mouthOpen} speaking={speaking} label={personaLabel} /></div>
-        <span>{personaLabel}</span>
-      </div>
-      <div className={css.controls}>
-        <Button size="sm" variant="ghost" onClick={toggleSpeak}>{t(speaking ? 'compStop' : 'compSpeak')}</Button>
-        <Button size="sm" variant="ghost" aria-label={t('compSwitchPlacement')} onClick={cyclePlacement}>{placementLabel}</Button>
-        <Button size="sm" variant="outline" onClick={() => updateCompanionPrefs({ collapsed: false })}>{t('compExpand')}</Button>
-      </div>
-    </section>
+  const inlineAction = !floating && !dialog && !collapsed && !quiet && visible ? guide.action?.kind : undefined
+  useLayoutEffect(() => {
+    onInlineAction?.(inlineAction)
+    return () => onInlineAction?.(undefined)
+  }, [onInlineAction, inlineAction])
+  if (quiet || !visible) return null
+  const collapse = () => {
+    stop()
+    setDialog(false)
+    updateCompanionPrefs({ collapsed: true })
   }
-
-  return <section
-    ref={stageRef}
-    className={css.stage + (floating ? ' ' + css.floatingCard : '')}
-    style={floatingStyle}
-    aria-label={t('compTitle')}
-    data-companion-placement={placement}
-  >
-    <div
-      className={css.topRow + (floating ? ' ' + css.dragHandle : '')}
-      title={floating ? t('compDragHint') : undefined}
-      onPointerDown={onDragStart}
-      onPointerMove={onDragMove}
-      onPointerUp={onDragEnd}
-      onPointerCancel={onDragEnd}
-    >
-      <div className={css.titleGroup}>
+  const open = () => {
+    if (narrow || (floating && (placement === 'auto' || blocked || typing || slot))) setDialog(true)
+    updateCompanionPrefs({ collapsed: false })
+  }
+  const speechLabel = t(playback ? 'compStop' : 'compSpeak')
+  const action = guide.action
+  const exercise = !action && !muted && !working && !pulseMood ? bus.exercise : undefined
+  const resume = action?.kind === 'listening' || action?.kind === 'recitation'
+  const content = <div data-companion-stage="" className={css.stage}>
+    <div className={css.avatarWrap}>{avatarNode}</div>
+    <div className={css.body}>
+      <div className={css.topRow + (floating && !dialog ? ' ' + css.dragHandle : '')}
+        title={floating && !dialog ? t('compDragHint') : undefined}
+        onPointerDown={dialog ? undefined : onDragStart} onPointerMove={onDragMove}
+        onPointerUp={onDragEnd} onPointerCancel={onDragEnd}>
         <strong>{personaLabel}</strong>
-        {engine && <span className={css.engineBadge}>{t(engine === 'host' ? 'compEngineHost' : 'compEngineBrowser')}</span>}
+        <Tooltip label={t('compMore')} portal>
+          <button className={css.icon} type="button" aria-label={t('compMore')} onClick={() => setSettings(true)}><IconEllipsisOutlineRegular /></button>
+        </Tooltip>
+        {!dialog && <Tooltip label={t('compCollapse')} portal>
+          <button className={css.icon} type="button" aria-label={t('compCollapse')} onClick={collapse}><IconChevronDownOutlineRegular /></button>
+        </Tooltip>}
+      </div>
+      <div role="status" className={css.bubble}>
+        {resume && resumeTitle && <strong>{resumeTitle}</strong>}
+        <p>{guide.message}</p>
       </div>
       <div className={css.controls}>
-        <Button size="sm" variant="ghost" aria-label={t('compSwitchPlacement')} onClick={cyclePlacement}>{placementLabel}</Button>
-        {!renderer && <Button size="sm" variant="outline" aria-label={t('compToggle3d')} onClick={() => updateCompanionPrefs({ renderMode: renderMode === '3d' ? '2d' : '3d' })}>{t(renderMode === '3d' ? 'compRender3d' : 'compRender2d')}</Button>}
-        <Button size="sm" variant="ghost" onClick={() => { playerRef.current?.stop(); updateCompanionPrefs({ collapsed: true }) }}>{t('compCollapse')}</Button>
+        {action && <Button size="sm" variant="primary" disabled={busy} onClick={() => { stop(); setDialog(false); onAction(action.kind, targetKey) }}>{action.label}</Button>}
+        {exercise?.ask && <Button size="sm" variant="primary" onClick={() => { stop(); setDialog(false); exercise.ask?.() }}>{t('compHint')}</Button>}
+        {!muted && <Tooltip label={speechLabel} portal>
+          <button type="button" className={css.icon} aria-label={speechLabel} onClick={() => playback ? stop() : play('guide', guide.spokenText)}>
+            {playback ? <IconStopFillRegular /> : <IconSpeakerOutlineRegular />}
+          </button>
+        </Tooltip>}
       </div>
+      {speechError && <p className={css.errorNote} role="status">{t('compSpeechUnavailable')}</p>}
     </div>
+  </div>
 
-    <div className={css.body}>
-      <button type="button" className={css.avatarButton} aria-label={t('compSwitchPersona')} onClick={cycleCharacter}>
-        <div className={css.avatarWrap}>{avatarNode}</div>
-      </button>
-      <div className={css.bubble}>
-        <p>{guide.message}</p>
-        {guide.action && <Button className={css.bubbleAction} size="sm" variant="primary" onClick={() => onAction(guide.action!.kind)}>{guide.action.label}</Button>}
+  const entry = <Tooltip label={t('compExpand')} portal>
+    <button type="button" className={css.avatarButton} aria-label={t('compExpand')} onClick={open}>{svgFallback}</button>
+  </Tooltip>
+  return <>
+    <section ref={stageRef} data-companion-placement={placement} aria-label={t('compTitle')}
+      className={(collapsed || dialog ? css.collapsed : css.expanded) + (floating ? ' ' + css.floatingCard : '')}>
+      {collapsed ? slot ? createPortal(entry, slot) : entry : dialog ? null : content}
+    </section>
+    {dialog && <Modal open title={t('compTitle')} closeLabel={t('compCollapse')} onClose={collapse}>{content}</Modal>}
+    {settings && <Modal open title={t('compMore')} closeLabel={t('compDone')} onClose={() => setSettings(false)}>
+      <div className={css.preferences}>
+        <div className={css.personaRow} role="group" aria-label={t('compPersonaGroup')}>
+          {CHARACTERS.map(item => <button type="button" key={item} aria-label={t(CHARACTER_LABELS[item])} aria-pressed={character === item}
+            onClick={() => updateCompanionPrefs({ character: item })}>
+            <SvgCompanionAvatar character={item} mood="idle" mouthOpen={0} speaking={false} label={t(CHARACTER_LABELS[item])} />
+            {t(CHARACTER_LABELS[item])}
+          </button>)}
+        </div>
+        <label>{t('compTheme')}<input type="checkbox" checked={!prefs.character} onChange={event => updateCompanionPrefs({ character: event.target.checked ? undefined : character })} /></label>
+        <label>{t('compSwitchPlacement')}<select value={placement} onChange={event => {
+          const next = PLACEMENTS.find(item => item === event.target.value)
+          if (next) choosePlacement(next)
+        }}>{PLACEMENTS.map(item => <option key={item} value={item}>{t(PLACEMENT_LABELS[item])}</option>)}</select></label>
+        {!renderer && <label>{t('compToggle3d')}<select value={renderMode} onChange={event => updateCompanionPrefs({ renderMode: event.target.value === '3d' ? '3d' : '2d' })}>
+          <option value="3d">{t('compRender3d')}</option><option value="2d">{t('compRender2d')}</option>
+        </select></label>}
+        <label>{t('compSpeed')}<select value={String(rate)} onChange={event => updateCompanionPrefs({ rate: Number(event.target.value) })}>
+          {[0.8, 1, 1.2].map(value => <option key={value} value={value}>{value}×</option>)}
+        </select></label>
+        <label>{t('compAutoSpeak')}<input type="checkbox" checked={autoSpeak} onChange={event => {
+          if (!event.target.checked && playback === 'reply') stop()
+          updateCompanionPrefs({ autoSpeak: event.target.checked })
+        }} /></label>
+        {bus.reply && <Button size="sm" variant="outline" disabled={muted} onClick={() => {
+          if (playback) stop()
+          else if (bus.reply) play('reply', bus.reply.text)
+          setSettings(false)
+        }}>{t(playback ? 'compStop' : 'compReply')}</Button>}
+        {engine && <small>{t(engine === 'host' ? 'compEngineHost' : 'compEngineBrowser')}</small>}
       </div>
-    </div>
-
-    <div className={css.controls}>
-      <Button size="sm" variant={speaking ? 'primary' : 'outline'} onClick={toggleSpeak}>{t(speaking ? 'compStop' : 'compSpeak')}</Button>
-      <label className={css.autoToggle}>
-        <input type="checkbox" checked={autoSpeak} onChange={event => updateCompanionPrefs({ autoSpeak: event.target.checked })} />
-        {t('compAutoSpeak')}
-      </label>
-      <select className={css.rateSelect} aria-label={t('compSpeed')} value={String(rate)} onChange={event => updateCompanionPrefs({ rate: Number(event.target.value) })}>
-        {[0.8, 1, 1.2].map(value => <option key={value} value={value}>{value}×</option>)}
-      </select>
-    </div>
-
-    <div className={css.personaRow} role="group" aria-label={t('compPersonaGroup')}>
-      {CHARACTERS.map(item => <Button key={item} size="sm" variant={character === item ? 'primary' : 'ghost'} aria-pressed={character === item} onClick={() => chooseCharacter(item)}>{t(CHARACTER_LABELS[item])}</Button>)}
-    </div>
-
-    {speechError && <p className={css.errorNote} role="status">{t('compSpeechUnavailable')}</p>}
-  </section>
+    </Modal>}
+  </>
 }

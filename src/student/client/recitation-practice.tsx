@@ -1,5 +1,7 @@
 /** Text-backed Chinese reading, three-tier masked recitation and dictation self-review. */
 import { useEffect, useRef, useState } from 'react'
+import { useActiveExercise } from './companion/active-exercise.ts'
+import { useRecordingPriority } from './companion/audio-priority.ts'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { TutoringAnswer } from '../tutoring/answer.ts'
 import { buildPassageRecitationSlots, type RecitationMaskMode, type RecitationSegment } from '../tutoring/recitation.ts'
@@ -29,6 +31,7 @@ function formatClock(seconds: number): string {
  * Supports four deterministic mask levels, optional host TTS read-aloud, local speech self-review and dictation diffing.
  */
 export function RecitationPractice({
+  sessionId,
   title,
   subject = 'chinese',
   segments,
@@ -46,6 +49,7 @@ export function RecitationPractice({
   onSubmitted,
   t,
 }: {
+  sessionId?: string
   title?: string | undefined
   subject?: 'chinese' | 'english' | undefined
   segments: readonly RecitationSegment[]
@@ -207,9 +211,11 @@ export function RecitationPractice({
   }
 
   if (!segment) return null
+  const exercise = useActiveExercise(sessionId, !sent)
+  useRecordingPriority(asking || recordingNow)
   const locked = checking || pending || asking || recordingNow
 
-  return <section className={css.card} aria-label={t('recitePractice')}>
+  return <section data-study-practice="" {...exercise} className={css.card} aria-label={t('recitePractice')}>
     <div className={css.listeningHeader}>
       <strong>{t('listeningProgress').replace('{n}', String(index + 1)).replace('{total}', String(segments.length))}</strong>
       {title && <small>{title}</small>}

@@ -75,8 +75,15 @@ it('mounts VocabularyPanel from the workbench, filters, edits, deletes and start
   render(<LearningSidebar synthesizeSpeech={synthesizeSpeech} sessionId={sessionId} visible pending={false} running={false} t={t} useResource={useResource as never} rewardCommand={vi.fn()} startTutoring={startTutoring} submitCourse={vi.fn()} notify={vi.fn()} openLesson={vi.fn()} prepareLesson={vi.fn()} openKnowledge={vi.fn()} openKnowledgeLesson={vi.fn()} draftTutoring={vi.fn()} vocabulary={{ command }} profileActions={{ update: vi.fn(), openSession: vi.fn() }} />)
 
   expect(screen.getByText(en.wbCourseAudio.replace('{n}', '1'))).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: new RegExp(en.listeningResume.replace('{n}', '3')) }))
-  await waitFor(() => expect(startTutoring).toHaveBeenCalledWith(sessionId, { kind: 'audio', bookId: 'en-book', lessonId: 'u1', indexSha256: indexSha, audioId: 'aud1', sha256: 'f'.repeat(64) }, expect.any(String)))
+  const saved = localStorage.getItem('study:listening-resume')!
+  localStorage.removeItem('study:listening-resume')
+  fireEvent.click(screen.getByRole('button', { name: en.compActListening }))
+  expect((await screen.findByRole('alert')).textContent).toContain(en.compChanged)
+  expect(startTutoring).not.toHaveBeenCalled()
+  localStorage.setItem('study:listening-resume', saved)
+  fireEvent(window, new Event('storage'))
+  fireEvent.click(screen.getByRole('button', { name: en.compActListening }))
+  await waitFor(() => expect(startTutoring).toHaveBeenCalledWith(sessionId, { kind: 'audio', resumeRevision: 1, bookId: 'en-book', lessonId: 'u1', indexSha256: indexSha, audioId: 'aud1', sha256: 'f'.repeat(64) }, expect.any(String)))
 
   fireEvent.click(screen.getByRole('button', { name: new RegExp(en.wordsTitle) }))
   await screen.findByText('elephant')

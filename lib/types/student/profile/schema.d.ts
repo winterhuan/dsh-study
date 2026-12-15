@@ -76,6 +76,7 @@ export declare const attemptMaterialSchema: z.ZodObject<{
         lessonId: z.ZodString;
         indexSha256: z.ZodString;
         kind: z.ZodLiteral<"recitation">;
+        resumeContentSha256: z.ZodOptional<z.ZodString>;
     }, z.core.$strict>, z.ZodObject<{
         bookId: z.ZodString;
         lessonId: z.ZodString;
@@ -98,6 +99,7 @@ export declare const attemptMaterialSchema: z.ZodObject<{
         kind: z.ZodLiteral<"audio">;
         audioId: z.ZodString;
         sha256: z.ZodString;
+        resumeRevision: z.ZodOptional<z.ZodNumber>;
     }, z.core.$strict>, z.ZodObject<{
         kind: z.ZodLiteral<"mistakes">;
         questions: z.ZodArray<z.ZodObject<{

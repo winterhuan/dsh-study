@@ -3,6 +3,11 @@ import { useSyncExternalStore } from 'react'
 import type { StudentSessionId } from '../types.ts'
 
 interface Position {
+  bookId: string
+  lessonId: string
+  index: number
+  title?: string | undefined
+  completed?: string[] | undefined
   sessionId: StudentSessionId
   workspace?: string | undefined
   updatedAt: number
@@ -34,12 +39,19 @@ export function resumeStorage<T extends Position>(key: string, same: (left: T, r
       return values && typeof values === 'object' && !Array.isArray(values) ? values as Record<string, T> : {}
     } catch { return {} }
   }
+  function valid(value: T, id: string) {
+    return value?.sessionId === id && typeof value.bookId === 'string' && typeof value.lessonId === 'string' &&
+      Number.isFinite(value.updatedAt) && Number.isInteger(value.index) && value.index >= 0 &&
+      (value.total === undefined || (Number.isInteger(value.total) && value.total > value.index)) &&
+      (value.title === undefined || typeof value.title === 'string') &&
+      (value.completed === undefined || (Array.isArray(value.completed) && value.completed.every(item => typeof item === 'string')))
+  }
   function complete(item: T) { return !!item.total && (item.completedCount ?? 0) >= item.total }
   function read(sessionId: StudentSessionId, workspace?: string): T | undefined {
     const all = readAll(), own = all[sessionId]
-    if (own && (!own.workspace || own.workspace === workspace) && !complete(own)) return own
+    if (own && valid(own, sessionId) && (!own.workspace || own.workspace === workspace) && !complete(own)) return own
     if (!workspace) return undefined
-    return Object.values(all).filter(item => item?.workspace === workspace && !complete(item)).sort((a, b) => b.updatedAt - a.updatedAt)[0]
+    return Object.entries(all).filter(([id, item]) => valid(item, id) && item.workspace === workspace && !complete(item)).map(([, item]) => item).sort((a, b) => b.updatedAt - a.updatedAt)[0]
   }
   function save(value: T): void {
     try {
