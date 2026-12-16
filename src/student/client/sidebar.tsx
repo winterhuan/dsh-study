@@ -1,6 +1,6 @@
 import { openClassroom } from './classroom.ts'
 import { lazy, Suspense, type ComponentProps, type ReactNode } from 'react'
-import { MistakePanel, type MistakeActions } from './mistakes-view.tsx'
+import type { MistakeActions, MistakePanel as MistakePanelType } from './mistakes-view.tsx'
 import { NS as mistakeNS, zh as mistakeZh, en as mistakeEn } from './mistakes-copy.ts'
 import { registerModeTab } from './mode.ts'
 import { registerOpenmaicSettings } from './openmaic-settings.tsx'
@@ -22,9 +22,9 @@ import { useEffect } from 'react'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { NS, zh, en } from './locales.ts'
-import { TextbookLibrary, type TextbookActions } from './textbooks-view.tsx'
+import type { TextbookActions, TextbookLibrary as TextbookLibraryType } from './textbooks-view.tsx'
 import { LearningSidebar, KnowledgeHome } from './learning-content.tsx'
-import { KnowledgeShelf } from './knowledge/library.tsx'
+import type { KnowledgeShelf as KnowledgeShelfType } from './knowledge/library.tsx'
 import type { AudioActions } from './knowledge/audio.tsx'
 import { NS as knowledgeNS, zh as knowledgeZh, en as knowledgeEn } from './knowledge/copy.ts'
 import { registerTeachingAids } from './teaching-aids.tsx'
@@ -33,7 +33,9 @@ import { registerTutoringRecitation } from './tutoring-recitation.tsx'
 import { mountStudentResource } from './resource.ts'
 import { markAudioAutoOpen } from './auto-open.ts'
 import { requestKnowledgeLesson, requestKnowledgeSection } from './knowledge-intent.ts'
-import { requestWorkbenchRoute } from './workbench-intent.ts'
+import { requestWorkbenchPractice, requestWorkbenchRoute } from './workbench-intent.ts'
+import { supportsLocalPractice } from '../practice/eligibility.ts'
+import type { PracticeActions } from './practice-runner.tsx'
 import { CompanionOverlay } from './companion/CompanionOverlay.tsx'
 import type { VocabularyActions } from './vocabulary-actions.ts'
 import type { ChineseWordbookActions } from './chinese-wordbook-actions.ts'
@@ -47,8 +49,20 @@ import type { ExamActions, ExamsPage as ExamsPageType } from './exams-view.tsx'
 import { EXAM_NS, examEn, examZh } from './exams-copy.ts'
 
 const LazyExamsPage = lazy(() => import('./exams-view.tsx').then(mod => ({ default: mod.ExamsPage })))
+const LazyMistakePanel = lazy(() => import('./mistakes-view.tsx').then(mod => ({ default: mod.MistakePanel })))
+const LazyKnowledgeShelf = lazy(() => import('./knowledge/library.tsx').then(mod => ({ default: mod.KnowledgeShelf })))
+const LazyTextbookLibrary = lazy(() => import('./textbooks-view.tsx').then(mod => ({ default: mod.TextbookLibrary })))
 function ExamsPanel(props: ComponentProps<typeof ExamsPageType>) {
   return <Suspense fallback={null}><LazyExamsPage {...props} /></Suspense>
+}
+function MistakePanel(props: ComponentProps<typeof MistakePanelType>) {
+  return <Suspense fallback={null}><LazyMistakePanel {...props} /></Suspense>
+}
+function KnowledgeShelf(props: ComponentProps<typeof KnowledgeShelfType>) {
+  return <Suspense fallback={null}><LazyKnowledgeShelf {...props} /></Suspense>
+}
+function TextbookLibrary(props: ComponentProps<typeof TextbookLibraryType>) {
+  return <Suspense fallback={null}><LazyTextbookLibrary {...props} /></Suspense>
 }
 
 export const name = 'student'
@@ -78,10 +92,52 @@ function studentCallbacks(
     if (selection.kind === 'audio') markAudioAutoOpen(requestId)
     await openSession(sessionId)
   }
+  const startLearning = async (sessionId: StudentSessionId, selection: TutoringSelection, requestId: string) => {
+    if (supportsLocalPractice(selection)) {
+      await openSession(sessionId)
+      scope.sidebarRight.openTab('student')
+      requestWorkbenchPractice(selection)
+      return
+    }
+    await startTutoring(sessionId, selection, requestId)
+  }
+  const practice: PracticeActions = {
+    async prepare(sessionId, selection, signal) {
+      const result = await scope.remote.student.practice(sessionId, { action: 'prepare', selection }, signal)
+      if (!result.ok) throw new Error(result.error.message)
+      if (result.value.kind !== 'prepared') throw new Error('无法准备练习材料')
+      return result.value.prepared
+    },
+    async record(sessionId, input, signal) {
+      const result = await scope.remote.student.practice(sessionId, { action: 'record', input }, signal)
+      if (!result.ok) throw new Error(result.error.message)
+      if (result.value.kind !== 'recorded') throw new Error('无法保存练习记录')
+      return { attempt: result.value.attempt, duplicated: result.value.duplicated }
+    },
+    async prefetchVariant(sessionId, mistakeId, revision, signal) {
+      const result = await scope.remote.student.practice(sessionId, { action: 'prefetch-variant', mistakeId, revision }, signal)
+      if (!result.ok) throw new Error(result.error.message)
+      if (result.value.kind !== 'variant') return { variant: null, cached: false }
+      return { variant: result.value.variant, cached: result.value.cached }
+    },
+    async checkReading(sessionId, req, signal) {
+      const result = await scope.remote.student.practice(sessionId, { action: 'check-reading', ...req }, signal)
+      if (!result.ok) throw new Error(result.error.message)
+      if (result.value.kind !== 'reading') throw new Error('语音核对失败')
+      return { reference: result.value.reference, text: result.value.text }
+    },
+    async loadMistakeImage(sessionId, batchId, pageId, signal) {
+      const result = await scope.remote.student.mistakeImage(sessionId, batchId, pageId, signal)
+      if (!result.ok) throw new Error(result.error.message)
+      return result.value
+    },
+  }
   return {
     openSession,
     prepareSession,
     startTutoring,
+    startLearning,
+    practice,
     openKnowledgeLesson: (sessionId: StudentSessionId, bookId: string, lessonId: string, audioId?: string) => { requestKnowledgeLesson(sessionId, bookId, lessonId, audioId); scope.layout.selectPanel(knowledgePanel) },
     vocabulary: { async command(sessionId, request) { const result = await scope.remote.student.vocabulary(sessionId, request, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value } } as VocabularyActions,
     chineseWordbook: { async command(sessionId, request) { const result = await scope.remote.student.chineseWordbook(sessionId, request, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value } } as ChineseWordbookActions,
@@ -118,9 +174,9 @@ function studentCallbacks(
         }, new AbortController().signal)
         if (!result.ok) throw new Error(result.error.message)
       },
-      practiceGroup: (selection, requestId) => startTutoring(sessionId, selection, requestId),
+      practiceGroup: (selection, requestId) => startLearning(sessionId, selection, requestId),
       async suggest(question, revision, signal) { const result = await scope.remote.student.suggestMistakeLinks(sessionId, question, revision, signal); if (!result.ok) throw new Error(result.error.message); return result.value },
-      practice: (id, revision, requestId) => startTutoring(sessionId, { kind: 'mistake', mistakeId: id, revision }, requestId),
+      practice: (id, revision, requestId) => startLearning(sessionId, { kind: 'mistake', mistakeId: id, revision }, requestId),
       async command(request) { const result = await scope.remote.student.mistakes(sessionId, request, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value },
     }),
     textbookActions: (sessionId: StudentSessionId): TextbookActions => ({
@@ -204,7 +260,7 @@ export async function apply(context: Context): Promise<void> {
       examNavigation.set({ sequence: current.sequence + 1, sessionId, versionId })
       scope.layout.selectPanel(examPanel)
     }
-    const { openLesson, openKnowledge, draftTutoring, startTutoring, mistakeActions, textbookActions, openSession, prepareSession, vocabulary, chineseWordbook, mathNotebook, openKnowledgeLesson } = studentCallbacks(scope, notifyMistake, openExamAttempt, openExamVersion)
+    const { openLesson, openKnowledge, draftTutoring, startTutoring, startLearning, practice, mistakeActions, textbookActions, openSession, prepareSession, vocabulary, chineseWordbook, mathNotebook, openKnowledgeLesson } = studentCallbacks(scope, notifyMistake, openExamAttempt, openExamVersion)
     registerTeachingAids(scope, draftTutoring)
     const examActions: ExamActions = {
       synthesizeSpeech,
@@ -245,7 +301,7 @@ export async function apply(context: Context): Promise<void> {
     }
     scope.slots.inject('main', () => scope.slots.register({ name: 'main', key: knowledgePanel, locale: NS, children: { 'student.knowledge.textbooks': { kind: 'single', scope: 'root' }, 'student.knowledge.mistakes': { kind: 'single', scope: 'root' } } }, KnowledgeHome))
     const audioActions: AudioActions = {
-      start: startTutoring,
+      start: startLearning,
       async transcript(sessionId, command, signal = new AbortController().signal) {
         const result = await scope.remote.student.learningTranscript(sessionId, command, signal)
         if (!result.ok) throw new Error(result.error.message)
@@ -259,7 +315,7 @@ export async function apply(context: Context): Promise<void> {
       const result = await scope.remote.student.workbooks(id, command, signal)
       if (!result.ok) throw new Error(result.error.message)
       return result.value
-    }, startTutoring, generation, vocabulary, chineseWordbook, mathNotebook, synthesizeSpeech, startLesson: (sessionId: StudentSessionId, selection: import('../knowledge/schema.ts').KnowledgeLessonSelection, requestId: string) => startTutoring(sessionId, { kind: 'passage', ...selection }, requestId), audioActions, async setBookEnabled(id: StudentSessionId, book: import('../types.ts').Textbook) {
+    }, startTutoring: startLearning, generation, vocabulary, chineseWordbook, mathNotebook, synthesizeSpeech, startLesson: (sessionId: StudentSessionId, selection: import('../knowledge/schema.ts').KnowledgeLessonSelection, requestId: string) => startTutoring(sessionId, { kind: 'passage', ...selection }, requestId), audioActions, async setBookEnabled(id: StudentSessionId, book: import('../types.ts').Textbook) {
       await textbookActions(id).command({ action: 'set-enabled', bookId: book.id, revision: book.revision, enabled: book.enabled === false })
     }, async pairPhone(id: StudentSessionId) {
       const result = await scope.remote.student.mistakePair(id, new AbortController().signal)
@@ -289,7 +345,7 @@ export async function apply(context: Context): Promise<void> {
         if (!result.ok) throw new Error(result.error.message)
         return result.value
       },
-    }, openDesk: () => scope.sidebarRight.openTab('student'), startTutoring, openLesson, openKnowledge, openKnowledgeLesson, vocabulary, chineseWordbook, mathNotebook, draftTutoring, readResult: async (sessionId: StudentSessionId, id: string) => { const result = await scope.remote.student.course(sessionId, { action: 'results', id }, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value }, prepareLesson: async (sessionId: StudentSessionId, id: string, retry?: boolean) => { const result = await scope.remote.student.course(sessionId, { action: retry ? 'retry' : 'continue', id }, new AbortController().signal); if (!result.ok) throw new Error(result.error.message) } }) }, LearningSidebar))
+    }, openDesk: () => scope.sidebarRight.openTab('student'), startTutoring, practice, openLesson, openKnowledge, openKnowledgeLesson, vocabulary, chineseWordbook, mathNotebook, draftTutoring, readResult: async (sessionId: StudentSessionId, id: string) => { const result = await scope.remote.student.course(sessionId, { action: 'results', id }, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value }, prepareLesson: async (sessionId: StudentSessionId, id: string, retry?: boolean) => { const result = await scope.remote.student.course(sessionId, { action: retry ? 'retry' : 'continue', id }, new AbortController().signal); if (!result.ok) throw new Error(result.error.message) } }) }, LearningSidebar))
     scope.slots.inject('sidebar.panellist', () => scope.slots.register({ name: 'sidebar.panellist', id: knowledgePanel, order: 24, label: () => t('menuLibrary'), locale: knowledgeNS }, KnowledgeIcon))
     scope.slots.inject('sidebar.panellist', () => scope.slots.register({ name: 'sidebar.panellist', id: examPanel, order: 25, label: () => t('wbExams'), locale: EXAM_NS }, ExamIcon))
     scope.slots.inject('student.knowledge.tools', () => scope.slots.register({ name: 'student.knowledge.tools', locale: NS, inject: () => ({ textbookActions }) }, KnowledgeTools))

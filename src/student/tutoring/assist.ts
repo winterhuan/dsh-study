@@ -16,8 +16,8 @@ import { createImportAgent } from '../task-sessions.ts'
  * @param signal - Cancellation of preparation, inference and disposal.
  * @returns Validated output; never fabricates a result from absent model output.
  */
-export async function assist<T>(ctx: Context, agent: Agent, input: { title: string; instructions: string; content: AttachmentAdmissionPart[]; timeoutMs: number; parse(value: unknown): T }, signal: AbortSignal): Promise<T> {
-  const route = agent.model.current() ?? { provider: agent.options.provider ?? '', model: agent.options.model ?? '' }
+export async function assist<T>(ctx: Context, agent: Agent, input: { title: string; instructions: string; content: AttachmentAdmissionPart[]; timeoutMs: number; route?: { provider: string; model: string } | undefined; parse(value: unknown): T }, signal: AbortSignal): Promise<T> {
+  const route = input.route ?? agent.model.current() ?? { provider: agent.options.provider ?? '', model: agent.options.model ?? '' }
   if (!route.provider || !route.model) throw new Error('请先选择用于材料辅助的模型')
   signal = AbortSignal.any([signal, AbortSignal.timeout(input.timeoutMs)])
   signal.throwIfAborted()

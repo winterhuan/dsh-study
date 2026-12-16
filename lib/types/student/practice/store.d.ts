@@ -1,0 +1,27 @@
+/** Persistent SQLite store for zero-wait local practice attempts feeding directly into LearningEvidence. */
+import type { DatabaseSync } from 'node:sqlite';
+import type { LearningEvidence, RecentLearningActivity } from '../profile/schema.ts';
+import { type PersistedPracticeAttempt, type PracticeRecordInput } from './schema.ts';
+/** Manages `practice_attempts` rows scoped by learner/term owner. */
+export declare class PracticeStore {
+    private readonly db;
+    constructor(db: DatabaseSync);
+    /** Record one actual learner practice submission idempotently after deterministic verification.
+     * @param owner - Serialized `{ learnerId, termId }` owner key.
+     * @param sessionId - Authorized main learning session ID.
+     * @param raw - Unverified wire submission input.
+     * @param now - Current epoch milliseconds.
+     * @returns Persisted attempt row and whether it matched an existing idempotent request.
+     */
+    record(owner: string, sessionId: string, raw: PracticeRecordInput, now?: number): {
+        attempt: PersistedPracticeAttempt;
+        duplicated: boolean;
+    };
+    /** List all persisted attempts for one owner, newest first. */
+    list(owner: string, limit?: number): PersistedPracticeAttempt[];
+    /** Project persisted local practice attempts into unified LearningEvidence rows. */
+    evidence(owner: string): LearningEvidence[];
+    /** Project recent local practice sessions for cross-session workbench continuity. */
+    recentActivities(owner: string): RecentLearningActivity[];
+}
+//# sourceMappingURL=store.d.ts.map

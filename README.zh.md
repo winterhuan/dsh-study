@@ -172,6 +172,7 @@ Jev 退回的正文项目会在独立视觉会话中逐项复核原图、稿件�
 - [学习工作台与个人档案](docs/learning-profile-spec.zh.md)——导航、真实作答依据、针对练习与近七天回顾。
 - [学习接续](docs/learning-continuity-spec.zh.md)介绍作答来源、补录评价、同工作区续练与家长总览。
 - [学习流程与引导](docs/learning-flow-spec.zh.md)——冷启动引导、模式层级与轻量听读入口。
+- [极速响应学习链路](docs/responsive-learning-spec.zh.md)——学习动作三层分流、单步反馈、本地确定性练习器、快慢模型路由与多步微练习包。
 - [伴学数字人](docs/learning-companion-spec.zh.md)——悬浮 3D／2D 伴学角色、情境引导与分级 TTS 口型同步。
 - [学习奖励](docs/learning-rewards-spec.zh.md)——成长探险册、真实作答计奖与亲子约定。
 - [考试与测验](docs/exams-spec.zh.md)——固定试卷版本、线上与纸面作答、Phone 回收、家长核验和学习证据。

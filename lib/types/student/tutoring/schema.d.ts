@@ -51,6 +51,11 @@ export declare const tutoringSelectionSchema: z.ZodDiscriminatedUnion<[z.ZodObje
     questions: z.ZodArray<z.ZodObject<{
         mistakeId: z.ZodString;
         revision: z.ZodNumber;
+        priorAttempt: z.ZodOptional<z.ZodObject<{
+            answer: z.ZodString;
+            usedHint: z.ZodOptional<z.ZodBoolean>;
+            note: z.ZodOptional<z.ZodString>;
+        }, z.core.$strict>>;
     }, z.core.$strict>>;
     group: z.ZodObject<{
         bookId: z.ZodString;
@@ -94,6 +99,11 @@ export declare const tutoringSelectionSchema: z.ZodDiscriminatedUnion<[z.ZodObje
     kind: z.ZodLiteral<"mistake">;
     mistakeId: z.ZodString;
     revision: z.ZodNumber;
+    priorAttempt: z.ZodOptional<z.ZodObject<{
+        answer: z.ZodString;
+        usedHint: z.ZodOptional<z.ZodBoolean>;
+        note: z.ZodOptional<z.ZodString>;
+    }, z.core.$strict>>;
 }, z.core.$strict>], "kind">;
 /** The Host reads the material only if it still matches this selection. */
 export type TutoringSelection = z.infer<typeof tutoringSelectionSchema>;

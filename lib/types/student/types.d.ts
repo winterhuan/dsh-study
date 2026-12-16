@@ -78,4 +78,6 @@ export type { WorkbookCommand, WorkbookReply, WorkbookPage, WorkbookSummary, Wor
 export type { RecitationSegment, RecitationMaskMode, RecitationMaskSlot } from './tutoring/recitation.ts';
 export type { WritingPortfolioEntry } from './tutoring/writing-archive.ts';
 export type { TtsConfig, TtsRequest, TtsReply } from './tts/config.ts';
+export type { FastModelConfig, ResolvedFastModel } from './fast-model/config.ts';
+export type { PracticeCommand, PracticeReply, PracticePrepared, PracticePreparedItem, PracticeCheckKind, PracticeRecordInput, PersistedPracticeAttempt, PrefetchedVariant } from './practice/schema.ts';
 //# sourceMappingURL=types.d.ts.map

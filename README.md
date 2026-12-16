@@ -174,6 +174,7 @@ When replacing `@winterhuan/dsh-student`, remove its package layer before adding
 - [Learning workbench and personal profile](docs/learning-profile-spec.md) — navigation, actual-answer evidence, focused practice and seven-day review.
 - [Learning continuity](docs/learning-continuity-spec.md) covers source-bound answers, assessment recovery, workspace resume and the parent overview.
 - [Learning flow and onboarding](docs/learning-flow-spec.md) — cold-start onboarding, mode hierarchy and lightweight listening entry.
+- [Responsive learning flow](docs/responsive-learning-spec.md) — three-tier action routing, single-step feedback, local deterministic practice runner, fast/main model routing and multi-step practice packs.
 - [Learning companion](docs/learning-companion-spec.md) — floating 3D/2D companion personas, contextual guidance and tiered TTS lip-sync.
 - [Learning rewards](docs/learning-rewards-spec.md) — adventure collections, actual-answer awards and family agreements.
 - [Exams and quizzes](docs/exams-spec.md) — sealed paper versions, online and paper attempts, Phone return, parent review and evidence.

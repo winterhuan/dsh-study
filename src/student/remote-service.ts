@@ -35,6 +35,10 @@ import { buildMistakeRedoDraft, generateMistakeVariantDraft, type MistakePaperIt
 import { recognizeExam } from './exams/recognize.ts'
 import { commandSchema as workbookCommand, type WorkbookCommand, type WorkbookReply } from './workbooks/schema.ts'
 import { recognizeWorkbook } from './workbooks/recognize.ts'
+import { resolveFeedbackScope } from './profile/tool.ts'
+import { practiceCommandSchema, type PracticeCommand, type PracticeReply } from './practice/schema.ts'
+import { prepareLocalPractice } from './practice/prepare.ts'
+import { PracticeVariantPrefetcher } from './practice/prefetch.ts'
 import { generateExamQuestions } from './exams/generate.ts'
 import { readKnowledge, selectedGenerationScope } from './knowledge/read.ts'
 import type { KnowledgeRequest, KnowledgeReply } from './knowledge/schema.ts'
@@ -91,6 +95,7 @@ export class StudentRemote extends TypertRemoteService {
   private readonly assistance = new Map<string, { hash: string; task: Promise<AudioTranscript> }>()
   private readonly shutdown = new AbortController()
   private readonly jobs = new Set<Promise<unknown>>()
+  private readonly variantPrefetcher = new PracticeVariantPrefetcher()
   static inject = ['typert', 'sessionQuery', 'agents', 'remoteAccess', 'studentTextbooks', 'studentMistakes', 'sessions', 'fs', 'studentRecent', 'studentRecords', 'sessionTitle', 'credentials', 'attachments']
   static Config: z<StudentTransportConfig> = z.object({ refreshIntervalMs: z.number().step(1).min(1).max(2_147_483_647).default(3000), maxWireBytes: z.number().step(1).min(1024).default(1_048_576), speech: speechConfig.default({}), assistanceTimeoutMs: z.number().step(1).min(1000).max(600000).default(120000) })
   /**
@@ -98,7 +103,7 @@ export class StudentRemote extends TypertRemoteService {
    * @param config - validated refresh interval and complete wire-response limit.
    */
   constructor(ctx: Context, private readonly config: StudentTransportConfig) { super(ctx, 'student')
-    ctx.effect(() => async () => { this.shutdown.abort(); await Promise.allSettled([...this.jobs]) }, 'student: material assistance')
+    ctx.effect(() => async () => { this.shutdown.abort(); this.variantPrefetcher.clear(); await Promise.allSettled([...this.jobs]) }, 'student: material assistance')
   }
 
   /** Synthesize short spoken guidance for the learning companion using configured local/browser/external policy.
@@ -949,10 +954,113 @@ export class StudentRemote extends TypertRemoteService {
       const store = agent.ctx.get('studentRecords')!.current(agent.session.header.cwd!)
       const { question, parts } = await tutoringAnswerContent(agent, store, this.ctx.attachments, input)
       studentAttempt.question = question
-      if (material) parts.push({ type: 'text', text: '\n\n本次作答身份：' + requestId + '。反馈后使用 study_learning_feedback 记录辅导判断；不能把提示后的作答记为独立完成。' })
+      if (material) {
+        const ownerKey = JSON.stringify(store.courseOwner())
+        const catalog = await this.knowledge(sessionId, { kind: 'catalog' }, signal).catch(() => undefined)
+        const books = catalog?.kind === 'catalog' ? catalog.books : []
+        const scope = resolveFeedbackScope(store, ownerKey, material.selection, books, input.targetId)
+        const audioOnly = Boolean(input.recording && !input.answer.trim())
+        const scopeHint = JSON.stringify({
+          attemptId: requestId,
+          audioOnly,
+          ...(scope.submittedTargetId ? { submittedTargetId: scope.submittedTargetId } : {}),
+          ...(scope.concepts.length ? { concepts: scope.concepts } : {}),
+          ...(scope.targets.length ? { targets: scope.targets } : {}),
+        })
+        parts.push({ type: 'text', text: '\n\n本次作答身份：' + requestId + '。反馈后直接单次调用 study_learning_feedback 写入判断（无需先检查）；不能把提示后的作答记为独立完成。允许记录范围：' + scopeHint })
+      }
       signal.throwIfAborted()
       return this.ctx.attachments.admitPromptContent(parts)
     }, { studentAttempt })
+  }
+
+  /** Zero-wait local practice operations: prepare verified items, record real attempts, check local reading, or prefetch a mistake variant.
+   * @param sessionId - Authorized main learning session.
+   * @param request - Validated practice command.
+   * @param signal - Cancels reads, local recognition, or background prefetching.
+   * @returns Prepared payload, persisted attempt receipt, prefetched variant, or local recognition draft.
+   */
+  @Remote({ resources: { session: sessionId => sessionId } })
+  async practice(sessionId: StudentSessionId, request: PracticeCommand, signal: AbortSignal): Promise<PracticeReply> {
+    if (isStudentTaskSession(sessionId)) throw new RemoteError('student/main-session-required', '请选择主学习会话', {})
+    const command = practiceCommandSchema.parse(request)
+    const agent = await this.textbookAgent(sessionId, signal)
+    const records = this.ctx.studentRecords!, workspace = agent.session.header.cwd!
+    if (command.action === 'prepare') {
+      const store = records.current(workspace)
+      const catalog = command.selection.kind === 'mistake' ? undefined : await this.knowledge(sessionId, { kind: 'catalog' }, signal)
+      const books = catalog?.kind === 'catalog' ? catalog.books : []
+      const prepared = await prepareLocalPractice({ agent, signal }, store, command.selection, books)
+      return prepared.kind === 'audio' ? { kind: 'prepared', prepared } : this.wire({ kind: 'prepared', prepared } as const)
+    }
+    if (command.action === 'record') {
+      return this.wire(await records.run(workspace, async () => {
+        signal.throwIfAborted()
+        const store = records.ensure({ agent, signal }), ownerKey = JSON.stringify(store.courseOwner())
+        const result = store.practice.record(ownerKey, sessionId, command.input, Date.now())
+        return { kind: 'recorded' as const, ...result }
+      }))
+    }
+    if (command.action === 'check-reading') {
+      const store = records.current(workspace)
+      const speech = this.config.speech ?? speechConfig({})
+      const lifetime = AbortSignal.any([signal, this.shutdown.signal, AbortSignal.timeout(this.config.assistanceTimeoutMs ?? 120000)])
+      const catalog = await this.knowledge(sessionId, { kind: 'catalog' }, signal)
+      const books = catalog.kind === 'catalog' ? catalog.books : []
+      const prepared = await prepareLocalPractice({ agent, signal }, store, command.selection, books)
+      let reference = ''
+      let lang: string = 'zh'
+      if (prepared.kind === 'recitation' && prepared.recitation) {
+        if (command.contentSha256 && command.contentSha256 !== prepared.recitation.contentSha256) throw new Error('朗读背诵材料已更新，请重新打开')
+        lang = prepared.recitation.subject === 'english' ? 'en' : 'zh'
+        if (command.segmentId === '__whole__') reference = prepared.recitation.segments.map(item => item.text).join('\n')
+        else {
+          const seg = prepared.recitation.segments.find(item => item.id === command.segmentId)
+          if (!seg) throw new Error('找不到对应的朗读分句，请重新选择')
+          reference = seg.text
+        }
+      } else if (prepared.kind === 'audio' && prepared.audio) {
+        const transcript = prepared.audio.transcript
+        const seg = transcript?.state === 'reviewed' ? transcript.segments.find(item => item.id === command.segmentId) : undefined
+        if (!seg || (command.transcriptRevision !== undefined && transcript?.revision !== command.transcriptRevision)) {
+          throw new Error('分句已更新，请重新加载听读材料')
+        }
+        reference = seg.text
+        lang = speechLanguage(speech, prepared.subject)
+      } else {
+        throw new Error('请先选择已核对的听读或背诵句子')
+      }
+      const task = readingText(this.ctx, agent, command.recording, { ...speech, language: lang }, lifetime)
+      this.jobs.add(task)
+      try {
+        const text = await task
+        lifetime.throwIfAborted()
+        return { kind: 'reading', reference, text }
+      } finally { this.jobs.delete(task) }
+    }
+    // prefetch-variant
+    const store = records.current(workspace)
+    const row = store.mistakes.row('question/' + command.mistakeId)
+    if (!row || row.revision !== command.revision) throw new RemoteError('gateway/bad-request', '错题已更新，请刷新后重试', {})
+    const mistake = mistakeSchema.parse(row.value)
+    if (!mistake.confirmed) throw new RemoteError('gateway/bad-request', '请先核对原题再生成变式题', {})
+    const batch = store.mistakes.batch(mistake.batchId)
+    const subject: 'chinese' | 'math' | 'english' | 'other' = batch.subject === 'chinese' || batch.subject === 'math' || batch.subject === 'english' ? batch.subject : 'other'
+    const learnerGrade = store.learningProfile.read(JSON.stringify(store.courseOwner())).fields.grade || undefined
+    const lifetime = AbortSignal.any([signal, this.shutdown.signal])
+    const task = this.variantPrefetcher.getOrGenerate(this.ctx, agent, {
+      workspace,
+      mistake,
+      revision: row.revision,
+      subject,
+      ...(learnerGrade ? { learnerGrade } : {}),
+      timeoutMs: this.config.assistanceTimeoutMs ?? 120000,
+    }, lifetime)
+    this.jobs.add(task)
+    try {
+      const result = await task
+      return this.wire({ kind: 'variant', ...result } as const)
+    } finally { this.jobs.delete(task) }
   }
 
   private async submitPanel(

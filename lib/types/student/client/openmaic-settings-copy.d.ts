@@ -29,6 +29,15 @@ export declare const zh: {
     ttsApiKeyHint: string;
     ttsSave: string;
     ttsSaveFailed: string;
+    fastModelTitle: string;
+    fastModelHint: string;
+    fastModelProvider: string;
+    fastModelProviderHint: string;
+    fastModelName: string;
+    fastModelNameHint: string;
+    fastModelPairRequired: string;
+    fastModelSave: string;
+    fastModelSaveFailed: string;
     title: string;
     description: string;
     accessCode: string;

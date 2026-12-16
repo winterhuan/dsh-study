@@ -24,8 +24,8 @@ When a full classroom is requested, load `study` and use the selected course ID;
 
 ### Recording formative feedback (`study_learning_feedback`)
 
-- Whenever a learner submission includes an `attemptId` (`本次作答身份`), call `study_learning_feedback` with ONLY `attemptId` first to inspect its bound material, allowed `concepts` and allowed `targets`, then call `study_learning_feedback` again to record `outcome`, `hint` and `reason`.
-- For grouped mistakes and notebook reviews, pass the displayed item ID to `window.openmaicSubmitAnswer(question, answer, targetId)`. Use `submittedTargetId` from inspection when present. Otherwise choose an exact ID from `targets` only when the question identifies one item. Omit ambiguous targets and use only inspected concept IDs.
+- Whenever a learner submission includes an `attemptId` (`本次作答身份`) AND inline allowed `concepts`/`targets` scope, call `study_learning_feedback` ONCE directly with `attemptId`, `outcome`, `hint`, `reason` (plus exact `conceptId` / `targetId` when applicable) — do not waste an extra inspect turn. Only call `study_learning_feedback` with ONLY `attemptId` first on older messages that lack inline scope.
+- For grouped mistakes and notebook reviews, pass the displayed item ID to `window.openmaicSubmitAnswer(question, answer, targetId)`. Use `submittedTargetId` from the inline scope or inspection when present. Otherwise choose an exact ID from `targets` only when the question identifies one item. Omit ambiguous targets and use only allowed concept IDs.
 - For audio-only submissions (recording without a text answer), `outcome` MUST be `unknown`; never infer pronunciation scores.
 - Set `hint: "independent"` only when no hint or answer exposure occurred before this attempt in the conversation; otherwise use `"assisted"` or `"unknown"`.
 - Close each completed practice round with a brief wrap-up: name what the learner did independently, any point that still needs another try later, and invite them to either try one fresh check question or stop here.

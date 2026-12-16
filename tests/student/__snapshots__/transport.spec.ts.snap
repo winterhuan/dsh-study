@@ -17,7 +17,7 @@ exports[`validates reviewed listening identity before local recognition and reta
   {
     "text": "
 
-本次作答身份：reading-answer。反馈后使用 study_learning_feedback 记录辅导判断；不能把提示后的作答记为独立完成。",
+本次作答身份：reading-answer。反馈后直接单次调用 study_learning_feedback 写入判断（无需先检查）；不能把提示后的作答记为独立完成。允许记录范围：{"attemptId":"reading-answer","audioOnly":true}",
     "type": "text",
   },
 ]

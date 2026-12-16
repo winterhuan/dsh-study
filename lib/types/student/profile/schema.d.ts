@@ -105,6 +105,11 @@ export declare const attemptMaterialSchema: z.ZodObject<{
         questions: z.ZodArray<z.ZodObject<{
             mistakeId: z.ZodString;
             revision: z.ZodNumber;
+            priorAttempt: z.ZodOptional<z.ZodObject<{
+                answer: z.ZodString;
+                usedHint: z.ZodOptional<z.ZodBoolean>;
+                note: z.ZodOptional<z.ZodString>;
+            }, z.core.$strict>>;
         }, z.core.$strict>>;
         group: z.ZodObject<{
             bookId: z.ZodString;
@@ -148,6 +153,11 @@ export declare const attemptMaterialSchema: z.ZodObject<{
         kind: z.ZodLiteral<"mistake">;
         mistakeId: z.ZodString;
         revision: z.ZodNumber;
+        priorAttempt: z.ZodOptional<z.ZodObject<{
+            answer: z.ZodString;
+            usedHint: z.ZodOptional<z.ZodBoolean>;
+            note: z.ZodOptional<z.ZodString>;
+        }, z.core.$strict>>;
     }, z.core.$strict>], "kind">;
 }, z.core.$strip>;
 export declare const assessmentSchema: z.ZodObject<{
@@ -178,7 +188,7 @@ export interface LearningEvidence {
     answer: string;
     feedback: string;
     recording: boolean;
-    source: 'conversation' | 'classroom' | 'exam' | 'workbook';
+    source: 'conversation' | 'classroom' | 'exam' | 'workbook' | 'practice';
     outcome: LearningAssessment['outcome'];
     hint: LearningAssessment['hint'];
     assessed?: boolean;

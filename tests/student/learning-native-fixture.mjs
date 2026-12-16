@@ -50,10 +50,10 @@ export function apply(ctx) {
   class Fixture extends LlmAdapter {
     async listModels(provider) { return [{ provider, id: 'textbook-fixture', name: 'Learning acceptance fixture', inputModalities: ['text', 'image'], contextWindow: 128000, maxTokens: 8000 }] }
     async *stream(options) {
-      const lastUser = options.messages.findLastIndex(message => message.role === 'user' && message.content.some(part => part.type === 'text' && /请加载 openmaic-teach|这是我的本次练习作答|开始学习/u.test(part.text)))
+      const lastUser = options.messages.findLastIndex(message => message.role === 'user' && message.content.some(part => part.type === 'text' && /请加载 openmaic-teach|直接按 openmaic-teach 原则辅导我|按下列顺序(?:练习|辅导)同组错题|这是我的本次练习作答|开始学习/u.test(part.text)))
       const turn = options.messages.slice(lastUser)
       const prompt = turn[0]?.content.filter(part => part.type === 'text').map(part => part.text).join('\n') ?? ''
-      const groupMessage = options.messages.findLast(message => message.role === 'user' && message.content.some(part => part.type === 'text' && part.text.includes('按下列顺序练习同组错题')))
+      const groupMessage = options.messages.findLast(message => message.role === 'user' && message.content.some(part => part.type === 'text' && /按下列顺序(?:练习|辅导)同组错题/u.test(part.text)))
       const order = groupMessage?.content.flatMap(part => part.type === 'text' ? part.text.split('\n\n').filter(text => ['27 + 8 = ?', '26 + 7 = ?'].includes(text)) : []) ?? []
       const card = question => '<div class="card"><h3>' + question + '</h3><label>我的回答 <input id="answer"></label><button class="btn" onclick="window.openmaicSubmitAnswer(this.parentNode.querySelector(&quot;h3&quot;).textContent,this.parentNode.querySelector(&quot;input&quot;).value)">提交回答</button></div>'
       let call
@@ -63,7 +63,7 @@ export function apply(ctx) {
         if (!options.messages.some(message => message.role === 'tool')) call = ['study_assist_submit', { json: JSON.stringify({ suggestions: [{ candidate: 0, quote: '先凑成整十，再加剩下的数。', reason: '这道题需要将个位相加并进位，课页提供凑十方法。' }] }) }]
         else reply = '关联建议已返回，等待人工核对。'
         if (!input.candidates[0].text.includes('先凑成整十')) throw new Error('Missing matching textbook evidence')
-      } else if (prompt.includes('请加载 openmaic-teach')) {
+      } else if (prompt.includes('请加载 openmaic-teach') || prompt.includes('直接按 openmaic-teach 原则辅导我') || /按下列顺序(?:练习|辅导)同组错题/u.test(prompt)) {
         if (options.tools?.some(tool => tool.name === 'study_activity')) throw new Error('Unexpected retired activity tool')
         if (prompt.includes('独立重做')) {
           if (!prompt.includes('27 + 8 = ?') || !turn[0].content.some(part => part.type === 'image')) throw new Error('Missing selected mistake and source image')

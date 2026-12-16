@@ -1,0 +1,141 @@
+/** Bounded in-memory background prefetcher for mistake transfer variants using the optional fast model. */
+import { randomUUID } from 'node:crypto'
+import type { Context } from '@deepseek-ai/cordis'
+import type { Agent } from '@deepseek-ai/dsh-agent'
+import { z } from 'zod'
+import { resolveFastOrMainModel } from '../fast-model/service.ts'
+import type { Mistake } from '../mistakes/schema.ts'
+import { assist } from '../tutoring/assist.ts'
+import { practiceCheckKindSchema, prefetchedVariantSchema, type PrefetchedVariant } from './schema.ts'
+import { mathDiagramSchema } from '../exams/schema.ts'
+
+const MAX_CACHE_ENTRIES = 32
+const CACHE_TTL_MS = 15 * 60 * 1000
+
+interface CacheEntry {
+  variant: PrefetchedVariant
+  expiresAt: number
+}
+
+const variantOutputSchema = z.object({
+  prompt: z.string().trim().min(1).max(2000),
+  checkKind: practiceCheckKindSchema.default('self-check'),
+  acceptedAnswers: z.array(z.string().trim().min(1).max(400)).max(8).optional(),
+  displayAnswer: z.string().trim().max(1000).optional(),
+  hints: z.array(z.string().trim().min(1).max(400)).min(1).max(3),
+  explanation: z.string().trim().max(1200).optional(),
+  options: z.array(z.string().trim().min(1).max(400)).max(6).optional(),
+  mathDiagram: mathDiagramSchema.optional(),
+}).strict()
+
+/** Bounded per-host prefetch cache; variants are never persisted until a learner submits a real attempt. */
+export class PracticeVariantPrefetcher {
+  private readonly cache = new Map<string, CacheEntry>()
+  private readonly inflight = new Map<string, Promise<PrefetchedVariant | null>>()
+
+  /** Retrieve a cached variant or generate one in an isolated session (fast model preferred). */
+  async getOrGenerate(
+    ctx: Context,
+    agent: Agent,
+    input: {
+      workspace: string
+      mistake: Mistake
+      revision: number
+      subject: 'chinese' | 'math' | 'english' | 'other'
+      learnerGrade?: string
+      timeoutMs: number
+    },
+    signal: AbortSignal,
+  ): Promise<{ variant: PrefetchedVariant | null; cached: boolean }> {
+    const key = `${input.workspace}:${input.mistake.id}:${input.revision}`
+    this.prune()
+    const cached = this.cache.get(key)
+    if (cached && cached.expiresAt > Date.now()) {
+      return { variant: cached.variant, cached: true }
+    }
+    const existing = this.inflight.get(key)
+    if (existing) {
+      return { variant: await existing, cached: false }
+    }
+    const route = resolveFastOrMainModel(ctx, agent)
+    if (!route) return { variant: null, cached: false }
+
+    const task = (async (): Promise<PrefetchedVariant | null> => {
+      try {
+        const subjectName = input.subject === 'math' ? '小学数学' : input.subject === 'english' ? '小学英语' : input.subject === 'chinese' ? '小学语文' : '小学练习'
+        const instructions = [
+          `你正在为${subjectName}${input.learnerGrade ? `（${input.learnerGrade}）` : ''}生成 1 道用于错题巩固的【同类变式题】。`,
+          '要求：',
+          '1. 保留原错题的核心知识点、数量关系或易错点，但必须更换数值、词语或生活情境，不能照抄原题。',
+          '2. 返回 JSON 对象，字段如下：',
+          '   - prompt: 清晰完整的变式题干（不含答案）',
+          '   - checkKind: 若是唯一简短客观答案，数学用 "math-expr"，英语拼写用 "english-spell"，语文听写/填空用 "chinese-dictate"，选择题用 "exact"；开放题用 "self-check"',
+          '   - acceptedAnswers: 客观题的标准答案数组（开放题省略）',
+          '   - displayAnswer: 简明标准答案或参考要点',
+          '   - hints: 2 到 3 条由浅入深的最小提示，绝不能在提示里直接泄露最终答案',
+          '   - explanation: 1-2 句简短核对解析（等作答后才展示）',
+          '   - options: 仅选择题提供选项数组，否则省略',
+          '3. 数值合理，保证小学阶段可计算且答案 100% 准确。',
+        ].join('\n')
+        const raw = await assist(ctx, agent, {
+          title: `同类变式预取 · ${input.mistake.number || input.mistake.id.slice(0, 8)}`,
+          instructions,
+          content: [{
+            type: 'text',
+            text: `原错题题干：\n${input.mistake.stem}\n${input.mistake.reference ? `\n原题参考答案：${input.mistake.reference}` : ''}${input.mistake.errorTags.length ? `\n错因标签：${input.mistake.errorTags.join('、')}` : ''}${input.mistake.note ? `\n错题备注：${input.mistake.note}` : ''}`,
+          }],
+          timeoutMs: Math.min(input.timeoutMs, 45_000),
+          route,
+          parse: value => variantOutputSchema.parse(value),
+        }, signal)
+        const variant = prefetchedVariantSchema.parse({
+          id: `variant-${randomUUID().slice(0, 12)}`,
+          sourceMistakeId: input.mistake.id,
+          sourceRevision: input.revision,
+          prompt: raw.prompt,
+          checkKind: raw.checkKind,
+          ...(raw.acceptedAnswers?.length ? { acceptedAnswers: raw.acceptedAnswers } : {}),
+          ...(raw.displayAnswer ? { displayAnswer: raw.displayAnswer } : {}),
+          hints: raw.hints,
+          ...(raw.explanation ? { explanation: raw.explanation } : {}),
+          ...(raw.options?.length ? { options: raw.options } : {}),
+          ...(raw.mathDiagram ? { mathDiagram: raw.mathDiagram } : {}),
+        })
+        this.remember(key, variant)
+        return variant
+      } catch {
+        return null
+      }
+    })()
+
+    this.inflight.set(key, task)
+    try {
+      const variant = await task
+      return { variant, cached: false }
+    } finally {
+      this.inflight.delete(key)
+    }
+  }
+
+  private remember(key: string, variant: PrefetchedVariant) {
+    this.cache.delete(key)
+    this.cache.set(key, { variant, expiresAt: Date.now() + CACHE_TTL_MS })
+    while (this.cache.size > MAX_CACHE_ENTRIES) {
+      const oldest = this.cache.keys().next().value
+      if (!oldest) break
+      this.cache.delete(oldest)
+    }
+  }
+
+  private prune() {
+    const now = Date.now()
+    for (const [key, entry] of this.cache) {
+      if (entry.expiresAt <= now) this.cache.delete(key)
+    }
+  }
+
+  clear() {
+    this.cache.clear()
+    this.inflight.clear()
+  }
+}

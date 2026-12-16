@@ -339,6 +339,7 @@ export function LearningProfile({ sessionId, data, available, actions, topicId, 
               <option value="classroom">{t('wbOfficial')}</option>
               <option value="exam">{t('wbExam')}</option>
               <option value="workbook">{t('wbWorkbooks')}</option>
+              <option value="practice">{t('wbQuickPractice')}</option>
             </select>
             <select aria-label={t('wbTopics')} value={outcomeFilter} onChange={event => filter(sourceFilter, event.target.value as typeof outcomeFilter)}>
               <option value="all">{t('wbOutcomeAll')}</option>
@@ -371,7 +372,7 @@ export function LearningProfile({ sessionId, data, available, actions, topicId, 
             <h3>{row.question || row.title}</h3>
             <p className={css.evidenceAnswer}>{t('contentAnswer')}: {row.answer}</p>
             <div className={css.evidenceMeta}>
-              <span className={css.badge}>{t(row.source === 'classroom' ? 'wbOfficial' : row.source === 'exam' ? 'wbExam' : row.source === 'workbook' ? 'wbWorkbooks' : 'wbInteractive')}</span>
+              <span className={css.badge}>{t(row.source === 'classroom' ? 'wbOfficial' : row.source === 'exam' ? 'wbExam' : row.source === 'workbook' ? 'wbWorkbooks' : row.source === 'practice' ? 'wbQuickPractice' : 'wbInteractive')}</span>
               <span className={css.badge}>{t(row.hint === 'independent' ? 'wbIndependent' : row.hint === 'assisted' ? 'wbHelped' : 'wbHintUnknown')}</span>
               {row.grade !== undefined && <span className={css.badge}>{t(row.source === 'exam' ? 'wbExamScore' : 'contentScore')}: {row.grade ?? t('contentPending')}{row.exam ? ` / ${row.exam.maxPoints}` : ''}</span>}
             </div>

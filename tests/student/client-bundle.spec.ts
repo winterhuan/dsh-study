@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build } from 'tsdown'
 import { expect, it } from 'vitest'
+import { CLIENT_CHUNK_FILE } from '../../scripts/modules/src/chunks.ts'
 import studentBuild from '../../tsdown.config.ts'
 
 it('builds the Student Client without Node modules unavailable in the browser loader', async () => {
@@ -21,6 +22,12 @@ it('builds the Student Client without Node modules unavailable in the browser lo
       expect(entry).toBeDefined()
       // Lazy chunks keep Three.js and @openmaic/renderer out of the initial client entry.
       expect(chunks.some(chunk => chunk.fileName.includes('avatar-3d'))).toBe(true)
+      // Every split chunk emitted beside client.js must satisfy DSH's client-modules chunk filename contract.
+      expect(chunks.filter(chunk => chunk.fileName !== 'client.js').every(chunk => CLIENT_CHUNK_FILE.test(chunk.fileName))).toBe(true)
+      // Dynamic imports must be rewritten to require.async so the browser loader fetches lazy chunks on demand.
+      expect(entry!.code).toMatch(/require\.async\((['"`])\.\/client\.avatar-3d\.js\1/u)
+      expect(entry!.code).toMatch(/require\.async\((['"`])\.\/client\.practice-runner\.js\1/u)
+      expect(entry!.code).toMatch(/require\.async\((['"`])\.\/client\.PracticePackCard\.js\1/u)
       expect(Buffer.byteLength(entry!.code, 'utf8')).toBeLessThan(1_500_000)
       expect(chunks.flatMap(chunk => [...chunk.imports, ...chunk.dynamicImports]).filter(isBuiltin)).toEqual([])
     } finally {

@@ -70,6 +70,11 @@ declare const entry: z.ZodObject<{
             questions: z.ZodArray<z.ZodObject<{
                 mistakeId: z.ZodString;
                 revision: z.ZodNumber;
+                priorAttempt: z.ZodOptional<z.ZodObject<{
+                    answer: z.ZodString;
+                    usedHint: z.ZodOptional<z.ZodBoolean>;
+                    note: z.ZodOptional<z.ZodString>;
+                }, z.core.$strict>>;
             }, z.core.$strict>>;
             group: z.ZodObject<{
                 bookId: z.ZodString;
@@ -113,6 +118,11 @@ declare const entry: z.ZodObject<{
             kind: z.ZodLiteral<"mistake">;
             mistakeId: z.ZodString;
             revision: z.ZodNumber;
+            priorAttempt: z.ZodOptional<z.ZodObject<{
+                answer: z.ZodString;
+                usedHint: z.ZodOptional<z.ZodBoolean>;
+                note: z.ZodOptional<z.ZodString>;
+            }, z.core.$strict>>;
         }, z.core.$strict>], "kind">;
     }, z.core.$strip>>;
 }, z.core.$strip>;
@@ -212,6 +222,11 @@ export declare class StudentRecent extends Service {
                     questions: {
                         mistakeId: string;
                         revision: number;
+                        priorAttempt?: {
+                            answer: string;
+                            usedHint?: boolean | undefined;
+                            note?: string | undefined;
+                        } | undefined;
                     }[];
                     group: {
                         bookId: string;
@@ -243,6 +258,11 @@ export declare class StudentRecent extends Service {
                     kind: "mistake";
                     mistakeId: string;
                     revision: number;
+                    priorAttempt?: {
+                        answer: string;
+                        usedHint?: boolean | undefined;
+                        note?: string | undefined;
+                    } | undefined;
                 };
                 title?: string | undefined;
             } | undefined;
@@ -311,6 +331,11 @@ export declare class StudentRecent extends Service {
                     questions: {
                         mistakeId: string;
                         revision: number;
+                        priorAttempt?: {
+                            answer: string;
+                            usedHint?: boolean | undefined;
+                            note?: string | undefined;
+                        } | undefined;
                     }[];
                     group: {
                         bookId: string;
@@ -342,6 +367,11 @@ export declare class StudentRecent extends Service {
                     kind: "mistake";
                     mistakeId: string;
                     revision: number;
+                    priorAttempt?: {
+                        answer: string;
+                        usedHint?: boolean | undefined;
+                        note?: string | undefined;
+                    } | undefined;
                 };
                 title?: string | undefined;
             } | undefined;
@@ -413,6 +443,11 @@ export declare class StudentRecent extends Service {
             questions: {
                 mistakeId: string;
                 revision: number;
+                priorAttempt?: {
+                    answer: string;
+                    usedHint?: boolean | undefined;
+                    note?: string | undefined;
+                } | undefined;
             }[];
             group: {
                 bookId: string;
@@ -444,6 +479,11 @@ export declare class StudentRecent extends Service {
             kind: "mistake";
             mistakeId: string;
             revision: number;
+            priorAttempt?: {
+                answer: string;
+                usedHint?: boolean | undefined;
+                note?: string | undefined;
+            } | undefined;
         };
         title?: string | undefined;
     } | undefined;

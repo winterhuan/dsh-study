@@ -9,11 +9,13 @@ import type { Translate } from './locales.ts';
 import type { VocabularyActions } from './vocabulary-actions.ts';
 import type { ChineseWordbookActions } from './chinese-wordbook-actions.ts';
 import type { MathNotebookActions } from './math-notebook-actions.ts';
+import type { PracticeActions } from './practice-runner.tsx';
 export type Playback = {
     profileActions: ProfileActions;
     submitCourse: (sessionId: StudentSessionId, selection: KnowledgeGeneration, requestId: string) => Promise<void>;
     notify: (message: string, success: boolean) => void;
     startTutoring?: (sessionId: StudentSessionId, selection: TutoringSelection, requestId: string) => Promise<void>;
+    practice?: PracticeActions;
     openLesson: (sessionId: StudentSessionId, id: string) => Promise<OpenmaicPlaybackResult>;
     prepareLesson: (sessionId: StudentSessionId, id: string, retry?: boolean) => Promise<void>;
     readResult?: (sessionId: StudentSessionId, id: string) => Promise<StudentJsonValue>;

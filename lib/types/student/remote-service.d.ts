@@ -16,6 +16,7 @@ import type { TextbookCommand, TextbookReply } from './textbooks/schema.ts';
 import type { TextbookDevice, TextbookPairing } from './textbooks/service.ts';
 import { type ChineseDictationPaperRequest, type EnglishDictationPaperRequest, type ExamCommand, type ExamCommandResult, type ExamGenerationRequest, type ExamVersionReceipt, type MistakeExamRequest } from './exams/schema.ts';
 import { type WorkbookCommand, type WorkbookReply } from './workbooks/schema.ts';
+import { type PracticeCommand, type PracticeReply } from './practice/schema.ts';
 import type { KnowledgeRequest, KnowledgeReply } from './knowledge/schema.ts';
 import { type AudioUpload, type LessonAudio } from './knowledge/audio-schema.ts';
 import { type VocabularyCommand, type VocabularyReply } from './vocabulary/schema.ts';
@@ -78,6 +79,7 @@ export declare class StudentRemote extends TypertRemoteService {
     private readonly assistance;
     private readonly shutdown;
     private readonly jobs;
+    private readonly variantPrefetcher;
     static inject: string[];
     static Config: z<StudentTransportConfig>;
     /**
@@ -321,6 +323,13 @@ export declare class StudentRemote extends TypertRemoteService {
      * @returns Native admission; repeated requests do not create another answer.
      */
     answerTutoring(sessionId: StudentSessionId, answer: TutoringAnswer, requestId: string, signal: AbortSignal): Promise<StudentPanelReply>;
+    /** Zero-wait local practice operations: prepare verified items, record real attempts, check local reading, or prefetch a mistake variant.
+     * @param sessionId - Authorized main learning session.
+     * @param request - Validated practice command.
+     * @param signal - Cancels reads, local recognition, or background prefetching.
+     * @returns Prepared payload, persisted attempt receipt, prefetched variant, or local recognition draft.
+     */
+    practice(sessionId: StudentSessionId, request: PracticeCommand, signal: AbortSignal): Promise<PracticeReply>;
     private submitPanel;
     /** Read or mutate the learner's vocabulary notebook in the authorized workspace.
      * @param sessionId - Authorized main Session that owns the workspace notebook.

@@ -1,5 +1,6 @@
 export { StudentProfile } from './profile/service.ts';
 import { type TtsConfig } from './tts/config.ts';
+import { type FastModelConfig } from './fast-model/config.ts';
 import type { Context } from '@deepseek-ai/cordis';
 import type { StudentTransportConfig } from './types.ts';
 import type { StudentOpenmaicConfig } from './openmaic/service.ts';
@@ -16,6 +17,7 @@ export interface StudentHostConfig extends StudentTransportConfig {
     openmaic: StudentOpenmaicConfig;
     textbooks: TextbookConfig;
     tts?: TtsConfig;
+    fastModel?: FastModelConfig;
 }
 export declare const Config: z<Schemastery.ObjectS<NoInfer<{
     refreshIntervalMs: z<number, number, "defined">;
@@ -52,6 +54,13 @@ export declare const Config: z<Schemastery.ObjectS<NoInfer<{
         apiKey: z<string, string, "volatile-defined">;
         model: z<string, string, "volatile-defined">;
         rate: z<number, number, "volatile-defined">;
+    }>>, "defined">;
+    fastModel: z<Schemastery.ObjectS<NoInfer<{
+        provider: z<string, string, "volatile-defined">;
+        model: z<string, string, "volatile-defined">;
+    }>>, Schemastery.ObjectT<NoInfer<{
+        provider: z<string, string, "volatile-defined">;
+        model: z<string, string, "volatile-defined">;
     }>>, "defined">;
     assistanceTimeoutMs: z<number, number, "defined">;
     maxWireBytes: z<number, number, "defined">;
@@ -114,6 +123,13 @@ export declare const Config: z<Schemastery.ObjectS<NoInfer<{
         apiKey: z<string, string, "volatile-defined">;
         model: z<string, string, "volatile-defined">;
         rate: z<number, number, "volatile-defined">;
+    }>>, "defined">;
+    fastModel: z<Schemastery.ObjectS<NoInfer<{
+        provider: z<string, string, "volatile-defined">;
+        model: z<string, string, "volatile-defined">;
+    }>>, Schemastery.ObjectT<NoInfer<{
+        provider: z<string, string, "volatile-defined">;
+        model: z<string, string, "volatile-defined">;
     }>>, "defined">;
     assistanceTimeoutMs: z<number, number, "defined">;
     maxWireBytes: z<number, number, "defined">;

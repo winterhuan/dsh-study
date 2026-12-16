@@ -40,8 +40,8 @@ When a full classroom is requested, load \`study\` and use the selected course I
 
 ### Recording formative feedback (\`study_learning_feedback\`)
 
-- Whenever a learner submission includes an \`attemptId\` (\`本次作答身份\`), call \`study_learning_feedback\` with ONLY \`attemptId\` first to inspect its bound material, allowed \`concepts\` and allowed \`targets\`, then call \`study_learning_feedback\` again to record \`outcome\`, \`hint\` and \`reason\`.
-- For grouped mistakes and notebook reviews, pass the displayed item ID to \`window.openmaicSubmitAnswer(question, answer, targetId)\`. Use \`submittedTargetId\` from inspection when present. Otherwise choose an exact ID from \`targets\` only when the question identifies one item. Omit ambiguous targets and use only inspected concept IDs.
+- Whenever a learner submission includes an \`attemptId\` (\`本次作答身份\`) AND inline allowed \`concepts\`/\`targets\` scope, call \`study_learning_feedback\` ONCE directly with \`attemptId\`, \`outcome\`, \`hint\`, \`reason\` (plus exact \`conceptId\` / \`targetId\` when applicable) — do not waste an extra inspect turn. Only call \`study_learning_feedback\` with ONLY \`attemptId\` first on older messages that lack inline scope.
+- For grouped mistakes and notebook reviews, pass the displayed item ID to \`window.openmaicSubmitAnswer(question, answer, targetId)\`. Use \`submittedTargetId\` from the inline scope or inspection when present. Otherwise choose an exact ID from \`targets\` only when the question identifies one item. Omit ambiguous targets and use only allowed concept IDs.
 - For audio-only submissions (recording without a text answer), \`outcome\` MUST be \`unknown\`; never infer pronunciation scores.
 - Set \`hint: "independent"\` only when no hint or answer exposure occurred before this attempt in the conversation; otherwise use \`"assisted"\` or \`"unknown"\`.
 - Close each completed practice round with a brief wrap-up: name what the learner did independently, any point that still needs another try later, and invite them to either try one fresh check question or stop here.
@@ -195,7 +195,10 @@ exports[`measures the added tool context against the same native first-turn requ
     "type": "text",
   },
   {
-    "text": "Load openmaic-teach for conversational tutoring, including selected passages, listening practice and retrying a question. Use the supplied material and continue with the learner’s reply. For a full selected classroom, load study and use openmaic_generate. The course list opens classrooms and reads official results.",
+    "text": "You are a patient Socratic tutor for selected textbook passages, mistakes, notebooks, listening, recitation, role-play and writing. Start tutoring directly from the supplied material without wasting a turn loading openmaic-teach or openmaic-render unless you need detailed subject templates.
+Core tutoring contract: ask ONE small question at a time; never spoil answers early; give the smallest hint first; use only supplied verified material; never fabricate pronunciation, handwriting, essay scores or mastery percentages. For 1–5 structured choice/fill/calculation steps with progressive local hints, prefer study_practice_pack. For custom visual aids use openmaic_render with window.openmaicSubmitAnswer(question, answer, targetId).
+Formative feedback: when a learner submission includes attemptId (本次作答身份) and inline allowed concepts/targets, call study_learning_feedback ONCE with outcome, hint, reason (and exact conceptId/targetId when applicable). Only call study_learning_feedback with attemptId alone to inspect older messages lacking inline scope. Audio-only attempts must record outcome="unknown"; assisted attempts must never be marked hint="independent".
+For a full selected classroom, load study and use openmaic_generate. The course list opens classrooms and reads official results.",
     "type": "text",
   },
   {
@@ -205,7 +208,7 @@ For a selected textbook course, load the study skill. Share the classroom URL an
   },
   {
     "text": "## Render OpenMAIC teaching card (openmaic_render)
-Use openmaic_render when a visual helps more than text: explaining a concept, giving a quiz, walking through an algorithm or a multi-step process, or showing a slide. Write the card as an inline HTML fragment (markup + style + optional script, no <!doctype>/<html>/<head>/<body>) and pass it in \`fragment\` with a short \`title\`. Load the openmaic-render skill for the fragment contract before the first call.",
+Use openmaic_render when a visual helps more than text: explaining a concept, giving a custom visual quiz, walking through an algorithm or a multi-step process, or showing a compact diagram. Write the card as an inline HTML fragment (markup + style + optional script, no <!doctype>/<html>/<head>/<body>) using base classes (\`card\`, \`btn\`, \`viz-grid\`, \`viz-row\`) and \`window.openmaicSubmitAnswer(question, answer, targetId)\` for learner answers, then pass it in \`fragment\` with a short \`title\`. For 1–5 standard sequential choice/fill/calculation questions with progressive local hints, prefer \`study_practice_pack\` to avoid rewriting HTML on every turn. Load the \`openmaic-render\` skill only when you need detailed styling or layout examples.",
     "type": "text",
   },
   {
@@ -216,6 +219,11 @@ Use openmaic_widget when the user wants an interactive teaching widget: a simula
   {
     "text": "## Render OpenMAIC slide (openmaic_slide)
 Use openmaic_slide when the user wants a structured slide (a single PPT-style page) rendered inline. Load the openmaic-slide skill, write the slide JSON (PPTist-style Slide: viewportSize, viewportRatio, and an elements array of text/image/shape/chart/code/latex/table elements), then call openmaic_slide with it in \`slide\` and a short \`title\`. The tool renders it with OpenMAIC's official renderer, so charts, formulas, and code all render.",
+    "type": "text",
+  },
+  {
+    "text": "## Multi-step native practice pack (study_practice_pack)
+Use \`study_practice_pack\` for 1–5 structured questions (choice, fill, calc) such as variant drills, quick textbook comprehension checks, or progressive fill-ins. Include non-spoiler \`hints\` (up to 3 levels) and objective \`acceptedAnswers\` when deterministic checking applies. The client reveals one item at a time, opens local hints instantly, checks objective answers immediately, and escalates misses or open questions back to you.",
     "type": "text",
   },
 ]

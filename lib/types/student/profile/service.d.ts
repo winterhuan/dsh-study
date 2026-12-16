@@ -13,6 +13,7 @@ declare module '@deepseek-ai/cordis' {
 }
 declare const querySchema: z.ZodObject<{
     source: z.ZodOptional<z.ZodEnum<{
+        practice: "practice";
         exam: "exam";
         conversation: "conversation";
         classroom: "classroom";

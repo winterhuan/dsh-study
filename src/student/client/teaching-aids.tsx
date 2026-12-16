@@ -8,11 +8,17 @@ import type { ChatNode, ToolCallBlock, ToolResultNode } from '@deepseek-ai/dsh-c
 import { reportAssistantReply, reportCompanionSignal } from './companion/companion-bus.ts'
 import { NS } from './locales.ts'
 import { TeachingAid } from '../../client/TeachingAid.tsx'
+import type { PracticePackHandlers } from '../../client/PracticePackCard.tsx'
 import { openmaicMetaFrom } from '../../fragment.ts'
+import type { PracticeRecordInput } from '../practice/schema.ts'
 
-type Props = PropsRuntime<'conversation.chat.turnTail'> & PropsLocale<typeof NS> & { draftHint?: (sessionId: PropsRuntime<'conversation.chat.turnTail'>['sessionId'], prompt: string) => void; submit?: (sessionId: PropsRuntime<'conversation.chat.turnTail'>['sessionId'], ...args: Parameters<SubmitTutoringAnswer>) => Promise<void> }
-const aidNames = new Set(['openmaic_widget', 'openmaic_slide', 'openmaic_render'])
-const boundSource = z.object({ material: z.object({ selection: z.object({ kind: z.string() }) }).optional() })
+type Props = PropsRuntime<'conversation.chat.turnTail'> & PropsLocale<typeof NS> & {
+  draftHint?: (sessionId: PropsRuntime<'conversation.chat.turnTail'>['sessionId'], prompt: string) => void
+  submit?: (sessionId: PropsRuntime<'conversation.chat.turnTail'>['sessionId'], ...args: Parameters<SubmitTutoringAnswer>) => Promise<void>
+  recordPractice?: (sessionId: PropsRuntime<'conversation.chat.turnTail'>['sessionId'], input: PracticeRecordInput) => Promise<void>
+}
+const aidNames = new Set(['openmaic_widget', 'openmaic_slide', 'openmaic_render', 'study_practice_pack'])
+const boundSource = z.object({ material: z.object({ title: z.string().optional(), selection: z.object({ kind: z.string() }).passthrough() }).optional() })
 const learningSource = z.object({ studentLearning: boundSource.optional(), studentAttempt: boundSource.optional() })
 function results(block: ToolCallBlock): ToolResultNode[] {
   const own = 'kind' in block && !block.isError && aidNames.has(block.call?.name ?? block.name) ? [block] : []
@@ -35,7 +41,7 @@ function hasBuiltInSubmitForm(toolName: string, block: ToolResultNode): boolean 
  * @param props - native Session hooks, Turn identity and locale.
  * @returns no contribution for other presets or Turns without teaching aids.
  */
-export function TeachingAids({ turn, useSessions, sessionId, useChat, t, submit, draftHint }: Props) {
+export function TeachingAids({ turn, useSessions, sessionId, useChat, t, submit, draftHint, recordPractice }: Props) {
   const preset = useSessions(state => state.byId[sessionId]?.projectionValues?.agentPreset)
   const snapshot = useChat(value => value)
   const turnKeys = snapshot.locations.getTurn(turn.turn)
@@ -55,25 +61,37 @@ export function TeachingAids({ turn, useSessions, sessionId, useChat, t, submit,
     return node?.kind === 'tool-call' ? results((node as ChatNode<'tool-call'>).data.root) : []
   })
   if (preset !== 'student') return null
+  const order = Array.isArray(snapshot.order) ? snapshot.order : []
+  const lastStepKey = turnKeys.findLast(key => snapshot.nodes.get(key)?.kind === 'assistant-step' || snapshot.nodes.get(key)?.kind === 'tool-call')
+  let activeMaterial: { title?: string | undefined; selection: { kind: string; [key: string]: unknown } } | undefined
+  for (let index = lastStepKey ? order.lastIndexOf(lastStepKey) - 1 : -1; index >= 0; index--) {
+    const node = snapshot.nodes.get(order[index]!)
+    if (node?.kind !== 'user' && node?.kind !== 'steering') continue
+    const source = learningSource.safeParse((node as ChatNode<'user' | 'steering'>).data.source).data
+    if (!source?.studentLearning && !source?.studentAttempt?.material) continue
+    activeMaterial = source.studentLearning?.material ?? source.studentAttempt?.material
+    break
+  }
   if (!aids.length) {
-    if (!settledText || !submit) return null
-    const last = turnKeys.findLast(key => snapshot.nodes.get(key)?.kind === 'assistant-step')
-    let bound = false
-    for (let index = last ? snapshot.order.lastIndexOf(last) - 1 : -1; index >= 0; index--) {
-      const node = snapshot.nodes.get(snapshot.order[index]!)
-      if (node?.kind !== 'user' && node?.kind !== 'steering') continue
-      const source = learningSource.safeParse((node as ChatNode<'user' | 'steering'>).data.source).data
-      if (!source?.studentLearning && !source?.studentAttempt?.material) continue
-      bound = !!(source.studentLearning?.material ?? source.studentAttempt?.material)
-      break
-    }
-    if (!bound) return null
+    if (!settledText || !submit || !activeMaterial) return null
     return <TutoringAnswerForm {...hintProps} key={`turn-${turn.turn}`} callId={`turn-${turn.turn}`} sourceKind="turn" initialQuestion={settledText.slice(-300)} t={t} defaultCollapsed submit={async (answer, requestId) => { await submit(sessionId, answer, requestId); reportCompanionSignal(sessionId, 'encouraging') }} />
   }
   return <section className="student-teaching-aids" aria-label={t('teachingAids')}>
     <h3>{t('teachingAids')}</h3><p>{t('teachingAidsHelp')}</p>
     {aids.map(block => {
       const toolName = block.call?.name ?? block.name
+      if (toolName === 'study_practice_pack') {
+        const packHandlers: PracticePackHandlers = {
+          ...(submit ? { submitToTutor: async (answer, requestId) => { await submit(sessionId, answer, requestId); reportCompanionSignal(sessionId, 'encouraging') } } : {}),
+          ...(recordPractice && activeMaterial ? {
+            rawSelection: activeMaterial.selection,
+            materialTitle: activeMaterial.title,
+            recordPractice: (input: PracticeRecordInput) => recordPractice(sessionId, input),
+            onLocalCorrect: () => reportCompanionSignal(sessionId, 'encouraging'),
+          } : {}),
+        }
+        return <TeachingAid key={block.callId} callId={block.callId} block={block} toolName={toolName} t={t} {...packHandlers} />
+      }
       return <TutoringAnswerForm {...hintProps} key={block.callId} callId={block.callId} t={t} defaultCollapsed={hasBuiltInInteraction(toolName, block)} autoSubmitFromFrame={hasBuiltInSubmitForm(toolName, block)} {...(submit ? { submit: async (answer, requestId) => { await submit(sessionId, answer, requestId); reportCompanionSignal(sessionId, 'encouraging') } } : {})}><TeachingAid callId={block.callId} block={block} toolName={toolName} t={t} /></TutoringAnswerForm>
     })}
   </section>
@@ -87,9 +105,16 @@ export function TeachingAids({ turn, useSessions, sessionId, useChat, t, submit,
 export function registerTeachingAids(context: Context, draftHint: NonNullable<Props['draftHint']>): void {
   context.slots.inject('conversation.chat.turnTail', () => context.slots.register({
     name: 'conversation.chat.turnTail', id: 'student-teaching-aids', order: 24, locale: NS,
-    inject: () => ({ draftHint, submit: async (sessionId: Props['sessionId'], answer: Parameters<SubmitTutoringAnswer>[0], requestId: string) => {
-      const result = await context.remote.student.answerTutoring(sessionId, answer, requestId, new AbortController().signal)
-      if (!result.ok) throw new Error(result.error.message)
-    } }),
+    inject: () => ({
+      draftHint,
+      submit: async (sessionId: Props['sessionId'], answer: Parameters<SubmitTutoringAnswer>[0], requestId: string) => {
+        const result = await context.remote.student.answerTutoring(sessionId, answer, requestId, new AbortController().signal)
+        if (!result.ok) throw new Error(result.error.message)
+      },
+      recordPractice: async (sessionId: Props['sessionId'], input: PracticeRecordInput) => {
+        const result = await context.remote.student.practice(sessionId, { action: 'record', input }, new AbortController().signal)
+        if (!result.ok) throw new Error(result.error.message)
+      },
+    }),
   }, TeachingAids))
 }

@@ -1,6 +1,6 @@
 /** One right sidebar composes course continuation, evidence-backed practice and material selection. */
 import { z } from 'zod'
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Button, IconLayersOutlineRegular, IconPlayOutlineRegular, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { StudentJsonValue } from '../types.ts'
@@ -14,7 +14,10 @@ import { LearningContentView, type Playback } from './learning-content.tsx'
 import { LearningPanel } from './learning-panel.tsx'
 import { LearningRewards, RewardEntry } from './learning-rewards.tsx'
 import { LearningProfile, activityLabel, statusLabel } from './learning-profile.tsx'
+import { supportsLocalPractice } from '../practice/eligibility.ts'
 import { VocabularyPanel } from './vocabulary-panel.tsx'
+
+const LazyPracticeRunner = lazy(() => import('./practice-runner.tsx').then(mod => ({ default: mod.PracticeRunner })))
 import { ChineseWordbookPanel } from './chinese-wordbook-panel.tsx'
 import { MathNotebookPanel } from './math-notebook-panel.tsx'
 import { readListeningResume } from './listening-resume.ts'
@@ -44,13 +47,14 @@ function contentValue(value: StudentJsonValue | undefined): value is StudentJson
   return !!value && typeof value === 'object' && 'catalog' in value && 'learnerId' in value && 'termId' in value
 }
 type Props = { openDesk?: () => void; t: Translate; openExams?: () => void; openExamAttempt?(sessionId: import('../types.ts').StudentSessionId, attemptId: string): void; synthesizeSpeech?: (sessionId: import('../types.ts').StudentSessionId, request: TtsRequest, signal: AbortSignal) => Promise<TtsReply>; rewardCommand(sessionId: import('../types.ts').StudentSessionId, command: import('../rewards/schema.ts').RewardCommand): Promise<import('../rewards/schema.ts').RewardResult> } & Playback & PropsRuntime<'student.desk'>
-type Route = 'home' | 'courses' | 'library' | 'profile' | 'rewards' | 'words'
+type Route = 'home' | 'courses' | 'library' | 'profile' | 'rewards' | 'words' | 'practice'
 const statuses = { planned: 'courseDraft', unknown: 'openmaicUnknown', generating: 'openmaicGenerating', ready: 'openmaicReady', failed: 'openmaicFailed' } as const
 /** Session identity resets local navigation and drafts before another learner is rendered. */
 export function LearningSidebar(props: Props) { return <Workbench key={props.sessionId} {...props} /> }
 function Workbench(props: Props) {
   const { sessionId, visible, useResource, t } = props
   const [route, setRoute] = useState<Route>('home'), [history, setHistory] = useState<Route[]>([])
+  const [practiceSelection, setPracticeSelection] = useState<import('../tutoring/schema.ts').TutoringSelection | undefined>(undefined)
   const [rewardEntry, setRewardEntry] = useState(0)
   const [recordsEntry, setRecordsEntry] = useState(0)
   const [rewardOpened, setRewardOpened] = useState(false), [rewardPage, setRewardPage] = useState(0), [evidenceId, setEvidenceId] = useState('')
@@ -112,6 +116,11 @@ function Workbench(props: Props) {
       clearWorkbenchRouteIntent(intent)
       if (intent.route === 'profile') { setEvidenceId(''); setTopicId(''); setEvidenceCourseId(''); setPage(0) }
       if (intent.route === 'rewards') setRewardEntry(value => value + 1)
+      if (intent.route === 'practice') {
+        setPracticeSelection(intent.selection)
+        navigate('practice')
+        return
+      }
       navigate(intent.route)
     }
     sync()
@@ -141,30 +150,60 @@ function Workbench(props: Props) {
     try { await action() } catch (reason) { setError(reason instanceof Error ? reason.message : t('menuUnavailable')) }
     finally { lock.current = false; setBusy(false) }
   }
+  async function launchSelection(sid: import('../types.ts').StudentSessionId, selection: import('../tutoring/schema.ts').TutoringSelection, requestId: string) {
+    if (props.practice && supportsLocalPractice(selection)) {
+      setPracticeSelection(selection)
+      navigate('practice')
+      return
+    }
+    if (!props.startTutoring) throw new Error(t('wbSourceChanged'))
+    await props.startTutoring(sid, selection, requestId)
+  }
+  async function escalateToTutor(selection: import('../tutoring/schema.ts').TutoringSelection) {
+    if (!props.startTutoring) throw new Error(t('wbSourceChanged'))
+    await props.startTutoring(sessionId, selection, crypto.randomUUID())
+    setPracticeSelection(undefined)
+    navigate('home')
+  }
   async function practice(selected: LearningTopic, newLesson = false) {
-    if (!selected.selection || !props.startTutoring) throw new Error(t('wbSourceChanged'))
+    if (!selected.selection || (!props.startTutoring && !props.practice)) throw new Error(t('wbSourceChanged'))
     const selection = !newLesson && selected.selection.kind === 'passage' ? { ...selected.selection, practice: { ...(selected.conceptId ? { conceptId: selected.conceptId } : {}) } } : selected.selection
+    if (props.practice && supportsLocalPractice(selection)) {
+      setPracticeSelection(selection)
+      navigate('practice')
+      return
+    }
     const key = JSON.stringify(selection)
     if (request.current?.key !== key) request.current = { key, id: crypto.randomUUID() }
-    await props.startTutoring(sessionId, selection, request.current.id)
+    await props.startTutoring!(sessionId, selection, request.current.id)
     request.current = undefined; props.notify(t('wbSent'), true)
   }
   async function startResumeListening() {
-    if (!resumeListening || !props.startTutoring || !resumeListening.indexSha256) return
+    if (!resumeListening || (!props.startTutoring && !props.practice) || !resumeListening.indexSha256) return
     if (JSON.stringify(readListeningResume(sessionId, props.workspace)) !== JSON.stringify(resumeListening)) throw new Error(t('compChanged'))
     const selection = { resumeRevision: resumeListening.revision, kind: 'audio' as const, bookId: resumeListening.bookId, lessonId: resumeListening.lessonId, indexSha256: resumeListening.indexSha256, audioId: resumeListening.audioId, sha256: resumeListening.sha256 }
+    if (props.practice) {
+      setPracticeSelection(selection)
+      navigate('practice')
+      return
+    }
     const key = JSON.stringify(selection)
     if (request.current?.key !== key) request.current = { key, id: crypto.randomUUID() }
-    await props.startTutoring(sessionId, selection, request.current.id)
+    await props.startTutoring!(sessionId, selection, request.current.id)
     request.current = undefined; props.notify(t('wbSent'), true)
   }
   async function startResumeRecitation() {
-    if (!resumeRecitation || !props.startTutoring) return
+    if (!resumeRecitation || (!props.startTutoring && !props.practice)) return
     if (JSON.stringify(readRecitationResume(sessionId, props.workspace)) !== JSON.stringify(resumeRecitation)) throw new Error(t('compChanged'))
     const selection = { resumeContentSha256: resumeRecitation.contentSha256, kind: 'recitation' as const, bookId: resumeRecitation.bookId, lessonId: resumeRecitation.lessonId, indexSha256: resumeRecitation.indexSha256 }
+    if (props.practice) {
+      setPracticeSelection(selection)
+      navigate('practice')
+      return
+    }
     const key = JSON.stringify(selection)
     if (request.current?.key !== key) request.current = { key, id: crypto.randomUUID() }
-    await props.startTutoring(sessionId, selection, request.current.id)
+    await props.startTutoring!(sessionId, selection, request.current.id)
     request.current = undefined; props.notify(t('wbSent'), true)
   }
   async function openPrimaryCourse() {
@@ -363,7 +402,20 @@ function Workbench(props: Props) {
     {route === 'courses' && <><h2>{t('wbCourses')}</h2><LearningContentView {...props} data={data && courseId ? { ...data, catalog: { ...data.catalog, lessons: lessons.filter(row => row.id === courseId) } } : data} available={available} working={working} showEvidence={id => {
       setEvidenceId(''); setTopicId(''); setEvidenceCourseId(id); setPage(0); navigate('profile')
     }} /></>}
-    {libraryOpened && props.startTutoring && <div hidden={route !== 'library'}><LearningPanel {...props} visible={visible && route === 'library'} working={working} startTutoring={props.startTutoring} done={() => navigate('home')} openCourse={showCourse} /></div>}
+    {route === 'practice' && props.practice && practiceSelection && <Suspense fallback={<div className={css.loading} aria-busy="true" aria-label={t('menuLoading')}><span /></div>}><LazyPracticeRunner
+      sessionId={sessionId}
+      workspace={props.workspace}
+      selection={practiceSelection}
+      actions={props.practice}
+      escalateToTutor={escalateToTutor}
+      synthesizeSpeech={props.synthesizeSpeech}
+      openKnowledgeLesson={props.openKnowledgeLesson}
+      onDone={() => { setPracticeSelection(undefined); navigate('home') }}
+      onRecorded={() => setRefresh(value => value + 1)}
+      notify={props.notify}
+      t={t}
+    /></Suspense>}
+    {libraryOpened && (props.startTutoring || props.practice) && <div hidden={route !== 'library'}><LearningPanel {...props} visible={visible && route === 'library'} working={working} startTutoring={launchSelection} done={() => { if (routeRef.current === 'library') navigate('home') }} openCourse={showCourse} /></div>}
     {profileOpened && <div hidden={route !== 'profile'}><LearningProfile {...props} recordsEntry={recordsEntry} setFilters={setFilters} data={profile} available={profileAvailable} actions={props.profileActions} topicId={topicId} courseId={evidenceCourseId} evidenceId={evidenceId} selectTopic={id => { setEvidenceId(''); setTopicId(id); setEvidenceCourseId('') }} page={page} setPage={setPage} practice={practice} openCourse={showCourse} openMistakes={openMistakesSection} openManageBooks={openManageBooks} openRewards={() => { setRewardEntry(value => value + 1); navigate('rewards') }} /></div>}
     {rewardOpened && <div hidden={route !== 'rewards'}><LearningRewards entry={rewardEntry} data={profile?.rewards} available={profileAvailable} command={async input => {
       const result = await props.rewardCommand(sessionId, input)
@@ -380,9 +432,9 @@ function Workbench(props: Props) {
         const activeTab = tabs.some(item => item.value === wordbookTab) ? wordbookTab : tabs[0]!.value
         return <>
           {tabs.length > 1 && <SegmentedControl id="workbench-wordbook-tabs" label={t('wordbookUnifiedTitle')} value={activeTab} onChange={setWordbookTab} options={tabs} />}
-          {props.vocabulary && activeTab === 'english' && <VocabularyPanel states={profile?.english?.vocabularyStates} learnerGrade={profile?.profile.fields.grade} synthesizeSpeech={props.synthesizeSpeech} useResource={useResource} sessionId={sessionId} visible={visible} active={route === 'words' && activeTab === 'english'} actions={props.vocabulary} {...(props.startTutoring ? { startTutoring: props.startTutoring } : {})} {...(props.openKnowledgeLesson ? { openKnowledgeLesson: props.openKnowledgeLesson } : {})} notify={props.notify} t={t} />}
-          {props.chineseWordbook && activeTab === 'chinese' && <ChineseWordbookPanel states={profile?.chinese?.wordbookStates} learnerGrade={profile?.profile.fields.grade} synthesizeSpeech={props.synthesizeSpeech} useResource={useResource} sessionId={sessionId} visible={visible} active={route === 'words' && activeTab === 'chinese'} actions={props.chineseWordbook} {...(props.startTutoring ? { startTutoring: props.startTutoring } : {})} {...(props.openKnowledgeLesson ? { openKnowledgeLesson: props.openKnowledgeLesson } : {})} {...(props.openExams ? { openExams: props.openExams } : {})} notify={props.notify} t={t} />}
-          {props.mathNotebook && activeTab === 'math' && <MathNotebookPanel states={profile?.math?.notebookStates} useResource={useResource} sessionId={sessionId} visible={visible} active={route === 'words' && activeTab === 'math'} actions={props.mathNotebook} {...(props.startTutoring ? { startTutoring: props.startTutoring } : {})} {...(props.openKnowledgeLesson ? { openKnowledgeLesson: props.openKnowledgeLesson } : {})} notify={props.notify} t={t} />}
+          {props.vocabulary && activeTab === 'english' && <VocabularyPanel states={profile?.english?.vocabularyStates} learnerGrade={profile?.profile.fields.grade} synthesizeSpeech={props.synthesizeSpeech} useResource={useResource} sessionId={sessionId} visible={visible} active={route === 'words' && activeTab === 'english'} actions={props.vocabulary} {...(props.startTutoring || props.practice ? { startTutoring: launchSelection } : {})} {...(props.openKnowledgeLesson ? { openKnowledgeLesson: props.openKnowledgeLesson } : {})} notify={props.notify} t={t} />}
+          {props.chineseWordbook && activeTab === 'chinese' && <ChineseWordbookPanel states={profile?.chinese?.wordbookStates} learnerGrade={profile?.profile.fields.grade} synthesizeSpeech={props.synthesizeSpeech} useResource={useResource} sessionId={sessionId} visible={visible} active={route === 'words' && activeTab === 'chinese'} actions={props.chineseWordbook} {...(props.startTutoring || props.practice ? { startTutoring: launchSelection } : {})} {...(props.openKnowledgeLesson ? { openKnowledgeLesson: props.openKnowledgeLesson } : {})} {...(props.openExams ? { openExams: props.openExams } : {})} notify={props.notify} t={t} />}
+          {props.mathNotebook && activeTab === 'math' && <MathNotebookPanel states={profile?.math?.notebookStates} useResource={useResource} sessionId={sessionId} visible={visible} active={route === 'words' && activeTab === 'math'} actions={props.mathNotebook} {...(props.startTutoring || props.practice ? { startTutoring: launchSelection } : {})} {...(props.openKnowledgeLesson ? { openKnowledgeLesson: props.openKnowledgeLesson } : {})} notify={props.notify} t={t} />}
         </>
       })()}
     </div>}

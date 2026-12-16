@@ -1,11 +1,15 @@
+import { lazy, Suspense } from 'react'
 import type { ToolCallViewProps } from '@deepseek-ai/dsh-client-ui-tool/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import type { NS } from '../student/client/locales.ts'
 import { OpenmaicCard } from './OpenmaicCard.tsx'
 import { WidgetCard } from './WidgetCard.tsx'
 import { SlideCard } from './SlideCard.tsx'
+import type { PracticePackHandlers } from './PracticePackCard.tsx'
 
-type Props = Pick<ToolCallViewProps, 'toolName' | 'callId' | 'block'> & PropsLocale<typeof NS>
+const LazyPracticePackCard = lazy(() => import('./PracticePackCard.tsx').then(mod => ({ default: mod.PracticePackCard })))
+
+type Props = Pick<ToolCallViewProps, 'toolName' | 'callId' | 'block'> & PropsLocale<typeof NS> & PracticePackHandlers
 
 /** Render the persisted teaching result in either the transcript or the Student reply. */
 export function TeachingAid(props: Props) {
@@ -13,6 +17,7 @@ export function TeachingAid(props: Props) {
     case 'openmaic_render': return <OpenmaicCard {...props} />
     case 'openmaic_widget': return <WidgetCard {...props} />
     case 'openmaic_slide': return <SlideCard {...props} />
+    case 'study_practice_pack': return <Suspense fallback={null}><LazyPracticePackCard {...props} /></Suspense>
     default: return null
   }
 }

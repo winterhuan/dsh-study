@@ -13,6 +13,10 @@ export declare function assist<T>(ctx: Context, agent: Agent, input: {
     instructions: string;
     content: AttachmentAdmissionPart[];
     timeoutMs: number;
+    route?: {
+        provider: string;
+        model: string;
+    } | undefined;
     parse(value: unknown): T;
 }, signal: AbortSignal): Promise<T>;
 //# sourceMappingURL=assist.d.ts.map
