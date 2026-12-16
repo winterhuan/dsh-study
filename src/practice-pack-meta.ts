@@ -30,7 +30,15 @@ export const practicePackMetaSchema = z.object({
   title: z.string().trim().min(1).max(160),
   subject: z.enum(['chinese', 'math', 'english', 'other']).default('other'),
   items: z.array(practicePackItemSchema).min(1).max(5),
-}).strict()
+}).strict().superRefine((meta, ctx) => {
+  const ids = new Set<string>()
+  meta.items.forEach((item, index) => {
+    if (ids.has(item.id)) {
+      ctx.addIssue({ code: 'custom', path: ['items', index, 'id'], message: 'Duplicate practice item id' })
+    }
+    ids.add(item.id)
+  })
+})
 
 export type PracticePackItem = z.infer<typeof practicePackItemSchema>
 export type PracticePackMeta = z.infer<typeof practicePackMetaSchema>

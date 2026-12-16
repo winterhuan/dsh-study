@@ -8,7 +8,7 @@ import { FastModelSettings } from '../../src/student/client/fast-model-settings.
 import { zh as deskZh } from '../../src/student/client/locales.ts'
 import { zh as settingsZh } from '../../src/student/client/openmaic-settings-copy.ts'
 import type { StudentSessionId } from '../../src/student/types.ts'
-import type { PracticePrepared, PrefetchedVariant } from '../../src/student/practice/schema.ts'
+import type { PracticePrepared, PracticeRecordInput, PrefetchedVariant } from '../../src/student/practice/schema.ts'
 
 afterEach(() => cleanup())
 
@@ -47,19 +47,19 @@ describe('PracticeRunner zero-wait local execution', () => {
       displayAnswer: '33',
       hints: ['先算 26 + 4 = 30'],
     }
-    const record = vi.fn(async (_sid, input) => ({
+    const record = vi.fn(async (_sid: StudentSessionId, input: PracticeRecordInput) => ({
       attempt: {
         id: input.requestId,
         sessionId: s1,
         at: Date.now(),
-        title: input.title,
-        question: input.question,
+        title: prepared.title,
+        question: input.source.kind === 'variant' ? variant.prompt : prepared.items![0]!.prompt,
         answer: input.answer,
-        recording: false,
+        recording: input.recording,
         outcome: 'correct' as const,
         hint: input.usedHint ? 'assisted' as const : 'independent' as const,
         feedback: '答对了！',
-        selection: input.selection,
+        selection: prepared.selection,
       },
       duplicated: false,
     }))
@@ -98,6 +98,222 @@ describe('PracticeRunner zero-wait local execution', () => {
     expect(screen.getByText('26 + 7 = ?')).toBeTruthy()
   })
 
+  it('binds a grouped transfer-variant submission to the current mistake identity', async () => {
+    const prepared: PracticePrepared = {
+      kind: 'items',
+      title: '错题专项 · 2 题',
+      subject: 'math',
+      selection: { kind: 'mistakes', questions: [{ mistakeId: 'm1', revision: 2 }, { mistakeId: 'm2', revision: 7 }], group: { bookId: 'b1', lessonId: 'l1' } },
+      items: [
+        { id: 'mistake-m1', prompt: '27 + 8 = ?', checkKind: 'math-expr', acceptedAnswers: ['35'], hints: [], mistakeSource: { batchId: 'b1', mistakeId: 'm1', revision: 2, regions: [], linkedSummary: '' } },
+        { id: 'mistake-m2', prompt: '42 - 17 = ?', checkKind: 'math-expr', acceptedAnswers: ['25'], hints: [], mistakeSource: { batchId: 'b1', mistakeId: 'm2', revision: 7, regions: [], linkedSummary: '' } },
+      ],
+    }
+    const variants: Record<string, PrefetchedVariant> = {
+      m1: { id: 'variant-m1', sourceMistakeId: 'm1', sourceRevision: 2, prompt: '26 + 7 = ?', checkKind: 'math-expr', acceptedAnswers: ['33'], hints: [] },
+      m2: { id: 'variant-m2', sourceMistakeId: 'm2', sourceRevision: 7, prompt: '44 - 19 = ?', checkKind: 'math-expr', acceptedAnswers: ['25'], hints: [] },
+    }
+    const record = vi.fn(async (_sessionId: StudentSessionId, input: PracticeRecordInput) => ({
+      attempt: {
+        id: input.requestId,
+        sessionId: s1,
+        at: Date.now(),
+        title: prepared.title,
+        question: input.source.kind === 'variant'
+          ? variants[input.source.mistakeId]!.prompt
+          : prepared.items!.find(item => item.id === (input.source.kind === 'prepared-item' ? input.source.itemId : 'mistake-m1'))!.prompt,
+        answer: input.answer,
+        recording: input.recording,
+        outcome: 'correct' as const,
+        hint: input.usedHint ? 'assisted' as const : 'independent' as const,
+        feedback: '答对了！',
+        selection: prepared.selection,
+      },
+      duplicated: false,
+    }))
+    const actions: PracticeActions = {
+      prepare: vi.fn(async () => prepared),
+      record,
+      prefetchVariant: vi.fn(async (_sessionId, mistakeId) => ({ variant: variants[mistakeId] ?? null, cached: false })),
+      checkReading: vi.fn(async () => ({ reference: '', text: '' })),
+    }
+
+    render(<PracticeRunner
+      sessionId={s1}
+      selection={prepared.selection}
+      actions={actions}
+      escalateToTutor={async () => {}}
+      onDone={() => {}}
+      notify={() => {}}
+      t={tDesk}
+    />)
+
+    await screen.findByText('27 + 8 = ?')
+    fireEvent.change(screen.getByLabelText(deskZh.tutoringAnswer), { target: { value: '35' } })
+    fireEvent.click(screen.getByRole('button', { name: deskZh.packCheckAnswer }))
+    await screen.findByRole('button', { name: deskZh.packNextItem })
+    fireEvent.click(screen.getByRole('button', { name: deskZh.packNextItem }))
+
+    await screen.findByText('42 - 17 = ?')
+    fireEvent.change(screen.getByLabelText(deskZh.tutoringAnswer), { target: { value: '25' } })
+    fireEvent.click(screen.getByRole('button', { name: deskZh.packCheckAnswer }))
+    await screen.findByRole('button', { name: deskZh.practiceChallengeVariant })
+    fireEvent.click(screen.getByRole('button', { name: deskZh.practiceChallengeVariant }))
+    fireEvent.change(screen.getByPlaceholderText(deskZh.tutoringAnswer), { target: { value: '25' } })
+    fireEvent.click(screen.getByRole('button', { name: deskZh.packCheckAnswer }))
+
+    await waitFor(() => expect(record).toHaveBeenCalledTimes(3))
+    expect(record.mock.calls[2]![1].source).toEqual({
+      kind: 'variant',
+      selection: prepared.selection,
+      mistakeId: 'm2',
+      revision: 7,
+      variantId: 'variant-m2',
+    })
+  })
+
+  it('shows an error alert, locks variant controls while pending, and retries the exact same variant request', async () => {
+    const prepared: PracticePrepared = {
+      kind: 'items',
+      title: '错题专项 · 1 题',
+      subject: 'math',
+      selection: { kind: 'mistake', mistakeId: 'm1', revision: 2 },
+      items: [
+        { id: 'mistake-m1', prompt: '27 + 8 = ?', checkKind: 'math-expr', acceptedAnswers: ['35'], hints: [], mistakeSource: { batchId: 'b1', mistakeId: 'm1', revision: 2, regions: [], linkedSummary: '' } },
+      ],
+    }
+    const variant: PrefetchedVariant = {
+      id: 'variant-m1',
+      sourceMistakeId: 'm1',
+      sourceRevision: 2,
+      prompt: '26 + 7 = ?',
+      checkKind: 'math-expr',
+      acceptedAnswers: ['33'],
+      hints: ['先算个位'],
+    }
+    const variantCalls: PracticeRecordInput[] = []
+    const record = vi.fn(async (_sid: StudentSessionId, input: PracticeRecordInput) => {
+      if (input.source.kind === 'variant') {
+        variantCalls.push(input)
+        if (variantCalls.length === 1) throw new Error('variant save failed')
+      }
+      return {
+        attempt: {
+          id: input.requestId,
+          sessionId: s1,
+          at: Date.now(),
+          title: prepared.title,
+          question: input.source.kind === 'variant' ? variant.prompt : prepared.items![0]!.prompt,
+          answer: input.answer,
+          recording: false,
+          outcome: 'correct' as const,
+          hint: 'independent' as const,
+          feedback: '答对了！',
+          selection: prepared.selection,
+        },
+        duplicated: variantCalls.length > 1,
+      }
+    })
+    const actions: PracticeActions = {
+      prepare: vi.fn(async () => prepared),
+      record,
+      prefetchVariant: vi.fn(async () => ({ variant, cached: false })),
+      checkReading: vi.fn(async () => ({ reference: '', text: '' })),
+    }
+
+    render(<PracticeRunner
+      sessionId={s1}
+      selection={prepared.selection}
+      actions={actions}
+      escalateToTutor={async () => {}}
+      onDone={() => {}}
+      notify={() => {}}
+      t={tDesk}
+    />)
+
+    await screen.findByText('27 + 8 = ?')
+    fireEvent.change(screen.getByLabelText(deskZh.tutoringAnswer), { target: { value: '35' } })
+    fireEvent.click(screen.getByRole('button', { name: deskZh.packCheckAnswer }))
+    await screen.findByRole('button', { name: deskZh.practiceChallengeVariant })
+    fireEvent.click(screen.getByRole('button', { name: deskZh.practiceChallengeVariant }))
+
+    fireEvent.change(screen.getByPlaceholderText(deskZh.tutoringAnswer), { target: { value: '33' } })
+    fireEvent.click(screen.getByRole('button', { name: deskZh.packCheckAnswer }))
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('variant save failed')
+    expect((screen.getByRole('button', { name: deskZh.wbBack }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: new RegExp(deskZh.packShowHint) }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: deskZh.practiceFinish }) as HTMLButtonElement).disabled).toBe(true)
+
+    fireEvent.click(screen.getByRole('button', { name: deskZh.packCheckAnswer }))
+    await waitFor(() => expect(variantCalls).toHaveLength(2))
+    expect(variantCalls[1]).toBe(variantCalls[0])
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect((screen.getByRole('button', { name: deskZh.practiceFinish }) as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('keeps an objective attempt pending after a failed record and retries the same request before advancing', async () => {
+    const prepared: PracticePrepared = {
+      kind: 'items',
+      title: '错题专项 · 2 题',
+      subject: 'math',
+      selection: { kind: 'mistakes', questions: [{ mistakeId: 'm1', revision: 1 }, { mistakeId: 'm2', revision: 1 }], group: { bookId: 'b1', lessonId: 'l1' } },
+      items: [
+        { id: 'mistake-m1', prompt: '27 + 8 = ?', checkKind: 'math-expr', acceptedAnswers: ['35'], hints: [] },
+        { id: 'mistake-m2', prompt: '42 - 17 = ?', checkKind: 'math-expr', acceptedAnswers: ['25'], hints: [] },
+      ],
+    }
+    const calls: PracticeRecordInput[] = []
+    const record = vi.fn(async (_sid: StudentSessionId, input: PracticeRecordInput) => {
+      calls.push(input)
+      if (calls.length === 1) throw new Error('temporary failure')
+      return {
+        attempt: {
+          id: input.requestId,
+          sessionId: s1,
+          at: Date.now(),
+          title: prepared.title,
+          question: prepared.items![0]!.prompt,
+          answer: input.answer,
+          recording: false,
+          outcome: 'correct' as const,
+          hint: 'independent' as const,
+          feedback: '答对了！',
+          selection: prepared.selection,
+        },
+        duplicated: true,
+      }
+    })
+    const actions: PracticeActions = {
+      prepare: vi.fn(async () => prepared),
+      record,
+      prefetchVariant: vi.fn(async () => ({ variant: null, cached: false })),
+      checkReading: vi.fn(async () => ({ reference: '', text: '' })),
+    }
+
+    render(<PracticeRunner
+      sessionId={s1}
+      selection={prepared.selection}
+      actions={actions}
+      escalateToTutor={async () => {}}
+      onDone={() => {}}
+      notify={() => {}}
+      t={tDesk}
+    />)
+
+    await screen.findByText('27 + 8 = ?')
+    fireEvent.change(screen.getByLabelText(deskZh.tutoringAnswer), { target: { value: '35' } })
+    fireEvent.click(screen.getByRole('button', { name: deskZh.packCheckAnswer }))
+    await screen.findByRole('alert')
+    expect(screen.queryByRole('button', { name: deskZh.packNextItem })).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: deskZh.packCheckAnswer }))
+    await screen.findByRole('button', { name: deskZh.packNextItem })
+    expect(record).toHaveBeenCalledTimes(2)
+    expect(calls[1]).toBe(calls[0])
+    expect(calls[1]!.requestId).toBe(calls[0]!.requestId)
+  })
+
   it('escalates with priorAttempt when the learner clicks Ask tutor after a wrong local attempt', async () => {
     const prepared: PracticePrepared = {
       kind: 'items',
@@ -118,7 +334,7 @@ describe('PracticeRunner zero-wait local execution', () => {
     const actions: PracticeActions = {
       prepare: vi.fn(async () => prepared),
       record: vi.fn(async (_sid, input) => ({
-        attempt: { id: input.requestId, sessionId: s1, at: Date.now(), title: input.title, question: input.question, answer: input.answer, recording: false, outcome: 'incorrect' as const, hint: 'independent' as const, feedback: '再试试', selection: input.selection },
+        attempt: { id: input.requestId, sessionId: s1, at: Date.now(), title: prepared.title, question: prepared.items![0]!.prompt, answer: input.answer, recording: false, outcome: 'incorrect' as const, hint: 'independent' as const, feedback: '再试试', selection: prepared.selection },
         duplicated: false,
       })),
       prefetchVariant: vi.fn(async () => ({ variant: null, cached: false })),
@@ -152,7 +368,19 @@ describe('PracticeRunner zero-wait local execution', () => {
 
 describe('PracticePackCard sequential unlock without spoilers', () => {
   it('hides item 2 until item 1 is answered, expands local hints in 0 ms, and records practice evidence', async () => {
-    const recordPractice = vi.fn(async () => {})
+    const recordPractice = vi.fn(async (input: PracticeRecordInput) => ({
+      id: input.requestId,
+      sessionId: s1,
+      at: Date.now(),
+      title: '变式闯关',
+      question: '18 + 6 = ?',
+      answer: input.answer,
+      recording: false,
+      outcome: 'correct' as const,
+      hint: input.usedHint ? 'assisted' as const : 'independent' as const,
+      feedback: '答对了！',
+      selection: { kind: 'math-variant' as const, bookId: 'b1', lessonId: 'l1', indexSha256: digest },
+    }))
     const submitToTutor = vi.fn(async () => {})
     const block = {
       kind: 'tool-result' as const,
@@ -176,8 +404,6 @@ describe('PracticePackCard sequential unlock without spoilers', () => {
       callId="pack-call-1"
       block={block as never}
       t={tDesk}
-      rawSelection={{ kind: 'math-variant', bookId: 'b1', lessonId: 'l1', indexSha256: digest }}
-      materialTitle="变式一练"
       recordPractice={recordPractice}
       submitToTutor={submitToTutor}
     />)

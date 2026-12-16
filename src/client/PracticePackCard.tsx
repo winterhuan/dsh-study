@@ -5,8 +5,7 @@ import type { ToolCallViewProps } from '@deepseek-ai/dsh-client-ui-tool/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import { practicePackMetaFrom, type PracticePackMeta } from '../practice-pack-meta.ts'
 import { evaluatePracticeAnswer } from '../student/practice/evaluate.ts'
-import type { PracticeRecordInput } from '../student/practice/schema.ts'
-import { tutoringSelectionSchema } from '../student/tutoring/schema.ts'
+import type { PersistedPracticeAttempt, PracticeRecordInput } from '../student/practice/schema.ts'
 import { parseColumnArithmetic } from '../student/exams/column-calc.ts'
 import type { TutoringAnswer } from '../student/tutoring/answer.ts'
 import type { NS, Translate } from '../student/client/locales.ts'
@@ -19,31 +18,43 @@ import css from '../student/client/learning.module.css'
 /** Optional callbacks wired from TeachingAids in Student sessions. */
 export interface PracticePackHandlers {
   submitToTutor?: SubmitTutoringAnswer
-  rawSelection?: unknown
-  materialTitle?: string | undefined
-  recordPractice?: (input: PracticeRecordInput) => Promise<void>
+  recordPractice?: (input: PracticeRecordInput) => Promise<PersistedPracticeAttempt>
   onLocalCorrect?: () => void
 }
 
 interface ItemProgress {
-  status: 'idle' | 'correct' | 'incorrect' | 'escalated'
+  status: 'idle' | 'correct' | 'incorrect' | 'unknown' | 'escalated'
   answer: string
   usedHint: boolean
   hintCount: number
   attempts: number
   feedback: string
+  pendingSubmission: PendingPracticeSubmission | undefined
 }
 
-function PackRunner({ callId, meta, t, submitToTutor, rawSelection, materialTitle, recordPractice, onLocalCorrect }: { callId: string; meta: PracticePackMeta; t: Translate } & PracticePackHandlers) {
+interface PendingPracticeSubmission {
+  answer: string
+  payload: PracticeRecordInput
+}
+
+function freezeSnapshot<T>(value: T): T {
+  if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+    for (const child of Object.values(value)) freezeSnapshot(child)
+    Object.freeze(value)
+  }
+  return value
+}
+
+function PackRunner({ callId, meta, t, submitToTutor, recordPractice, onLocalCorrect }: { callId: string; meta: PracticePackMeta; t: Translate } & PracticePackHandlers) {
   const [index, setIndex] = useState(0)
   const [draft, setDraft] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [progress, setProgress] = useState<Record<string, ItemProgress>>({})
   const inputRef = useRef<HTMLTextAreaElement>(null)
+  const busyRef = useRef(false)
   const items = meta.items
   const current = items[index]
-  const parsedSelection = rawSelection ? tutoringSelectionSchema.safeParse(rawSelection).data : undefined
   const state: ItemProgress = (current && progress[current.id]) ?? {
     status: 'idle',
     answer: '',
@@ -51,6 +62,7 @@ function PackRunner({ callId, meta, t, submitToTutor, rawSelection, materialTitl
     hintCount: 0,
     attempts: 0,
     feedback: '',
+    pendingSubmission: undefined,
   }
   const doneCount = items.filter(item => progress[item.id]?.status === 'correct' || progress[item.id]?.status === 'escalated').length
   const allDone = doneCount === items.length
@@ -65,6 +77,7 @@ function PackRunner({ callId, meta, t, submitToTutor, rawSelection, materialTitl
         hintCount: 0,
         attempts: 0,
         feedback: '',
+        pendingSubmission: undefined,
         ...prev[id],
         ...patch,
       },
@@ -72,12 +85,49 @@ function PackRunner({ callId, meta, t, submitToTutor, rawSelection, materialTitl
   }
 
   function revealNextHint() {
-    if (!current || state.hintCount >= current.hints.length) return
+    if (!current || state.pendingSubmission || state.hintCount >= current.hints.length) return
     updateItem(current.id, { hintCount: state.hintCount + 1, usedHint: true })
   }
 
+  async function persistPending(itemId: string, pending: PendingPracticeSubmission) {
+    if (!recordPractice || busyRef.current) return
+    busyRef.current = true
+    setBusy(true)
+    setError('')
+    try {
+      const attempt = await recordPractice(pending.payload)
+      setProgress(prev => ({
+        ...prev,
+        [itemId]: {
+          status: attempt.outcome,
+          answer: pending.answer,
+          usedHint: prev[itemId]?.usedHint ?? false,
+          hintCount: prev[itemId]?.hintCount ?? 0,
+          attempts: (prev[itemId]?.attempts ?? 0) + 1,
+          feedback: attempt.feedback,
+          pendingSubmission: undefined,
+        },
+      }))
+      if (attempt.outcome === 'correct') onLocalCorrect?.()
+    } catch (reason) {
+      setError(reason instanceof Error && reason.message ? reason.message : t('tutoringFailed'))
+    } finally {
+      busyRef.current = false
+      setBusy(false)
+    }
+  }
+
+  function retryPending() {
+    if (!current || !state.pendingSubmission) return
+    void persistPending(current.id, state.pendingSubmission)
+  }
+
   async function submitLocal(answerText: string) {
-    if (!current || busy) return
+    if (!current || busyRef.current || busy) return
+    if (state.pendingSubmission) {
+      await persistPending(current.id, state.pendingSubmission)
+      return
+    }
     const trimmed = answerText.trim()
     if (!trimmed) return
     setError('')
@@ -86,44 +136,39 @@ function PackRunner({ callId, meta, t, submitToTutor, rawSelection, materialTitl
       await escalateItem(trimmed)
       return
     }
+    if (recordPractice) {
+      const pending: PendingPracticeSubmission = {
+        answer: trimmed,
+        payload: freezeSnapshot({
+          requestId: crypto.randomUUID(),
+          source: { kind: 'pack' as const, callId, itemId: current.id },
+          answer: trimmed,
+          recording: false,
+          usedHint: state.usedHint,
+        }),
+      }
+      updateItem(current.id, {
+        status: 'idle',
+        answer: trimmed,
+        feedback: '',
+        pendingSubmission: pending,
+      })
+      await persistPending(current.id, pending)
+      return
+    }
     const evaluated = evaluatePracticeAnswer({
       answer: trimmed,
       checkKind: current.checkKind,
       ...(current.acceptedAnswers ? { acceptedAnswers: current.acceptedAnswers } : {}),
       ...(current.answerRules ? { answerRules: current.answerRules } : {}),
     })
-    const nextAttempts = state.attempts + 1
     updateItem(current.id, {
       status: evaluated.outcome === 'correct' ? 'correct' : 'incorrect',
       answer: trimmed,
-      attempts: nextAttempts,
+      attempts: state.attempts + 1,
       feedback: evaluated.feedback,
     })
-    if (recordPractice && parsedSelection) {
-      setBusy(true)
-      try {
-        await recordPractice({
-          requestId: `pack-${callId}-${current.id}-${nextAttempts}`.slice(0, 150),
-          selection: parsedSelection,
-          title: materialTitle || meta.title,
-          question: current.prompt,
-          answer: trimmed,
-          recording: false,
-          usedHint: state.usedHint,
-          ...(current.targetId ? { targetId: current.targetId } : {}),
-          ...(current.conceptId ? { conceptId: current.conceptId } : {}),
-          checkKind: current.checkKind,
-          ...(current.acceptedAnswers ? { acceptedAnswers: current.acceptedAnswers } : {}),
-          ...(current.answerRules ? { answerRules: current.answerRules } : {}),
-          feedback: evaluated.feedback,
-        })
-        if (evaluated.outcome === 'correct') onLocalCorrect?.()
-      } catch (reason) {
-        setError(reason instanceof Error ? reason.message : t('tutoringFailed'))
-      } finally {
-        setBusy(false)
-      }
-    }
+    if (evaluated.outcome === 'correct') onLocalCorrect?.()
   }
 
   async function escalateItem(answerText: string) {
@@ -140,7 +185,7 @@ function PackRunner({ callId, meta, t, submitToTutor, rawSelection, materialTitl
       await submitToTutor(payload, crypto.randomUUID())
       updateItem(current.id, { status: 'escalated', answer: trimmed, feedback: t('tutoringSaved') })
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : t('tutoringFailed'))
+      setError(reason instanceof Error && reason.message ? reason.message : t('tutoringFailed'))
     } finally {
       setBusy(false)
     }
@@ -156,6 +201,7 @@ function PackRunner({ callId, meta, t, submitToTutor, rawSelection, materialTitl
 
   if (!current) return null
   const colProblem = meta.subject === 'math' && /竖式/u.test(current.prompt) ? parseColumnArithmetic(current.prompt) : undefined
+  const hasPendingSubmission = state.pendingSubmission !== undefined
 
   return <section className={css.editor} data-study-practice-pack="" aria-label={meta.title}>
     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
@@ -177,7 +223,7 @@ function PackRunner({ callId, meta, t, submitToTutor, rawSelection, materialTitl
             type="button"
             size="sm"
             variant={state.answer === opt ? 'primary' : 'outline'}
-            disabled={busy || state.status === 'correct' || state.status === 'escalated'}
+            disabled={busy || hasPendingSubmission || state.status === 'correct' || state.status === 'escalated'}
             onClick={() => { setDraft(opt); void submitLocal(opt) }}
           >
             {String.fromCharCode(65 + idx)}. {opt}
@@ -186,29 +232,29 @@ function PackRunner({ callId, meta, t, submitToTutor, rawSelection, materialTitl
       </div>
     ) : (
       <form onSubmit={event => { event.preventDefault(); void submitLocal(draft) }} style={{ display: 'grid', gap: 6 }}>
-        {colProblem && <MathColumnCalcInput problem={colProblem} value={draft} onChange={setDraft} disabled={busy || state.status === 'correct' || state.status === 'escalated'} markHint={t('mathColumnCalcHint')} />}
+        {colProblem && <MathColumnCalcInput problem={colProblem} value={draft} onChange={setDraft} disabled={busy || hasPendingSubmission || state.status === 'correct' || state.status === 'escalated'} markHint={t('mathColumnCalcHint')} />}
         <label>
           {t('tutoringAnswer')}
           <textarea
             ref={inputRef}
             maxLength={4000}
             value={draft}
-            disabled={busy || state.status === 'correct' || state.status === 'escalated'}
+            disabled={busy || hasPendingSubmission || state.status === 'correct' || state.status === 'escalated'}
             onChange={event => setDraft(event.target.value)}
           />
         </label>
-        {meta.subject === 'math' && <MathSymbolBar targetRef={inputRef} value={draft} onChange={setDraft} toggleLabel={t('mathSymbolsToggle')} toolbarLabel={t('mathSymbolsLabel')} disabled={busy || state.status === 'correct'} />}
+        {meta.subject === 'math' && <MathSymbolBar targetRef={inputRef} value={draft} onChange={setDraft} toggleLabel={t('mathSymbolsToggle')} toolbarLabel={t('mathSymbolsLabel')} disabled={busy || hasPendingSubmission || state.status === 'correct'} />}
         <div className={css.actions}>
-          <Button type="submit" size="sm" variant="primary" disabled={busy || !draft.trim() || state.status === 'correct' || state.status === 'escalated'}>
+          <Button type="submit" size="sm" variant="primary" disabled={busy || (!hasPendingSubmission && (!draft.trim() || state.status === 'correct' || state.status === 'escalated'))}>
             {t('packCheckAnswer')}
           </Button>
           {current.hints.length > state.hintCount && state.status !== 'correct' && (
-            <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={revealNextHint}>
+            <Button type="button" size="sm" variant="ghost" disabled={busy || hasPendingSubmission} onClick={revealNextHint}>
               {t('packShowHint')} ({state.hintCount}/{current.hints.length})
             </Button>
           )}
           {submitToTutor && state.status !== 'correct' && state.status !== 'escalated' && (
-            <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void escalateItem(draft)}>
+            <Button type="button" size="sm" variant="outline" disabled={busy || hasPendingSubmission} onClick={() => void escalateItem(draft)}>
               {t('packAskTutor')}
             </Button>
           )}
@@ -217,13 +263,18 @@ function PackRunner({ callId, meta, t, submitToTutor, rawSelection, materialTitl
     )}
     {current.kind === 'choice' && current.options?.length ? (
       <div className={css.actions}>
+        {hasPendingSubmission && (
+          <Button type="button" size="sm" variant="primary" disabled={busy} onClick={retryPending}>
+            {t('packCheckAnswer')}
+          </Button>
+        )}
         {current.hints.length > state.hintCount && state.status !== 'correct' && (
-          <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={revealNextHint}>
+          <Button type="button" size="sm" variant="ghost" disabled={busy || hasPendingSubmission} onClick={revealNextHint}>
             {t('packShowHint')} ({state.hintCount}/{current.hints.length})
           </Button>
         )}
         {submitToTutor && state.status !== 'correct' && state.status !== 'escalated' && (
-          <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void escalateItem(draft)}>
+          <Button type="button" size="sm" variant="outline" disabled={busy || hasPendingSubmission} onClick={() => void escalateItem(draft)}>
             {t('packAskTutor')}
           </Button>
         )}
@@ -241,7 +292,7 @@ function PackRunner({ callId, meta, t, submitToTutor, rawSelection, materialTitl
 }
 
 /** Keyed toolview for `study_practice_pack`. */
-export function PracticePackCard({ callId, block, t, submitToTutor, rawSelection, materialTitle, recordPractice, onLocalCorrect }: Pick<ToolCallViewProps, 'callId' | 'block'> & PropsLocale<typeof NS> & PracticePackHandlers) {
+export function PracticePackCard({ callId, block, t, submitToTutor, recordPractice, onLocalCorrect }: Pick<ToolCallViewProps, 'callId' | 'block'> & PropsLocale<typeof NS> & PracticePackHandlers) {
   if (!('kind' in block)) {
     return <p className={css.listeningMeta}>{t('openmaicRendering')}</p>
   }
@@ -252,5 +303,5 @@ export function PracticePackCard({ callId, block, t, submitToTutor, rawSelection
   if (!meta) {
     return <p className={css.listeningMeta}>{t('openmaicRenderFailed')}</p>
   }
-  return <PackRunner callId={callId} meta={meta} t={t} {...(submitToTutor ? { submitToTutor } : {})} {...(rawSelection ? { rawSelection } : {})} {...(materialTitle ? { materialTitle } : {})} {...(recordPractice ? { recordPractice } : {})} {...(onLocalCorrect ? { onLocalCorrect } : {})} />
+  return <PackRunner callId={callId} meta={meta} t={t} {...(submitToTutor ? { submitToTutor } : {})} {...(recordPractice ? { recordPractice } : {})} {...(onLocalCorrect ? { onLocalCorrect } : {})} />
 }

@@ -3,11 +3,11 @@ import { type SubmitTutoringAnswer } from './tutoring-answer.tsx';
 import type { Context } from '@deepseek-ai/cordis';
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots';
 import { NS } from './locales.ts';
-import type { PracticeRecordInput } from '../practice/schema.ts';
+import type { PersistedPracticeAttempt, PracticeRecordInput } from '../practice/schema.ts';
 type Props = PropsRuntime<'conversation.chat.turnTail'> & PropsLocale<typeof NS> & {
     draftHint?: (sessionId: PropsRuntime<'conversation.chat.turnTail'>['sessionId'], prompt: string) => void;
     submit?: (sessionId: PropsRuntime<'conversation.chat.turnTail'>['sessionId'], ...args: Parameters<SubmitTutoringAnswer>) => Promise<void>;
-    recordPractice?: (sessionId: PropsRuntime<'conversation.chat.turnTail'>['sessionId'], input: PracticeRecordInput) => Promise<void>;
+    recordPractice?: (sessionId: PropsRuntime<'conversation.chat.turnTail'>['sessionId'], input: PracticeRecordInput) => Promise<PersistedPracticeAttempt>;
 };
 /**
  * Find a Turn's official teaching results and render their retained content.

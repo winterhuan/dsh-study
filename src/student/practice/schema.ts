@@ -97,30 +97,59 @@ export const prefetchedVariantSchema = z.object({
 /** One prefetched transfer variant item cached in memory for zero-wait follow-up. */
 export type PrefetchedVariant = z.infer<typeof prefetchedVariantSchema>
 
-/** One persisted real learner submission from local practice or a declarative practice pack. */
+/** Source identity that the Host resolves before recording learner evidence. */
+export const practiceRecordSourceSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('prepared-item'), selection: tutoringSelectionSchema, itemId: z.string().min(1).max(160) }).strict(),
+  z.object({ kind: z.literal('variant'), selection: tutoringSelectionSchema, mistakeId: z.string().min(1).max(160), revision: z.number().int().positive(), variantId: z.string().min(1).max(160) }).strict(),
+  z.object({
+    kind: z.literal('reading'),
+    selection: tutoringSelectionSchema,
+    segmentId: z.string().min(1).max(160),
+    contentSha256: z.string().regex(/^[a-f0-9]{64}$/u).optional(),
+    transcriptRevision: z.number().int().nonnegative().optional(),
+  }).strict(),
+  z.object({ kind: z.literal('pack'), callId: z.string().min(1).max(200), itemId: z.string().min(1).max(80) }).strict(),
+])
+
+/** Learner-controlled data accepted by the `student.practice` record RPC. */
 export const practiceRecordInputSchema = z.object({
   requestId: z.string().regex(/^[a-zA-Z0-9_-]{1,160}$/u),
+  source: practiceRecordSourceSchema,
+  answer: z.string().trim().max(8000),
+  recording: z.boolean().default(false),
+  usedHint: z.boolean().default(false),
+  selfOutcome: z.enum(['correct', 'incorrect', 'unknown']).optional(),
+}).strict().refine(value => value.answer.length > 0 || value.recording, '请填写答案或录制跟读后再提交')
+
+/** Narrow source identity and learner submission sent by the Client. */
+export type PracticeRecordInput = z.infer<typeof practiceRecordInputSchema>
+
+/** Host-resolved record data; question and evaluation rules must come from current source material. */
+export const verifiedPracticeRecordInputSchema = z.object({
+  requestId: z.string().regex(/^[a-zA-Z0-9_-]{1,160}$/u),
+  source: practiceRecordSourceSchema,
   selection: tutoringSelectionSchema,
   title: z.string().trim().min(1).max(160),
   question: z.string().trim().min(1).max(2000),
   answer: z.string().trim().max(8000),
-  recording: z.boolean().default(false),
-  usedHint: z.boolean().default(false),
+  recording: z.boolean(),
+  usedHint: z.boolean(),
   targetId: z.string().min(1).max(160).optional(),
   conceptId: z.string().min(1).max(160).optional(),
-  checkKind: practiceCheckKindSchema.default('self-check'),
-  acceptedAnswers: z.array(z.string().trim().min(1).max(400)).max(12).optional(),
+  checkKind: practiceCheckKindSchema,
+  acceptedAnswers: z.array(z.string().trim().min(1).max(8000)).max(12).optional(),
   answerRules: answerRulesSchema.optional(),
   selfOutcome: z.enum(['correct', 'incorrect', 'unknown']).optional(),
   feedback: z.string().trim().max(2000).optional(),
 }).strict().refine(value => value.answer.length > 0 || value.recording, '请填写答案或录制跟读后再提交')
 
-/** Wire input accepted when persisting one real local practice attempt. */
-export type PracticeRecordInput = z.infer<typeof practiceRecordInputSchema>
+/** Source-bound input consumed by the persistence layer after Host verification. */
+export type VerifiedPracticeRecordInput = z.infer<typeof verifiedPracticeRecordInputSchema>
 
 /** Persisted row stored in `practice_attempts`. */
 export const persistedPracticeAttemptSchema = z.object({
   id: z.string().min(1).max(160),
+  requestHash: z.string().regex(/^[a-f0-9]{64}$/u).optional(),
   sessionId: z.string().min(1).max(160),
   at: z.number().int().nonnegative(),
   title: z.string().min(1).max(160),

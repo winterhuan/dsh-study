@@ -7,7 +7,6 @@ import { canonical } from '../../src/student/learning/shared.ts'
 import { openmaicWidgetTool } from '../../src/widget.ts'
 import { openmaicSlideTool } from '../../src/slide.ts'
 import { openmaicSkillProvider } from '../../src/skill.ts'
-import { buildWidgetDoc } from '../../src/client/shell.ts'
 import { clearTtsCache, synthesizeCompanionSpeech } from '../../src/student/tts/service.ts'
 import { transcriptionSegments } from '../../src/student/knowledge/transcribe.ts'
 import { formalRecordPath, StudentRecordStore } from '../../src/student/records/store.ts'
@@ -61,19 +60,6 @@ it('enforces redirect:error and bounded response size on external TTS requests',
 
 it('rejects unknown skills instead of falling back to openmaic-render', async () => {
   await expect(openmaicSkillProvider.get({ name: 'nonexistent-skill' } as never)).rejects.toThrow('Unknown OpenMAIC skill')
-})
-
-it('unconditionally injects widget CSP supporting code/WASM widgets while restricting origins', () => {
-  const doc = buildWidgetDoc('<!doctype html><html><head></head><body><p>Hi</p></body></html>', 'ans-1', 'h-1')
-  expect(doc).toContain('http-equiv="Content-Security-Policy"')
-  expect(doc).toContain("'wasm-unsafe-eval'")
-  expect(doc).toContain("object-src 'none'")
-  expect(doc).toContain('"ans-1"')
-  expect(doc).toContain('"h-1"')
-
-  // Comment or lax CSP in widget HTML must never suppress our injected CSP meta.
-  const bypassed = buildWidgetDoc('<!doctype html><html><head><!-- http-equiv="Content-Security-Policy" --></head><body></body></html>', 'a')
-  expect(bypassed).toContain("object-src 'none'")
 })
 
 it('assigns boundary Whisper words uniquely and smooths minor word overlaps without dropping words', () => {

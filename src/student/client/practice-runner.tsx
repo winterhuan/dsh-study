@@ -10,7 +10,6 @@ import type {
   PracticeRecordInput,
   PrefetchedVariant,
 } from '../practice/schema.ts'
-import { evaluatePracticeAnswer } from '../practice/evaluate.ts'
 import { parseColumnArithmetic } from '../exams/column-calc.ts'
 import type { TtsReply, TtsRequest } from '../tts/config.ts'
 import { useTextSpeaker } from './english-speech.ts'
@@ -44,6 +43,7 @@ interface ItemState {
   hintCount: number
   attempts: number
   feedback: string
+  pendingSubmission: PracticeRecordInput | undefined
 }
 
 /** Local zero-wait practice view hosted inside the learning workbench. */
@@ -151,21 +151,18 @@ export function PracticeRunner({
         }}
         submit={async (answer, requestId) => {
           const src = answer.source
-          const seg = src.kind === 'listening' && audio.transcript?.state === 'reviewed'
-            ? audio.transcript.segments.find(item => item.id === src.segmentId)
-            : undefined
-          const refText = seg?.text ?? ''
+          if (src.kind !== 'listening') throw new Error(t('practiceSelectListeningSegment'))
           await actions.record(sessionId, {
             requestId,
-            selection: prepared.selection,
-            title: prepared.title,
-            question: seg ? `${prepared.title} · ${seg.text}` : prepared.title,
+            source: {
+              kind: 'reading',
+              selection: prepared.selection,
+              segmentId: src.segmentId,
+              transcriptRevision: src.transcriptRevision,
+            },
             answer: answer.answer.trim(),
             recording: Boolean(answer.recording),
             usedHint: false,
-            checkKind: refText && answer.answer.trim() ? (prepared.subject === 'english' ? 'english-spell' : 'chinese-dictate') : 'self-check',
-            ...(refText ? { acceptedAnswers: [refText] } : {}),
-            ...(answer.readingReview ? { feedback: `跟读自查：${answer.readingReview.text}` } : {}),
           }, new AbortController().signal)
         }}
         t={t}
@@ -222,22 +219,18 @@ export function PracticeRunner({
         }}
         submit={async (answer, requestId) => {
           const src = answer.source
-          const segText = src.kind === 'recitation'
-            ? (src.segmentId === '__whole__'
-              ? rec.segments.map(item => item.text).join('\n')
-              : rec.segments.find(item => item.id === src.segmentId)?.text ?? '')
-            : ''
+          if (src.kind !== 'recitation') throw new Error(t('practiceSelectRecitationSegment'))
           await actions.record(sessionId, {
             requestId,
-            selection: prepared.selection,
-            title: prepared.title,
-            question: segText ? `${rec.title} · ${segText.slice(0, 120)}` : rec.title,
+            source: {
+              kind: 'reading',
+              selection: prepared.selection,
+              segmentId: src.segmentId,
+              contentSha256: src.contentSha256,
+            },
             answer: answer.answer.trim(),
             recording: Boolean(answer.recording),
             usedHint: false,
-            checkKind: segText && answer.answer.trim() ? (rec.subject === 'english' ? 'english-spell' : 'chinese-dictate') : 'self-check',
-            ...(segText ? { acceptedAnswers: [segText] } : {}),
-            ...(answer.readingReview ? { feedback: `背诵自查：${answer.readingReview.text}` } : {}),
           }, new AbortController().signal)
         }}
         t={t}
@@ -295,6 +288,8 @@ function ItemsRunner({
   const [variantHintCount, setVariantHintCount] = useState(0)
   const [variantStatus, setVariantStatus] = useState<'idle' | 'correct' | 'incorrect' | 'revealed'>('idle')
   const [variantFeedback, setVariantFeedback] = useState('')
+  const [pendingVariant, setPendingVariant] = useState<PracticeRecordInput | undefined>(undefined)
+  const busyRef = useRef(false)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const speaker = useTextSpeaker(synthesizeSpeech ? (req, signal) => synthesizeSpeech(sessionId, req, signal) : undefined)
   const current: PracticePreparedItem | undefined = items[index]
@@ -315,11 +310,11 @@ function ItemsRunner({
   }, [sessionId, current?.mistakeSource?.mistakeId, current?.mistakeSource?.revision])
 
   function getState(id: string): ItemState {
-    return states[id] ?? { status: 'idle', answer: '', usedHint: false, hintCount: 0, attempts: 0, feedback: '' }
+    return states[id] ?? { status: 'idle', answer: '', usedHint: false, hintCount: 0, attempts: 0, feedback: '', pendingSubmission: undefined }
   }
 
   function patchState(id: string, patch: Partial<ItemState>) {
-    setStates(prev => ({ ...prev, [id]: { ...getState(id), ...patch } }))
+    setStates(prev => ({ ...prev, [id]: { status: 'idle', answer: '', usedHint: false, hintCount: 0, attempts: 0, feedback: '', pendingSubmission: undefined, ...prev[id], ...patch } }))
   }
 
   function revealHint() {
@@ -346,84 +341,60 @@ function ItemsRunner({
   }
 
   async function submitObjective(answerText: string) {
-    if (!current || busy) return
+    if (!current || busy || busyRef.current) return
     const trimmed = answerText.trim()
-    if (!trimmed) return
-    setError('')
     const st = getState(current.id)
-    const evaluated = evaluatePracticeAnswer({
+    if (!trimmed && !st.pendingSubmission) return
+    const input = st.pendingSubmission ?? {
+      requestId: `pr-${crypto.randomUUID()}`,
+      source: { kind: 'prepared-item' as const, selection: prepared.selection, itemId: current.id },
       answer: trimmed,
-      checkKind: current.checkKind,
-      ...(current.acceptedAnswers ? { acceptedAnswers: current.acceptedAnswers } : {}),
-      ...(current.answerRules ? { answerRules: current.answerRules } : {}),
-    })
-    const nextAttempts = st.attempts + 1
-    patchState(current.id, {
-      status: evaluated.outcome === 'correct' ? 'correct' : 'incorrect',
-      answer: trimmed,
-      attempts: nextAttempts,
-      feedback: evaluated.feedback,
-    })
+      recording: false,
+      usedHint: st.usedHint,
+    }
+    await persistSubmission(current.id, input)
+  }
+
+  async function persistSubmission(itemId: string, input: PracticeRecordInput) {
+    if (busyRef.current) return
+    busyRef.current = true
     setBusy(true)
+    setError('')
+    patchState(itemId, { answer: input.answer, pendingSubmission: input })
+    const st = getState(itemId)
     try {
-      await actions.record(sessionId, {
-        requestId: `pr-${crypto.randomUUID()}`,
-        selection: prepared.selection,
-        title: prepared.title,
-        question: current.prompt,
-        answer: trimmed,
-        recording: false,
-        usedHint: st.usedHint,
-        ...(current.targetId ? { targetId: current.targetId } : {}),
-        ...(current.conceptId ? { conceptId: current.conceptId } : {}),
-        checkKind: current.checkKind,
-        ...(current.acceptedAnswers ? { acceptedAnswers: current.acceptedAnswers } : {}),
-        ...(current.answerRules ? { answerRules: current.answerRules } : {}),
-        feedback: evaluated.feedback,
-      }, new AbortController().signal)
-      if (evaluated.outcome === 'correct') reportCompanionSignal(sessionId, 'encouraging')
+      const result = await actions.record(sessionId, input, new AbortController().signal)
+      const attempt = result.attempt
+      patchState(itemId, {
+        status: attempt.outcome === 'correct' ? 'correct' : attempt.outcome === 'incorrect' ? 'incorrect' : 'revealed',
+        answer: attempt.answer,
+        attempts: st.attempts + 1,
+        feedback: attempt.feedback,
+        pendingSubmission: undefined,
+      })
+      if (attempt.outcome === 'correct') reportCompanionSignal(sessionId, 'encouraging')
       onRecorded?.()
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : t('tutoringFailed'))
     } finally {
+      busyRef.current = false
       setBusy(false)
     }
   }
 
   async function recordSelfCheck(outcome: 'correct' | 'incorrect') {
-    if (!current || busy) return
+    if (!current || busy || busyRef.current) return
     const st = getState(current.id)
     const answerText = draft.trim() || st.answer.trim() || (outcome === 'correct' ? '[自查通过]' : '[自查待巩固]')
-    const nextAttempts = st.attempts + 1
-    patchState(current.id, {
-      status: outcome,
+    const input = st.pendingSubmission ?? {
+      requestId: `pr-${crypto.randomUUID()}`,
+      source: { kind: 'prepared-item' as const, selection: prepared.selection, itemId: current.id },
       answer: answerText,
-      attempts: nextAttempts,
-      feedback: outcome === 'correct' ? t('practiceSelfCorrectSaved') : t('practiceSelfIncorrectSaved'),
-    })
-    setBusy(true)
-    setError('')
-    try {
-      await actions.record(sessionId, {
-        requestId: `pr-${crypto.randomUUID()}`,
-        selection: prepared.selection,
-        title: prepared.title,
-        question: current.prompt,
-        answer: answerText,
-        recording: false,
-        usedHint: st.usedHint,
-        ...(current.targetId ? { targetId: current.targetId } : {}),
-        ...(current.conceptId ? { conceptId: current.conceptId } : {}),
-        checkKind: 'self-check',
-        selfOutcome: outcome,
-      }, new AbortController().signal)
-      if (outcome === 'correct') reportCompanionSignal(sessionId, 'encouraging')
-      onRecorded?.()
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : t('tutoringFailed'))
-    } finally {
-      setBusy(false)
+      recording: false,
+      usedHint: st.usedHint,
+      selfOutcome: outcome,
     }
+    await persistSubmission(current.id, input)
   }
 
   async function escalateCurrent() {
@@ -454,45 +425,46 @@ function ItemsRunner({
   }
 
   async function submitVariantAnswer() {
-    if (!activeVariant || !current || busy) return
+    const mistakeSource = current?.mistakeSource
+    if (!activeVariant || !current || !mistakeSource || busy || busyRef.current) return
     const trimmed = variantDraft.trim()
-    if (!trimmed) return
+    if (!trimmed && !pendingVariant) return
     const isObjective = activeVariant.checkKind !== 'self-check' && Boolean(activeVariant.acceptedAnswers?.length)
     if (!isObjective) {
       setVariantStatus('revealed')
       setVariantFeedback(activeVariant.explanation || activeVariant.displayAnswer || t('practiceSelfCheckHint'))
       return
     }
-    const evaluated = evaluatePracticeAnswer({
-      answer: trimmed,
-      checkKind: activeVariant.checkKind,
-      ...(activeVariant.acceptedAnswers ? { acceptedAnswers: activeVariant.acceptedAnswers } : {}),
-      ...(activeVariant.answerRules ? { answerRules: activeVariant.answerRules } : {}),
-    })
-    setVariantStatus(evaluated.outcome === 'correct' ? 'correct' : 'incorrect')
-    setVariantFeedback(evaluated.feedback + (evaluated.outcome === 'correct' && activeVariant.explanation ? ` · ${activeVariant.explanation}` : ''))
-    setBusy(true)
-    try {
-      await actions.record(sessionId, {
-        requestId: `prv-${crypto.randomUUID()}`,
+    const input = pendingVariant ?? {
+      requestId: `prv-${crypto.randomUUID()}`,
+      source: {
+        kind: 'variant' as const,
         selection: prepared.selection,
-        title: `${prepared.title} · 同类变式`,
-        question: activeVariant.prompt,
-        answer: trimmed,
-        recording: false,
-        usedHint: variantHintCount > 0,
-        ...(current.targetId ? { targetId: current.targetId } : {}),
-        ...(current.conceptId ? { conceptId: current.conceptId } : {}),
-        checkKind: activeVariant.checkKind,
-        ...(activeVariant.acceptedAnswers ? { acceptedAnswers: activeVariant.acceptedAnswers } : {}),
-        ...(activeVariant.answerRules ? { answerRules: activeVariant.answerRules } : {}),
-        feedback: evaluated.feedback,
-      }, new AbortController().signal)
-      if (evaluated.outcome === 'correct') reportCompanionSignal(sessionId, 'encouraging')
+        mistakeId: mistakeSource.mistakeId,
+        revision: mistakeSource.revision,
+        variantId: activeVariant.id,
+      },
+      answer: trimmed,
+      recording: false,
+      usedHint: variantHintCount > 0,
+    }
+    busyRef.current = true
+    setBusy(true)
+    setError('')
+    setPendingVariant(input)
+    setVariantStatus('idle')
+    setVariantFeedback('')
+    try {
+      const result = await actions.record(sessionId, input, new AbortController().signal)
+      setPendingVariant(undefined)
+      setVariantStatus(result.attempt.outcome === 'correct' ? 'correct' : 'incorrect')
+      setVariantFeedback(result.attempt.feedback + (result.attempt.outcome === 'correct' && activeVariant.explanation ? ` · ${activeVariant.explanation}` : ''))
+      if (result.attempt.outcome === 'correct') reportCompanionSignal(sessionId, 'encouraging')
       onRecorded?.()
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : t('tutoringFailed'))
     } finally {
+      busyRef.current = false
       setBusy(false)
     }
   }
@@ -504,6 +476,7 @@ function ItemsRunner({
     setVariantHintCount(0)
     setVariantStatus('idle')
     setVariantFeedback('')
+    setPendingVariant(undefined)
     setWorkImage(undefined)
     setError('')
     if (index + 1 < items.length) {
@@ -574,7 +547,7 @@ function ItemsRunner({
     return <div className={css.stack} data-study-practice-variant="">
       <div className={css.between}>
         <strong>{t('practiceVariantTitle')}</strong>
-        <Button size="sm" variant="ghost" onClick={() => setActiveVariant(undefined)}>{t('wbBack')}</Button>
+        <Button size="sm" variant="ghost" disabled={busy || !!pendingVariant} onClick={() => setActiveVariant(undefined)}>{t('wbBack')}</Button>
       </div>
       <article className={css.card}>
         <p style={{ whiteSpace: 'pre-wrap' }}>{activeVariant.prompt}</p>
@@ -583,22 +556,23 @@ function ItemsRunner({
         {activeVariant.options?.length ? (
           <div className={css.filters}>
             {activeVariant.options.map((opt, idx) => (
-              <Button key={`${idx}:${opt}`} size="sm" variant={variantDraft === opt ? 'primary' : 'outline'} disabled={busy || variantStatus === 'correct'} onClick={() => setVariantDraft(opt)}>
+              <Button key={`${idx}:${opt}`} size="sm" variant={variantDraft === opt ? 'primary' : 'outline'} disabled={busy || !!pendingVariant || variantStatus === 'correct'} onClick={() => setVariantDraft(opt)}>
                 {String.fromCharCode(65 + idx)}. {opt}
               </Button>
             ))}
           </div>
         ) : (
-          <textarea className={css.input} value={variantDraft} disabled={busy || variantStatus === 'correct'} onChange={event => setVariantDraft(event.target.value)} placeholder={t('tutoringAnswer')} />
+          <textarea className={css.input} value={variantDraft} disabled={busy || !!pendingVariant || variantStatus === 'correct'} onChange={event => setVariantDraft(event.target.value)} placeholder={t('tutoringAnswer')} />
         )}
         <div className={css.filters}>
-          <Button size="sm" variant="primary" disabled={busy || !variantDraft.trim() || variantStatus === 'correct'} onClick={() => void submitVariantAnswer()}>{t('packCheckAnswer')}</Button>
+          <Button size="sm" variant="primary" disabled={busy || (!variantDraft.trim() && !pendingVariant) || variantStatus === 'correct'} onClick={() => void submitVariantAnswer()}>{t('packCheckAnswer')}</Button>
           {variantHintCount < activeVariant.hints.length && variantStatus !== 'correct' && (
-            <Button size="sm" variant="ghost" onClick={() => setVariantHintCount(c => c + 1)}>{t('packShowHint')} ({variantHintCount}/{activeVariant.hints.length})</Button>
+            <Button size="sm" variant="ghost" disabled={busy || !!pendingVariant} onClick={() => setVariantHintCount(c => c + 1)}>{t('packShowHint')} ({variantHintCount}/{activeVariant.hints.length})</Button>
           )}
-          <Button size="sm" variant="outline" disabled={busy} onClick={advance}>{index + 1 < items.length ? t('packNextItem') : t('practiceFinish')}</Button>
+          <Button size="sm" variant="outline" disabled={busy || !!pendingVariant} onClick={advance}>{index + 1 < items.length ? t('packNextItem') : t('practiceFinish')}</Button>
         </div>
         {variantFeedback && <p role="status">{variantFeedback}</p>}
+        {error && <p role="alert">{error}</p>}
       </article>
     </div>
   }
@@ -636,7 +610,7 @@ function ItemsRunner({
           <p key={idx} className={css.muted}>{t('packHintPrefix').replace('{n}', String(idx + 1))}{hint}</p>
         ))}
       </div>}
-      {colProblem && <MathColumnCalcInput problem={colProblem} value={draft} onChange={setDraft} disabled={busy || st.status === 'correct'} markHint={t('mathColumnCalcHint')} />}
+      {colProblem && <MathColumnCalcInput problem={colProblem} value={draft} onChange={setDraft} disabled={busy || !!st.pendingSubmission || st.status === 'correct'} markHint={t('mathColumnCalcHint')} />}
       <form className={learnCss.editor} onSubmit={event => {
         event.preventDefault()
         if (isObjective) void submitObjective(draft)
@@ -648,23 +622,23 @@ function ItemsRunner({
             ref={inputRef}
             maxLength={4000}
             value={draft}
-            disabled={busy || st.status === 'correct'}
+            disabled={busy || !!st.pendingSubmission || st.status === 'correct'}
             onChange={event => setDraft(event.target.value)}
           />
         </label>
-        {prepared.subject === 'math' && <MathSymbolBar targetRef={inputRef} value={draft} onChange={setDraft} toggleLabel={t('mathSymbolsToggle')} toolbarLabel={t('mathSymbolsLabel')} disabled={busy || st.status === 'correct'} />}
+        {prepared.subject === 'math' && <MathSymbolBar targetRef={inputRef} value={draft} onChange={setDraft} toggleLabel={t('mathSymbolsToggle')} toolbarLabel={t('mathSymbolsLabel')} disabled={busy || !!st.pendingSubmission || st.status === 'correct'} />}
         {prepared.subject === 'math' && current.mistakeSource && (
           <MathWorkAttachment
             value={workImage}
             onChange={setWorkImage}
             onError={setError}
-            disabled={busy || st.status === 'correct'}
+            disabled={busy || !!st.pendingSubmission || st.status === 'correct'}
             labels={{ openScratchpad: t('mathScratchpadOpen'), closeScratchpad: t('mathScratchpadClose'), uploadPhoto: t('mathWorkPhotoUpload'), clearCanvas: t('mathScratchpadClear'), useDrawing: t('mathScratchpadUse'), discardImage: t('mathWorkPhotoDiscard'), previewAlt: t('mathWorkPhotoPreview'), canvasTitle: t('mathScratchpadTitle') }}
           />
         )}
         <div className={css.filters}>
           {isObjective ? (
-            <Button type="submit" size="sm" variant="primary" disabled={busy || !draft.trim() || st.status === 'correct'}>
+            <Button type="submit" size="sm" variant="primary" disabled={busy || (!draft.trim() && !st.pendingSubmission) || st.status === 'correct'}>
               {t('packCheckAnswer')}
             </Button>
           ) : (
@@ -673,11 +647,11 @@ function ItemsRunner({
             </Button>
           )}
           {current.hints.length > st.hintCount && st.status !== 'correct' && (
-            <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={revealHint}>
+            <Button type="button" size="sm" variant="ghost" disabled={busy || !!st.pendingSubmission} onClick={revealHint}>
               {t('packShowHint')} ({st.hintCount}/{current.hints.length})
             </Button>
           )}
-          <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void escalateCurrent()}>
+          <Button type="button" size="sm" variant="outline" disabled={busy || !!st.pendingSubmission} onClick={() => void escalateCurrent()}>
             {t('practiceAskTutor')}
           </Button>
         </div>
@@ -687,8 +661,8 @@ function ItemsRunner({
         <div className={css.stack} role="status">
           {current.displayAnswer && <p><strong>{t('practiceReferenceLabel')}</strong>{current.displayAnswer}</p>}
           <div className={css.filters}>
-            <Button size="sm" variant="primary" disabled={busy} onClick={() => void recordSelfCheck('correct')}>{t('practiceSelfCorrect')}</Button>
-            <Button size="sm" variant="outline" disabled={busy} onClick={() => void recordSelfCheck('incorrect')}>{t('practiceSelfIncorrect')}</Button>
+            <Button size="sm" variant="primary" disabled={busy || st.pendingSubmission?.selfOutcome === 'incorrect'} onClick={() => void recordSelfCheck('correct')}>{t('practiceSelfCorrect')}</Button>
+            <Button size="sm" variant="outline" disabled={busy || st.pendingSubmission?.selfOutcome === 'correct'} onClick={() => void recordSelfCheck('incorrect')}>{t('practiceSelfIncorrect')}</Button>
           </div>
         </div>
       )}

@@ -10,12 +10,12 @@ import { NS } from './locales.ts'
 import { TeachingAid } from '../../client/TeachingAid.tsx'
 import type { PracticePackHandlers } from '../../client/PracticePackCard.tsx'
 import { openmaicMetaFrom } from '../../fragment.ts'
-import type { PracticeRecordInput } from '../practice/schema.ts'
+import type { PersistedPracticeAttempt, PracticeRecordInput } from '../practice/schema.ts'
 
 type Props = PropsRuntime<'conversation.chat.turnTail'> & PropsLocale<typeof NS> & {
   draftHint?: (sessionId: PropsRuntime<'conversation.chat.turnTail'>['sessionId'], prompt: string) => void
   submit?: (sessionId: PropsRuntime<'conversation.chat.turnTail'>['sessionId'], ...args: Parameters<SubmitTutoringAnswer>) => Promise<void>
-  recordPractice?: (sessionId: PropsRuntime<'conversation.chat.turnTail'>['sessionId'], input: PracticeRecordInput) => Promise<void>
+  recordPractice?: (sessionId: PropsRuntime<'conversation.chat.turnTail'>['sessionId'], input: PracticeRecordInput) => Promise<PersistedPracticeAttempt>
 }
 const aidNames = new Set(['openmaic_widget', 'openmaic_slide', 'openmaic_render', 'study_practice_pack'])
 const boundSource = z.object({ material: z.object({ title: z.string().optional(), selection: z.object({ kind: z.string() }).passthrough() }).optional() })
@@ -84,8 +84,6 @@ export function TeachingAids({ turn, useSessions, sessionId, useChat, t, submit,
         const packHandlers: PracticePackHandlers = {
           ...(submit ? { submitToTutor: async (answer, requestId) => { await submit(sessionId, answer, requestId); reportCompanionSignal(sessionId, 'encouraging') } } : {}),
           ...(recordPractice && activeMaterial ? {
-            rawSelection: activeMaterial.selection,
-            materialTitle: activeMaterial.title,
             recordPractice: (input: PracticeRecordInput) => recordPractice(sessionId, input),
             onLocalCorrect: () => reportCompanionSignal(sessionId, 'encouraging'),
           } : {}),
@@ -114,6 +112,8 @@ export function registerTeachingAids(context: Context, draftHint: NonNullable<Pr
       recordPractice: async (sessionId: Props['sessionId'], input: PracticeRecordInput) => {
         const result = await context.remote.student.practice(sessionId, { action: 'record', input }, new AbortController().signal)
         if (!result.ok) throw new Error(result.error.message)
+        if (result.value.kind !== 'recorded') throw new Error()
+        return result.value.attempt
       },
     }),
   }, TeachingAids))

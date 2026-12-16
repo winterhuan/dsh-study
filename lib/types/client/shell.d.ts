@@ -1,7 +1,5 @@
 /**
- * Pure assembly of the sandboxed frame document a teaching card renders in.
- * DOM-free so the node-side specs exercise it directly; the browser card is
- * its only production caller.
+ * Assembly of the sandboxed frame documents used by teaching cards.
  *
  * Security model: the card mounts `<iframe sandbox="allow-scripts">`, an
  * opaque origin with no access to the host page, and this document's own CSP

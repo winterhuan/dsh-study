@@ -171,9 +171,1023 @@ export declare const prefetchedVariantSchema: z.ZodObject<{
 }, z.core.$strict>;
 /** One prefetched transfer variant item cached in memory for zero-wait follow-up. */
 export type PrefetchedVariant = z.infer<typeof prefetchedVariantSchema>;
-/** One persisted real learner submission from local practice or a declarative practice pack. */
+/** Source identity that the Host resolves before recording learner evidence. */
+export declare const practiceRecordSourceSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
+    kind: z.ZodLiteral<"prepared-item">;
+    selection: z.ZodDiscriminatedUnion<[z.ZodObject<{
+        bookId: z.ZodString;
+        lessonId: z.ZodString;
+        indexSha256: z.ZodString;
+        kind: z.ZodLiteral<"passage">;
+        practice: z.ZodOptional<z.ZodObject<{
+            conceptId: z.ZodOptional<z.ZodString>;
+        }, z.core.$strict>>;
+    }, z.core.$strict>, z.ZodObject<{
+        bookId: z.ZodString;
+        lessonId: z.ZodString;
+        indexSha256: z.ZodString;
+        kind: z.ZodLiteral<"roleplay">;
+        mode: z.ZodDefault<z.ZodEnum<{
+            script: "script";
+            blind: "blind";
+        }>>;
+    }, z.core.$strict>, z.ZodObject<{
+        bookId: z.ZodString;
+        lessonId: z.ZodString;
+        indexSha256: z.ZodString;
+        kind: z.ZodLiteral<"recitation">;
+        resumeContentSha256: z.ZodOptional<z.ZodString>;
+    }, z.core.$strict>, z.ZodObject<{
+        bookId: z.ZodString;
+        lessonId: z.ZodString;
+        indexSha256: z.ZodString;
+        kind: z.ZodLiteral<"writing">;
+    }, z.core.$strict>, z.ZodObject<{
+        bookId: z.ZodString;
+        lessonId: z.ZodString;
+        indexSha256: z.ZodString;
+        kind: z.ZodLiteral<"math-example">;
+    }, z.core.$strict>, z.ZodObject<{
+        bookId: z.ZodString;
+        lessonId: z.ZodString;
+        indexSha256: z.ZodString;
+        kind: z.ZodLiteral<"math-variant">;
+    }, z.core.$strict>, z.ZodObject<{
+        bookId: z.ZodString;
+        lessonId: z.ZodString;
+        indexSha256: z.ZodString;
+        kind: z.ZodLiteral<"audio">;
+        audioId: z.ZodString;
+        sha256: z.ZodString;
+        resumeRevision: z.ZodOptional<z.ZodNumber>;
+    }, z.core.$strict>, z.ZodObject<{
+        kind: z.ZodLiteral<"mistakes">;
+        questions: z.ZodArray<z.ZodObject<{
+            mistakeId: z.ZodString;
+            revision: z.ZodNumber;
+            priorAttempt: z.ZodOptional<z.ZodObject<{
+                answer: z.ZodString;
+                usedHint: z.ZodOptional<z.ZodBoolean>;
+                note: z.ZodOptional<z.ZodString>;
+            }, z.core.$strict>>;
+        }, z.core.$strict>>;
+        group: z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            conceptId: z.ZodOptional<z.ZodString>;
+        }, z.core.$strict>;
+    }, z.core.$strict>, z.ZodObject<{
+        kind: z.ZodLiteral<"vocabulary">;
+        bookId: z.ZodString;
+        lessonId: z.ZodString;
+        indexSha256: z.ZodString;
+        entryIds: z.ZodArray<z.ZodString>;
+        mode: z.ZodDefault<z.ZodEnum<{
+            "listen-phonics": "listen-phonics";
+            spell: "spell";
+            context: "context";
+        }>>;
+    }, z.core.$strict>, z.ZodObject<{
+        kind: z.ZodLiteral<"chinese-wordbook">;
+        bookId: z.ZodString;
+        lessonId: z.ZodString;
+        indexSha256: z.ZodString;
+        entryIds: z.ZodArray<z.ZodString>;
+        mode: z.ZodDefault<z.ZodEnum<{
+            sentence: "sentence";
+            recognize: "recognize";
+            dictate: "dictate";
+        }>>;
+    }, z.core.$strict>, z.ZodObject<{
+        kind: z.ZodLiteral<"math-notebook">;
+        bookId: z.ZodString;
+        lessonId: z.ZodString;
+        indexSha256: z.ZodString;
+        entryIds: z.ZodArray<z.ZodString>;
+        mode: z.ZodDefault<z.ZodEnum<{
+            recall: "recall";
+            flaw: "flaw";
+            apply: "apply";
+        }>>;
+    }, z.core.$strict>, z.ZodObject<{
+        kind: z.ZodLiteral<"mistake">;
+        mistakeId: z.ZodString;
+        revision: z.ZodNumber;
+        priorAttempt: z.ZodOptional<z.ZodObject<{
+            answer: z.ZodString;
+            usedHint: z.ZodOptional<z.ZodBoolean>;
+            note: z.ZodOptional<z.ZodString>;
+        }, z.core.$strict>>;
+    }, z.core.$strict>], "kind">;
+    itemId: z.ZodString;
+}, z.core.$strict>, z.ZodObject<{
+    kind: z.ZodLiteral<"variant">;
+    selection: z.ZodDiscriminatedUnion<[z.ZodObject<{
+        bookId: z.ZodString;
+        lessonId: z.ZodString;
+        indexSha256: z.ZodString;
+        kind: z.ZodLiteral<"passage">;
+        practice: z.ZodOptional<z.ZodObject<{
+            conceptId: z.ZodOptional<z.ZodString>;
+        }, z.core.$strict>>;
+    }, z.core.$strict>, z.ZodObject<{
+        bookId: z.ZodString;
+        lessonId: z.ZodString;
+        indexSha256: z.ZodString;
+        kind: z.ZodLiteral<"roleplay">;
+        mode: z.ZodDefault<z.ZodEnum<{
+            script: "script";
+            blind: "blind";
+        }>>;
+    }, z.core.$strict>, z.ZodObject<{
+        bookId: z.ZodString;
+        lessonId: z.ZodString;
+        indexSha256: z.ZodString;
+        kind: z.ZodLiteral<"recitation">;
+        resumeContentSha256: z.ZodOptional<z.ZodString>;
+    }, z.core.$strict>, z.ZodObject<{
+        bookId: z.ZodString;
+        lessonId: z.ZodString;
+        indexSha256: z.ZodString;
+        kind: z.ZodLiteral<"writing">;
+    }, z.core.$strict>, z.ZodObject<{
+        bookId: z.ZodString;
+        lessonId: z.ZodString;
+        indexSha256: z.ZodString;
+        kind: z.ZodLiteral<"math-example">;
+    }, z.core.$strict>, z.ZodObject<{
+        bookId: z.ZodString;
+        lessonId: z.ZodString;
+        indexSha256: z.ZodString;
+        kind: z.ZodLiteral<"math-variant">;
+    }, z.core.$strict>, z.ZodObject<{
+        bookId: z.ZodString;
+        lessonId: z.ZodString;
+        indexSha256: z.ZodString;
+        kind: z.ZodLiteral<"audio">;
+        audioId: z.ZodString;
+        sha256: z.ZodString;
+        resumeRevision: z.ZodOptional<z.ZodNumber>;
+    }, z.core.$strict>, z.ZodObject<{
+        kind: z.ZodLiteral<"mistakes">;
+        questions: z.ZodArray<z.ZodObject<{
+            mistakeId: z.ZodString;
+            revision: z.ZodNumber;
+            priorAttempt: z.ZodOptional<z.ZodObject<{
+                answer: z.ZodString;
+                usedHint: z.ZodOptional<z.ZodBoolean>;
+                note: z.ZodOptional<z.ZodString>;
+            }, z.core.$strict>>;
+        }, z.core.$strict>>;
+        group: z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            conceptId: z.ZodOptional<z.ZodString>;
+        }, z.core.$strict>;
+    }, z.core.$strict>, z.ZodObject<{
+        kind: z.ZodLiteral<"vocabulary">;
+        bookId: z.ZodString;
+        lessonId: z.ZodString;
+        indexSha256: z.ZodString;
+        entryIds: z.ZodArray<z.ZodString>;
+        mode: z.ZodDefault<z.ZodEnum<{
+            "listen-phonics": "listen-phonics";
+            spell: "spell";
+            context: "context";
+        }>>;
+    }, z.core.$strict>, z.ZodObject<{
+        kind: z.ZodLiteral<"chinese-wordbook">;
+        bookId: z.ZodString;
+        lessonId: z.ZodString;
+        indexSha256: z.ZodString;
+        entryIds: z.ZodArray<z.ZodString>;
+        mode: z.ZodDefault<z.ZodEnum<{
+            sentence: "sentence";
+            recognize: "recognize";
+            dictate: "dictate";
+        }>>;
+    }, z.core.$strict>, z.ZodObject<{
+        kind: z.ZodLiteral<"math-notebook">;
+        bookId: z.ZodString;
+        lessonId: z.ZodString;
+        indexSha256: z.ZodString;
+        entryIds: z.ZodArray<z.ZodString>;
+        mode: z.ZodDefault<z.ZodEnum<{
+            recall: "recall";
+            flaw: "flaw";
+            apply: "apply";
+        }>>;
+    }, z.core.$strict>, z.ZodObject<{
+        kind: z.ZodLiteral<"mistake">;
+        mistakeId: z.ZodString;
+        revision: z.ZodNumber;
+        priorAttempt: z.ZodOptional<z.ZodObject<{
+            answer: z.ZodString;
+            usedHint: z.ZodOptional<z.ZodBoolean>;
+            note: z.ZodOptional<z.ZodString>;
+        }, z.core.$strict>>;
+    }, z.core.$strict>], "kind">;
+    mistakeId: z.ZodString;
+    revision: z.ZodNumber;
+    variantId: z.ZodString;
+}, z.core.$strict>, z.ZodObject<{
+    kind: z.ZodLiteral<"reading">;
+    selection: z.ZodDiscriminatedUnion<[z.ZodObject<{
+        bookId: z.ZodString;
+        lessonId: z.ZodString;
+        indexSha256: z.ZodString;
+        kind: z.ZodLiteral<"passage">;
+        practice: z.ZodOptional<z.ZodObject<{
+            conceptId: z.ZodOptional<z.ZodString>;
+        }, z.core.$strict>>;
+    }, z.core.$strict>, z.ZodObject<{
+        bookId: z.ZodString;
+        lessonId: z.ZodString;
+        indexSha256: z.ZodString;
+        kind: z.ZodLiteral<"roleplay">;
+        mode: z.ZodDefault<z.ZodEnum<{
+            script: "script";
+            blind: "blind";
+        }>>;
+    }, z.core.$strict>, z.ZodObject<{
+        bookId: z.ZodString;
+        lessonId: z.ZodString;
+        indexSha256: z.ZodString;
+        kind: z.ZodLiteral<"recitation">;
+        resumeContentSha256: z.ZodOptional<z.ZodString>;
+    }, z.core.$strict>, z.ZodObject<{
+        bookId: z.ZodString;
+        lessonId: z.ZodString;
+        indexSha256: z.ZodString;
+        kind: z.ZodLiteral<"writing">;
+    }, z.core.$strict>, z.ZodObject<{
+        bookId: z.ZodString;
+        lessonId: z.ZodString;
+        indexSha256: z.ZodString;
+        kind: z.ZodLiteral<"math-example">;
+    }, z.core.$strict>, z.ZodObject<{
+        bookId: z.ZodString;
+        lessonId: z.ZodString;
+        indexSha256: z.ZodString;
+        kind: z.ZodLiteral<"math-variant">;
+    }, z.core.$strict>, z.ZodObject<{
+        bookId: z.ZodString;
+        lessonId: z.ZodString;
+        indexSha256: z.ZodString;
+        kind: z.ZodLiteral<"audio">;
+        audioId: z.ZodString;
+        sha256: z.ZodString;
+        resumeRevision: z.ZodOptional<z.ZodNumber>;
+    }, z.core.$strict>, z.ZodObject<{
+        kind: z.ZodLiteral<"mistakes">;
+        questions: z.ZodArray<z.ZodObject<{
+            mistakeId: z.ZodString;
+            revision: z.ZodNumber;
+            priorAttempt: z.ZodOptional<z.ZodObject<{
+                answer: z.ZodString;
+                usedHint: z.ZodOptional<z.ZodBoolean>;
+                note: z.ZodOptional<z.ZodString>;
+            }, z.core.$strict>>;
+        }, z.core.$strict>>;
+        group: z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            conceptId: z.ZodOptional<z.ZodString>;
+        }, z.core.$strict>;
+    }, z.core.$strict>, z.ZodObject<{
+        kind: z.ZodLiteral<"vocabulary">;
+        bookId: z.ZodString;
+        lessonId: z.ZodString;
+        indexSha256: z.ZodString;
+        entryIds: z.ZodArray<z.ZodString>;
+        mode: z.ZodDefault<z.ZodEnum<{
+            "listen-phonics": "listen-phonics";
+            spell: "spell";
+            context: "context";
+        }>>;
+    }, z.core.$strict>, z.ZodObject<{
+        kind: z.ZodLiteral<"chinese-wordbook">;
+        bookId: z.ZodString;
+        lessonId: z.ZodString;
+        indexSha256: z.ZodString;
+        entryIds: z.ZodArray<z.ZodString>;
+        mode: z.ZodDefault<z.ZodEnum<{
+            sentence: "sentence";
+            recognize: "recognize";
+            dictate: "dictate";
+        }>>;
+    }, z.core.$strict>, z.ZodObject<{
+        kind: z.ZodLiteral<"math-notebook">;
+        bookId: z.ZodString;
+        lessonId: z.ZodString;
+        indexSha256: z.ZodString;
+        entryIds: z.ZodArray<z.ZodString>;
+        mode: z.ZodDefault<z.ZodEnum<{
+            recall: "recall";
+            flaw: "flaw";
+            apply: "apply";
+        }>>;
+    }, z.core.$strict>, z.ZodObject<{
+        kind: z.ZodLiteral<"mistake">;
+        mistakeId: z.ZodString;
+        revision: z.ZodNumber;
+        priorAttempt: z.ZodOptional<z.ZodObject<{
+            answer: z.ZodString;
+            usedHint: z.ZodOptional<z.ZodBoolean>;
+            note: z.ZodOptional<z.ZodString>;
+        }, z.core.$strict>>;
+    }, z.core.$strict>], "kind">;
+    segmentId: z.ZodString;
+    contentSha256: z.ZodOptional<z.ZodString>;
+    transcriptRevision: z.ZodOptional<z.ZodNumber>;
+}, z.core.$strict>, z.ZodObject<{
+    kind: z.ZodLiteral<"pack">;
+    callId: z.ZodString;
+    itemId: z.ZodString;
+}, z.core.$strict>], "kind">;
+/** Learner-controlled data accepted by the `student.practice` record RPC. */
 export declare const practiceRecordInputSchema: z.ZodObject<{
     requestId: z.ZodString;
+    source: z.ZodDiscriminatedUnion<[z.ZodObject<{
+        kind: z.ZodLiteral<"prepared-item">;
+        selection: z.ZodDiscriminatedUnion<[z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"passage">;
+            practice: z.ZodOptional<z.ZodObject<{
+                conceptId: z.ZodOptional<z.ZodString>;
+            }, z.core.$strict>>;
+        }, z.core.$strict>, z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"roleplay">;
+            mode: z.ZodDefault<z.ZodEnum<{
+                script: "script";
+                blind: "blind";
+            }>>;
+        }, z.core.$strict>, z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"recitation">;
+            resumeContentSha256: z.ZodOptional<z.ZodString>;
+        }, z.core.$strict>, z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"writing">;
+        }, z.core.$strict>, z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"math-example">;
+        }, z.core.$strict>, z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"math-variant">;
+        }, z.core.$strict>, z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"audio">;
+            audioId: z.ZodString;
+            sha256: z.ZodString;
+            resumeRevision: z.ZodOptional<z.ZodNumber>;
+        }, z.core.$strict>, z.ZodObject<{
+            kind: z.ZodLiteral<"mistakes">;
+            questions: z.ZodArray<z.ZodObject<{
+                mistakeId: z.ZodString;
+                revision: z.ZodNumber;
+                priorAttempt: z.ZodOptional<z.ZodObject<{
+                    answer: z.ZodString;
+                    usedHint: z.ZodOptional<z.ZodBoolean>;
+                    note: z.ZodOptional<z.ZodString>;
+                }, z.core.$strict>>;
+            }, z.core.$strict>>;
+            group: z.ZodObject<{
+                bookId: z.ZodString;
+                lessonId: z.ZodString;
+                conceptId: z.ZodOptional<z.ZodString>;
+            }, z.core.$strict>;
+        }, z.core.$strict>, z.ZodObject<{
+            kind: z.ZodLiteral<"vocabulary">;
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            entryIds: z.ZodArray<z.ZodString>;
+            mode: z.ZodDefault<z.ZodEnum<{
+                "listen-phonics": "listen-phonics";
+                spell: "spell";
+                context: "context";
+            }>>;
+        }, z.core.$strict>, z.ZodObject<{
+            kind: z.ZodLiteral<"chinese-wordbook">;
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            entryIds: z.ZodArray<z.ZodString>;
+            mode: z.ZodDefault<z.ZodEnum<{
+                sentence: "sentence";
+                recognize: "recognize";
+                dictate: "dictate";
+            }>>;
+        }, z.core.$strict>, z.ZodObject<{
+            kind: z.ZodLiteral<"math-notebook">;
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            entryIds: z.ZodArray<z.ZodString>;
+            mode: z.ZodDefault<z.ZodEnum<{
+                recall: "recall";
+                flaw: "flaw";
+                apply: "apply";
+            }>>;
+        }, z.core.$strict>, z.ZodObject<{
+            kind: z.ZodLiteral<"mistake">;
+            mistakeId: z.ZodString;
+            revision: z.ZodNumber;
+            priorAttempt: z.ZodOptional<z.ZodObject<{
+                answer: z.ZodString;
+                usedHint: z.ZodOptional<z.ZodBoolean>;
+                note: z.ZodOptional<z.ZodString>;
+            }, z.core.$strict>>;
+        }, z.core.$strict>], "kind">;
+        itemId: z.ZodString;
+    }, z.core.$strict>, z.ZodObject<{
+        kind: z.ZodLiteral<"variant">;
+        selection: z.ZodDiscriminatedUnion<[z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"passage">;
+            practice: z.ZodOptional<z.ZodObject<{
+                conceptId: z.ZodOptional<z.ZodString>;
+            }, z.core.$strict>>;
+        }, z.core.$strict>, z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"roleplay">;
+            mode: z.ZodDefault<z.ZodEnum<{
+                script: "script";
+                blind: "blind";
+            }>>;
+        }, z.core.$strict>, z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"recitation">;
+            resumeContentSha256: z.ZodOptional<z.ZodString>;
+        }, z.core.$strict>, z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"writing">;
+        }, z.core.$strict>, z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"math-example">;
+        }, z.core.$strict>, z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"math-variant">;
+        }, z.core.$strict>, z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"audio">;
+            audioId: z.ZodString;
+            sha256: z.ZodString;
+            resumeRevision: z.ZodOptional<z.ZodNumber>;
+        }, z.core.$strict>, z.ZodObject<{
+            kind: z.ZodLiteral<"mistakes">;
+            questions: z.ZodArray<z.ZodObject<{
+                mistakeId: z.ZodString;
+                revision: z.ZodNumber;
+                priorAttempt: z.ZodOptional<z.ZodObject<{
+                    answer: z.ZodString;
+                    usedHint: z.ZodOptional<z.ZodBoolean>;
+                    note: z.ZodOptional<z.ZodString>;
+                }, z.core.$strict>>;
+            }, z.core.$strict>>;
+            group: z.ZodObject<{
+                bookId: z.ZodString;
+                lessonId: z.ZodString;
+                conceptId: z.ZodOptional<z.ZodString>;
+            }, z.core.$strict>;
+        }, z.core.$strict>, z.ZodObject<{
+            kind: z.ZodLiteral<"vocabulary">;
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            entryIds: z.ZodArray<z.ZodString>;
+            mode: z.ZodDefault<z.ZodEnum<{
+                "listen-phonics": "listen-phonics";
+                spell: "spell";
+                context: "context";
+            }>>;
+        }, z.core.$strict>, z.ZodObject<{
+            kind: z.ZodLiteral<"chinese-wordbook">;
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            entryIds: z.ZodArray<z.ZodString>;
+            mode: z.ZodDefault<z.ZodEnum<{
+                sentence: "sentence";
+                recognize: "recognize";
+                dictate: "dictate";
+            }>>;
+        }, z.core.$strict>, z.ZodObject<{
+            kind: z.ZodLiteral<"math-notebook">;
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            entryIds: z.ZodArray<z.ZodString>;
+            mode: z.ZodDefault<z.ZodEnum<{
+                recall: "recall";
+                flaw: "flaw";
+                apply: "apply";
+            }>>;
+        }, z.core.$strict>, z.ZodObject<{
+            kind: z.ZodLiteral<"mistake">;
+            mistakeId: z.ZodString;
+            revision: z.ZodNumber;
+            priorAttempt: z.ZodOptional<z.ZodObject<{
+                answer: z.ZodString;
+                usedHint: z.ZodOptional<z.ZodBoolean>;
+                note: z.ZodOptional<z.ZodString>;
+            }, z.core.$strict>>;
+        }, z.core.$strict>], "kind">;
+        mistakeId: z.ZodString;
+        revision: z.ZodNumber;
+        variantId: z.ZodString;
+    }, z.core.$strict>, z.ZodObject<{
+        kind: z.ZodLiteral<"reading">;
+        selection: z.ZodDiscriminatedUnion<[z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"passage">;
+            practice: z.ZodOptional<z.ZodObject<{
+                conceptId: z.ZodOptional<z.ZodString>;
+            }, z.core.$strict>>;
+        }, z.core.$strict>, z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"roleplay">;
+            mode: z.ZodDefault<z.ZodEnum<{
+                script: "script";
+                blind: "blind";
+            }>>;
+        }, z.core.$strict>, z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"recitation">;
+            resumeContentSha256: z.ZodOptional<z.ZodString>;
+        }, z.core.$strict>, z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"writing">;
+        }, z.core.$strict>, z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"math-example">;
+        }, z.core.$strict>, z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"math-variant">;
+        }, z.core.$strict>, z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"audio">;
+            audioId: z.ZodString;
+            sha256: z.ZodString;
+            resumeRevision: z.ZodOptional<z.ZodNumber>;
+        }, z.core.$strict>, z.ZodObject<{
+            kind: z.ZodLiteral<"mistakes">;
+            questions: z.ZodArray<z.ZodObject<{
+                mistakeId: z.ZodString;
+                revision: z.ZodNumber;
+                priorAttempt: z.ZodOptional<z.ZodObject<{
+                    answer: z.ZodString;
+                    usedHint: z.ZodOptional<z.ZodBoolean>;
+                    note: z.ZodOptional<z.ZodString>;
+                }, z.core.$strict>>;
+            }, z.core.$strict>>;
+            group: z.ZodObject<{
+                bookId: z.ZodString;
+                lessonId: z.ZodString;
+                conceptId: z.ZodOptional<z.ZodString>;
+            }, z.core.$strict>;
+        }, z.core.$strict>, z.ZodObject<{
+            kind: z.ZodLiteral<"vocabulary">;
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            entryIds: z.ZodArray<z.ZodString>;
+            mode: z.ZodDefault<z.ZodEnum<{
+                "listen-phonics": "listen-phonics";
+                spell: "spell";
+                context: "context";
+            }>>;
+        }, z.core.$strict>, z.ZodObject<{
+            kind: z.ZodLiteral<"chinese-wordbook">;
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            entryIds: z.ZodArray<z.ZodString>;
+            mode: z.ZodDefault<z.ZodEnum<{
+                sentence: "sentence";
+                recognize: "recognize";
+                dictate: "dictate";
+            }>>;
+        }, z.core.$strict>, z.ZodObject<{
+            kind: z.ZodLiteral<"math-notebook">;
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            entryIds: z.ZodArray<z.ZodString>;
+            mode: z.ZodDefault<z.ZodEnum<{
+                recall: "recall";
+                flaw: "flaw";
+                apply: "apply";
+            }>>;
+        }, z.core.$strict>, z.ZodObject<{
+            kind: z.ZodLiteral<"mistake">;
+            mistakeId: z.ZodString;
+            revision: z.ZodNumber;
+            priorAttempt: z.ZodOptional<z.ZodObject<{
+                answer: z.ZodString;
+                usedHint: z.ZodOptional<z.ZodBoolean>;
+                note: z.ZodOptional<z.ZodString>;
+            }, z.core.$strict>>;
+        }, z.core.$strict>], "kind">;
+        segmentId: z.ZodString;
+        contentSha256: z.ZodOptional<z.ZodString>;
+        transcriptRevision: z.ZodOptional<z.ZodNumber>;
+    }, z.core.$strict>, z.ZodObject<{
+        kind: z.ZodLiteral<"pack">;
+        callId: z.ZodString;
+        itemId: z.ZodString;
+    }, z.core.$strict>], "kind">;
+    answer: z.ZodString;
+    recording: z.ZodDefault<z.ZodBoolean>;
+    usedHint: z.ZodDefault<z.ZodBoolean>;
+    selfOutcome: z.ZodOptional<z.ZodEnum<{
+        unknown: "unknown";
+        correct: "correct";
+        incorrect: "incorrect";
+    }>>;
+}, z.core.$strict>;
+/** Narrow source identity and learner submission sent by the Client. */
+export type PracticeRecordInput = z.infer<typeof practiceRecordInputSchema>;
+/** Host-resolved record data; question and evaluation rules must come from current source material. */
+export declare const verifiedPracticeRecordInputSchema: z.ZodObject<{
+    requestId: z.ZodString;
+    source: z.ZodDiscriminatedUnion<[z.ZodObject<{
+        kind: z.ZodLiteral<"prepared-item">;
+        selection: z.ZodDiscriminatedUnion<[z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"passage">;
+            practice: z.ZodOptional<z.ZodObject<{
+                conceptId: z.ZodOptional<z.ZodString>;
+            }, z.core.$strict>>;
+        }, z.core.$strict>, z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"roleplay">;
+            mode: z.ZodDefault<z.ZodEnum<{
+                script: "script";
+                blind: "blind";
+            }>>;
+        }, z.core.$strict>, z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"recitation">;
+            resumeContentSha256: z.ZodOptional<z.ZodString>;
+        }, z.core.$strict>, z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"writing">;
+        }, z.core.$strict>, z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"math-example">;
+        }, z.core.$strict>, z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"math-variant">;
+        }, z.core.$strict>, z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"audio">;
+            audioId: z.ZodString;
+            sha256: z.ZodString;
+            resumeRevision: z.ZodOptional<z.ZodNumber>;
+        }, z.core.$strict>, z.ZodObject<{
+            kind: z.ZodLiteral<"mistakes">;
+            questions: z.ZodArray<z.ZodObject<{
+                mistakeId: z.ZodString;
+                revision: z.ZodNumber;
+                priorAttempt: z.ZodOptional<z.ZodObject<{
+                    answer: z.ZodString;
+                    usedHint: z.ZodOptional<z.ZodBoolean>;
+                    note: z.ZodOptional<z.ZodString>;
+                }, z.core.$strict>>;
+            }, z.core.$strict>>;
+            group: z.ZodObject<{
+                bookId: z.ZodString;
+                lessonId: z.ZodString;
+                conceptId: z.ZodOptional<z.ZodString>;
+            }, z.core.$strict>;
+        }, z.core.$strict>, z.ZodObject<{
+            kind: z.ZodLiteral<"vocabulary">;
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            entryIds: z.ZodArray<z.ZodString>;
+            mode: z.ZodDefault<z.ZodEnum<{
+                "listen-phonics": "listen-phonics";
+                spell: "spell";
+                context: "context";
+            }>>;
+        }, z.core.$strict>, z.ZodObject<{
+            kind: z.ZodLiteral<"chinese-wordbook">;
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            entryIds: z.ZodArray<z.ZodString>;
+            mode: z.ZodDefault<z.ZodEnum<{
+                sentence: "sentence";
+                recognize: "recognize";
+                dictate: "dictate";
+            }>>;
+        }, z.core.$strict>, z.ZodObject<{
+            kind: z.ZodLiteral<"math-notebook">;
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            entryIds: z.ZodArray<z.ZodString>;
+            mode: z.ZodDefault<z.ZodEnum<{
+                recall: "recall";
+                flaw: "flaw";
+                apply: "apply";
+            }>>;
+        }, z.core.$strict>, z.ZodObject<{
+            kind: z.ZodLiteral<"mistake">;
+            mistakeId: z.ZodString;
+            revision: z.ZodNumber;
+            priorAttempt: z.ZodOptional<z.ZodObject<{
+                answer: z.ZodString;
+                usedHint: z.ZodOptional<z.ZodBoolean>;
+                note: z.ZodOptional<z.ZodString>;
+            }, z.core.$strict>>;
+        }, z.core.$strict>], "kind">;
+        itemId: z.ZodString;
+    }, z.core.$strict>, z.ZodObject<{
+        kind: z.ZodLiteral<"variant">;
+        selection: z.ZodDiscriminatedUnion<[z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"passage">;
+            practice: z.ZodOptional<z.ZodObject<{
+                conceptId: z.ZodOptional<z.ZodString>;
+            }, z.core.$strict>>;
+        }, z.core.$strict>, z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"roleplay">;
+            mode: z.ZodDefault<z.ZodEnum<{
+                script: "script";
+                blind: "blind";
+            }>>;
+        }, z.core.$strict>, z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"recitation">;
+            resumeContentSha256: z.ZodOptional<z.ZodString>;
+        }, z.core.$strict>, z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"writing">;
+        }, z.core.$strict>, z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"math-example">;
+        }, z.core.$strict>, z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"math-variant">;
+        }, z.core.$strict>, z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"audio">;
+            audioId: z.ZodString;
+            sha256: z.ZodString;
+            resumeRevision: z.ZodOptional<z.ZodNumber>;
+        }, z.core.$strict>, z.ZodObject<{
+            kind: z.ZodLiteral<"mistakes">;
+            questions: z.ZodArray<z.ZodObject<{
+                mistakeId: z.ZodString;
+                revision: z.ZodNumber;
+                priorAttempt: z.ZodOptional<z.ZodObject<{
+                    answer: z.ZodString;
+                    usedHint: z.ZodOptional<z.ZodBoolean>;
+                    note: z.ZodOptional<z.ZodString>;
+                }, z.core.$strict>>;
+            }, z.core.$strict>>;
+            group: z.ZodObject<{
+                bookId: z.ZodString;
+                lessonId: z.ZodString;
+                conceptId: z.ZodOptional<z.ZodString>;
+            }, z.core.$strict>;
+        }, z.core.$strict>, z.ZodObject<{
+            kind: z.ZodLiteral<"vocabulary">;
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            entryIds: z.ZodArray<z.ZodString>;
+            mode: z.ZodDefault<z.ZodEnum<{
+                "listen-phonics": "listen-phonics";
+                spell: "spell";
+                context: "context";
+            }>>;
+        }, z.core.$strict>, z.ZodObject<{
+            kind: z.ZodLiteral<"chinese-wordbook">;
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            entryIds: z.ZodArray<z.ZodString>;
+            mode: z.ZodDefault<z.ZodEnum<{
+                sentence: "sentence";
+                recognize: "recognize";
+                dictate: "dictate";
+            }>>;
+        }, z.core.$strict>, z.ZodObject<{
+            kind: z.ZodLiteral<"math-notebook">;
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            entryIds: z.ZodArray<z.ZodString>;
+            mode: z.ZodDefault<z.ZodEnum<{
+                recall: "recall";
+                flaw: "flaw";
+                apply: "apply";
+            }>>;
+        }, z.core.$strict>, z.ZodObject<{
+            kind: z.ZodLiteral<"mistake">;
+            mistakeId: z.ZodString;
+            revision: z.ZodNumber;
+            priorAttempt: z.ZodOptional<z.ZodObject<{
+                answer: z.ZodString;
+                usedHint: z.ZodOptional<z.ZodBoolean>;
+                note: z.ZodOptional<z.ZodString>;
+            }, z.core.$strict>>;
+        }, z.core.$strict>], "kind">;
+        mistakeId: z.ZodString;
+        revision: z.ZodNumber;
+        variantId: z.ZodString;
+    }, z.core.$strict>, z.ZodObject<{
+        kind: z.ZodLiteral<"reading">;
+        selection: z.ZodDiscriminatedUnion<[z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"passage">;
+            practice: z.ZodOptional<z.ZodObject<{
+                conceptId: z.ZodOptional<z.ZodString>;
+            }, z.core.$strict>>;
+        }, z.core.$strict>, z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"roleplay">;
+            mode: z.ZodDefault<z.ZodEnum<{
+                script: "script";
+                blind: "blind";
+            }>>;
+        }, z.core.$strict>, z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"recitation">;
+            resumeContentSha256: z.ZodOptional<z.ZodString>;
+        }, z.core.$strict>, z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"writing">;
+        }, z.core.$strict>, z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"math-example">;
+        }, z.core.$strict>, z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"math-variant">;
+        }, z.core.$strict>, z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"audio">;
+            audioId: z.ZodString;
+            sha256: z.ZodString;
+            resumeRevision: z.ZodOptional<z.ZodNumber>;
+        }, z.core.$strict>, z.ZodObject<{
+            kind: z.ZodLiteral<"mistakes">;
+            questions: z.ZodArray<z.ZodObject<{
+                mistakeId: z.ZodString;
+                revision: z.ZodNumber;
+                priorAttempt: z.ZodOptional<z.ZodObject<{
+                    answer: z.ZodString;
+                    usedHint: z.ZodOptional<z.ZodBoolean>;
+                    note: z.ZodOptional<z.ZodString>;
+                }, z.core.$strict>>;
+            }, z.core.$strict>>;
+            group: z.ZodObject<{
+                bookId: z.ZodString;
+                lessonId: z.ZodString;
+                conceptId: z.ZodOptional<z.ZodString>;
+            }, z.core.$strict>;
+        }, z.core.$strict>, z.ZodObject<{
+            kind: z.ZodLiteral<"vocabulary">;
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            entryIds: z.ZodArray<z.ZodString>;
+            mode: z.ZodDefault<z.ZodEnum<{
+                "listen-phonics": "listen-phonics";
+                spell: "spell";
+                context: "context";
+            }>>;
+        }, z.core.$strict>, z.ZodObject<{
+            kind: z.ZodLiteral<"chinese-wordbook">;
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            entryIds: z.ZodArray<z.ZodString>;
+            mode: z.ZodDefault<z.ZodEnum<{
+                sentence: "sentence";
+                recognize: "recognize";
+                dictate: "dictate";
+            }>>;
+        }, z.core.$strict>, z.ZodObject<{
+            kind: z.ZodLiteral<"math-notebook">;
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
+            entryIds: z.ZodArray<z.ZodString>;
+            mode: z.ZodDefault<z.ZodEnum<{
+                recall: "recall";
+                flaw: "flaw";
+                apply: "apply";
+            }>>;
+        }, z.core.$strict>, z.ZodObject<{
+            kind: z.ZodLiteral<"mistake">;
+            mistakeId: z.ZodString;
+            revision: z.ZodNumber;
+            priorAttempt: z.ZodOptional<z.ZodObject<{
+                answer: z.ZodString;
+                usedHint: z.ZodOptional<z.ZodBoolean>;
+                note: z.ZodOptional<z.ZodString>;
+            }, z.core.$strict>>;
+        }, z.core.$strict>], "kind">;
+        segmentId: z.ZodString;
+        contentSha256: z.ZodOptional<z.ZodString>;
+        transcriptRevision: z.ZodOptional<z.ZodNumber>;
+    }, z.core.$strict>, z.ZodObject<{
+        kind: z.ZodLiteral<"pack">;
+        callId: z.ZodString;
+        itemId: z.ZodString;
+    }, z.core.$strict>], "kind">;
     selection: z.ZodDiscriminatedUnion<[z.ZodObject<{
         bookId: z.ZodString;
         lessonId: z.ZodString;
@@ -282,17 +1296,17 @@ export declare const practiceRecordInputSchema: z.ZodObject<{
     title: z.ZodString;
     question: z.ZodString;
     answer: z.ZodString;
-    recording: z.ZodDefault<z.ZodBoolean>;
-    usedHint: z.ZodDefault<z.ZodBoolean>;
+    recording: z.ZodBoolean;
+    usedHint: z.ZodBoolean;
     targetId: z.ZodOptional<z.ZodString>;
     conceptId: z.ZodOptional<z.ZodString>;
-    checkKind: z.ZodDefault<z.ZodEnum<{
+    checkKind: z.ZodEnum<{
         exact: "exact";
         "english-spell": "english-spell";
         "chinese-dictate": "chinese-dictate";
         "math-expr": "math-expr";
         "self-check": "self-check";
-    }>>;
+    }>;
     acceptedAnswers: z.ZodOptional<z.ZodArray<z.ZodString>>;
     answerRules: z.ZodOptional<z.ZodObject<{
         caseSensitive: z.ZodDefault<z.ZodBoolean>;
@@ -313,11 +1327,12 @@ export declare const practiceRecordInputSchema: z.ZodObject<{
     }>>;
     feedback: z.ZodOptional<z.ZodString>;
 }, z.core.$strict>;
-/** Wire input accepted when persisting one real local practice attempt. */
-export type PracticeRecordInput = z.infer<typeof practiceRecordInputSchema>;
+/** Source-bound input consumed by the persistence layer after Host verification. */
+export type VerifiedPracticeRecordInput = z.infer<typeof verifiedPracticeRecordInputSchema>;
 /** Persisted row stored in `practice_attempts`. */
 export declare const persistedPracticeAttemptSchema: z.ZodObject<{
     id: z.ZodString;
+    requestHash: z.ZodOptional<z.ZodString>;
     sessionId: z.ZodString;
     at: z.ZodNumber;
     title: z.ZodString;
@@ -557,55 +1572,105 @@ export declare const practiceCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject
     action: z.ZodLiteral<"record">;
     input: z.ZodObject<{
         requestId: z.ZodString;
-        selection: z.ZodDiscriminatedUnion<[z.ZodObject<{
-            bookId: z.ZodString;
-            lessonId: z.ZodString;
-            indexSha256: z.ZodString;
-            kind: z.ZodLiteral<"passage">;
-            practice: z.ZodOptional<z.ZodObject<{
-                conceptId: z.ZodOptional<z.ZodString>;
-            }, z.core.$strict>>;
-        }, z.core.$strict>, z.ZodObject<{
-            bookId: z.ZodString;
-            lessonId: z.ZodString;
-            indexSha256: z.ZodString;
-            kind: z.ZodLiteral<"roleplay">;
-            mode: z.ZodDefault<z.ZodEnum<{
-                script: "script";
-                blind: "blind";
-            }>>;
-        }, z.core.$strict>, z.ZodObject<{
-            bookId: z.ZodString;
-            lessonId: z.ZodString;
-            indexSha256: z.ZodString;
-            kind: z.ZodLiteral<"recitation">;
-            resumeContentSha256: z.ZodOptional<z.ZodString>;
-        }, z.core.$strict>, z.ZodObject<{
-            bookId: z.ZodString;
-            lessonId: z.ZodString;
-            indexSha256: z.ZodString;
-            kind: z.ZodLiteral<"writing">;
-        }, z.core.$strict>, z.ZodObject<{
-            bookId: z.ZodString;
-            lessonId: z.ZodString;
-            indexSha256: z.ZodString;
-            kind: z.ZodLiteral<"math-example">;
-        }, z.core.$strict>, z.ZodObject<{
-            bookId: z.ZodString;
-            lessonId: z.ZodString;
-            indexSha256: z.ZodString;
-            kind: z.ZodLiteral<"math-variant">;
-        }, z.core.$strict>, z.ZodObject<{
-            bookId: z.ZodString;
-            lessonId: z.ZodString;
-            indexSha256: z.ZodString;
-            kind: z.ZodLiteral<"audio">;
-            audioId: z.ZodString;
-            sha256: z.ZodString;
-            resumeRevision: z.ZodOptional<z.ZodNumber>;
-        }, z.core.$strict>, z.ZodObject<{
-            kind: z.ZodLiteral<"mistakes">;
-            questions: z.ZodArray<z.ZodObject<{
+        source: z.ZodDiscriminatedUnion<[z.ZodObject<{
+            kind: z.ZodLiteral<"prepared-item">;
+            selection: z.ZodDiscriminatedUnion<[z.ZodObject<{
+                bookId: z.ZodString;
+                lessonId: z.ZodString;
+                indexSha256: z.ZodString;
+                kind: z.ZodLiteral<"passage">;
+                practice: z.ZodOptional<z.ZodObject<{
+                    conceptId: z.ZodOptional<z.ZodString>;
+                }, z.core.$strict>>;
+            }, z.core.$strict>, z.ZodObject<{
+                bookId: z.ZodString;
+                lessonId: z.ZodString;
+                indexSha256: z.ZodString;
+                kind: z.ZodLiteral<"roleplay">;
+                mode: z.ZodDefault<z.ZodEnum<{
+                    script: "script";
+                    blind: "blind";
+                }>>;
+            }, z.core.$strict>, z.ZodObject<{
+                bookId: z.ZodString;
+                lessonId: z.ZodString;
+                indexSha256: z.ZodString;
+                kind: z.ZodLiteral<"recitation">;
+                resumeContentSha256: z.ZodOptional<z.ZodString>;
+            }, z.core.$strict>, z.ZodObject<{
+                bookId: z.ZodString;
+                lessonId: z.ZodString;
+                indexSha256: z.ZodString;
+                kind: z.ZodLiteral<"writing">;
+            }, z.core.$strict>, z.ZodObject<{
+                bookId: z.ZodString;
+                lessonId: z.ZodString;
+                indexSha256: z.ZodString;
+                kind: z.ZodLiteral<"math-example">;
+            }, z.core.$strict>, z.ZodObject<{
+                bookId: z.ZodString;
+                lessonId: z.ZodString;
+                indexSha256: z.ZodString;
+                kind: z.ZodLiteral<"math-variant">;
+            }, z.core.$strict>, z.ZodObject<{
+                bookId: z.ZodString;
+                lessonId: z.ZodString;
+                indexSha256: z.ZodString;
+                kind: z.ZodLiteral<"audio">;
+                audioId: z.ZodString;
+                sha256: z.ZodString;
+                resumeRevision: z.ZodOptional<z.ZodNumber>;
+            }, z.core.$strict>, z.ZodObject<{
+                kind: z.ZodLiteral<"mistakes">;
+                questions: z.ZodArray<z.ZodObject<{
+                    mistakeId: z.ZodString;
+                    revision: z.ZodNumber;
+                    priorAttempt: z.ZodOptional<z.ZodObject<{
+                        answer: z.ZodString;
+                        usedHint: z.ZodOptional<z.ZodBoolean>;
+                        note: z.ZodOptional<z.ZodString>;
+                    }, z.core.$strict>>;
+                }, z.core.$strict>>;
+                group: z.ZodObject<{
+                    bookId: z.ZodString;
+                    lessonId: z.ZodString;
+                    conceptId: z.ZodOptional<z.ZodString>;
+                }, z.core.$strict>;
+            }, z.core.$strict>, z.ZodObject<{
+                kind: z.ZodLiteral<"vocabulary">;
+                bookId: z.ZodString;
+                lessonId: z.ZodString;
+                indexSha256: z.ZodString;
+                entryIds: z.ZodArray<z.ZodString>;
+                mode: z.ZodDefault<z.ZodEnum<{
+                    "listen-phonics": "listen-phonics";
+                    spell: "spell";
+                    context: "context";
+                }>>;
+            }, z.core.$strict>, z.ZodObject<{
+                kind: z.ZodLiteral<"chinese-wordbook">;
+                bookId: z.ZodString;
+                lessonId: z.ZodString;
+                indexSha256: z.ZodString;
+                entryIds: z.ZodArray<z.ZodString>;
+                mode: z.ZodDefault<z.ZodEnum<{
+                    sentence: "sentence";
+                    recognize: "recognize";
+                    dictate: "dictate";
+                }>>;
+            }, z.core.$strict>, z.ZodObject<{
+                kind: z.ZodLiteral<"math-notebook">;
+                bookId: z.ZodString;
+                lessonId: z.ZodString;
+                indexSha256: z.ZodString;
+                entryIds: z.ZodArray<z.ZodString>;
+                mode: z.ZodDefault<z.ZodEnum<{
+                    recall: "recall";
+                    flaw: "flaw";
+                    apply: "apply";
+                }>>;
+            }, z.core.$strict>, z.ZodObject<{
+                kind: z.ZodLiteral<"mistake">;
                 mistakeId: z.ZodString;
                 revision: z.ZodNumber;
                 priorAttempt: z.ZodOptional<z.ZodObject<{
@@ -613,88 +1678,241 @@ export declare const practiceCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject
                     usedHint: z.ZodOptional<z.ZodBoolean>;
                     note: z.ZodOptional<z.ZodString>;
                 }, z.core.$strict>>;
-            }, z.core.$strict>>;
-            group: z.ZodObject<{
+            }, z.core.$strict>], "kind">;
+            itemId: z.ZodString;
+        }, z.core.$strict>, z.ZodObject<{
+            kind: z.ZodLiteral<"variant">;
+            selection: z.ZodDiscriminatedUnion<[z.ZodObject<{
                 bookId: z.ZodString;
                 lessonId: z.ZodString;
-                conceptId: z.ZodOptional<z.ZodString>;
-            }, z.core.$strict>;
-        }, z.core.$strict>, z.ZodObject<{
-            kind: z.ZodLiteral<"vocabulary">;
-            bookId: z.ZodString;
-            lessonId: z.ZodString;
-            indexSha256: z.ZodString;
-            entryIds: z.ZodArray<z.ZodString>;
-            mode: z.ZodDefault<z.ZodEnum<{
-                "listen-phonics": "listen-phonics";
-                spell: "spell";
-                context: "context";
-            }>>;
-        }, z.core.$strict>, z.ZodObject<{
-            kind: z.ZodLiteral<"chinese-wordbook">;
-            bookId: z.ZodString;
-            lessonId: z.ZodString;
-            indexSha256: z.ZodString;
-            entryIds: z.ZodArray<z.ZodString>;
-            mode: z.ZodDefault<z.ZodEnum<{
-                sentence: "sentence";
-                recognize: "recognize";
-                dictate: "dictate";
-            }>>;
-        }, z.core.$strict>, z.ZodObject<{
-            kind: z.ZodLiteral<"math-notebook">;
-            bookId: z.ZodString;
-            lessonId: z.ZodString;
-            indexSha256: z.ZodString;
-            entryIds: z.ZodArray<z.ZodString>;
-            mode: z.ZodDefault<z.ZodEnum<{
-                recall: "recall";
-                flaw: "flaw";
-                apply: "apply";
-            }>>;
-        }, z.core.$strict>, z.ZodObject<{
-            kind: z.ZodLiteral<"mistake">;
+                indexSha256: z.ZodString;
+                kind: z.ZodLiteral<"passage">;
+                practice: z.ZodOptional<z.ZodObject<{
+                    conceptId: z.ZodOptional<z.ZodString>;
+                }, z.core.$strict>>;
+            }, z.core.$strict>, z.ZodObject<{
+                bookId: z.ZodString;
+                lessonId: z.ZodString;
+                indexSha256: z.ZodString;
+                kind: z.ZodLiteral<"roleplay">;
+                mode: z.ZodDefault<z.ZodEnum<{
+                    script: "script";
+                    blind: "blind";
+                }>>;
+            }, z.core.$strict>, z.ZodObject<{
+                bookId: z.ZodString;
+                lessonId: z.ZodString;
+                indexSha256: z.ZodString;
+                kind: z.ZodLiteral<"recitation">;
+                resumeContentSha256: z.ZodOptional<z.ZodString>;
+            }, z.core.$strict>, z.ZodObject<{
+                bookId: z.ZodString;
+                lessonId: z.ZodString;
+                indexSha256: z.ZodString;
+                kind: z.ZodLiteral<"writing">;
+            }, z.core.$strict>, z.ZodObject<{
+                bookId: z.ZodString;
+                lessonId: z.ZodString;
+                indexSha256: z.ZodString;
+                kind: z.ZodLiteral<"math-example">;
+            }, z.core.$strict>, z.ZodObject<{
+                bookId: z.ZodString;
+                lessonId: z.ZodString;
+                indexSha256: z.ZodString;
+                kind: z.ZodLiteral<"math-variant">;
+            }, z.core.$strict>, z.ZodObject<{
+                bookId: z.ZodString;
+                lessonId: z.ZodString;
+                indexSha256: z.ZodString;
+                kind: z.ZodLiteral<"audio">;
+                audioId: z.ZodString;
+                sha256: z.ZodString;
+                resumeRevision: z.ZodOptional<z.ZodNumber>;
+            }, z.core.$strict>, z.ZodObject<{
+                kind: z.ZodLiteral<"mistakes">;
+                questions: z.ZodArray<z.ZodObject<{
+                    mistakeId: z.ZodString;
+                    revision: z.ZodNumber;
+                    priorAttempt: z.ZodOptional<z.ZodObject<{
+                        answer: z.ZodString;
+                        usedHint: z.ZodOptional<z.ZodBoolean>;
+                        note: z.ZodOptional<z.ZodString>;
+                    }, z.core.$strict>>;
+                }, z.core.$strict>>;
+                group: z.ZodObject<{
+                    bookId: z.ZodString;
+                    lessonId: z.ZodString;
+                    conceptId: z.ZodOptional<z.ZodString>;
+                }, z.core.$strict>;
+            }, z.core.$strict>, z.ZodObject<{
+                kind: z.ZodLiteral<"vocabulary">;
+                bookId: z.ZodString;
+                lessonId: z.ZodString;
+                indexSha256: z.ZodString;
+                entryIds: z.ZodArray<z.ZodString>;
+                mode: z.ZodDefault<z.ZodEnum<{
+                    "listen-phonics": "listen-phonics";
+                    spell: "spell";
+                    context: "context";
+                }>>;
+            }, z.core.$strict>, z.ZodObject<{
+                kind: z.ZodLiteral<"chinese-wordbook">;
+                bookId: z.ZodString;
+                lessonId: z.ZodString;
+                indexSha256: z.ZodString;
+                entryIds: z.ZodArray<z.ZodString>;
+                mode: z.ZodDefault<z.ZodEnum<{
+                    sentence: "sentence";
+                    recognize: "recognize";
+                    dictate: "dictate";
+                }>>;
+            }, z.core.$strict>, z.ZodObject<{
+                kind: z.ZodLiteral<"math-notebook">;
+                bookId: z.ZodString;
+                lessonId: z.ZodString;
+                indexSha256: z.ZodString;
+                entryIds: z.ZodArray<z.ZodString>;
+                mode: z.ZodDefault<z.ZodEnum<{
+                    recall: "recall";
+                    flaw: "flaw";
+                    apply: "apply";
+                }>>;
+            }, z.core.$strict>, z.ZodObject<{
+                kind: z.ZodLiteral<"mistake">;
+                mistakeId: z.ZodString;
+                revision: z.ZodNumber;
+                priorAttempt: z.ZodOptional<z.ZodObject<{
+                    answer: z.ZodString;
+                    usedHint: z.ZodOptional<z.ZodBoolean>;
+                    note: z.ZodOptional<z.ZodString>;
+                }, z.core.$strict>>;
+            }, z.core.$strict>], "kind">;
             mistakeId: z.ZodString;
             revision: z.ZodNumber;
-            priorAttempt: z.ZodOptional<z.ZodObject<{
-                answer: z.ZodString;
-                usedHint: z.ZodOptional<z.ZodBoolean>;
-                note: z.ZodOptional<z.ZodString>;
-            }, z.core.$strict>>;
+            variantId: z.ZodString;
+        }, z.core.$strict>, z.ZodObject<{
+            kind: z.ZodLiteral<"reading">;
+            selection: z.ZodDiscriminatedUnion<[z.ZodObject<{
+                bookId: z.ZodString;
+                lessonId: z.ZodString;
+                indexSha256: z.ZodString;
+                kind: z.ZodLiteral<"passage">;
+                practice: z.ZodOptional<z.ZodObject<{
+                    conceptId: z.ZodOptional<z.ZodString>;
+                }, z.core.$strict>>;
+            }, z.core.$strict>, z.ZodObject<{
+                bookId: z.ZodString;
+                lessonId: z.ZodString;
+                indexSha256: z.ZodString;
+                kind: z.ZodLiteral<"roleplay">;
+                mode: z.ZodDefault<z.ZodEnum<{
+                    script: "script";
+                    blind: "blind";
+                }>>;
+            }, z.core.$strict>, z.ZodObject<{
+                bookId: z.ZodString;
+                lessonId: z.ZodString;
+                indexSha256: z.ZodString;
+                kind: z.ZodLiteral<"recitation">;
+                resumeContentSha256: z.ZodOptional<z.ZodString>;
+            }, z.core.$strict>, z.ZodObject<{
+                bookId: z.ZodString;
+                lessonId: z.ZodString;
+                indexSha256: z.ZodString;
+                kind: z.ZodLiteral<"writing">;
+            }, z.core.$strict>, z.ZodObject<{
+                bookId: z.ZodString;
+                lessonId: z.ZodString;
+                indexSha256: z.ZodString;
+                kind: z.ZodLiteral<"math-example">;
+            }, z.core.$strict>, z.ZodObject<{
+                bookId: z.ZodString;
+                lessonId: z.ZodString;
+                indexSha256: z.ZodString;
+                kind: z.ZodLiteral<"math-variant">;
+            }, z.core.$strict>, z.ZodObject<{
+                bookId: z.ZodString;
+                lessonId: z.ZodString;
+                indexSha256: z.ZodString;
+                kind: z.ZodLiteral<"audio">;
+                audioId: z.ZodString;
+                sha256: z.ZodString;
+                resumeRevision: z.ZodOptional<z.ZodNumber>;
+            }, z.core.$strict>, z.ZodObject<{
+                kind: z.ZodLiteral<"mistakes">;
+                questions: z.ZodArray<z.ZodObject<{
+                    mistakeId: z.ZodString;
+                    revision: z.ZodNumber;
+                    priorAttempt: z.ZodOptional<z.ZodObject<{
+                        answer: z.ZodString;
+                        usedHint: z.ZodOptional<z.ZodBoolean>;
+                        note: z.ZodOptional<z.ZodString>;
+                    }, z.core.$strict>>;
+                }, z.core.$strict>>;
+                group: z.ZodObject<{
+                    bookId: z.ZodString;
+                    lessonId: z.ZodString;
+                    conceptId: z.ZodOptional<z.ZodString>;
+                }, z.core.$strict>;
+            }, z.core.$strict>, z.ZodObject<{
+                kind: z.ZodLiteral<"vocabulary">;
+                bookId: z.ZodString;
+                lessonId: z.ZodString;
+                indexSha256: z.ZodString;
+                entryIds: z.ZodArray<z.ZodString>;
+                mode: z.ZodDefault<z.ZodEnum<{
+                    "listen-phonics": "listen-phonics";
+                    spell: "spell";
+                    context: "context";
+                }>>;
+            }, z.core.$strict>, z.ZodObject<{
+                kind: z.ZodLiteral<"chinese-wordbook">;
+                bookId: z.ZodString;
+                lessonId: z.ZodString;
+                indexSha256: z.ZodString;
+                entryIds: z.ZodArray<z.ZodString>;
+                mode: z.ZodDefault<z.ZodEnum<{
+                    sentence: "sentence";
+                    recognize: "recognize";
+                    dictate: "dictate";
+                }>>;
+            }, z.core.$strict>, z.ZodObject<{
+                kind: z.ZodLiteral<"math-notebook">;
+                bookId: z.ZodString;
+                lessonId: z.ZodString;
+                indexSha256: z.ZodString;
+                entryIds: z.ZodArray<z.ZodString>;
+                mode: z.ZodDefault<z.ZodEnum<{
+                    recall: "recall";
+                    flaw: "flaw";
+                    apply: "apply";
+                }>>;
+            }, z.core.$strict>, z.ZodObject<{
+                kind: z.ZodLiteral<"mistake">;
+                mistakeId: z.ZodString;
+                revision: z.ZodNumber;
+                priorAttempt: z.ZodOptional<z.ZodObject<{
+                    answer: z.ZodString;
+                    usedHint: z.ZodOptional<z.ZodBoolean>;
+                    note: z.ZodOptional<z.ZodString>;
+                }, z.core.$strict>>;
+            }, z.core.$strict>], "kind">;
+            segmentId: z.ZodString;
+            contentSha256: z.ZodOptional<z.ZodString>;
+            transcriptRevision: z.ZodOptional<z.ZodNumber>;
+        }, z.core.$strict>, z.ZodObject<{
+            kind: z.ZodLiteral<"pack">;
+            callId: z.ZodString;
+            itemId: z.ZodString;
         }, z.core.$strict>], "kind">;
-        title: z.ZodString;
-        question: z.ZodString;
         answer: z.ZodString;
         recording: z.ZodDefault<z.ZodBoolean>;
         usedHint: z.ZodDefault<z.ZodBoolean>;
-        targetId: z.ZodOptional<z.ZodString>;
-        conceptId: z.ZodOptional<z.ZodString>;
-        checkKind: z.ZodDefault<z.ZodEnum<{
-            exact: "exact";
-            "english-spell": "english-spell";
-            "chinese-dictate": "chinese-dictate";
-            "math-expr": "math-expr";
-            "self-check": "self-check";
-        }>>;
-        acceptedAnswers: z.ZodOptional<z.ZodArray<z.ZodString>>;
-        answerRules: z.ZodOptional<z.ZodObject<{
-            caseSensitive: z.ZodDefault<z.ZodBoolean>;
-            ignoreSpaces: z.ZodDefault<z.ZodBoolean>;
-            ignorePunctuation: z.ZodDefault<z.ZodBoolean>;
-            ignoreHyphen: z.ZodDefault<z.ZodBoolean>;
-            contractionInsensitive: z.ZodDefault<z.ZodBoolean>;
-            normalizeMathOperators: z.ZodOptional<z.ZodBoolean>;
-            normalizeTrailingZeros: z.ZodOptional<z.ZodBoolean>;
-            normalizeRemainder: z.ZodOptional<z.ZodBoolean>;
-            equivalentFractionDecimal: z.ZodOptional<z.ZodBoolean>;
-            normalizeUnitAlias: z.ZodOptional<z.ZodBoolean>;
-        }, z.core.$strict>>;
         selfOutcome: z.ZodOptional<z.ZodEnum<{
             unknown: "unknown";
             correct: "correct";
             incorrect: "incorrect";
         }>>;
-        feedback: z.ZodOptional<z.ZodString>;
     }, z.core.$strict>;
 }, z.core.$strict>, z.ZodObject<{
     action: z.ZodLiteral<"prefetch-variant">;

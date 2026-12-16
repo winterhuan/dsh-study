@@ -1,9 +1,10 @@
 /** Persistent SQLite store for zero-wait local practice attempts feeding directly into LearningEvidence. */
 import type { DatabaseSync } from 'node:sqlite'
+import { createHash } from 'node:crypto'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import type { LearningEvidence, RecentLearningActivity } from '../profile/schema.ts'
 import { evaluatePracticeAnswer } from './evaluate.ts'
-import { persistedPracticeAttemptSchema, practiceRecordInputSchema, type PersistedPracticeAttempt, type PracticeRecordInput } from './schema.ts'
+import { persistedPracticeAttemptSchema, practiceRecordInputSchema, verifiedPracticeRecordInputSchema, type PersistedPracticeAttempt, type PracticeRecordInput, type VerifiedPracticeRecordInput } from './schema.ts'
 
 /** Manages `practice_attempts` rows scoped by learner/term owner. */
 export class PracticeStore {
@@ -14,12 +15,13 @@ export class PracticeStore {
   /** Record one actual learner practice submission idempotently after deterministic verification.
    * @param owner - Serialized `{ learnerId, termId }` owner key.
    * @param sessionId - Authorized main learning session ID.
-   * @param raw - Unverified wire submission input.
+   * @param raw - Source-resolved input produced by the Host.
    * @param now - Current epoch milliseconds.
    * @returns Persisted attempt row and whether it matched an existing idempotent request.
    */
-  record(owner: string, sessionId: string, raw: PracticeRecordInput, now = Date.now()): { attempt: PersistedPracticeAttempt; duplicated: boolean } {
-    const input = practiceRecordInputSchema.parse(raw)
+  record(owner: string, sessionId: string, raw: VerifiedPracticeRecordInput, now = Date.now()): { attempt: PersistedPracticeAttempt; duplicated: boolean } {
+    const input = verifiedPracticeRecordInputSchema.parse(raw)
+    const requestHash = this.requestHash(input)
     const evaluated = evaluatePracticeAnswer({
       answer: input.answer,
       recording: input.recording,
@@ -34,6 +36,7 @@ export class PracticeStore {
       : input.usedHint ? 'assisted' : 'independent'
     const attempt: PersistedPracticeAttempt = persistedPracticeAttemptSchema.parse({
       id: input.requestId,
+      requestHash,
       sessionId,
       at: now,
       title: input.title,
@@ -53,13 +56,16 @@ export class PracticeStore {
       if (String(existingRow.owner) !== owner) throw new Error('练习记录的身份已用于其他学习档案')
       const prior = persistedPracticeAttemptSchema.parse(JSON.parse(String(existingRow.body)))
       const same = prior.sessionId === attempt.sessionId
+        && prior.title === attempt.title
         && prior.question === attempt.question
         && prior.answer === attempt.answer
         && prior.recording === attempt.recording
         && prior.outcome === attempt.outcome
         && prior.hint === attempt.hint
+        && prior.feedback === attempt.feedback
         && prior.targetId === attempt.targetId
         && prior.conceptId === attempt.conceptId
+        && (prior.requestHash === undefined || prior.requestHash === attempt.requestHash)
         && JSON.stringify(prior.selection) === JSON.stringify(attempt.selection)
       if (!same) throw new Error('该作答请求身份已用于不同的练习内容')
       return { attempt: prior, duplicated: true }
@@ -73,6 +79,30 @@ export class PracticeStore {
       JSON.stringify(attempt),
     )
     return { attempt, duplicated: false }
+  }
+
+  /** Return an exact retry before its source is re-read, which may have expired or changed. */
+  retry(owner: string, sessionId: string, raw: PracticeRecordInput): { attempt: PersistedPracticeAttempt; duplicated: true } | undefined {
+    const input = practiceRecordInputSchema.parse(raw)
+    const row = this.db.prepare('SELECT owner, body FROM practice_attempts WHERE id=?').get(input.requestId)
+    if (!row) return undefined
+    if (String(row.owner) !== owner) throw new Error('练习记录的身份已用于其他学习档案')
+    const prior = persistedPracticeAttemptSchema.parse(JSON.parse(String(row.body)))
+    if (prior.requestHash === undefined) return undefined
+    if (prior.sessionId !== sessionId || prior.requestHash !== this.requestHash(input)) {
+      throw new Error('该作答请求身份已用于不同的练习内容')
+    }
+    return { attempt: prior, duplicated: true }
+  }
+
+  private requestHash(input: Pick<PracticeRecordInput, 'source' | 'answer' | 'recording' | 'usedHint' | 'selfOutcome'>): string {
+    return createHash('sha256').update(JSON.stringify({
+      source: input.source,
+      answer: input.answer,
+      recording: input.recording,
+      usedHint: input.usedHint,
+      ...(input.selfOutcome ? { selfOutcome: input.selfOutcome } : {}),
+    })).digest('hex')
   }
 
   /** List all persisted attempts for one owner, newest first. */

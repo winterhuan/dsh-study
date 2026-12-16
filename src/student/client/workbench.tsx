@@ -15,11 +15,10 @@ import { LearningPanel } from './learning-panel.tsx'
 import { LearningRewards, RewardEntry } from './learning-rewards.tsx'
 import { LearningProfile, activityLabel, statusLabel } from './learning-profile.tsx'
 import { supportsLocalPractice } from '../practice/eligibility.ts'
-import { VocabularyPanel } from './vocabulary-panel.tsx'
-
 const LazyPracticeRunner = lazy(() => import('./practice-runner.tsx').then(mod => ({ default: mod.PracticeRunner })))
-import { ChineseWordbookPanel } from './chinese-wordbook-panel.tsx'
-import { MathNotebookPanel } from './math-notebook-panel.tsx'
+const LazyVocabularyPanel = lazy(() => import('./vocabulary-panel.tsx').then(mod => ({ default: mod.VocabularyPanel })))
+const LazyChineseWordbookPanel = lazy(() => import('./chinese-wordbook-panel.tsx').then(mod => ({ default: mod.ChineseWordbookPanel })))
+const LazyMathNotebookPanel = lazy(() => import('./math-notebook-panel.tsx').then(mod => ({ default: mod.MathNotebookPanel })))
 import { readListeningResume } from './listening-resume.ts'
 import { readRecitationResume } from './recitation-resume.ts'
 import { requestKnowledgeSection } from './knowledge-intent.ts'
@@ -432,9 +431,9 @@ function Workbench(props: Props) {
         const activeTab = tabs.some(item => item.value === wordbookTab) ? wordbookTab : tabs[0]!.value
         return <>
           {tabs.length > 1 && <SegmentedControl id="workbench-wordbook-tabs" label={t('wordbookUnifiedTitle')} value={activeTab} onChange={setWordbookTab} options={tabs} />}
-          {props.vocabulary && activeTab === 'english' && <VocabularyPanel states={profile?.english?.vocabularyStates} learnerGrade={profile?.profile.fields.grade} synthesizeSpeech={props.synthesizeSpeech} useResource={useResource} sessionId={sessionId} visible={visible} active={route === 'words' && activeTab === 'english'} actions={props.vocabulary} {...(props.startTutoring || props.practice ? { startTutoring: launchSelection } : {})} {...(props.openKnowledgeLesson ? { openKnowledgeLesson: props.openKnowledgeLesson } : {})} notify={props.notify} t={t} />}
-          {props.chineseWordbook && activeTab === 'chinese' && <ChineseWordbookPanel states={profile?.chinese?.wordbookStates} learnerGrade={profile?.profile.fields.grade} synthesizeSpeech={props.synthesizeSpeech} useResource={useResource} sessionId={sessionId} visible={visible} active={route === 'words' && activeTab === 'chinese'} actions={props.chineseWordbook} {...(props.startTutoring || props.practice ? { startTutoring: launchSelection } : {})} {...(props.openKnowledgeLesson ? { openKnowledgeLesson: props.openKnowledgeLesson } : {})} {...(props.openExams ? { openExams: props.openExams } : {})} notify={props.notify} t={t} />}
-          {props.mathNotebook && activeTab === 'math' && <MathNotebookPanel states={profile?.math?.notebookStates} useResource={useResource} sessionId={sessionId} visible={visible} active={route === 'words' && activeTab === 'math'} actions={props.mathNotebook} {...(props.startTutoring || props.practice ? { startTutoring: launchSelection } : {})} {...(props.openKnowledgeLesson ? { openKnowledgeLesson: props.openKnowledgeLesson } : {})} notify={props.notify} t={t} />}
+          {props.vocabulary && activeTab === 'english' && <Suspense fallback={<div className={css.loading} aria-busy="true" aria-label={t('menuLoading')}><span /></div>}><LazyVocabularyPanel states={profile?.english?.vocabularyStates} learnerGrade={profile?.profile.fields.grade} synthesizeSpeech={props.synthesizeSpeech} useResource={useResource} sessionId={sessionId} visible={visible} active={route === 'words' && activeTab === 'english'} actions={props.vocabulary} {...(props.startTutoring || props.practice ? { startTutoring: launchSelection } : {})} {...(props.openKnowledgeLesson ? { openKnowledgeLesson: props.openKnowledgeLesson } : {})} notify={props.notify} t={t} /></Suspense>}
+          {props.chineseWordbook && activeTab === 'chinese' && <Suspense fallback={<div className={css.loading} aria-busy="true" aria-label={t('menuLoading')}><span /></div>}><LazyChineseWordbookPanel states={profile?.chinese?.wordbookStates} learnerGrade={profile?.profile.fields.grade} synthesizeSpeech={props.synthesizeSpeech} useResource={useResource} sessionId={sessionId} visible={visible} active={route === 'words' && activeTab === 'chinese'} actions={props.chineseWordbook} {...(props.startTutoring || props.practice ? { startTutoring: launchSelection } : {})} {...(props.openKnowledgeLesson ? { openKnowledgeLesson: props.openKnowledgeLesson } : {})} {...(props.openExams ? { openExams: props.openExams } : {})} notify={props.notify} t={t} /></Suspense>}
+          {props.mathNotebook && activeTab === 'math' && <Suspense fallback={<div className={css.loading} aria-busy="true" aria-label={t('menuLoading')}><span /></div>}><LazyMathNotebookPanel states={profile?.math?.notebookStates} useResource={useResource} sessionId={sessionId} visible={visible} active={route === 'words' && activeTab === 'math'} actions={props.mathNotebook} {...(props.startTutoring || props.practice ? { startTutoring: launchSelection } : {})} {...(props.openKnowledgeLesson ? { openKnowledgeLesson: props.openKnowledgeLesson } : {})} notify={props.notify} t={t} /></Suspense>}
         </>
       })()}
     </div>}

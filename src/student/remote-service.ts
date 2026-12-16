@@ -38,6 +38,7 @@ import { recognizeWorkbook } from './workbooks/recognize.ts'
 import { resolveFeedbackScope } from './profile/tool.ts'
 import { practiceCommandSchema, type PracticeCommand, type PracticeReply } from './practice/schema.ts'
 import { prepareLocalPractice } from './practice/prepare.ts'
+import { resolvePracticeRecord } from './practice/resolve.ts'
 import { PracticeVariantPrefetcher } from './practice/prefetch.ts'
 import { generateExamQuestions } from './exams/generate.ts'
 import { readKnowledge, selectedGenerationScope } from './knowledge/read.ts'
@@ -103,7 +104,7 @@ export class StudentRemote extends TypertRemoteService {
    * @param config - validated refresh interval and complete wire-response limit.
    */
   constructor(ctx: Context, private readonly config: StudentTransportConfig) { super(ctx, 'student')
-    ctx.effect(() => async () => { this.shutdown.abort(); this.variantPrefetcher.clear(); await Promise.allSettled([...this.jobs]) }, 'student: material assistance')
+    ctx.effect(() => async () => { this.shutdown.abort(); await this.variantPrefetcher.dispose(); await Promise.allSettled([...this.jobs]) }, 'student: material assistance')
   }
 
   /** Synthesize short spoken guidance for the learning companion using configured local/browser/external policy.
@@ -994,10 +995,39 @@ export class StudentRemote extends TypertRemoteService {
       return prepared.kind === 'audio' ? { kind: 'prepared', prepared } : this.wire({ kind: 'prepared', prepared } as const)
     }
     if (command.action === 'record') {
+      const prior = await records.run(workspace, async () => {
+        signal.throwIfAborted()
+        const store = records.ensure({ agent, signal })
+        return store.practice.retry(JSON.stringify(store.courseOwner()), sessionId, command.input)
+      })
+      if (prior) return this.wire({ kind: 'recorded', ...prior })
+
+      const source = command.input.source
+      const packMaterial = source.kind === 'pack'
+        ? this.ctx.studentRecent.materialFor(agent.session, { kind: 'aid', callId: source.callId })
+        : undefined
+      const selection = source.kind === 'pack' ? packMaterial?.selection : source.selection
+      const catalog = !selection || selection.kind === 'mistake'
+        ? undefined
+        : await this.knowledge(sessionId, { kind: 'catalog' }, signal)
+      const books = catalog?.kind === 'catalog' ? catalog.books : []
       return this.wire(await records.run(workspace, async () => {
         signal.throwIfAborted()
         const store = records.ensure({ agent, signal }), ownerKey = JSON.stringify(store.courseOwner())
-        const result = store.practice.record(ownerKey, sessionId, command.input, Date.now())
+        const retry = store.practice.retry(ownerKey, sessionId, command.input)
+        if (retry) return { kind: 'recorded' as const, ...retry }
+        const resolved = await resolvePracticeRecord(
+          agent,
+          store,
+          workspace,
+          books,
+          this.variantPrefetcher,
+          command.input,
+          signal,
+          packMaterial,
+        )
+        signal.throwIfAborted()
+        const result = store.practice.record(ownerKey, sessionId, resolved, Date.now())
         return { kind: 'recorded' as const, ...result }
       }))
     }

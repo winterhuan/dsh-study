@@ -17,7 +17,7 @@ import type { NS, Translate } from '../student/client/locales.ts'
 import type { Slide } from '@openmaic/dsl'
 import { slideMetaFrom } from '../slide-meta.ts'
 
-const LazySlideCanvas = lazy(() => import('@openmaic/renderer').then(mod => ({ default: mod.SlideCanvas })))
+const LazySlideCanvas = lazy(() => import('./SafeSlideCanvas.tsx'))
 
 class SlideChunkBoundary extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
   override state = { failed: false }

@@ -31,13 +31,13 @@ function observationPolicy(rows) {
 
 try {
   await mkdir(project, { recursive: true })
-  assert.equal((await dsh('--version')).stdout.trim(), '0.2.3-alpha.4')
+  const manifest = JSON.parse(await readFile(join(packageRoot, 'package.json'), 'utf8'))
+  assert.equal((await dsh('--version')).stdout.trim(), manifest.engines.dsh)
   await dsh('--profile', 'openmaic', '--from-default-profile', 'headless', '--dump-config')
   let installSource = process.env.STUDENT_PACKAGE_SOURCE
   if (!installSource) {
     const packed = JSON.parse((await execute('npm', ['pack', '--ignore-scripts', '--json', '--pack-destination', root], { cwd: packageRoot })).stdout)[0]
     assert.equal(packed.files.some(file => /^(?:bin\/|lib\/(?:cli|cleanup-cli|files)\.js$)/u.test(file.path)), false, 'Retired Student entry points must not ship')
-    const manifest = JSON.parse(await readFile(join(packageRoot, 'package.json'), 'utf8'))
     assert.equal(manifest.bin, undefined)
     assert.equal(manifest.exports['./files'], undefined)
     await writeFile(join(root, 'pack.json'), JSON.stringify(packed, null, 2))

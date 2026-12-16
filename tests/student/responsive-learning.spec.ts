@@ -80,78 +80,36 @@ describe('PracticeStore persistence, idempotency, and evidence projection', () =
       const store = new StudentRecordStore(join(dir, 'student.sqlite'), dir)
       const owner = JSON.stringify(store.courseOwner())
       const selection: TutoringSelection = { kind: 'vocabulary', bookId: 'en-1', lessonId: 'u1', indexSha256: digest, entryIds: ['w1'], mode: 'spell' }
-
-      const first = store.practice.record(owner, 'sess-1', {
-        requestId: 'req-1',
+      const resolved = (requestId: string, answer: string, options: { usedHint?: boolean; acceptedAnswers?: string[]; recording?: boolean; question?: string } = {}) => ({
+        requestId,
+        source: { kind: 'prepared-item' as const, selection, itemId: 'practice-item' },
         selection,
         title: '生词复习 · Unit 1',
-        question: '看中文拼写英文：苹果',
-        answer: 'apple',
-        recording: false,
-        usedHint: false,
+        question: options.question ?? '看中文拼写英文：苹果',
+        answer,
+        recording: options.recording ?? false,
+        usedHint: options.usedHint ?? false,
         targetId: 'w1',
-        checkKind: 'english-spell',
-        acceptedAnswers: ['apple'],
-      }, 1_000_000)
+        checkKind: 'english-spell' as const,
+        acceptedAnswers: options.acceptedAnswers ?? ['apple'],
+      })
+
+      const first = store.practice.record(owner, 'sess-1', resolved('req-1', 'apple'), 1_000_000)
       expect(first.duplicated).toBe(false)
       expect(first.attempt.outcome).toBe('correct')
       expect(first.attempt.hint).toBe('independent')
 
       // Exact retry is idempotent; conflicting payload with same requestId rejects.
-      const retry = store.practice.record(owner, 'sess-1', {
-        requestId: 'req-1',
-        selection,
-        title: '生词复习 · Unit 1',
-        question: '看中文拼写英文：苹果',
-        answer: 'apple',
-        recording: false,
-        usedHint: false,
-        targetId: 'w1',
-        checkKind: 'english-spell',
-        acceptedAnswers: ['apple'],
-      }, 1_000_500)
+      const retry = store.practice.record(owner, 'sess-1', resolved('req-1', 'apple'), 1_000_500)
       expect(retry.duplicated).toBe(true)
-      expect(() => store.practice.record(owner, 'sess-1', {
-        requestId: 'req-1',
-        selection,
-        title: '生词复习 · Unit 1',
-        question: '看中文拼写英文：苹果',
-        answer: 'orange',
-        recording: false,
-        usedHint: false,
-        targetId: 'w1',
-        checkKind: 'english-spell',
-        acceptedAnswers: ['apple'],
-      })).toThrow('不同的练习内容')
+      expect(() => store.practice.record(owner, 'sess-1', resolved('req-1', 'orange'))).toThrow('不同的练习内容')
 
       // Assisted attempt marks hint=assisted; audio-only stays unknown.
-      const assisted = store.practice.record(owner, 'sess-1', {
-        requestId: 'req-2',
-        selection,
-        title: '生词复习 · Unit 1',
-        question: '看中文拼写英文：香蕉',
-        answer: 'banana',
-        recording: false,
-        usedHint: true,
-        targetId: 'w1',
-        checkKind: 'english-spell',
-        acceptedAnswers: ['banana'],
-      }, 1_001_000)
+      const assisted = store.practice.record(owner, 'sess-1', resolved('req-2', 'banana', { usedHint: true, acceptedAnswers: ['banana'], question: '看中文拼写英文：香蕉' }), 1_001_000)
       expect(assisted.attempt.outcome).toBe('correct')
       expect(assisted.attempt.hint).toBe('assisted')
 
-      const audioOnly = store.practice.record(owner, 'sess-1', {
-        requestId: 'req-3',
-        selection,
-        title: '生词复习 · Unit 1',
-        question: '听音跟读：apple',
-        answer: '',
-        recording: true,
-        usedHint: false,
-        targetId: 'w1',
-        checkKind: 'english-spell',
-        acceptedAnswers: ['apple'],
-      }, 1_002_000)
+      const audioOnly = store.practice.record(owner, 'sess-1', resolved('req-3', '', { recording: true, question: '听音跟读：apple' }), 1_002_000)
       expect(audioOnly.attempt.outcome).toBe('unknown')
       expect(audioOnly.attempt.hint).toBe('unknown')
 

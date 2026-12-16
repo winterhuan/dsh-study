@@ -669,6 +669,8 @@ export declare const zh: {
     practiceSummaryStats: string;
     practiceMissedHeading: string;
     practiceEscalateMissed: string;
+    practiceSelectListeningSegment: string;
+    practiceSelectRecitationSegment: string;
     wbTutor: string;
     wbOfficial: string;
     wbExam: string;

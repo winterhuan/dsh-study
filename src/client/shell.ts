@@ -1,7 +1,5 @@
 /**
- * Pure assembly of the sandboxed frame document a teaching card renders in.
- * DOM-free so the node-side specs exercise it directly; the browser card is
- * its only production caller.
+ * Assembly of the sandboxed frame documents used by teaching cards.
  *
  * Security model: the card mounts `<iframe sandbox="allow-scripts">`, an
  * opaque origin with no access to the host page, and this document's own CSP
@@ -138,7 +136,7 @@ ${withMath ? `<script>${KATEX_RENDER_BOOT}</script>\n` : ''}<script>${heightRepo
  * `sandbox="allow-scripts"` frames where native form submission is blocked.
  */
 function answerBridge(reportToken: string): string {
-  const token = JSON.stringify(reportToken)
+  const token = scriptString(reportToken)
   return `
 (function () {
   window.openmaicSubmitAnswer = function (question, answer, targetId) {
@@ -186,14 +184,14 @@ function answerBridge(reportToken: string): string {
  * @returns the inline script body.
  */
 function heightReporter(reportToken: string): string {
-  const token = JSON.stringify(reportToken)
+  const token = scriptString(reportToken)
   return `
 (function () {
   var post = function () {
     var bodyRect = document.body ? document.body.getBoundingClientRect().height : 0;
     var height = bodyRect > 0 ? Math.ceil(bodyRect) + 8 : document.documentElement.scrollHeight;
     parent.postMessage({
-      type: ${JSON.stringify(HEIGHT_EVENT_TYPE)},
+      type: ${scriptString(HEIGHT_EVENT_TYPE)},
       token: ${token},
       height: height,
     }, '*');
@@ -206,9 +204,8 @@ function heightReporter(reportToken: string): string {
 }
 
 /**
- * Mount a complete widget document for the sandboxed frame: inject the answer
- * bridge early and the height reporter before `</body>` so the card can capture
- * answers and size the iframe to the widget's full document height.
+ * Mount a complete widget document for the sandbox. The CSP precedes supplied
+ * document content so it applies before any widget script executes.
  * @param html - the complete HTML document produced by @openmaic/generation.
  * @param answerToken - correlation token echoed in answer bridge messages.
  * @param heightToken - optional separate token for height reports (prevents modal/inline crosstalk).
@@ -230,25 +227,29 @@ const WIDGET_CSP = [
 ].join('; ')
 
 export function buildWidgetDoc(html: string, answerToken: string, heightToken = answerToken): string {
-  const cspMeta = `<meta http-equiv="Content-Security-Policy" content="${WIDGET_CSP}">`
-  // Always inject our CSP meta (browsers intersect multiple CSPs, preventing comment or lax-meta bypass).
-  const openHead = /<head\b[^>]*>/iu
-  const openHtml = /<html\b[^>]*>/iu
-  const doctype = /<!doctype\b[^>]*>/iu
-  const withCsp = openHead.test(html)
-    ? html.replace(openHead, match => `${match}${cspMeta}`)
-    : openHtml.test(html)
-      ? html.replace(openHtml, match => `${match}<head>${cspMeta}</head>`)
-      : doctype.test(html)
-        ? html.replace(doctype, match => `${match}<head>${cspMeta}</head>`)
-        : `${cspMeta}${html}`
-  const bridge = `<script>${answerBridge(answerToken)}</script>`
-  const reporter = `<script>${heightReporter(heightToken)}</script>`
-  const openBody = /<body\b[^>]*>/iu
-  const withBridge = openBody.test(withCsp) ? withCsp.replace(openBody, match => `${match}${bridge}`) : `${bridge}${withCsp}`
-  const closeBody = /<\/body\s*>/iu
-  if (closeBody.test(withBridge)) return withBridge.replace(closeBody, `${reporter}</body>`)
-  return `${withBridge}${reporter}`
+  const doc = new DOMParser().parseFromString(html, 'text/html')
+  const cspMeta = doc.createElement('meta')
+  cspMeta.httpEquiv = 'Content-Security-Policy'
+  cspMeta.content = WIDGET_CSP
+  doc.head.prepend(cspMeta)
+
+  const headScripts = Array.from(doc.head.children).filter(node => node.tagName === 'SCRIPT')
+  const bridge = doc.createElement('script')
+  bridge.textContent = answerBridge(answerToken)
+  doc.body.prepend(bridge, ...headScripts)
+
+  const reporter = doc.createElement('script')
+  reporter.textContent = heightReporter(heightToken)
+  doc.body.append(reporter)
+
+  return `<!doctype html>${doc.documentElement.outerHTML}`
+}
+
+function scriptString(value: string): string {
+  return JSON.stringify(value)
+    .replaceAll('<', '\\u003c')
+    .replaceAll('\u2028', '\\u2028')
+    .replaceAll('\u2029', '\\u2029')
 }
 
 /**
