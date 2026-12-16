@@ -23,6 +23,7 @@ import { generatePageCandidate } from './generator.ts'
 import { adjudicateTextbookPage } from './adjudicator.ts'
 import { processTextbook, textbookSnapshot } from './processing.ts'
 import { ExamError } from '../exams/store.ts'
+import { readKnowledge } from '../knowledge/read.ts'
 import { organizationKey } from './organization.ts'
 import { organizeTextbook } from './organizer.ts'
 
@@ -412,6 +413,61 @@ export class StudentTextbooks extends Service {
           if (!attempt.pages.some(photo => photo.id === photoId)) throw new TextbookError('missing', '试卷来源照片不存在。')
           const result = store.exams.photo(attempt.attemptId, photoId)
           response.writeHead(200, { 'content-type': result.mediaType, 'content-length': result.bytes.length }); response.end(result.bytes); return
+        }
+      }
+      if (url.pathname.startsWith(base + '/workbooks/')) {
+        const workspace = agent.session.header.cwd!, records = this.ctx.studentRecords
+        const store = records.ensure({ agent, signal: this.shutdown.signal }), owner = JSON.stringify(store.courseOwner()), workspaceId = digest(workspace)
+        const files = applicationStudyFiles({ agent, signal: this.shutdown.signal })
+        const loadBooks = async () => {
+          const catalog = await readKnowledge(workspace, files, { kind: 'catalog' }, this.shutdown.signal)
+          return catalog.kind === 'catalog' ? catalog.books : []
+        }
+        try {
+          if (url.pathname === base + '/workbooks/list' && request.method === 'GET') {
+            const [catalogBooks, listed] = await Promise.all([loadBooks(), store.workbooks.command(owner, agent.id, { action: 'list' }, [])])
+            const eligibleBooks = catalogBooks.filter(b => b.book.enabled !== false && b.book.subject !== 'other' && b.indexState === 'current' && b.index).map(b => ({ id: b.book.id, title: b.book.title, subject: b.book.subject }))
+            json(200, { workspaceId, books: listed.books ?? [], pages: listed.pages ?? [], eligibleBooks }); return
+          }
+          if (url.pathname === base + '/workbooks/create' && request.method === 'POST') {
+            const input = z.object({ id: textbookId, bookId: textbookId, title: z.string().trim().min(1).max(120) }).strict().parse(JSON.parse((await this.body(request, 16384)).toString('utf8')))
+            const catalogBooks = await loadBooks()
+            const listed = await records.run(workspace, async () => {
+              await store.workbooks.command(owner, agent.id, { action: 'create', id: input.id, bookId: input.bookId, title: input.title }, catalogBooks)
+              return store.workbooks.command(owner, agent.id, { action: 'list' }, [])
+            })
+            json(200, { workspaceId, workbook: (listed.books ?? []).find(b => b.id === input.id) }); return
+          }
+          if (url.pathname === base + '/workbooks/upload' && request.method === 'POST') {
+            const workbookId = textbookId.parse(url.searchParams.get('workbookId') ?? '')
+            const number = z.coerce.number().int().min(1).max(9999).parse(url.searchParams.get('number'))
+            const bytes = await this.body(request, 20 * 1024 * 1024)
+            const catalogBooks = await loadBooks()
+            const reply = await records.run(workspace, () => store.workbooks.command(owner, agent.id, { action: 'upload', workbookId, number, data: bytes.toString('base64') }, catalogBooks))
+            const page = reply.page!
+            const photo = page.photos.find(v => v.id === page.sourceId) ?? page.photos[0]!
+            json(200, { workspaceId, page, sha256: photo.sha256 }); return
+          }
+          if (url.pathname === base + '/workbooks/append' && request.method === 'POST') {
+            const pageId = textbookId.parse(url.searchParams.get('pageId') ?? '')
+            const revision = z.coerce.number().int().positive().parse(url.searchParams.get('revision'))
+            const role = z.enum(['work', 'key']).parse(url.searchParams.get('role') ?? 'work')
+            const bytes = await this.body(request, 20 * 1024 * 1024)
+            const bytesHash = createHash('sha256').update(bytes).digest('hex')
+            const catalogBooks = await loadBooks()
+            const reply = await records.run(workspace, async () => {
+              const currentPage = store.workbooks.page(owner, pageId)
+              if (currentPage.photos.some(v => v.sha256 === bytesHash && (role === 'key' ? currentPage.answerKey === v.id : currentPage.sourceId === v.id))) return { page: currentPage }
+              return store.workbooks.command(owner, agent.id, { action: 'append', pageId, revision, role, data: bytes.toString('base64') }, catalogBooks)
+            })
+            const page = reply.page!
+            const targetId = role === 'key' ? page.answerKey : page.sourceId
+            const photo = page.photos.find(v => v.id === targetId) ?? page.photos.at(-1)!
+            json(200, { workspaceId, page, sha256: photo.sha256 }); return
+          }
+        } catch (error) {
+          if (error instanceof TextbookError || error instanceof z.ZodError || error instanceof SyntaxError) throw error
+          throw new TextbookError('invalid', error instanceof Error ? error.message : '练习册操作失败，请重试。')
         }
       }
       if (url.pathname === `${base}/command` && request.method === 'POST') { json(200, await this.command(agent, textbookCommand.parse(JSON.parse((await this.body(request, 1024 * 1024)).toString('utf8'))))); return }
