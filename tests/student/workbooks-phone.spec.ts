@@ -13,6 +13,7 @@ import sharp from 'sharp'
 import { expect, it, onTestFinished } from 'vitest'
 import { StudentRecords } from '../../src/student/records/service.ts'
 import { StudentTextbooks } from '../../src/student/textbooks/service.ts'
+import { mdnsInstanceName, mdnsTxtRecords, STUDENT_MDNS_SERVICE_TYPE } from '../../src/student/textbooks/mdns.ts'
 import { TextbookStore } from '../../src/student/textbooks/store.ts'
 import { applicationStudyFiles } from '../../src/student/files/application.ts'
 
@@ -179,4 +180,14 @@ it('still rejects wildcard or missing TLS paths at init time', async () => {
 
   const noCert = new StudentTextbooks(ctx2, { host: 'auto', port: 3082, certFile: '', keyFile: '', parseTimeoutMs: 10000, pollIntervalMs: 60000, reviewBudgetUsd: 1, autoProcess: false })
   await expect(noCert[Service.init]()).rejects.toThrow('Student textbooks requires an explicit local interface and TLS certificate/key.')
+})
+
+it('derives deterministic public mDNS instance and TXT records from the certificate pin', () => {
+  const pin = '0123456789abcdef'.repeat(4)
+  expect(STUDENT_MDNS_SERVICE_TYPE).toBe('_dsh-student._tcp')
+  expect(mdnsInstanceName(pin)).toBe('dsh-student-0123456789ab')
+  const txt = mdnsTxtRecords(pin)
+  expect(txt).toContain('v=1')
+  expect(txt).toContain('pin=0123456789abcdef')
+  expect(txt.every(entry => !entry.includes(pin))).toBe(true)
 })

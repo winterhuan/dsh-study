@@ -1,7 +1,7 @@
 import z from '@deepseek-ai/schemastery';
 /** Local speech is the default; external uploads require an explicit mode. */
 export declare const speechConfig: z<Schemastery.ObjectS<NoInfer<{
-    mode: z<"external" | "local", "external" | "local", "defined">;
+    mode: z<"local" | "external", "local" | "external", "defined">;
     providerId: z<string, string, "defined">;
     language: z<string, string, "defined">;
     ffmpegPath: z<string, string, "defined">;
@@ -9,7 +9,7 @@ export declare const speechConfig: z<Schemastery.ObjectS<NoInfer<{
     apiKeyRef: z<string, string, "defined">;
     model: z<string, string, "defined">;
 }>>, Schemastery.ObjectT<NoInfer<{
-    mode: z<"external" | "local", "external" | "local", "defined">;
+    mode: z<"local" | "external", "local" | "external", "defined">;
     providerId: z<string, string, "defined">;
     language: z<string, string, "defined">;
     ffmpegPath: z<string, string, "defined">;

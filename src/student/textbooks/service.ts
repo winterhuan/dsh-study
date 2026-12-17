@@ -26,6 +26,7 @@ import { ExamError } from '../exams/store.ts'
 import { readKnowledge } from '../knowledge/read.ts'
 import { organizationKey } from './organization.ts'
 import { organizeTextbook } from './organizer.ts'
+import { advertisePhoneMdns, type PhoneMdnsHandle } from './mdns.ts'
 
 const scope = 'student-textbooks'
 const base = '/student/textbooks/v1'
@@ -82,10 +83,12 @@ export class StudentTextbooks extends Service {
   private readonly pendingBooks = new Set<string>()
   private readonly wakeups = new Map<string, () => void>()
   private readonly operations = new Map<string, Promise<unknown>>()
-  private server?: Server
-  private certificate?: X509Certificate
+  private server?: Server | undefined
+  private certificate?: X509Certificate | undefined
   private boundHost?: string | undefined
   private transportUnavailableReason?: string | undefined
+  private mdns?: PhoneMdnsHandle | undefined
+  private transportLock: Promise<void> = Promise.resolve()
   // Student validates these fields and passes the live configuration references.
   constructor(ctx: Context, private readonly config: TextbookConfig) { super(ctx, 'studentTextbooks') }
 
@@ -94,6 +97,7 @@ export class StudentTextbooks extends Service {
   async [Service.init](): Promise<void> {
     const rawHost = this.config.host.trim()
     const { port, certFile, keyFile } = this.config
+    let watchDynamicLan = false
     if (rawHost) {
       const isAuto = rawHost.toLowerCase() === 'auto'
       if (!isAuto && (!isIP(rawHost) || rawHost === '0.0.0.0' || rawHost === '::')) {
@@ -102,16 +106,66 @@ export class StudentTextbooks extends Service {
       if (!certFile || !keyFile) {
         throw new Error('Student textbooks requires an explicit local interface and TLS certificate/key.')
       }
-      await this.startPhoneTransport(rawHost, isAuto, port, certFile, keyFile)
+      watchDynamicLan = isAuto || rawHost !== '127.0.0.1' && rawHost !== '::1'
+      await this.syncPhoneTransport(rawHost, isAuto, port, certFile, keyFile)
     }
     this.ctx.effect(() => {
-      const timer = setInterval(() => { void this.recover().catch(() => this.ctx.logger.warn('Student textbook recovery will retry.')) }, this.config.pollIntervalMs)
-      return async () => { clearInterval(timer); this.shutdown.abort(); await Promise.allSettled([...this.jobs.values(), ...this.processingJobs.values()]) }
+      const timer = setInterval(() => {
+        if (watchDynamicLan) {
+          void this.reconcilePhoneTransport(rawHost, rawHost.toLowerCase() === 'auto', port, certFile, keyFile)
+            .catch(() => this.ctx.logger.warn('Student phone transport check will retry.'))
+        }
+        void this.recover().catch(() => this.ctx.logger.warn('Student textbook recovery will retry.'))
+      }, this.config.pollIntervalMs)
+      return async () => {
+        clearInterval(timer)
+        this.shutdown.abort()
+        await this.transportLock.catch(() => undefined)
+        await this.stopPhoneTransport()
+        await Promise.allSettled([...this.jobs.values(), ...this.processingJobs.values()])
+      }
     })
   }
 
-  private async startPhoneTransport(rawHost: string, isAuto: boolean, port: number, certFile: string, keyFile: string): Promise<void> {
+  private resolveTargetHost(rawHost: string, isAuto: boolean, certificate: X509Certificate): { host?: string; reason?: string; fallbackFrom?: string } {
     const lanIps = localLanIpv4Addresses()
+    if (isAuto) {
+      const matched = lanIps.find(ip => certificate.checkIP(ip) !== undefined)
+      if (matched) return { host: matched }
+      const current = lanIps.length ? lanIps.join('、') : '未检测到私有局域网 IPv4'
+      return { reason: `手机局域网 HTTPS 未启动：当前局域网地址为 ${current}，与 TLS 证书允许的 IP 不匹配；请重新签发包含当前 IP 的证书后重启。` }
+    }
+    if (hasLocalInterface(rawHost)) return { host: rawHost }
+    const fallback = lanIps.find(ip => certificate.checkIP(ip) !== undefined)
+    if (fallback) return { host: fallback, fallbackFrom: rawHost }
+    const current = lanIps.length ? lanIps.join('、') : '未检测到私有局域网 IPv4'
+    return { reason: `手机局域网 HTTPS 未启动：配置地址 ${rawHost} 不在本机网卡上（当前局域网地址：${current}）；本地学习功能不受影响，如需手机传图请更新证书并配置 host 为 auto 或固定 DHCP 地址。` }
+  }
+
+  private async reconcilePhoneTransport(rawHost: string, isAuto: boolean, port: number, certFile: string, keyFile: string): Promise<void> {
+    if (this.shutdown.signal.aborted) return
+    const next = this.transportLock.catch(() => undefined).then(() => this.syncPhoneTransport(rawHost, isAuto, port, certFile, keyFile))
+    this.transportLock = next
+    await next
+  }
+
+  private async stopPhoneTransport(): Promise<void> {
+    const mdns = this.mdns
+    const server = this.server
+    this.mdns = undefined
+    this.server = undefined
+    this.boundHost = undefined
+    if (mdns) await mdns.stop().catch(() => undefined)
+    if (server) {
+      await new Promise<void>(resolve => {
+        server.closeAllConnections()
+        server.close(() => resolve())
+      })
+    }
+  }
+
+  private async syncPhoneTransport(rawHost: string, isAuto: boolean, port: number, certFile: string, keyFile: string): Promise<void> {
+    if (this.shutdown.signal.aborted) return
     let cert: Buffer
     let key: Buffer
     let certificate: X509Certificate
@@ -120,56 +174,64 @@ export class StudentTextbooks extends Service {
       certificate = new X509Certificate(cert)
     } catch (reason) {
       const detail = reason instanceof Error ? reason.message : String(reason)
+      await this.stopPhoneTransport()
+      this.certificate = undefined
       this.transportUnavailableReason = `手机局域网 HTTPS 证书无法读取（${detail}），请检查 certFile/keyFile 后重启。`
       this.ctx.logger.warn(`Student phone transport disabled: ${detail}`)
       return
     }
 
-    let resolvedHost: string | undefined
-    if (isAuto) {
-      resolvedHost = lanIps.find(ip => certificate.checkIP(ip) !== undefined)
-      if (!resolvedHost) {
-        const current = lanIps.length ? lanIps.join('、') : '未检测到私有局域网 IPv4'
-        this.transportUnavailableReason = `手机局域网 HTTPS 未启动：当前局域网地址为 ${current}，与 TLS 证书允许的 IP 不匹配；请重新签发包含当前 IP 的证书或固定本机 DHCP 地址后重启。`
-        this.ctx.logger.warn(`Student phone transport disabled in auto mode: no local LAN IPv4 matches certificate SAN (detected: ${current}).`)
-        return
+    const resolved = this.resolveTargetHost(rawHost, isAuto, certificate)
+    const pin = createHash('sha256').update(certificate.raw).digest('hex')
+    const currentPin = this.certificate ? createHash('sha256').update(this.certificate.raw).digest('hex') : undefined
+    if (!resolved.host) {
+      await this.stopPhoneTransport()
+      this.certificate = undefined
+      if (this.transportUnavailableReason !== resolved.reason) {
+        this.transportUnavailableReason = resolved.reason
+        this.ctx.logger.warn(`Student phone transport disabled: ${resolved.reason}`)
       }
-    } else if (hasLocalInterface(rawHost)) {
-      resolvedHost = rawHost
-    } else {
-      const fallback = lanIps.find(ip => certificate.checkIP(ip) !== undefined)
-      if (fallback) {
-        resolvedHost = fallback
-        this.ctx.logger.warn(`Student phone transport configured host ${rawHost} is not present locally; bound to certificate-matched LAN IP ${fallback}.`)
-      } else {
-        const current = lanIps.length ? lanIps.join('、') : '未检测到私有局域网 IPv4'
-        this.transportUnavailableReason = `手机局域网 HTTPS 未启动：配置地址 ${rawHost} 不在本机网卡上（当前局域网地址：${current}）；本地学习功能不受影响，如需手机传图请将 DHCP 固定回 ${rawHost} 或更新证书与配置后重启。`
-        this.ctx.logger.warn(`Student phone transport disabled: configured host ${rawHost} is not on a local interface (detected LAN IPv4: ${current}).`)
-        return
-      }
+      return
     }
+    if (this.server && this.boundHost === resolved.host && currentPin === pin) {
+      return
+    }
+
+    const previousHost = this.boundHost
+    await this.stopPhoneTransport()
+    if (this.shutdown.signal.aborted) return
 
     const server = createServer({ cert, key, minVersion: 'TLSv1.2' }, (request, response) => { void this.http(request, response) })
     server.requestTimeout = 60000
     server.headersTimeout = 10000
     try {
-      await this.ctx.effect(async () => {
-        await new Promise<void>((resolve, reject) => {
-          server.once('error', reject)
-          server.listen(port, resolvedHost, () => { server.off('error', reject); resolve() })
-        })
-        return () => new Promise<void>(resolve => { server.closeAllConnections(); server.close(() => resolve()) })
+      await new Promise<void>((resolve, reject) => {
+        server.once('error', reject)
+        server.listen(port, resolved.host, () => { server.off('error', reject); resolve() })
       })
     } catch (reason) {
       const detail = reason instanceof Error ? reason.message : String(reason)
-      this.transportUnavailableReason = `手机局域网 HTTPS 无法监听 ${resolvedHost}:${port}（${detail}）；本地学习功能不受影响。`
-      this.ctx.logger.warn(`Student phone transport failed to listen on ${resolvedHost}:${port}: ${detail}`)
+      this.certificate = undefined
+      this.transportUnavailableReason = `手机局域网 HTTPS 无法监听 ${resolved.host}:${port}（${detail}）；本地学习功能不受影响。`
+      this.ctx.logger.warn(`Student phone transport failed to listen on ${resolved.host}:${port}: ${detail}`)
       return
     }
+
+    if (this.shutdown.signal.aborted) {
+      await new Promise<void>(resolve => { server.closeAllConnections(); server.close(() => resolve()) })
+      return
+    }
+
     this.certificate = certificate
     this.server = server
-    this.boundHost = resolvedHost
+    this.boundHost = resolved.host
     this.transportUnavailableReason = undefined
+    this.mdns = advertisePhoneMdns({ port, pin, host: resolved.host }, message => this.ctx.logger.warn(message))
+    if (previousHost && previousHost !== resolved.host) {
+      this.ctx.logger.info(`Student phone transport rebound from ${previousHost}:${port} to ${resolved.host}:${port}.`)
+    } else if (resolved.fallbackFrom) {
+      this.ctx.logger.warn(`Student phone transport configured host ${resolved.fallbackFrom} is not present locally; bound to certificate-matched LAN IP ${resolved.host}:${port}.`)
+    }
   }
 
   /** Resolve a previously authorized Session and reject moved workspaces. */

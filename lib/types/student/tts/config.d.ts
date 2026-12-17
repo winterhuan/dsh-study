@@ -3,7 +3,7 @@ import z from '@deepseek-ai/schemastery';
 import { z as zod } from 'zod';
 /** TTS synthesis preferences; editable fields are volatile so Study settings saves take effect live. */
 export declare const ttsConfig: z<Schemastery.ObjectS<NoInfer<{
-    mode: z<"auto" | "external" | "browser" | "local", "auto" | "external" | "browser" | "local", "volatile-defined">;
+    mode: z<"local" | "auto" | "external" | "browser", "local" | "auto" | "external" | "browser", "volatile-defined">;
     voice: z<string, string, "volatile-defined">;
     baseUrl: z<string, string, "volatile-defined">;
     apiKeyRef: z<string, string, "volatile-defined">;
@@ -11,7 +11,7 @@ export declare const ttsConfig: z<Schemastery.ObjectS<NoInfer<{
     model: z<string, string, "volatile-defined">;
     rate: z<number, number, "volatile-defined">;
 }>>, Schemastery.ObjectT<NoInfer<{
-    mode: z<"auto" | "external" | "browser" | "local", "auto" | "external" | "browser" | "local", "volatile-defined">;
+    mode: z<"local" | "auto" | "external" | "browser", "local" | "auto" | "external" | "browser", "volatile-defined">;
     voice: z<string, string, "volatile-defined">;
     baseUrl: z<string, string, "volatile-defined">;
     apiKeyRef: z<string, string, "volatile-defined">;

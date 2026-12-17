@@ -76,10 +76,15 @@ export declare class StudentTextbooks extends Service {
     private certificate?;
     private boundHost?;
     private transportUnavailableReason?;
+    private mdns?;
+    private transportLock;
     constructor(ctx: Context, config: TextbookConfig);
     private get reviewApiKey();
     [Service.init](): Promise<void>;
-    private startPhoneTransport;
+    private resolveTargetHost;
+    private reconcilePhoneTransport;
+    private stopPhoneTransport;
+    private syncPhoneTransport;
     /** Resolve a previously authorized Session and reject moved workspaces. */
     private agent;
     private owner;
