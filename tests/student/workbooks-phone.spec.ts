@@ -154,3 +154,29 @@ it('serves paired Phone workbook list, create, idempotent upload, conflict error
   expect(app1Retry.status).toBe(200)
   expect(app1Retry.json.sha256).toBe(sha256(photo2))
 })
+
+it('keeps StudentTextbooks active when configured LAN IP is absent and explains the mismatch on pair()', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'student-lan-degrade-'))
+  const ctx = new Context()
+  const agent = { id: 'learning', session: { header: { cwd: dir } }, model: { current: () => ({ provider: 'fixture', model: 'vision' }) } } as Agent
+  onTestFinished(async () => { await ctx.fiber.dispose(); await rm(dir, { recursive: true, force: true }) })
+
+  const cert = join(dir, 'cert.pem'), key = join(dir, 'key.pem')
+  await exec('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert, '-days', '1', '-subj', '/CN=Student', '-addext', 'subjectAltName=IP:198.51.100.5'])
+
+  const service = new StudentTextbooks(ctx, { host: '198.51.100.5', port: 3082, certFile: cert, keyFile: key, parseTimeoutMs: 10000, pollIntervalMs: 60000, reviewBudgetUsd: 1, autoProcess: false })
+  await expect(service[Service.init]()).resolves.toBeUndefined()
+  expect(() => service.pair(agent)).toThrow(/198\.51\.100\.5.*不在本机网卡上/u)
+})
+
+it('still rejects wildcard or missing TLS paths at init time', async () => {
+  const ctx1 = new Context()
+  const ctx2 = new Context()
+  onTestFinished(async () => { await ctx1.fiber.dispose(); await ctx2.fiber.dispose() })
+
+  const wildcard = new StudentTextbooks(ctx1, { host: '0.0.0.0', port: 3082, certFile: '/tmp/cert.pem', keyFile: '/tmp/key.pem', parseTimeoutMs: 10000, pollIntervalMs: 60000, reviewBudgetUsd: 1, autoProcess: false })
+  await expect(wildcard[Service.init]()).rejects.toThrow('Student textbooks requires an explicit local interface and TLS certificate/key.')
+
+  const noCert = new StudentTextbooks(ctx2, { host: 'auto', port: 3082, certFile: '', keyFile: '', parseTimeoutMs: 10000, pollIntervalMs: 60000, reviewBudgetUsd: 1, autoProcess: false })
+  await expect(noCert[Service.init]()).rejects.toThrow('Student textbooks requires an explicit local interface and TLS certificate/key.')
+})

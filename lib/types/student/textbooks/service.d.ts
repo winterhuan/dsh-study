@@ -2,7 +2,7 @@ import { Context, Service, type Volatile } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import s from '@deepseek-ai/schemastery';
 import { type TextbookCommand, type TextbookReply } from './schema.ts';
-/** LAN configuration is disabled until an explicit local interface and TLS files are supplied. */
+/** LAN configuration is disabled until an explicit local interface (or `auto`) and TLS files are supplied. */
 export interface TextbookConfig {
     host: string;
     port: number;
@@ -74,9 +74,12 @@ export declare class StudentTextbooks extends Service {
     private readonly operations;
     private server?;
     private certificate?;
+    private boundHost?;
+    private transportUnavailableReason?;
     constructor(ctx: Context, config: TextbookConfig);
     private get reviewApiKey();
     [Service.init](): Promise<void>;
+    private startPhoneTransport;
     /** Resolve a previously authorized Session and reject moved workspaces. */
     private agent;
     private owner;

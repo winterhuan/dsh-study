@@ -34,7 +34,35 @@ const ownerSchema = z.object({ sessionId: z.string(), workspace: z.string() }).s
 const deviceSchema = ownerSchema.extend({ id: textbookId, name: z.string().min(1).max(100), tokenHash: z.string().regex(/^[a-f0-9]{64}$/u), createdAt: z.number(), mistakes: z.boolean().default(false), exams: z.boolean().default(false) }).strict()
 type Owner = z.infer<typeof ownerSchema>
 type Device = z.infer<typeof deviceSchema>
-/** LAN configuration is disabled until an explicit local interface and TLS files are supplied. */
+
+function isPrivateLanIpv4(address: string): boolean {
+  const parts = address.split('.').map(Number)
+  if (parts.length !== 4 || parts.some(part => !Number.isInteger(part) || part < 0 || part > 255)) return false
+  const [a, b] = parts
+  return a === 10 || (a === 172 && b! >= 16 && b! <= 31) || (a === 192 && b === 168)
+}
+
+function localLanIpv4Addresses(): string[] {
+  const seen = new Set<string>()
+  const primary: string[] = []
+  const secondary: string[] = []
+  for (const [name, entries] of Object.entries(networkInterfaces())) {
+    const isTunnel = /^(?:utun|tun|tap|wg|tailscale|zt|bridge|veth|docker|lo)/iu.test(name)
+    for (const item of entries ?? []) {
+      if (!item || item.internal || item.family !== 'IPv4' || !isPrivateLanIpv4(item.address) || seen.has(item.address)) continue
+      seen.add(item.address)
+      if (isTunnel) secondary.push(item.address)
+      else primary.push(item.address)
+    }
+  }
+  return [...primary, ...secondary]
+}
+
+function hasLocalInterface(address: string): boolean {
+  return Object.values(networkInterfaces()).flat().some(item => item?.address === address)
+}
+
+/** LAN configuration is disabled until an explicit local interface (or `auto`) and TLS files are supplied. */
 export interface TextbookConfig { host: string; port: number; certFile: string; keyFile: string; parseTimeoutMs: number; pollIntervalMs: number; reviewBudgetUsd?: number; autoProcess?: boolean; jevBaseUrl?: Volatile<string>; jevApiKey?: Volatile<string> }
 export const textbookConfig = s.object({ host: s.string().default(''), port: s.number().step(1).min(1).max(65535).default(3082), certFile: s.string().default(''), keyFile: s.string().default(''), parseTimeoutMs: s.number().step(1).min(1000).max(3600000).default(600000), pollIntervalMs: s.number().step(1).min(1000).max(60000).default(15000), reviewBudgetUsd: s.number().min(0).max(100).default(1), autoProcess: s.boolean().default(true), jevBaseUrl: s.string().pattern(/^https?:\/\/[^/?#@\s]+(?:\/[^?#\s]*)?$/u).default('https://api.typesafe.ai').description('Jev Base URL（服务根地址，自动追加 /v1/systemone）').volatile(), jevApiKey: s.string().role('secret').default('').description('Jev API Key（留空使用服务端 TYPESAFE_API_KEY）').volatile() })
 /** One-time pairing information copied from the authenticated Mac UI. */
@@ -56,31 +84,92 @@ export class StudentTextbooks extends Service {
   private readonly operations = new Map<string, Promise<unknown>>()
   private server?: Server
   private certificate?: X509Certificate
+  private boundHost?: string | undefined
+  private transportUnavailableReason?: string | undefined
   // Student validates these fields and passes the live configuration references.
   constructor(ctx: Context, private readonly config: TextbookConfig) { super(ctx, 'studentTextbooks') }
 
   private get reviewApiKey() { return this.config.jevApiKey?.get().trim() || process.env.TYPESAFE_API_KEY?.trim() || '' }
 
   async [Service.init](): Promise<void> {
-    const { host, port, certFile, keyFile } = this.config
-    if (host) {
-      const local = Object.values(networkInterfaces()).flat().some(item => item?.address === host)
-      if (!isIP(host) || !local || host === '0.0.0.0' || host === '::' || !certFile || !keyFile) throw new Error('Student textbooks requires an explicit local interface and TLS certificate/key.')
-      const [cert, key] = await Promise.all([readFile(certFile), readFile(keyFile)])
-      this.certificate = new X509Certificate(cert)
-      this.server = createServer({ cert, key, minVersion: 'TLSv1.2' }, (request, response) => { void this.http(request, response) })
-      this.server.requestTimeout = 60000
-      this.server.headersTimeout = 10000
-      const server = this.server
-      await this.ctx.effect(async () => {
-        await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(port, host, () => { server.off('error', reject); resolve() }) })
-        return () => new Promise<void>(resolve => { server.closeAllConnections(); server.close(() => resolve()) })
-      })
+    const rawHost = this.config.host.trim()
+    const { port, certFile, keyFile } = this.config
+    if (rawHost) {
+      const isAuto = rawHost.toLowerCase() === 'auto'
+      if (!isAuto && (!isIP(rawHost) || rawHost === '0.0.0.0' || rawHost === '::')) {
+        throw new Error('Student textbooks requires an explicit local interface and TLS certificate/key.')
+      }
+      if (!certFile || !keyFile) {
+        throw new Error('Student textbooks requires an explicit local interface and TLS certificate/key.')
+      }
+      await this.startPhoneTransport(rawHost, isAuto, port, certFile, keyFile)
     }
     this.ctx.effect(() => {
       const timer = setInterval(() => { void this.recover().catch(() => this.ctx.logger.warn('Student textbook recovery will retry.')) }, this.config.pollIntervalMs)
       return async () => { clearInterval(timer); this.shutdown.abort(); await Promise.allSettled([...this.jobs.values(), ...this.processingJobs.values()]) }
     })
+  }
+
+  private async startPhoneTransport(rawHost: string, isAuto: boolean, port: number, certFile: string, keyFile: string): Promise<void> {
+    const lanIps = localLanIpv4Addresses()
+    let cert: Buffer
+    let key: Buffer
+    let certificate: X509Certificate
+    try {
+      ;[cert, key] = await Promise.all([readFile(certFile), readFile(keyFile)])
+      certificate = new X509Certificate(cert)
+    } catch (reason) {
+      const detail = reason instanceof Error ? reason.message : String(reason)
+      this.transportUnavailableReason = `手机局域网 HTTPS 证书无法读取（${detail}），请检查 certFile/keyFile 后重启。`
+      this.ctx.logger.warn(`Student phone transport disabled: ${detail}`)
+      return
+    }
+
+    let resolvedHost: string | undefined
+    if (isAuto) {
+      resolvedHost = lanIps.find(ip => certificate.checkIP(ip) !== undefined)
+      if (!resolvedHost) {
+        const current = lanIps.length ? lanIps.join('、') : '未检测到私有局域网 IPv4'
+        this.transportUnavailableReason = `手机局域网 HTTPS 未启动：当前局域网地址为 ${current}，与 TLS 证书允许的 IP 不匹配；请重新签发包含当前 IP 的证书或固定本机 DHCP 地址后重启。`
+        this.ctx.logger.warn(`Student phone transport disabled in auto mode: no local LAN IPv4 matches certificate SAN (detected: ${current}).`)
+        return
+      }
+    } else if (hasLocalInterface(rawHost)) {
+      resolvedHost = rawHost
+    } else {
+      const fallback = lanIps.find(ip => certificate.checkIP(ip) !== undefined)
+      if (fallback) {
+        resolvedHost = fallback
+        this.ctx.logger.warn(`Student phone transport configured host ${rawHost} is not present locally; bound to certificate-matched LAN IP ${fallback}.`)
+      } else {
+        const current = lanIps.length ? lanIps.join('、') : '未检测到私有局域网 IPv4'
+        this.transportUnavailableReason = `手机局域网 HTTPS 未启动：配置地址 ${rawHost} 不在本机网卡上（当前局域网地址：${current}）；本地学习功能不受影响，如需手机传图请将 DHCP 固定回 ${rawHost} 或更新证书与配置后重启。`
+        this.ctx.logger.warn(`Student phone transport disabled: configured host ${rawHost} is not on a local interface (detected LAN IPv4: ${current}).`)
+        return
+      }
+    }
+
+    const server = createServer({ cert, key, minVersion: 'TLSv1.2' }, (request, response) => { void this.http(request, response) })
+    server.requestTimeout = 60000
+    server.headersTimeout = 10000
+    try {
+      await this.ctx.effect(async () => {
+        await new Promise<void>((resolve, reject) => {
+          server.once('error', reject)
+          server.listen(port, resolvedHost, () => { server.off('error', reject); resolve() })
+        })
+        return () => new Promise<void>(resolve => { server.closeAllConnections(); server.close(() => resolve()) })
+      })
+    } catch (reason) {
+      const detail = reason instanceof Error ? reason.message : String(reason)
+      this.transportUnavailableReason = `手机局域网 HTTPS 无法监听 ${resolvedHost}:${port}（${detail}）；本地学习功能不受影响。`
+      this.ctx.logger.warn(`Student phone transport failed to listen on ${resolvedHost}:${port}: ${detail}`)
+      return
+    }
+    this.certificate = certificate
+    this.server = server
+    this.boundHost = resolvedHost
+    this.transportUnavailableReason = undefined
   }
 
   /** Resolve a previously authorized Session and reject moved workspaces. */
@@ -160,14 +249,16 @@ export class StudentTextbooks extends Service {
 
   /** Issue a short-lived pairing grant from an authorized desktop Session. */
   pair(agent: Agent, grants: { mistakes?: boolean; exams?: boolean } = {}): TextbookPairing {
-    if (!this.server || !this.certificate) throw new TextbookError('unavailable', '请先配置 Student 的局域网 HTTPS 入口。')
+    if (!this.server || !this.certificate || !this.boundHost) {
+      throw new TextbookError('unavailable', this.transportUnavailableReason ?? '请先配置 Student 的局域网 HTTPS 入口。')
+    }
     const now = Date.now()
     for (const [key, value] of this.pairings) if (value.expiresAt <= now) this.pairings.delete(key)
     const code = randomBytes(24).toString('base64url')
     const expiresAt = now + 10 * 60000
     const mistakes = grants.mistakes === true, exams = grants.exams === true
     this.pairings.set(digest(code), { ...this.owner(agent), expiresAt, mistakes, exams })
-    const host = isIP(this.config.host) === 6 ? `[${this.config.host}]` : this.config.host
+    const host = isIP(this.boundHost) === 6 ? `[${this.boundHost}]` : this.boundHost
     return { version: 1, url: 'https://' + host + ':' + this.config.port + base, pin: createHash('sha256').update(this.certificate.raw).digest('hex'), code, expiresAt, workspaceId: digest(this.owner(agent).workspace), mistakes, exams }
   }
 
