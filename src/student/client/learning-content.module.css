@@ -1,8 +1,8 @@
 .root { height: 100%; overflow: auto; color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-base); font: 14px/1.6 var(--dsw-font-family); }
-.page { box-sizing: border-box; width: 100%; max-width: 1120px; padding: 28px clamp(16px, 4vw, 48px); margin: auto; }
+.page { box-sizing: border-box; width: 100%; max-width: 1160px; padding: 24px clamp(16px, 3.5vw, 40px) 48px; margin: auto; }
 .page h1, .page h2, .page h3, .sidebar h2, .sidebar h3, .sidebar p, .page p { margin: 0; overflow-wrap: anywhere; }
 .page h1, .page h2, .page h3 { font-weight: 500; }
-.page h1 { font-size: 24px; } .page h2, .sidebar h2 { font-size: 20px; } .page h3, .sidebar h3 { font-size: 16px; }
+.page h1 { font-size: 22px; line-height: 1.35; } .page h2, .sidebar h2 { font-size: 18px; } .page h3, .sidebar h3 { font-size: 15px; }
 .page > header, .sidebar header { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .page select { max-width: min(100%, 360px); }
 .sidebar { box-sizing: border-box; height: 100%; overflow: auto; padding: 16px; color: var(--dsw-alias-label-primary); font: 14px/1.6 var(--dsw-font-family); }
@@ -11,11 +11,11 @@
 .menu p, .menu small { color: var(--dsw-alias-label-secondary); }
 .catalog { margin-top: 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .catalog article { display: grid; align-content: start; gap: 10px; }
-.profile { color: var(--dsw-alias-label-secondary); }
-.libraryNavigation { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin: 17px 0 18px; }
+.profile { color: var(--dsw-alias-label-secondary); font-size: 13px; padding: 4px 10px; border-radius: var(--dsw-radius-md); background: var(--dsw-alias-bg-layer-2); border: 1px solid var(--dsw-alias-border-l2); }
+.libraryNavigation { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin: 12px 0 20px; padding-bottom: 14px; border-bottom: 1px solid var(--dsw-alias-border-l2); }
 .libraryMenu { max-width: 100%; }
 
-.page > header { margin-bottom: 12px; }
+.page > header { margin-bottom: 4px; }
 
 .sidebar h2, .sidebar h3 { font-weight: 500; }
 .sidebar h2 { font-size: 20px; }

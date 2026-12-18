@@ -186,59 +186,64 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, mistakeSta
       {!bookId && !!openBatches.length && <div className={css.intakeReminder}><span>{openBatches.length} {t('batchesUnit')} · {awaiting.length} {t('awaiting')}</span><Button size="sm" variant="outline" onClick={() => setMode(mode === 'pending' ? 'notebook' : 'pending')}>{t(mode === 'pending' ? 'returnNotebook' : 'continueIntake')}</Button></div>}
       <div className={!bookId ? css.workspace : undefined}>
         {!bookId && <nav className={css.subjects} aria-label={t('subjectNotebook')}>
-          <button aria-current={!subject} onClick={() => selectSubject()}><span>{t('allQuestions')}</span><span>{confirmed.length}</span></button>
+          <button aria-current={!subject} onClick={() => selectSubject()}><span>{t('allQuestions')}</span><span className={css.subjectCount}>{confirmed.length}</span></button>
           {notebooks.filter(s => s !== 'other' || batches.some(b => b.value.subject === s)).map(s => {
             const count = confirmed.filter(q => batches.some(b => b.value.id === q.value.batchId && b.value.subject === s)).length
-            return <button key={s} aria-current={subject === s} aria-label={`${t(`${s}Notebook`)} ${count} ${t('collected')}`} onClick={() => selectSubject(s)}><span className={css.subjectBook} aria-hidden="true" /><span>{t(s)}</span><span>{count}</span></button>
+            return <button key={s} aria-current={subject === s} aria-label={`${t(`${s}Notebook`)} ${count} ${t('collected')}`} onClick={() => selectSubject(s)}><span className={css.subjectBook} data-subject={s} aria-hidden="true" /><span>{t(s)}</span><span className={css.subjectCount}>{count}</span></button>
           })}
         </nav>}
         <div className={css.panel}>
-          <div className={css.toolbar}><h3>{t(mode === 'pending' ? 'pendingIntake' : subject ? `${subject}Notebook` : 'allQuestions')}</h3><span className={css.notice}>{mode === 'notebook' ? `${filtered.length} ${t('matches')}` : `${pending.length} ${t('batchesUnit')}`}</span></div>
-          <input aria-label={t('search')} placeholder={t('search')} value={query} onChange={e => setQuery(e.target.value)} />
-          {mode === 'notebook' && <div className={css.toolbar}>{(['all', 'unlinked', 'partial', 'staleFilter'] as const).map(key => <Button key={key} size="sm" variant={filter === key ? 'primary' : 'outline'} disabled={key === 'staleFilter' && !catalogReady} onClick={() => setFilter(key)}>{t(key === 'all' ? 'allQuestions' : key)}</Button>)}
-            {availableTags.length > 0 && <select aria-label={t('errorTagFilter')} value={tagFilter} onChange={e => { setTagFilter(e.target.value as ErrorTag | ''); setPracticeIds([]) }}><option value="">{t('allTags')}</option>{availableTags.map(tag => <option key={tag} value={tag}>{t(ERROR_TAG_KEYS[tag])}</option>)}</select>}
-            {mistakeStates !== undefined && <select aria-label={t('stageFilter')} value={stageFilter} onChange={e => { setStageFilter(e.target.value as MistakeStage | ''); setPracticeIds([]) }}><option value="">{t('stageAll')}</option>{(['redo', 'correct', 'check', 'consolidated'] as const).map(stage => <option key={stage} value={stage}>{t(STAGE_LABELS[stage])}</option>)}</select>}
-          </div>}
-          {mode === 'notebook' && api.practiceGroup && <div className={css.toolbar}>
-            <label>{t('practiceGroup')}<select aria-label={t('practiceGroup')} value={groupLink ? group : ''} disabled={busy || !catalogReady} onChange={event => { setGroup(event.target.value); setPracticeIds([]) }}><option value="">{t('allQuestions')}</option>{groups.map(([key, link]) => <option key={key} value={key}>{link.label}</option>)}</select></label>
-            {groupLink && <Button disabled={busy || !practiceIds.some(id => filtered.some(row => row.value.id === id))} onClick={() => void run(async () => {
-              const selection: Extract<TutoringSelection, { kind: 'mistakes' }> = { kind: 'mistakes', group: { bookId: groupLink.bookId, lessonId: groupLink.lessonId!, ...(groupLink.conceptId ? { conceptId: groupLink.conceptId } : {}) }, questions: filtered.filter(row => practiceIds.includes(row.value.id)).map(row => ({ mistakeId: row.value.id, revision: row.revision })) }
-              const key = JSON.stringify(selection)
-              if (groupRequest.current?.key !== key) groupRequest.current = { key, id: crypto.randomUUID() }
-              await api.practiceGroup!(selection, groupRequest.current.id)
-              groupRequest.current = undefined; setPracticeIds([])
-            })}>{t('practiceSelected')}</Button>}
-            {(subject === 'math' || subject === 'english') && api.createMistakeExam && <>
-              {(['redo', 'variant'] as const).map(examMode => <Button key={examMode} size="sm" variant={examMode === 'redo' ? 'outline' : 'ghost'} disabled={busy || !practiceIds.some(id => filtered.some(row => row.value.id === id))} onClick={() => void run(async () => {
-                const chosenIds = filtered.filter(row => practiceIds.includes(row.value.id)).map(row => row.value.id).slice(0, 20)
-                if (!chosenIds.length) return
-                const title = `${t(subject === 'english' ? 'englishNotebook' : 'mathNotebook')} · ${tagFilter ? t(ERROR_TAG_KEYS[tagFilter]) : t(examMode === 'redo' ? 'mathExamRedo' : 'mathExamVariant')}`
-                const reqKey = JSON.stringify({ examMode, chosenIds, title })
-                if (examPaperRequest.current?.key !== reqKey) examPaperRequest.current = { key: reqKey, requestId: crypto.randomUUID(), paperId: crypto.randomUUID() }
-                await api.createMistakeExam!({
-                  requestId: examPaperRequest.current.requestId, paperId: examPaperRequest.current.paperId,
-                  title, mode: examMode, firstMode: 'paper',
-                  rules: { kind: 'quiz', feedback: 'per-question', timeLimitMinutes: null, hintsAllowed: true },
-                  mistakeIds: chosenIds, pointsPerQuestion: 10,
-                })
-                examPaperRequest.current = undefined; setPracticeIds([]); api.notify?.(t('mathExamCreated'), true)
-              })}>{t(examMode === 'redo' ? 'mathExamRedo' : 'mathExamVariant')}</Button>)}
-            </>}
-          </div>}
+          <div className={css.filterCard}>
+            <div className={css.panelHead}><h3>{t(mode === 'pending' ? 'pendingIntake' : subject ? `${subject}Notebook` : 'allQuestions')}</h3><span className={css.notice}>{mode === 'notebook' ? `${filtered.length} ${t('matches')}` : `${pending.length} ${t('batchesUnit')}`}</span></div>
+            <div className={css.searchRow}>
+              <input aria-label={t('search')} placeholder={t('search')} value={query} onChange={e => setQuery(e.target.value)} />
+              {mode === 'notebook' && api.practiceGroup && <label className={css.groupSelect}><span>{t('practiceGroup')}</span><select aria-label={t('practiceGroup')} value={groupLink ? group : ''} disabled={busy || !catalogReady} onChange={event => { setGroup(event.target.value); setPracticeIds([]) }}><option value="">{t('allQuestions')}</option>{groups.map(([key, link]) => <option key={key} value={key}>{link.label}</option>)}</select></label>}
+            </div>
+            {mode === 'notebook' && <div className={css.toolbar}>{(['all', 'unlinked', 'partial', 'staleFilter'] as const).map(key => <Button key={key} size="sm" variant={filter === key ? 'primary' : 'outline'} disabled={key === 'staleFilter' && !catalogReady} onClick={() => setFilter(key)}>{t(key === 'all' ? 'allQuestions' : key)}</Button>)}
+              {availableTags.length > 0 && <select aria-label={t('errorTagFilter')} value={tagFilter} onChange={e => { setTagFilter(e.target.value as ErrorTag | ''); setPracticeIds([]) }}><option value="">{t('allTags')}</option>{availableTags.map(tag => <option key={tag} value={tag}>{t(ERROR_TAG_KEYS[tag])}</option>)}</select>}
+              {mistakeStates !== undefined && <select aria-label={t('stageFilter')} value={stageFilter} onChange={e => { setStageFilter(e.target.value as MistakeStage | ''); setPracticeIds([]) }}><option value="">{t('stageAll')}</option>{(['redo', 'correct', 'check', 'consolidated'] as const).map(stage => <option key={stage} value={stage}>{t(STAGE_LABELS[stage])}</option>)}</select>}
+              {groupLink && api.practiceGroup && <Button size="sm" disabled={busy || !practiceIds.some(id => filtered.some(row => row.value.id === id))} onClick={() => void run(async () => {
+                const selection: Extract<TutoringSelection, { kind: 'mistakes' }> = { kind: 'mistakes', group: { bookId: groupLink.bookId, lessonId: groupLink.lessonId!, ...(groupLink.conceptId ? { conceptId: groupLink.conceptId } : {}) }, questions: filtered.filter(row => practiceIds.includes(row.value.id)).map(row => ({ mistakeId: row.value.id, revision: row.revision })) }
+                const key = JSON.stringify(selection)
+                if (groupRequest.current?.key !== key) groupRequest.current = { key, id: crypto.randomUUID() }
+                await api.practiceGroup!(selection, groupRequest.current.id)
+                groupRequest.current = undefined; setPracticeIds([])
+              })}>{t('practiceSelected')}</Button>}
+              {(subject === 'math' || subject === 'english') && api.createMistakeExam && <>
+                {(['redo', 'variant'] as const).map(examMode => <Button key={examMode} size="sm" variant={examMode === 'redo' ? 'outline' : 'ghost'} disabled={busy || !practiceIds.some(id => filtered.some(row => row.value.id === id))} onClick={() => void run(async () => {
+                  const chosenIds = filtered.filter(row => practiceIds.includes(row.value.id)).map(row => row.value.id).slice(0, 20)
+                  if (!chosenIds.length) return
+                  const title = `${t(subject === 'english' ? 'englishNotebook' : 'mathNotebook')} · ${tagFilter ? t(ERROR_TAG_KEYS[tagFilter]) : t(examMode === 'redo' ? 'mathExamRedo' : 'mathExamVariant')}`
+                  const reqKey = JSON.stringify({ examMode, chosenIds, title })
+                  if (examPaperRequest.current?.key !== reqKey) examPaperRequest.current = { key: reqKey, requestId: crypto.randomUUID(), paperId: crypto.randomUUID() }
+                  await api.createMistakeExam!({
+                    requestId: examPaperRequest.current.requestId, paperId: examPaperRequest.current.paperId,
+                    title, mode: examMode, firstMode: 'paper',
+                    rules: { kind: 'quiz', feedback: 'per-question', timeLimitMinutes: null, hintsAllowed: true },
+                    mistakeIds: chosenIds, pointsPerQuestion: 10,
+                  })
+                  examPaperRequest.current = undefined; setPracticeIds([]); api.notify?.(t('mathExamCreated'), true)
+                })}>{t(examMode === 'redo' ? 'mathExamRedo' : 'mathExamVariant')}</Button>)}
+              </>}
+            </div>}
+          </div>
           {mode === 'pending' ? pending.length ? pending.map(row => <article className={css.row} key={row.key}>
             <h3>{row.value.title}</h3><span>{row.value.pages.length} {t('photo')} · {questions.filter(q => q.value.batchId === row.value.id && !q.value.confirmed).length} {t('awaiting')}</span>
             <div className={css.toolbar}><Button variant="outline" onClick={() => { clearEditor(); setId(row.value.id); setSelectedIds([]) }}>{t('reviewIntake')}</Button>
               {!row.value.pages.length && !questions.some(q => q.value.batchId === row.value.id) && <Button variant="outline" onClick={() => confirmAction({ action: 'clean-empty', id: row.value.id, revision: row.revision, operationId: crypto.randomUUID() })}>{t('cleanEmpty')}</Button>}
             </div>
-          </article>) : <p>{t('noPending')}</p> : filtered.length ? filtered.map(row => {
+          </article>) : <p>{t('noPending')}</p> : filtered.length ? <div className={css.questionList}>{filtered.map(row => {
             const source = batches.find(b => b.value.id === row.value.batchId)?.value
+            const stage = mistakeStates !== undefined ? mistakeStage(mistakeStates[row.value.id]) : undefined
+            const judgmentTone = row.value.judgment === 'wrong' ? 'error' : row.value.judgment === 'partial' ? 'warn' : undefined
+            const stageTone = stage === 'consolidated' ? 'success' : stage === 'check' ? 'info' : undefined
             return <article className={css.questionRow} key={row.key}>
               <button className={css.previewButton} aria-label={`${t('viewQuestion')} · ${row.value.number || t('noNumber')}`} onClick={() => openQuestion(row.value, row.revision, false)}>{source && <MistakePreview {...{ active, t }} session={sessionId} batch={source} q={row.value} useResource={useResource<'student-mistakes'>} />}</button>
-              <div>{(groupLink || ((subject === 'math' || subject === 'english') && api.createMistakeExam)) && <label className={css.practiceChoice}><input type="checkbox" checked={practiceIds.includes(row.value.id)} disabled={busy || (!practiceIds.includes(row.value.id) && practiceIds.length >= (groupLink ? 5 : 20))} onChange={event => setPracticeIds(ids => event.target.checked ? [...ids, row.value.id] : ids.filter(id => id !== row.value.id))} />{t(groupLink ? 'selectPractice' : 'mathExamSelect')}</label>}<div className={css.stemExcerpt}><Text text={row.value.stem.slice(0, 500)} t={t} /></div><small>{source?.title} · {row.value.number || t('noNumber')}{row.value.regions.length > 1 && ` · ${row.value.regions.length} ${t('sourceRegion')}`}</small>
-                <div className={css.metadata}><span>{t(row.value.judgment)}</span>{mistakeStates !== undefined && <span>{t(STAGE_LABELS[mistakeStage(mistakeStates[row.value.id])])}</span>}<span>{t(!row.value.links.length ? 'unlinked' : !catalogReady ? 'catalogUnknown' : stale(row.value) ? 'stale' : 'linkedCount')}</span>{row.value.errorTags.map(tag => <span key={tag}>{t(ERROR_TAG_KEYS[tag])}</span>)}</div>
-              </div><div className={css.rowActions}><Button size="sm" variant="outline" onClick={() => openQuestion(row.value, row.revision, false)}>{t('viewQuestion')}</Button><Button size="sm" variant="outline" onClick={() => openQuestion(row.value, row.revision, true)}>{t('edit')}</Button></div>
+              <div className={css.questionBody}>{(groupLink || ((subject === 'math' || subject === 'english') && api.createMistakeExam)) && <label className={css.practiceChoice}><input type="checkbox" checked={practiceIds.includes(row.value.id)} disabled={busy || (!practiceIds.includes(row.value.id) && practiceIds.length >= (groupLink ? 5 : 20))} onChange={event => setPracticeIds(ids => event.target.checked ? [...ids, row.value.id] : ids.filter(id => id !== row.value.id))} />{t(groupLink ? 'selectPractice' : 'mathExamSelect')}</label>}<div className={css.stemExcerpt}><Text text={row.value.stem.slice(0, 500)} t={t} /></div><small>{source?.title} · {row.value.number || t('noNumber')}{row.value.regions.length > 1 && ` · ${row.value.regions.length} ${t('sourceRegion')}`}</small>
+                <div className={css.metadata}><span data-tone={judgmentTone}>{t(row.value.judgment)}</span>{stage && <span data-tone={stageTone}>{t(STAGE_LABELS[stage])}</span>}<span>{t(!row.value.links.length ? 'unlinked' : !catalogReady ? 'catalogUnknown' : stale(row.value) ? 'stale' : 'linkedCount')}</span>{row.value.errorTags.map(tag => <span key={tag}>{t(ERROR_TAG_KEYS[tag])}</span>)}</div>
+              </div><div className={css.rowActions}><Button size="sm" variant="outline" onClick={() => openQuestion(row.value, row.revision, false)}>{t('viewQuestion')}</Button><Button size="sm" variant="ghost" onClick={() => openQuestion(row.value, row.revision, true)}>{t('edit')}</Button></div>
             </article>
-          }) : <div className={css.empty}><p>{t(query || filter !== 'all' || tagFilter || stageFilter ? 'noMatches' : 'empty')}</p>{(query || filter !== 'all' || tagFilter || stageFilter) && <Button variant="outline" onClick={() => { setQuery(''); setFilter('all'); setTagFilter(''); setStageFilter('') }}>{t('clearFilters')}</Button>}</div>}
+          })}</div> : <div className={css.empty}><p>{t(query || filter !== 'all' || tagFilter || stageFilter ? 'noMatches' : 'empty')}</p>{(query || filter !== 'all' || tagFilter || stageFilter) && <Button variant="outline" onClick={() => { setQuery(''); setFilter('all'); setTagFilter(''); setStageFilter('') }}>{t('clearFilters')}</Button>}</div>}
         </div>
       </div>
     </>}

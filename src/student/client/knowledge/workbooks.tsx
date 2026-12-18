@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { StudentSessionId, WorkbookCommand, WorkbookPage, WorkbookQuestion, WorkbookReply, WorkbookSummary } from '../../types.ts'
 import type { KnowledgeBook } from '../../knowledge/schema.ts'
+import type { WorkbookIssue, WorkbookJob, WorkbookOrganization, WorkbookPlan } from '../../workbooks/intake-schema.ts'
 import type { Translate } from './copy.ts'
 import css from './workbooks.module.css'
 
@@ -21,6 +22,7 @@ interface Props {
 }
 
 const labels = {correct:'wbCorrect', wrong:'wbWrong', pending:'wbPending', unclear:'wbUnclear', blank:'wbBlank', none:'wbNone'} as const
+type CopyKey=Parameters<Translate>[0]
 const progress = (t:Translate,d:number,n:number,w:number) => t('wbProgress').replace('{d}',String(d)).replace('{n}',String(n)).replace('{w}',String(w))
 const states = { photo:'wbPhotoOnly', edit:'wbNext', review:'wbNext', draft:'wbContinuing', ready:'wbOpen', complete:'wbDone' } as const
 const maxSize = 20 * 1024 * 1024
@@ -57,15 +59,23 @@ export function Workbooks({books,sessionId,t,workbook,lessonId,audio,mistakes,ma
   const [page,setPage]=useState<WorkbookPage>()
   const [title,setTitle]=useState('')
   const [filter,setFilter]=useState('')
+  const [stateFilter,setStateFilter]=useState<'all'|'ready'|'complete'|'edit'|'photo'>('all')
   const [files,setFiles]=useState<File[]>([])
   const [start,setStart]=useState(1)
-  const [mode,setMode]=useState<'view'|'edit'|'answer'|'history'>('view')
+  const [mode,setMode]=useState<'view'|'edit'|'answer'|'history'|'intake'>('view')
   const [photo,setPhoto]=useState('')
   const [src,setSrc]=useState('')
   const [error,setError]=useState('')
   const [busy,setBusy]=useState(false)
   const [confirm,setConfirm]=useState<'retake'|'save'>()
   const [saved,setSaved]=useState(0)
+  const [selectedPages,setSelectedPages]=useState<string[]>([])
+  const [plan,setPlan]=useState<WorkbookPlan>()
+  const [planKind,setPlanKind]=useState<'organize'|'transcribe'>('organize')
+  const [planPageIds,setPlanPageIds]=useState<string[]>([])
+  const [intakeDraft,setIntakeDraft]=useState<WorkbookOrganization>()
+  const [acceptedIssues,setAcceptedIssues]=useState<WorkbookIssue[]>([])
+  const [retryUncertain,setRetryUncertain]=useState(false)
   const ref=useRef<AbortController|null>(null)
   const fileInput=useRef<HTMLInputElement>(null)
   const all=catalog.books??[]
@@ -74,6 +84,10 @@ export function Workbooks({books,sessionId,t,workbook,lessonId,audio,mistakes,ma
   const workbookId=workbooks.find(w=>w.id===selected)?.id??workbooks.find(w=>pages.some(p=>p.workbookId===w.id))?.id??workbooks[0]?.id
   const current=workbooks.find(w=>w.id===workbookId)
   const rows=pages.filter(p=>p.workbookId===workbookId)
+  const intakeRows=catalog.intake??[]
+  const intakeById=new Map(intakeRows.map(row=>[row.pageId,row]))
+  const jobs=(catalog.jobs??[]).filter(job=>job.workbookId===workbookId)
+  const problems=(catalog.problems?.[workbookId??'']??[])
   const book=eligible.find(b=>b.book.id===bookId)
   const lessons=book?.index?.lessons.filter(l=>!l.supplemental)??[]
   const call=(c:WorkbookCommand,signal:AbortSignal)=>workbook(sessionId,c,signal)
@@ -105,7 +119,7 @@ export function Workbooks({books,sessionId,t,workbook,lessonId,audio,mistakes,ma
     return ()=>ctl.abort()
   },[page?.id,photo])
   function close(){
-    setPage(undefined);setPhoto('');setSrc('');setMode('view');setConfirm(undefined);setError('')
+    setPage(undefined);setPhoto('');setSrc('');setMode('view');setConfirm(undefined);setError('');setIntakeDraft(undefined);setPlan(undefined)
   }
   function display(p:WorkbookPage,next?:typeof mode){
     setPage(prepare(p));setConfirm(undefined)
@@ -131,21 +145,98 @@ export function Workbooks({books,sessionId,t,workbook,lessonId,audio,mistakes,ma
     if(!workbookId)return
     run(async signal=>{
       const added:WorkbookPage[]=[]
+      const batchId=crypto.randomUUID()
       setSaved(0)
       try{
         for(const file of files){
           signal.throwIfAborted()
-          const data=await call({action:'upload',workbookId,number:start+added.length,data:await image(file,t)},signal)
+          const data=await call({action:'upload',workbookId,number:start+added.length,data:await image(file,t),batchId,requestId:crypto.randomUUID(),captureSeq:start+added.length},signal)
           if(data.page)added.push(data.page)
           setSaved(added.length)
         }
         setFiles([]);setStart(start+added.length)
         if(fileInput.current)fileInput.current.value=''
-        if(recognize)for(const p of added){
-          if(p.state==='photo')await call({action:'recognize',pageId:p.id,revision:p.revision},signal)
+        if(added.length){
+          await call({action:'preflight',workbookId},signal)
+          if(recognize){
+            const selected=added.filter(p=>p.state==='photo').map(p=>p.id)
+            if(selected.length){const response=await call({action:'plan',workbookId,kind:'organize',pageIds:selected},signal);if(response.plan){setPlan(response.plan);setPlanKind('organize');setPlanPageIds(selected)}}
+          }
         }
       }finally{if(!signal.aborted)await refresh(signal)}
     })
+  }
+  function selectEligible(kind:'organize'|'transcribe'){
+    const selected=rows.filter(row=>{
+      const intake=intakeById.get(row.id)
+      return kind==='organize'?row.state==='photo'&&!!intake?.preflight&&intake.approval==='pending':canTranscribe(row)
+    }).map(row=>row.id)
+    return selected
+  }
+  function previewPlan(kind:'organize'|'transcribe',ids=selectedPages){
+    if(!workbookId||!ids.length)return
+    run(async signal=>{
+      const result=await call({action:'plan',workbookId,kind,pageIds:ids},signal)
+      if(result.plan){setPlan(result.plan);setPlanKind(kind);setPlanPageIds(ids)}
+    })
+  }
+  function confirmPlan(){
+    if(!workbookId||!plan)return
+    run(async signal=>{
+      const result=await call({action:'queue',workbookId,kind:planKind,pageIds:planPageIds,requestId:crypto.randomUUID(),indexHash:book?.index?.review.candidateSha256??'',retryUncertain:false},signal)
+      setPlan(undefined);setSelectedPages([]);setCatalog(result);notify?.(t('wbStored'),true)
+    })
+  }
+  function runPreflight(){
+    if(!workbookId)return
+    run(async signal=>{await call({action:'preflight',workbookId},signal);await refresh(signal)})
+  }
+  function openIntake(id:string){
+    run(async signal=>{
+      const result=await call({action:'page',pageId:id},signal)
+      if(!result.page)return
+      display(result.page,'edit');setMode('intake')
+      const record=intakeById.get(id)
+      const warnings=record?.preflight?.warnings.length?['quality' as const]:[]
+      const duplicates=record?.preflight?.duplicateOf?['duplicate' as const]:[]
+      const initial=record?.organization
+        ?{...record.organization,duplicateOf:record.organization.duplicateOf??record.preflight?.duplicateOf??null,issues:[...new Set([...record.organization.issues,...warnings,...duplicates])]}
+        :{role:'practice' as const,section:'main',printedPage:'',title:'',lessons:[],duplicateOf:record?.preflight?.duplicateOf??null,answerFor:[],handwriting:'unclear' as const,marks:'unclear' as const,issues:[...warnings,...duplicates],evidence:record?.preflight?.similarTo?'与相邻照片版面高度相似，需对照原图确认':'需对照原图核对页面类型、页码与课文关联'}
+      setIntakeDraft(structuredClone(initial));setAcceptedIssues(record?.acceptedIssues??[])
+    })
+  }
+  function saveIntake(){
+    if(!page||!intakeDraft)return
+    const record=intakeById.get(page.id)
+    if(!record)return
+    run(async signal=>{
+      const accepted=[...new Set(acceptedIssues)]
+      const response=await call({action:'intake-save',pageId:page.id,revision:page.revision,intakeRevision:record.revision,organization:intakeDraft,acceptIssues:accepted},signal)
+      if(response.intake)setCatalog(value=>({...value,intake:[...(value.intake??[]).filter(row=>row.pageId!==page.id),...response.intake!]}))
+      await refresh(signal)
+      setMode('view')
+    })
+  }
+  function jobCommand(job:WorkbookJob,action:'pause'|'resume'){
+    if(!workbookId)return
+    run(async signal=>{
+      const result=await call(action==='pause'?{action,workbookId,jobId:job.id}:{action,workbookId,jobId:job.id,retryUncertain},signal)
+      setCatalog(result);notify?.(t('wbStored'),true)
+    })
+  }
+  function requestRecapture(kind:WorkbookIssue,problem:{pageIds:string[];detail:string}){
+    if(!workbookId)return
+    const pageIds=kind==='gap'?problem.pageIds:[problem.pageIds.at(-1)!].filter(Boolean)
+    run(async signal=>{
+      await call({action:'recapture-create',workbookId,kind:kind as 'gap'|'number'|'order'|'spread'|'quality'|'review',pageIds,detail:problem.detail||t(issueNames[kind])},signal)
+      await refresh(signal)
+      notify?.(t('wbRecaptureRequested'),true)
+    })
+  }
+  function canTranscribe(row:WorkbookSummary){
+    const record=intakeById.get(row.id), org=record?.organization
+    const unresolved=[...(org?.issues??[]),...(record?.preflight?.warnings.length?['quality' as const]:[]),...(record?.preflight?.duplicateOf?['duplicate' as const]:[])]
+    return row.state==='photo'&&!!record&&record.pageRevision===row.revision&&record.approval!=='pending'&&!!org&&['practice','test'].includes(org.role)&&!org.duplicateOf&&org.lessons.length>0&&!!org.printedPage&&record.indexHash===book?.index?.review.candidateSha256&&unresolved.every(issue=>record.acceptedIssues.includes(issue))
   }
   function append(role:'work'|'key',file:File){
     if(!page)return
@@ -157,39 +248,119 @@ export function Workbooks({books,sessionId,t,workbook,lessonId,audio,mistakes,ma
   }
   const cmd=(label:string,act:()=>void,primary=false,disabled=false)=><Button variant={primary?'primary':'outline'} size="sm" disabled={disabled||busy} onClick={act}>{label}</Button>
   const photoField=(label:string,role:'work'|'key')=><label>{label}<input type="file" accept={types} onChange={e=>{const f=e.currentTarget.files?.[0];if(f)append(role,f);e.currentTarget.value=''}}/></label>
-  const chooseBook=(id:string)=>{close();setBookId(id);setSelected('');setFiles([]);setSaved(0);setStart(1)}
+  const chooseBook=(id:string)=>{close();setBookId(id);setSelected('');setStateFilter('all');setFilter('');setFiles([]);setSaved(0);setStart(1)}
+  const readyCount=rows.filter(r=>r.state==='ready'||r.state==='draft').length
+  const doneCount=rows.filter(r=>r.state==='complete').length
+  const editCount=rows.filter(r=>r.state==='edit'||r.state==='review').length
+  const photoCount=rows.filter(r=>r.state==='photo').length
+  const hasPendingIntake=rows.some(r=>{const intake=intakeById.get(r.id);return r.state==='photo'&&(!intake?.preflight||intake.approval==='pending')})
+  const matchesState=(r:WorkbookSummary)=>stateFilter==='all'||(stateFilter==='ready'?r.state==='ready'||r.state==='draft':stateFilter==='edit'?r.state==='edit'||r.state==='review':r.state===stateFilter)
+  const visibleRows=rows.filter(r=>{
+    if(!matchesState(r))return false
+    if(!filter)return true
+    const names=lessons.filter(l=>r.lessons.includes(l.id)).map(l=>l.title).join(' · ')
+    return [r.title,names,current?.title,String(r.number)].join(' ').toLowerCase().includes(filter.toLowerCase())
+  })
   const listRow=(r:WorkbookSummary)=>{
     const names=lessons.filter(l=>r.lessons.includes(l.id)).map(l=>l.title).join(' · ')
-    if(filter&&![r.title,names,current?.title,String(r.number)].join(' ').toLowerCase().includes(filter.toLowerCase()))return null
-    return <div key={r.id} className={css.row}><div><strong>{t('wbHeader').replace('{n}',String(r.number))}　{r.title||names}</strong>
-      <p>{r.title?names:''} {r.total?progress(t,r.done,r.total,r.wrong):''}</p>
-      {r.indexHash&&r.indexHash!==book?.index?.review.candidateSha256&&<p>{t('wbStale')}</p>}
-      {r.written>r.done&&<small>{t('wbMixed').replace('{n}',String(r.written))} {r.marked?t('wbChecked'):''}</small>}</div>
-      {cmd(t(states[r.state]),()=>open(r.id),r.state==='ready'||r.state==='draft')}</div>
+    const intake=intakeById.get(r.id), org=intake?.organization
+    const tone=r.state==='complete'?'success':r.state==='ready'||r.state==='draft'?'info':r.state==='edit'||r.state==='review'?'warn':'neutral'
+    return <div key={r.id} className={css.pageRow}>
+      {!lessonId&&<label className={css.pageSelect}><input type="checkbox" checked={selectedPages.includes(r.id)} onChange={event=>setSelectedPages(ids=>event.target.checked?[...new Set([...ids,r.id])]:ids.filter(id=>id!==r.id))} aria-label={t('wbHeader').replace('{n}',String(r.number))}/></label>}
+      <div className={css.pageInfo}>
+        <div className={css.pageTitleLine}>
+          <strong>{t('wbHeader').replace('{n}',String(r.number))}{r.title||names?`　${r.title||names}`:''}</strong>
+          <span className={css.statePill} data-tone={tone}>{t(states[r.state])}</span>
+        </div>
+        <div className={css.pageSubLine}>
+          {org?.printedPage&&<span>{org.section} · {org.printedPage}</span>}
+          {r.title&&names&&<span>{names}</span>}
+          {r.total>0&&<span>{progress(t,r.done,r.total,r.wrong)}</span>}
+          {!lessonId&&intake&&intake.approval==='pending'&&<span>{t(intake.preflight?'wbNeedsReview':'wbNoPreflight')}</span>}
+          {r.written>r.done&&<span>{t('wbMixed').replace('{n}',String(r.written))}{r.marked?` · ${t('wbChecked')}`:''}</span>}
+        </div>
+        {r.indexHash&&r.indexHash!==book?.index?.review.candidateSha256&&<p className={css.warnNote}>{t('wbStale')}</p>}
+        {!!intake?.message&&<p className={css.warnNote}>{intake.message}</p>}
+      </div>
+      <div className={css.pageActions}>
+        {cmd(r.state==='photo'&&intake?.preflight&&intake.approval==='pending'&&!lessonId?t('wbReviewIntake'):t(states[r.state]),()=>r.state==='photo'&&intake?.preflight&&!lessonId?openIntake(r.id):open(r.id),r.state==='ready'||r.state==='draft')}
+        {lessonId&&canTranscribe(r)&&cmd(t('wbTranscribe'),()=>previewPlan('transcribe',[r.id]),true)}
+      </div>
+    </div>
   }
+  const issueNames:Record<WorkbookIssue,CopyKey>={duplicate:'wbIssueDuplicate',number:'wbIssueNumber',gap:'wbIssueGap',order:'wbIssueOrder',spread:'wbIssueSpread',quality:'wbIssueQuality',lesson:'wbIssueLesson',review:'wbIssueReview',handwriting:'wbIssueHandwriting'}
+  const roleNames:Record<WorkbookOrganization['role'],CopyKey>={practice:'wbRolePractice',test:'wbRoleTest',answer_key:'wbRoleAnswer',cover:'wbRoleCover',toc:'wbRoleToc',blank:'wbRoleBlank',foreign:'wbRoleForeign',spread:'wbRoleSpread'}
+  const jobsByState:Record<WorkbookJob['state'],CopyKey>={queued:'wbJobQueued',organizing:'wbJobRunning',recognizing:'wbJobRunning',reviewing:'wbJobRunning',idle:'wbJobIdle',paused:'wbJobPaused',failed:'wbJobFailed'}
   const pageTitle=page?t('wbHeader').replace('{n}',String(page.number)):''
-  const chosen=current&&<div className={css.row}><select aria-label={t('workbooks')} value={current.id} onChange={e=>{close();setSelected(e.target.value);setFiles([]);setStart(1);setSaved(0)}}>
+  const chosen=current&&<div className={css.selectorField}><select aria-label={t('workbooks')} value={current.id} onChange={e=>{close();setSelected(e.target.value);setStateFilter('all');setFiles([]);setStart(1);setSaved(0)}}>
     {workbooks.map(w=><option key={w.id} value={w.id}>{w.title}</option>)}</select>
     {!lessonId&&cmd(t('wbOff'),()=>mutate({action:'archive',workbookId:current.id,archived:true}))}</div>
   const directory=<>
-    {!lessonId&&<><div className={css.row}><label>{t('wbSelect')}<select value={bookId} onChange={e=>chooseBook(e.target.value)}>{eligible.map(b=><option key={b.book.id} value={b.book.id}>{b.book.title}</option>)}</select></label>
-      <label>{t('wbName')}<input value={title} maxLength={120} onChange={e=>setTitle(e.target.value)}/></label>
-      {cmd(t('wbCreate'),()=>{const id=crypto.randomUUID();run(async signal=>{await call({action:'create',title,bookId,id},signal);await refresh(signal);setSelected(id);setTitle('');setFiles([]);setStart(1)})},true,!title.trim()||!book)}</div>
-      {all.filter(w=>w.archived&&w.bookId===bookId).map(w=><div className={css.row} key={w.id}>{w.title} · {t('wbArchived')}{cmd(t('wbOn'),()=>mutate({action:'archive',workbookId:w.id,archived:false}))}</div>)}</>}
-    {chosen}
-    {!current&&<div className={css.row}>{t(lessonId?'wbNoBook':'wbNoWork')}{manage&&cmd(t('wbCreate'),manage)}</div>}
-    {current&&!lessonId&&<details open={!rows.length} className={css.importer}><summary>{t('wbNew')}</summary>
-      <div className={css.row}><label>{t('wbStart')}<input type="number" min={1} max={9999} value={start} onChange={e=>setStart(Number(e.target.value))}/></label>
-      <label>{t('wbPhotos')}<input key={current.id} ref={fileInput} type="file" accept={types} multiple onChange={e=>{setFiles(Array.from(e.target.files??[]));setSaved(0)}}/></label>
-      <label>{t('wbCamera')}<input type="file" capture="environment" accept={types} onChange={e=>{setFiles(Array.from(e.target.files??[]));setSaved(0);if(fileInput.current)fileInput.current.value=''}}/></label></div>
-      <small>{t('wbUploadHelp')}</small>
-      {!!files.length&&<ol start={start}>{files.map((f,i)=><li key={i}>{f.name}</li>)}</ol>}
-      <p>{t('wbVision')}</p><div className={css.row}>{cmd(t('wbKeep'),()=>upload(false),true,!files.length)}{cmd(t('wbAuto'),()=>upload(true),false,!files.length)}</div>
-    </details>}
+    {!lessonId&&<div className={css.selectorCard}>
+      <div className={css.selectorTop}>
+        <label className={css.selectorBook}>{t('wbSelect')}<select value={bookId} onChange={e=>chooseBook(e.target.value)}>{eligible.map(b=><option key={b.book.id} value={b.book.id}>{b.book.title}</option>)}</select></label>
+        {chosen}
+      </div>
+      <details open={!current} className={css.fold}>
+        <summary>{t('wbAddBookSection')}</summary>
+        <div className={css.foldBody}>
+          <div className={css.row}><label>{t('wbName')}<input value={title} maxLength={120} onChange={e=>setTitle(e.target.value)}/></label>
+          {cmd(t('wbCreate'),()=>{const id=crypto.randomUUID();run(async signal=>{await call({action:'create',title,bookId,id},signal);await refresh(signal);setSelected(id);setTitle('');setFiles([]);setStart(1)})},true,!title.trim()||!book)}</div>
+          {all.filter(w=>w.archived&&w.bookId===bookId).map(w=><div className={css.row} key={w.id}>{w.title} · {t('wbArchived')}{cmd(t('wbOn'),()=>mutate({action:'archive',workbookId:w.id,archived:false}))}</div>)}
+        </div>
+      </details>
+    </div>}
+    {lessonId&&chosen}
+    {!current&&<div className={css.emptyCard}>{t(lessonId?'wbNoBook':'wbNoWork')}{manage&&cmd(t('wbCreate'),manage)}</div>}
+    {current&&!lessonId&&rows.length>0&&<div className={css.metrics}>
+      <div><span>{t('wbStatTotal')}</span><strong>{rows.length}</strong></div>
+      <div><span>{t('wbStatDone')}</span><strong>{doneCount}</strong></div>
+      <div><span>{t('wbStatReady')}</span><strong>{readyCount}</strong></div>
+      <div><span>{t('wbStatPending')}</span><strong>{editCount}</strong></div>
+      <div><span>{t('wbStatPhoto')}</span><strong>{photoCount}</strong></div>
+    </div>}
+    {current&&!lessonId&&<>
+      {jobs.map(job=><div className={css.noticeCard} key={job.id}><div><strong>{t(jobsByState[job.state])} · {job.items.filter(item=>item.phase==='done').length}/{job.items.length}</strong>{!!job.message&&<p>{job.message}</p>}</div>
+        {job.state==='paused'||job.state==='failed'?<>{job.items.some(item=>['blocked','running'].includes(item.phase))&&<label><input type="checkbox" checked={retryUncertain} onChange={event=>setRetryUncertain(event.target.checked)}/>{t('wbRetryCharge')}</label>}{cmd(t('wbResume'),()=>jobCommand(job,'resume'),true,!retryUncertain&&job.items.some(item=>['blocked','running'].includes(item.phase)))}</>:!['idle'].includes(job.state)&&cmd(t('wbPause'),()=>jobCommand(job,'pause'))}</div>)}
+      {problems.length>0&&<div className={css.noticeCard}><h3>{t('wbIssue')}</h3>{[...new Set(problems.map(problem=>problem.kind))].map(kind=>{const issue=problems.find(problem=>problem.kind===kind)!;const canRequest=['gap','number','order','spread','quality','review'].includes(kind);return <div className={css.row} key={kind}><strong>{t(issueNames[kind])} · {new Set(problems.filter(problem=>problem.kind===kind).flatMap(problem=>problem.pageIds)).size}</strong><div className={css.pageActions}>{cmd(t('wbReviewIntake'),()=>{const first=issue.pageIds[0];if(first)openIntake(first)})}{canRequest&&cmd(t('wbRequestRecapture'),()=>requestRecapture(kind,issue))}</div></div>})}</div>}
+      <div className={css.toolsGroup}>
+        <details open={hasPendingIntake} className={css.fold}>
+          <summary>{t('wbBatchTools')}{selectedPages.length>0?` · ${t('wbSelected').replace('{n}',String(selectedPages.length))}`:''}</summary>
+          <div className={css.foldBody}>
+            <div className={css.toolButtons}>{cmd(t('wbPreflight'),runPreflight)}{cmd(t('wbSelectAll'),()=>setSelectedPages(selectEligible('organize')))}{cmd(t('wbTrial'),()=>previewPlan('organize',selectEligible('organize').slice(0,5)))}{cmd(t('wbOrganize'),()=>previewPlan('organize',selectedPages.length?selectedPages:selectEligible('organize')))}{cmd(t('wbTranscribe'),()=>previewPlan('transcribe',selectedPages.length?selectedPages:selectEligible('transcribe')))}<small>{t('wbSelected').replace('{n}',String(selectedPages.length))}</small></div>
+          </div>
+        </details>
+        <details open={!rows.length} className={css.fold}>
+          <summary>{t('wbNew')}</summary>
+          <div className={css.foldBody}>
+            <div className={css.row}><label>{t('wbStart')}<input type="number" min={1} max={9999} value={start} onChange={e=>setStart(Number(e.target.value))}/></label>
+            <label>{t('wbPhotos')}<input key={current.id} ref={fileInput} type="file" accept={types} multiple onChange={e=>{setFiles(Array.from(e.target.files??[]));setSaved(0)}}/></label>
+            <label>{t('wbCamera')}<input type="file" capture="environment" accept={types} onChange={e=>{setFiles(Array.from(e.target.files??[]));setSaved(0);if(fileInput.current)fileInput.current.value=''}}/></label></div>
+            <small>{t('wbUploadHelp')}</small>
+            {!!files.length&&<ol start={start}>{files.map((f,i)=><li key={i}>{f.name}</li>)}</ol>}
+            <p>{t('wbVision')}</p><div className={css.toolButtons}>{cmd(t('wbKeep'),()=>upload(false),true,!files.length)}{cmd(t('wbAuto'),()=>upload(true),false,!files.length)}</div>
+          </div>
+        </details>
+      </div>
+    </>}
     {saved>0&&<p role="status">{t('wbPartial').replace('{n}',String(saved))}</p>}
-    {current&&<><div className={css.row}><h3>{t('wbDirectory')}</h3>{rows.length>3&&<input type="search" placeholder={t('wbFilter')} value={filter} onChange={e=>setFilter(e.target.value)}/>}</div>
-    {lessonId&&!rows.length&&<div className={css.row}>{t('wbNoPages')}{manage&&cmd(t('wbNew'),manage)}</div>}
-    {rows.map(listRow)}</>}
+    {current&&<div className={lessonId?css.lessonDirectory:css.directoryCard}>
+      <div className={css.directoryHead}>
+        <div className={css.row}><h3>{t('wbDirectory')}</h3>{rows.length>3&&<input className={css.filterInput} type="search" placeholder={t('wbFilter')} value={filter} onChange={e=>setFilter(e.target.value)}/>}</div>
+        {!lessonId&&rows.length>0&&<div className={css.stateFilters} role="group" aria-label={t('wbFilterState')}>
+          {([
+            ['all', t('wbFilterAll'), rows.length],
+            ['ready', t('wbStatReady'), readyCount],
+            ['complete', t('wbStatDone'), doneCount],
+            ['edit', t('wbStatPending'), editCount],
+            ['photo', t('wbStatPhoto'), photoCount],
+          ] as const).map(([key, label, count])=><Button key={key} size="sm" variant={stateFilter===key?'primary':'outline'} aria-pressed={stateFilter===key} onClick={()=>setStateFilter(key)}>{label} ({count})</Button>)}
+        </div>}
+      </div>
+      {lessonId&&!rows.length&&<div className={css.row}>{t('wbNoPages')}{manage&&cmd(t('wbNew'),manage)}</div>}
+      {!lessonId&&rows.length>0&&!visibleRows.length&&<p className={css.emptyInline}>{t('searchEmpty')}</p>}
+      <div className={lessonId?css.lessonPageList:css.pageList}>{visibleRows.map(listRow)}</div>
+    </div>}
   </>
   function detail(p:WorkbookPage){
     const done=new Set(p.results.filter(r=>r.round===p.round).map(r=>r.index))
@@ -213,12 +384,34 @@ export function Workbooks({books,sessionId,t,workbook,lessonId,audio,mistakes,ma
       {photo&&<select aria-label={t('wbImage')} value={photo} onChange={e=>setPhoto(e.target.value)}>{p.photos.map((v,i)=><option key={v.id} value={v.id}>{v.id===p.answerKey?t('wbKeyPhoto'):t('wbImage')} {i+1}</option>)}</select>}</div>
       {photo&&src&&<a href={src} target="_blank" rel="noreferrer"><img className={css.photo} alt={pageTitle} src={src}/></a>}
     </div>
-    return <><div className={css.row}><h3>{current?.title} · {pageTitle}</h3>{cmd(t('wbBack'),close)}</div>
+    const organization=intakeById.get(p.id)?.organization
+    const shownTitle=organization?.printedPage?`${current?.title} · ${organization.section} · ${organization.printedPage}`:`${current?.title} · ${pageTitle}`
+    return <><div className={css.row}><h3>{shownTitle}</h3>{cmd(t('wbBack'),close)}</div>
     {stale&&p.indexHash&&<p role="alert">{t('wbStale')}</p>}
     {p.questions.length>0&&<p>{progress(t,done.size,p.questions.length,p.results.filter(r=>r.round===p.round&&r.question.status==='wrong').length)}</p>}
-    {edit?<div className={css.stack}>
+    {mode==='intake'&&intakeDraft?<div className={css.stack}>
       {showImage}
-      {p.state==='photo'&&<><p>{t('wbVision')}</p><div className={css.row}>{cmd(t('wbRecognize'),()=>mutate({action:'recognize',...write},'edit'),true)}
+      <div className={css.row}><label>{t('wbRole')}<select value={intakeDraft.role} onChange={event=>{const role=event.target.value as WorkbookOrganization['role'];setIntakeDraft({...intakeDraft,role,lessons:['practice','test'].includes(role)?intakeDraft.lessons:[],answerFor:role==='answer_key'?intakeDraft.answerFor:[]})}}>{(Object.keys(roleNames) as WorkbookOrganization['role'][]).map(role=><option key={role} value={role}>{t(roleNames[role])}</option>)}</select></label>
+        <label>{t('wbSection')}<input value={intakeDraft.section} maxLength={80} onChange={event=>setIntakeDraft({...intakeDraft,section:event.target.value})}/></label><label>{t('wbPrintedPage')}<input value={intakeDraft.printedPage} maxLength={40} onChange={event=>setIntakeDraft({...intakeDraft,printedPage:event.target.value})}/></label></div>
+      <label>{t('wbBookTitle')}<input value={intakeDraft.title} maxLength={240} onChange={event=>setIntakeDraft({...intakeDraft,title:event.target.value})}/></label>
+      {(intakeDraft.role==='practice'||intakeDraft.role==='test')&&<details open><summary>{t('wbLesson')}</summary><div className={css.links}>{lessons.map(lesson=><label key={lesson.id}><input type="checkbox" checked={intakeDraft.lessons.includes(lesson.id)} onChange={event=>setIntakeDraft({...intakeDraft,lessons:event.target.checked?[...new Set([...intakeDraft.lessons,lesson.id])]:intakeDraft.lessons.filter(id=>id!==lesson.id)})}/>{lesson.unit} · {lesson.title}</label>)}</div></details>}
+      {(intakeDraft.role==='practice'||intakeDraft.role==='test')&&<label>{t('wbDuplicateOf')}<select value={intakeDraft.duplicateOf??''} onChange={event=>setIntakeDraft({...intakeDraft,duplicateOf:event.target.value||null})}><option value="">{t('wbStateNone')}</option>{rows.filter(row=>row.id!==p.id).map(row=><option key={row.id} value={row.id}>{t('wbHeader').replace('{n}',String(row.number))} · {intakeById.get(row.id)?.organization?.printedPage||''}</option>)}</select></label>}
+      {intakeDraft.role==='spread'&&intakeById.get(p.id)?.approval==='manual'&&<div className={css.row}>{cmd(t('wbSplitLeftRight'),()=>run(async signal=>{await call({action:'split-spread',pageId:p.id,revision:p.revision,intakeRevision:intakeById.get(p.id)!.revision,axis:'vertical'},signal);await refresh(signal);close()}))}{cmd(t('wbSplitTopBottom'),()=>run(async signal=>{await call({action:'split-spread',pageId:p.id,revision:p.revision,intakeRevision:intakeById.get(p.id)!.revision,axis:'horizontal'},signal);await refresh(signal);close()}))}</div>}
+      {intakeDraft.role==='answer_key'&&<div className={css.stack}>{intakeDraft.answerFor.map((range,index)=><div className={css.row} key={index}>
+        <label>{t('wbSection')}<input value={range.section} onChange={event=>setIntakeDraft({...intakeDraft,answerFor:intakeDraft.answerFor.map((item,i)=>i===index?{...item,section:event.target.value}:item)})}/></label>
+        <label>{t('wbRangeStart')}<input type="number" min={1} value={range.from} onChange={event=>setIntakeDraft({...intakeDraft,answerFor:intakeDraft.answerFor.map((item,i)=>i===index?{...item,from:Math.max(1,Number(event.target.value))}:item)})}/></label>
+        <label>{t('wbRangeEnd')}<input type="number" min={1} value={range.to} onChange={event=>setIntakeDraft({...intakeDraft,answerFor:intakeDraft.answerFor.map((item,i)=>i===index?{...item,to:Math.max(1,Number(event.target.value))}:item)})}/></label>
+        {cmd(t('wbRemoveRange'),()=>setIntakeDraft({...intakeDraft,answerFor:intakeDraft.answerFor.filter((_,i)=>i!==index)}))}
+      </div>)}{cmd(t('wbAddRange'),()=>setIntakeDraft({...intakeDraft,answerFor:[...intakeDraft.answerFor,{section:intakeDraft.section||'main',from:1,to:1}]}))}</div>}
+      <div className={css.row}><label>{t('wbHandwriting')}<select value={intakeDraft.handwriting} onChange={event=>setIntakeDraft({...intakeDraft,handwriting:event.target.value as WorkbookOrganization['handwriting']})}>{(['none','present','unclear'] as const).map(value=><option key={value} value={value}>{t(value==='none'?'wbStateNone':value==='present'?'wbStatePresent':'wbStateUnclear')}</option>)}</select></label><label>{t('wbMarks')}<select value={intakeDraft.marks} onChange={event=>setIntakeDraft({...intakeDraft,marks:event.target.value as WorkbookOrganization['marks']})}>{(['none','present','unclear'] as const).map(value=><option key={value} value={value}>{t(value==='none'?'wbStateNone':value==='present'?'wbStatePresent':'wbStateUnclear')}</option>)}</select></label></div>
+      {intakeDraft.issues.length>0&&<fieldset className={css.issueList}><legend>{t('wbIssue')}</legend>{intakeDraft.issues.map(issue=><label key={issue}><input type="checkbox" checked={acceptedIssues.includes(issue)} onChange={event=>setAcceptedIssues(items=>event.target.checked?[...new Set([...items,issue])]:items.filter(value=>value!==issue))}/>{t(issueNames[issue])} · {t('wbAcceptIssue')}</label>)}</fieldset>}
+      <label>{t('wbEvidence')}<textarea value={intakeDraft.evidence} maxLength={3000} onChange={event=>setIntakeDraft({...intakeDraft,evidence:event.target.value})}/></label>
+      <div className={css.actions}>{cmd(t('wbSaveIntake'),saveIntake,true,intakeDraft.issues.some(issue=>!acceptedIssues.includes(issue))||!intakeDraft.section.trim()||!intakeDraft.evidence.trim())}</div>
+    </div>:edit?<div className={css.stack}>
+      {showImage}
+      {p.state==='photo'&&<><p>{t('wbVision')}</p><div className={css.row}>{(()=>{const summary=(catalog.pages??[]).find(row=>row.id===p.id);return summary&&canTranscribe(summary)
+        ?cmd(t('wbTranscribe'),()=>previewPlan('transcribe',[p.id]),true)
+        :cmd(t('wbReviewIntake'),()=>openIntake(p.id),true)})()}
       {!p.questions.length&&cmd(t('wbManual'),()=>patch({questions:[blank(0)],state:'edit'}))}</div></>}
       {p.state!=='review'&&p.state!=='complete'&&<details><summary>{t('wbPhotos')}</summary>{photoField(t('wbPhoto'),'work')}{photoField(t('wbKey'),'key')}</details>}
       <div className={css.row}><label>{t('wbNumber')}<input type="number" min={1} max={9999} value={p.number} onChange={e=>patch({number:Number(e.target.value)})}/></label>
@@ -260,11 +453,13 @@ export function Workbooks({books,sessionId,t,workbook,lessonId,audio,mistakes,ma
     </>}
     </>
   }
+  const initialLoading=busy&&catalog.books===undefined
   return <section className={css.root} aria-label={t('workbooks')}>
     <div className={css.row}><h2>{t(lessonId?'practiceBook':'workbooks')}</h2>{cmd(t('wbRetry'),()=>{if(!eligible.length)onRefresh?.();run(async signal=>{await refresh(signal);if(page){const result=await call({action:'page',pageId:page.id},signal);if(result.page)display(result.page)}})})}</div>
     {error&&<p role="alert" className={css.alert}>{error}</p>}
-    {busy&&<progress aria-label={t('loading')}/>}
-    <fieldset disabled={busy}>{!eligible.length?<p>{t('wbNeedBook')}</p>:page?detail(page):directory}</fieldset>
+    {initialLoading?<div className={css.loading} aria-busy="true" aria-label={t('loading')}><span/></div>:<fieldset disabled={busy}>{!eligible.length?<p>{t('wbNeedBook')}</p>:page?detail(page):directory}</fieldset>}
+    {plan&&<div className={css.question}><strong>{t('wbPlanTitle')}</strong><p>{t('wbModelCalls').replace('{n}',String(plan.scanCalls))}</p><p>{t('wbReviewCalls').replace('{min}',String(plan.minReviewCalls)).replace('{max}',String(plan.maxReviewCalls))} · {plan.reviewModel}</p><p>{t('wbReviewReserve').replace('{n}',(plan.maxReviewCalls*plan.reviewReserveUsd).toFixed(2))}</p>{!plan.configured&&<p role="alert">{t('wbBudgetUnavailable')}</p>}
+      {cmd(t('wbQueue'),confirmPlan,true,!plan.configured)}{cmd(t('wbCancel'),()=>setPlan(undefined))}</div>}
     {audio}{mistakes}
   </section>
 }

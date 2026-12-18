@@ -2,6 +2,7 @@ import { Context, Service, type Volatile } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import s from '@deepseek-ai/schemastery';
 import { type TextbookCommand, type TextbookReply } from './schema.ts';
+import type { WorkbookPlan } from '../workbooks/intake-schema.ts';
 /** LAN configuration is disabled until an explicit local interface (or `auto`) and TLS files are supplied. */
 export interface TextbookConfig {
     host: string;
@@ -68,6 +69,7 @@ export declare class StudentTextbooks extends Service {
     private readonly pairings;
     private readonly jobs;
     private readonly processingJobs;
+    private readonly workbookControllers;
     private readonly pendingPages;
     private readonly pendingBooks;
     private readonly wakeups;
@@ -80,6 +82,12 @@ export declare class StudentTextbooks extends Service {
     private transportLock;
     constructor(ctx: Context, config: TextbookConfig);
     private get reviewApiKey();
+    /** Report model calls and a conservative Jev reservation ceiling before paid work. */
+    workbookPlan(agent: Agent, pageIds: string[], kind: 'organize' | 'transcribe'): WorkbookPlan;
+    /** Cancel the current model call after a durable pause has been recorded. */
+    pauseWorkbook(jobId: string): void;
+    /** Wake durable jobs after their queue or resume command commits. */
+    wakeWorkbooks(agent: Agent): void;
     [Service.init](): Promise<void>;
     private resolveTargetHost;
     private reconcilePhoneTransport;
@@ -172,6 +180,7 @@ export declare class StudentTextbooks extends Service {
     private recover;
     private drain;
     private processBooks;
+    private processWorkbooks;
     private body;
     private authenticate;
     private http;

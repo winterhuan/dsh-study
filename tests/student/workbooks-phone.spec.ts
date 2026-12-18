@@ -54,7 +54,9 @@ async function callHttps(port: number, path: string, options: { method?: string;
 
 it('serves paired Phone workbook list, create, idempotent upload, conflict errors and append over HTTPS', async () => {
   const root = await mkdtemp(join(tmpdir(), 'study-wb-phone-'))
-  const privateRoot = await mkdtemp(join(homedir(), '.study-wb-phone-records-'))
+  const protectedRoot = join(homedir(), '.cache')
+  await mkdir(protectedRoot, { recursive: true })
+  const privateRoot = await mkdtemp(join(protectedRoot, 'study-wb-phone-records-'))
   const cwd = join(root, 'workspace')
   await mkdir(cwd, { recursive: true })
   const cert = join(root, 'cert.pem'), key = join(root, 'key.pem')
@@ -76,7 +78,7 @@ it('serves paired Phone workbook list, create, idempotent upload, conflict error
 
   // Seed one enabled math textbook with a confirmed page and a current reviewed knowledge index.
   const signal = new AbortController().signal
-  ctx.studentRecords.ensure({ agent, signal })
+  const records = ctx.studentRecords.ensure({ agent, signal })
   const files = applicationStudyFiles({ agent, signal })
   const bookStore = new TextbookStore(cwd, files, signal)
   await bookStore.command({ action: 'create', id: 'math-book', title: '二年级数学上', subject: 'math', expectedPages: 1 }, { provider: 'fixture', model: 'vision' })
@@ -131,29 +133,33 @@ it('serves paired Phone workbook list, create, idempotent upload, conflict error
   // Upload page 1 photo and verify sha256 receipt + idempotent retry + conflict error
   const photo1 = await sharp({ create: { width: 24, height: 24, channels: 3, background: '#f5f5f5' } }).png().toBuffer()
   const photo2 = await sharp({ create: { width: 24, height: 24, channels: 3, background: '#e0e0e0' } }).png().toBuffer()
-  const up1 = await callHttps(port, '/workbooks/upload?workbookId=wb-1&number=1', { auth, contentType: 'application/octet-stream', body: photo1 })
+  const uploadArgs = 'workbookId=wb-1&number=1&batchId=phone-batch-1&requestId=phone-photo-1&captureSeq=4'
+  const up1 = await callHttps(port, `/workbooks/upload?${uploadArgs}`, { auth, contentType: 'application/octet-stream', body: photo1 })
   expect(up1.status).toBe(200)
   expect(up1.json.sha256).toBe(sha256(photo1))
   const page1 = up1.json.page as { id: string; revision: number; number: number }
   expect(page1.number).toBe(1)
 
   // Same photo retry succeeds idempotently
-  const up1Retry = await callHttps(port, '/workbooks/upload?workbookId=wb-1&number=1', { auth, contentType: 'application/octet-stream', body: photo1 })
+  const up1Retry = await callHttps(port, `/workbooks/upload?${uploadArgs}`, { auth, contentType: 'application/octet-stream', body: photo1 })
   expect(up1Retry.status).toBe(200)
   expect((up1Retry.json.page as { id: string }).id).toBe(page1.id)
+  expect(records.workbooks.intake.requested(JSON.stringify(records.courseOwner()), 'wb-1', 'phone-photo-1')).toMatchObject({ batchId: 'phone-batch-1', captureSeq: 4, pageId: page1.id, sha256: sha256(photo1) })
 
   // Different photo at same page number returns 400 with Chinese guidance
-  const conflict = await callHttps(port, '/workbooks/upload?workbookId=wb-1&number=1', { auth, contentType: 'application/octet-stream', body: photo2 })
+  const conflict = await callHttps(port, '/workbooks/upload?workbookId=wb-1&number=1&batchId=phone-batch-1&requestId=phone-photo-2&captureSeq=5', { auth, contentType: 'application/octet-stream', body: photo2 })
   expect(conflict.status).toBe(400)
   expect((conflict.json.error as { message: string }).message).toContain('页码已存在')
 
   // Append answer key photo to page 1, and verify idempotent retry with old revision
-  const app1 = await callHttps(port, `/workbooks/append?pageId=${page1.id}&revision=${page1.revision}&role=key`, { auth, contentType: 'application/octet-stream', body: photo2 })
+  const appendArgs = `pageId=${page1.id}&revision=${page1.revision}&role=key&batchId=phone-batch-2&requestId=phone-key-1&captureSeq=1`
+  const app1 = await callHttps(port, `/workbooks/append?${appendArgs}`, { auth, contentType: 'application/octet-stream', body: photo2 })
   expect(app1.status).toBe(200)
   expect(app1.json.sha256).toBe(sha256(photo2))
-  const app1Retry = await callHttps(port, `/workbooks/append?pageId=${page1.id}&revision=${page1.revision}&role=key`, { auth, contentType: 'application/octet-stream', body: photo2 })
+  const app1Retry = await callHttps(port, `/workbooks/append?${appendArgs}`, { auth, contentType: 'application/octet-stream', body: photo2 })
   expect(app1Retry.status).toBe(200)
   expect(app1Retry.json.sha256).toBe(sha256(photo2))
+  expect(records.workbooks.intake.requested(JSON.stringify(records.courseOwner()), 'wb-1', 'phone-key-1')).toMatchObject({ batchId: 'phone-batch-2', captureSeq: 1, role: 'key', sha256: sha256(photo2) })
 })
 
 it('keeps StudentTextbooks active when configured LAN IP is absent and explains the mismatch on pair()', async () => {

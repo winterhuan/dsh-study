@@ -149,6 +149,7 @@ export function TextbookLibrary({ api, t, scope, pairing, hiddenBookIds = noHidd
     <div className={css.layout}>
     <nav className={css.books} aria-label={t('tbMyBooks')}><h3>{t('tbMyBooks')}</h3>{books.filter(item => !hiddenBookIds.includes(item.id)).map(item => <button key={item.id} type="button" disabled={busy} aria-label={item.title} aria-pressed={book?.id === item.id} onClick={() => { generation.current++; setSelected(undefined); setShowExcluded(false); void run(() => refresh(item.id)) }}><span className={css.cover} data-subject={item.subject}>{t(item.subject)}</span><span>{item.title}<small>{item.expectedPages ?? '—'} {t('tbPage')}</small></span></button>)}</nav>
     <div className={css.detail}>
+    {!book && busy && <div className={css.loading} aria-busy="true" aria-label={t('tbRefresh')}><span /></div>}
     {book && <section>
       <h3>{book.title}</h3>
       <div className={css.progress} role="progressbar" aria-label={t('tbProofreading')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><span style={{ width: percent + '%' }} /></div>

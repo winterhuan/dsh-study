@@ -3,26 +3,32 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/workbooks-spec.md
 /:
-  en: 09aa1d3f8c3976e6
-  zh: 7ba93eb4709566f4
+  en: 5d0ff4e68a8dc353
+  zh: 72b81c493b94299c
 /study-companion-workbooks:
   en: 5b3ca7d835bffd66
   zh: 81fd4fe472662d4b
 /study-companion-workbooks/summary:
-  en: f6b4d20af06a52d9
-  zh: ea6dca9266d0a77a
+  en: c1a1b02845d668db
+  zh: d80165ec99fad593
 /study-companion-workbooks/contents:
-  en: f38d9b74b4452e36
-  zh: eed092a39a2ac3bf
+  en: adfcf203a7e0b25f
+  zh: 395934ceb657a92c
 /study-companion-workbooks/import-and-match:
-  en: f1f0d8c71d979804
-  zh: abcffdfb8315500f
+  en: 34d8d957a5c0305e
+  zh: ec851b78de961a0c
+/study-companion-workbooks/batch-ingestion-and-anomaly-handling:
+  en: 6df085ac3f07d240
+  zh: 13f893999ccd35b0
+/study-companion-workbooks/jev-verification-and-release-gate:
+  en: cdc65f1b81259c3d
+  zh: 5ad16d07996a1d39
 /study-companion-workbooks/answer-and-confirm:
   en: 45d20b0e7f41848b
   zh: 3f43d60bd452ee43
 /study-companion-workbooks/acceptance:
-  en: 4061b1563af40ee0
-  zh: 33d88ad3b515b364
+  en: 0d06a71c9821787b
+  zh: 2aea4c41c380bdda
 /study-companion-workbooks/dev-note:
-  en: 5e5582586143d954
-  zh: e75bbfeef470e445
+  en: c7dd925e327aba07
+  zh: eb348268aadae57c

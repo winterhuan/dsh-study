@@ -395,7 +395,8 @@ function Shelf(props: BookProps) {
       return matched ? [{ book: item, lesson: matched, recording, state }] : []
     })
   })
-  return <section aria-label={t('books')}><div className={css.shelfHeading}><h2>{t('books')}</h2><span className={css.note}>{t('shelfCaption')}</span></div>
+  return <section aria-label={t('books')}>
+    {!props.embedded && <div className={css.shelfHeading}><h2>{t('books')}</h2><span className={css.note}>{t('shelfCaption')}</span></div>}
     {pendingAudio.length > 0 && <details className={css.playlistBox}>
       <summary>{t('pendingAudioTitle').replace('{n}', String(pendingAudio.length))}</summary>
       <p className={css.note}>{t('pendingAudioHelp')}</p>
@@ -413,15 +414,20 @@ function Shelf(props: BookProps) {
       const percent = total ? Math.floor(confirmed / total * 100) : 0
       const pending = item.pages.filter(page => page.status === 'review').length
       return <article key={book.id} className={css.bookCard} aria-label={book.title}>
-        <span className={css.miniBook} data-subject={book.subject} aria-hidden="true"><strong>{t(book.subject)}</strong></span>
-        <div>
-          <div className={css.bookHeading}><h3>{book.title}</h3><span className={css.bookStatus} data-ready={item.indexState === 'current' && !pending}>{pending ? t('pendingPages').replace('{n}', String(pending)) : t(states[item.indexState])}</span></div>
-          <p className={css.note}>{chapters ? new Set(chapters.map(item => item.unit)).size + ' ' + t('unitCount') + ' · ' + chapters.length + ' ' + t('lessons') : t('sourceArchive') + ' · ' + t(states[item.indexState])}</p>
-          <div><div className={css.progress} role="progressbar" aria-label={t('proofreading') + ' · ' + book.title} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><span style={{ width: percent + '%' }} /></div>
-            <div className={css.progressLabel}><span>{t('proofreading')}</span><span>{percent}%</span></div>
-            <p className={css.note}>{t('confirmedPages').replace('{confirmed}', String(confirmed)).replace('{total}', String(total))}</p>
-          </div><button className={css.openBook} aria-label={book.title} onClick={() => props.select(initialSelection(item, 'reading'))}>{t('openBook')} →</button>
-          {props.workbook && chapters?.length && book.subject !== 'other' ? <button className={css.openBook} onClick={() => props.select(initialSelection(item, 'workbook'))}>{t('practiceBook')} →</button> : null}
+        <div className={css.bookCardTop}>
+          <span className={css.miniBook} data-subject={book.subject} aria-hidden="true"><strong>{t(book.subject)}</strong></span>
+          <div className={css.bookMeta}>
+            <div className={css.bookHeading}><h3>{book.title}</h3><span className={css.bookStatus} data-ready={item.indexState === 'current' && !pending}>{pending ? t('pendingPages').replace('{n}', String(pending)) : t(states[item.indexState])}</span></div>
+            <p className={css.note}>{chapters ? new Set(chapters.map(item => item.unit)).size + ' ' + t('unitCount') + ' · ' + chapters.length + ' ' + t('lessons') : t('sourceArchive') + ' · ' + t(states[item.indexState])}</p>
+          </div>
+        </div>
+        <div className={css.bookProgress}>
+          <div className={css.progress} role="progressbar" aria-label={t('proofreading') + ' · ' + book.title} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><span style={{ width: percent + '%' }} /></div>
+          <div className={css.progressLabel}><span>{t('confirmedPages').replace('{confirmed}', String(confirmed)).replace('{total}', String(total))}</span><span>{percent}%</span></div>
+        </div>
+        <div className={css.bookActions}>
+          <Button size="sm" variant="primary" aria-label={book.title} onClick={() => props.select(initialSelection(item, 'reading'))}>{t('openBook')}</Button>
+          {props.workbook && chapters?.length && book.subject !== 'other' ? <Button size="sm" variant="outline" onClick={() => props.select(initialSelection(item, 'workbook'))}>{t('practiceBook')}</Button> : null}
         </div>
       </article>
     })}</div>
@@ -619,6 +625,7 @@ export function KnowledgeLibrary({ t, workbook, useSessions, useResource, render
   const focusedSession = (focus ? sessions.find(item => item.id === focus.sessionId)?.id : undefined) ?? workspaceSessionId
   const { session, workspaces, selectWorkspace } = useLibraryWorkspace(sessions, focusedSession)
   const [refresh, setRefresh] = useState(0)
+  const [manageView, setManageView] = useState<'books' | 'workbooks'>('books')
   const [navigation, setNavigation] = useState<{ workspace: string; value: Selection } | undefined>(undefined)
   useEffect(() => {
     const sync = () => {
@@ -644,8 +651,15 @@ export function KnowledgeLibrary({ t, workbook, useSessions, useResource, render
       {catalog.status === 'failed' && <Failure t={t} retry={retry} message={catalog.failure?.message} />}
       {!books || !activeBooks ? catalog.status !== 'failed' && <Loading t={t} /> : <><div hidden={!!shelf && maintenance}>{activeBooks.length ? <KnowledgeContent workbook={workbook} key={session.cwd} learnerGrade={learnerGrade} focus={focus ? { bookId: focus.bookId, lessonId: focus.lessonId, audioId: focus.audioId, sequence: focus.sequence } : undefined} navigation={{ value: navigation && navigation.workspace === session.cwd ? navigation.value : undefined, select: value => setNavigation({ workspace: session.cwd!, value }) }} {...(embedded ? { embedded } : {})} books={activeBooks} renderMistakes={(bookId, pageIds) => renderSlot('student.mistakes', { sessionId: session.id, bookId, pageIds })} startTutoring={session.projectionValues?.agentPreset === 'student' ? startTutoring : undefined} generation={generation} audioActions={audioActions} vocabulary={vocabulary} chineseWordbook={chineseWordbook} mathNotebook={mathNotebook} synthesizeSpeech={synthesizeSpeech} useResource={useResource<'student-knowledge'>} {...{ sessionId: session.id, t, refresh, retry }} startLesson={session.projectionValues?.agentPreset === 'student' ? startLesson : undefined} /> : <section aria-label={t('books')}><h2>{t('books')}</h2><div className={css.notice}><span>{t(books.length ? 'noneEnabled' : 'empty')}</span>{embedded && <Button size="sm" variant="primary" onClick={() => requestKnowledgeSection('manage')}>{t('openManageBooks')}</Button>}</div></section>}</div>
 </>}
-      {maintenance && workbook && activeBooks && <Workbooks key={`workbooks:${session.id}`} sessionId={session.id} books={activeBooks} workbook={workbook} t={t} notify={audioActions?.notify} onRefresh={retry} />}
-      {maintenance && <div key={`tools:${session.id}`}>{renderSlot('student.knowledge.tools', { sessionId: session.id, hiddenBookIds, pairing: shelf && books ? <ManageShelf key={session.cwd} books={books} shelf={shelf} t={t} retry={retry} /> : undefined })}</div>}
+      {maintenance && <div className={css.manageWrap}>
+        {workbook && activeBooks && <div className={css.manageNav}>
+          <SegmentedControl id="knowledge-manage-scope" label={t('wbManageScope')} value={manageView} onChange={setManageView}
+            options={[{ value: 'books', label: t('wbManageBooks') }, { value: 'workbooks', label: t('wbManageWorkbooks') }]} />
+        </div>}
+        {manageView === 'workbooks' && workbook && activeBooks
+          ? <Workbooks key={`workbooks:${session.id}`} sessionId={session.id} books={activeBooks} workbook={workbook} t={t} notify={audioActions?.notify} onRefresh={retry} />
+          : <div key={`tools:${session.id}`}>{renderSlot('student.knowledge.tools', { sessionId: session.id, hiddenBookIds, pairing: shelf && books ? <ManageShelf key={session.cwd} books={books} shelf={shelf} t={t} retry={retry} /> : undefined })}</div>}
+      </div>}
     </>}
   </Container>
 }

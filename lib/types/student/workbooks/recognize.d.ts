@@ -19,7 +19,14 @@ export declare function parseWorkbook(value: unknown, book: KnowledgeBook, hasKe
     }[];
 };
 /** Ask the configured vision model for transcription only. The second image is an optional answer key. */
-export declare function recognizeWorkbook(ctx: Context, agent: Agent, store: WorkbookStore, page: WorkbookPage, book: KnowledgeBook, timeoutMs: number, signal: AbortSignal): Promise<{
+export declare function recognizeWorkbook(ctx: Context, agent: Agent, store: WorkbookStore, page: WorkbookPage, book: KnowledgeBook, timeoutMs: number, signal: AbortSignal, options?: {
+    route?: {
+        provider: string;
+        model: string;
+    };
+    keys?: WorkbookPage[];
+    feedback?: string;
+}): Promise<{
     title: string;
     lessons: string[];
     indexHash: string;

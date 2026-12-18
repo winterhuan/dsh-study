@@ -169,8 +169,8 @@ export declare const assessmentSchema: z.ZodObject<{
     }>;
     hint: z.ZodEnum<{
         unknown: "unknown";
-        assisted: "assisted";
         independent: "independent";
+        assisted: "assisted";
     }>;
     reason: z.ZodString;
     conceptId: z.ZodOptional<z.ZodString>;

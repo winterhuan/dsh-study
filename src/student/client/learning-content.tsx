@@ -124,9 +124,10 @@ function LibrarySections({ sessionId, t, useResource, renderSlot }: { sessionId:
   const fields = view.value?.profile?.fields
   const summary = fields ? [fields.name, fields.grade].filter(Boolean).join(' · ') : ''
   return <>
-    {summary && <p className={css.profile}>{summary}</p>}
-    <div className={css.libraryNavigation}><SegmentedControl id="knowledge-sections" className={css.libraryMenu} label={t('menuLibrary')} value={section} onChange={next => { setSection(next); if (next === 'mistakes') setMistakesOpened(true) }}
-      options={[{ value: 'shelf', label: t('menuShelf') }, { value: 'mistakes', label: t('menuMistakeShelf') }, { value: 'manage', label: t('menuManageBooks') }]} />
+    <div className={css.libraryNavigation}>
+      <SegmentedControl id="knowledge-sections" className={css.libraryMenu} label={t('menuLibrary')} value={section} onChange={next => { setSection(next); if (next === 'mistakes') setMistakesOpened(true) }}
+        options={[{ value: 'shelf', label: t('menuShelf') }, { value: 'mistakes', label: t('menuMistakeShelf') }, { value: 'manage', label: t('menuManageBooks') }]} />
+      {summary && <p className={css.profile}>{summary}</p>}
     </div>
     <div hidden={section === 'mistakes'} role="tabpanel" id={`knowledge-sections-${section === 'manage' ? 'manage' : 'shelf'}-panel`} aria-labelledby={`knowledge-sections-${section === 'manage' ? 'manage' : 'shelf'}`}>
       {renderSlot('student.knowledge.textbooks', { maintenance: section === 'manage', workspaceSessionId: sessionId })}

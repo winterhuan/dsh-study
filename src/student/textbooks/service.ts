@@ -27,6 +27,12 @@ import { readKnowledge } from '../knowledge/read.ts'
 import { organizationKey } from './organization.ts'
 import { organizeTextbook } from './organizer.ts'
 import { advertisePhoneMdns, type PhoneMdnsHandle } from './mdns.ts'
+import { REVIEW_RESERVE } from './reviewer.ts'
+import { processWorkbook } from '../workbooks/processing.ts'
+import { scanWorkbook, adjudicateWorkbook } from '../workbooks/models.ts'
+import { recognizeWorkbook } from '../workbooks/recognize.ts'
+import type { WorkbookPlan } from '../workbooks/intake-schema.ts'
+import type { WorkbookStore } from '../workbooks/store.ts'
 
 const scope = 'student-textbooks'
 const base = '/student/textbooks/v1'
@@ -79,6 +85,7 @@ export class StudentTextbooks extends Service {
   private readonly pairings = new Map<string, Owner & { expiresAt: number; mistakes: boolean; exams: boolean; device?: Device }>()
   private readonly jobs = new Map<string, Promise<void>>()
   private readonly processingJobs = new Map<string, Promise<void>>()
+  private readonly workbookControllers = new Map<string, AbortController>()
   private readonly pendingPages = new Set<string>()
   private readonly pendingBooks = new Set<string>()
   private readonly wakeups = new Map<string, () => void>()
@@ -93,6 +100,17 @@ export class StudentTextbooks extends Service {
   constructor(ctx: Context, private readonly config: TextbookConfig) { super(ctx, 'studentTextbooks') }
 
   private get reviewApiKey() { return this.config.jevApiKey?.get().trim() || process.env.TYPESAFE_API_KEY?.trim() || '' }
+
+  /** Report model calls and a conservative Jev reservation ceiling before paid work. */
+  workbookPlan(agent: Agent, pageIds: string[], kind: 'organize' | 'transcribe'): WorkbookPlan {
+    const route = agent.model.current() ?? { provider: agent.options.provider ?? '', model: agent.options.model ?? '' }
+    const count = pageIds.length, reserve = REVIEW_RESERVE
+    return { pageIds, model:route.provider && route.model ? `${route.provider}/${route.model}` : '未选择视觉模型', scanCalls:kind === 'organize' ? Math.ceil(count / 6) + count : count * 3, minReviewCalls:count + 1, maxReviewCalls:count * 3 + 1, reviewModel:'jev-1.14.0', reviewReserveUsd:reserve, budgetUsd:this.config.reviewBudgetUsd ?? 0, configured:!!route.provider && !!route.model && !!this.reviewApiKey && (this.config.reviewBudgetUsd ?? 0) >= reserve }
+  }
+  /** Cancel the current model call after a durable pause has been recorded. */
+  pauseWorkbook(jobId: string): void { this.workbookControllers.get(jobId)?.abort() }
+  /** Wake durable jobs after their queue or resume command commits. */
+  wakeWorkbooks(agent: Agent): void { this.wakeBooks(this.owner(agent)) }
 
   async [Service.init](): Promise<void> {
     const rawHost = this.config.host.trim()
@@ -120,6 +138,7 @@ export class StudentTextbooks extends Service {
       return async () => {
         clearInterval(timer)
         this.shutdown.abort()
+        for (const controller of this.workbookControllers.values()) controller.abort()
         await this.transportLock.catch(() => undefined)
         await this.stopPhoneTransport()
         await Promise.allSettled([...this.jobs.values(), ...this.processingJobs.values()])
@@ -491,6 +510,46 @@ export class StudentTextbooks extends Service {
         await this.serialize(owner.workspace, () => store.saveProcessing({ ...result, state: 'queued', retryAt: Date.now() + 30_000 * 4 ** (job!.attempts! - 1), message: '处理暂未完成，稍后自动续接；已完成的审核与目录结果会复用' }))
       }
     }
+    await this.processWorkbooks(owner)
+  }
+
+  private async processWorkbooks(owner: Owner): Promise<void> {
+    const records = this.ctx.studentRecords
+    if (!records) return
+    const original = await this.agent(owner), workspace = owner.workspace
+    const initial = records.ensure({ agent:original, signal:this.shutdown.signal })
+    const initialOwner = JSON.stringify(initial.courseOwner())
+    const pending = initial.workbooks.intake.jobs(initialOwner).filter(job => ['queued', 'organizing', 'recognizing', 'reviewing'].includes(job.state))
+    for (const saved of pending) {
+      if (this.shutdown.signal.aborted) return
+      const agent = saved.sessionId === original.id ? original : await this.agent({ ...owner, sessionId:saved.sessionId })
+      const recordsForJob = records.ensure({ agent, signal:this.shutdown.signal })
+      if (JSON.stringify(recordsForJob.courseOwner()) !== saved.owner) continue
+      const store = recordsForJob.workbooks as WorkbookStore
+      const controller = new AbortController(), signal = AbortSignal.any([this.shutdown.signal, controller.signal])
+      this.workbookControllers.set(saved.id, controller)
+      try {
+        const files = applicationStudyFiles({ agent, signal:this.shutdown.signal }), textbookStore = this.store(agent)
+        await processWorkbook({
+          store, job:saved, signal,
+          commit:action => records.run(workspace, async()=>action()),
+          book:async () => {
+            const directory = store.intake.workbook(saved.owner, saved.workbookId)
+            const catalog = await readKnowledge(workspace, files, { kind:'catalog' }, signal)
+            if (catalog.kind !== 'catalog') throw new TextbookError('unavailable', '无法读取已审核教材目录')
+            const book = catalog.books.find(item => item.book.id === directory.bookId)
+            if (!book?.index || book.indexState !== 'current') throw new TextbookError('conflict', '教材目录已变化，请重新选择处理范围')
+            return book
+          },
+          scan:(pages, all, book) => scanWorkbook(this.ctx, agent, store, pages, all, book, saved.model, this.config.parseTimeoutMs, signal),
+          transcribe:(page, keys, book, feedback, taskSignal) => recognizeWorkbook(this.ctx, agent, store, page, book, this.config.parseTimeoutMs, taskSignal, { route:saved.model, keys, feedback }),
+          review:createTextbookReviewer(textbookStore, { budget:this.config.reviewBudgetUsd ?? 0, job:`workbook-${saved.id}`, retryUncertain:saved.retryUncertain, baseUrl:this.config.jevBaseUrl?.get(), apiKey:this.reviewApiKey, signal }),
+          adjudicate:(request, rejected, taskSignal) => adjudicateWorkbook(this.ctx, agent, request, rejected, saved.model, this.config.parseTimeoutMs, taskSignal),
+        })
+      } finally {
+        if (this.workbookControllers.get(saved.id) === controller) this.workbookControllers.delete(saved.id)
+      }
+    }
   }
 
   private async body(request: IncomingMessage, limit: number): Promise<Buffer> {
@@ -580,7 +639,7 @@ export class StudentTextbooks extends Service {
           if (url.pathname === base + '/workbooks/list' && request.method === 'GET') {
             const [catalogBooks, listed] = await Promise.all([loadBooks(), store.workbooks.command(owner, agent.id, { action: 'list' }, [])])
             const eligibleBooks = catalogBooks.filter(b => b.book.enabled !== false && b.book.subject !== 'other' && b.indexState === 'current' && b.index).map(b => ({ id: b.book.id, title: b.book.title, subject: b.book.subject }))
-            json(200, { workspaceId, books: listed.books ?? [], pages: listed.pages ?? [], eligibleBooks }); return
+            json(200, { workspaceId, books: listed.books ?? [], pages: listed.pages ?? [], recaptures: listed.recaptures ?? [], eligibleBooks }); return
           }
           if (url.pathname === base + '/workbooks/create' && request.method === 'POST') {
             const input = z.object({ id: textbookId, bookId: textbookId, title: z.string().trim().min(1).max(120) }).strict().parse(JSON.parse((await this.body(request, 16384)).toString('utf8')))
@@ -594,9 +653,13 @@ export class StudentTextbooks extends Service {
           if (url.pathname === base + '/workbooks/upload' && request.method === 'POST') {
             const workbookId = textbookId.parse(url.searchParams.get('workbookId') ?? '')
             const number = z.coerce.number().int().min(1).max(9999).parse(url.searchParams.get('number'))
+            const batchId = url.searchParams.has('batchId') ? textbookId.parse(url.searchParams.get('batchId')) : undefined
+            const requestId = url.searchParams.has('requestId') ? textbookId.parse(url.searchParams.get('requestId')) : undefined
+            const captureSeq = url.searchParams.has('captureSeq') ? z.coerce.number().int().min(1).max(9999).parse(url.searchParams.get('captureSeq')) : undefined
+            const recaptureId = url.searchParams.has('recaptureId') ? textbookId.parse(url.searchParams.get('recaptureId')) : undefined
             const bytes = await this.body(request, 20 * 1024 * 1024)
             const catalogBooks = await loadBooks()
-            const reply = await records.run(workspace, () => store.workbooks.command(owner, agent.id, { action: 'upload', workbookId, number, data: bytes.toString('base64') }, catalogBooks))
+            const reply = await records.run(workspace, () => store.workbooks.command(owner, agent.id, { action: 'upload', workbookId, number, data: bytes.toString('base64'), batchId, requestId, captureSeq, recaptureId }, catalogBooks))
             const page = reply.page!
             const photo = page.photos.find(v => v.id === page.sourceId) ?? page.photos[0]!
             json(200, { workspaceId, page, sha256: photo.sha256 }); return
@@ -605,13 +668,17 @@ export class StudentTextbooks extends Service {
             const pageId = textbookId.parse(url.searchParams.get('pageId') ?? '')
             const revision = z.coerce.number().int().positive().parse(url.searchParams.get('revision'))
             const role = z.enum(['work', 'key']).parse(url.searchParams.get('role') ?? 'work')
+            const batchId = url.searchParams.has('batchId') ? textbookId.parse(url.searchParams.get('batchId')) : undefined
+            const requestId = url.searchParams.has('requestId') ? textbookId.parse(url.searchParams.get('requestId')) : undefined
+            const captureSeq = url.searchParams.has('captureSeq') ? z.coerce.number().int().min(1).max(9999).parse(url.searchParams.get('captureSeq')) : undefined
+            const recaptureId = url.searchParams.has('recaptureId') ? textbookId.parse(url.searchParams.get('recaptureId')) : undefined
             const bytes = await this.body(request, 20 * 1024 * 1024)
             const bytesHash = createHash('sha256').update(bytes).digest('hex')
             const catalogBooks = await loadBooks()
             const reply = await records.run(workspace, async () => {
               const currentPage = store.workbooks.page(owner, pageId)
-              if (currentPage.photos.some(v => v.sha256 === bytesHash && (role === 'key' ? currentPage.answerKey === v.id : currentPage.sourceId === v.id))) return { page: currentPage }
-              return store.workbooks.command(owner, agent.id, { action: 'append', pageId, revision, role, data: bytes.toString('base64') }, catalogBooks)
+              if (!requestId && currentPage.photos.some(v => v.sha256 === bytesHash && (role === 'key' ? currentPage.answerKey === v.id : currentPage.sourceId === v.id))) return { page: currentPage }
+              return store.workbooks.command(owner, agent.id, { action: 'append', pageId, revision, role, data: bytes.toString('base64'), batchId, requestId, captureSeq, recaptureId }, catalogBooks)
             })
             const page = reply.page!
             const targetId = role === 'key' ? page.answerKey : page.sourceId

@@ -1346,8 +1346,8 @@ export declare const persistedPracticeAttemptSchema: z.ZodObject<{
     }>;
     hint: z.ZodEnum<{
         unknown: "unknown";
-        assisted: "assisted";
         independent: "independent";
+        assisted: "assisted";
     }>;
     feedback: z.ZodString;
     targetId: z.ZodOptional<z.ZodString>;

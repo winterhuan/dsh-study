@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Select confirmed textbook pages, generate an interactive OpenMAIC course, and reopen its classroom from the course list. Student uploads the selected text and page images as attachments and saves the classroom’s original answers, feedback and official grades. An existing learner profile is optional. Imported textbooks remain available; first use clears superseded learning history and learning backups.
+Select confirmed textbook pages, generate an interactive OpenMAIC course, and reopen its classroom from the course list. Student uploads the selected text and page images as attachments and saves the classroom’s original answers, feedback and official grades. Companion workbooks support local photo preflight, planned batch organization, Jev review and selected-page transcription. An existing learner profile is optional. Imported textbooks remain available; first use clears superseded learning history and learning backups.
 
 ## Table of Contents
 
@@ -167,6 +167,7 @@ When replacing `@winterhuan/dsh-student`, remove its package layer before adding
 
 - [Study skill](knowledge/skills/study/SKILL.md) — engaging course design, selected material and generation retries.
 - [Integrated knowledge base](docs/knowledge-library.md) — primary library tabs, `knowledge.json` index contract and Jev review.
+- [Companion workbook intake](docs/workbooks-spec.md) — batch preflight, page organization, Jev verification and lesson practice.
 - [Conversational tutoring and practice](docs/tutoring-spec.md) — teaching-aid answers, recent learning, mistake assistance and history-guided practice.
 - [Listening and English learning](docs/english-learning-spec.md) — sentence listening, local reading self-review, transcript drafts, English reading and vocabulary notebook.
 - [Chinese learning](docs/chinese-learning-spec.md) — Chinese reading, wordbook, tiered recitation and dictation self-review, writing guidance, mistake categorization and grid-ruled dictation/recitation sheets (v1 and v1.1 implemented).

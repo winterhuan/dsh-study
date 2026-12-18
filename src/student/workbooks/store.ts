@@ -2,12 +2,16 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { SessionId } from '@deepseek-ai/dsh-session'
+import sharp from 'sharp'
 import { type KnowledgeBook } from '../knowledge/schema.ts'
 import { captureSchema, mistakeSchema, type MistakeLink } from '../mistakes/schema.ts'
 import { type MistakeStore, workbookPhotoPath } from '../mistakes/store.ts'
 import { materialBytesAsync } from '../records/textbooks.ts'
 import type { LearningEvidence } from '../profile/schema.ts'
 import { workbookSchema, commandSchema, pageSchema, settled, type WorkbookPage, type WorkbookCommand, type WorkbookReply, type Workbook, type WorkbookSummary } from './schema.ts'
+import { WorkbookIntakeStore } from './intake-store.ts'
+import { workbookPreflight } from './preflight.ts'
+import { type WorkbookPreflight } from './intake-schema.ts'
 
 const hash = (v: Buffer | string) => createHash('sha256').update(v).digest('hex')
 const stale = () => new Error('练习页已更新，请刷新后重试')
@@ -30,9 +34,11 @@ function summary(p: WorkbookPage): WorkbookSummary {
 
 /** One store per workspace. Owner keys include both learner and term. */
 export class WorkbookStore {
+  readonly intake: WorkbookIntakeStore
   constructor(private db: DatabaseSync, private mistakes: MistakeStore) {
     db.exec(`CREATE TABLE IF NOT EXISTS workbooks(id TEXT PRIMARY KEY,owner TEXT NOT NULL,body TEXT NOT NULL CHECK(json_valid(body))) STRICT;
       CREATE TABLE IF NOT EXISTS workbook_pages(id TEXT PRIMARY KEY,workbook TEXT NOT NULL REFERENCES workbooks(id),num INTEGER NOT NULL,rev INTEGER NOT NULL,body TEXT NOT NULL CHECK(json_valid(body)),UNIQUE(workbook,num)) STRICT;`)
+    this.intake = new WorkbookIntakeStore(db)
   }
   private book(owner: string, id: string) {
     const row = this.db.prepare('SELECT body FROM workbooks WHERE id=? AND owner=?').get(id,owner)
@@ -74,6 +80,13 @@ export class WorkbookStore {
     else if (!this.db.prepare('UPDATE workbook_pages SET num=?,rev=?,body=? WHERE id=? AND rev=?').run(next.number,next.revision,JSON.stringify(next),next.id,revision).changes) throw stale()
     return { page: next }
   }
+  /** Recheck one unreviewed transcription without replacing its source-bound image. */
+  repair(owner: string, id: string, revision: number, patch: Pick<WorkbookPage,'questions'|'title'|'lessons'|'indexHash'>) {
+    const page = this.page(owner, id)
+    if (page.revision !== revision || page.state !== 'edit' || page.results.length || this.book(owner, page.workbookId).archived) throw stale()
+    if (page.questions.length && (page.questions.length !== patch.questions.length || page.questions.some((q,i) => q.number !== patch.questions[i]!.number))) throw new Error('自动修正不能改变题目数量或顺序')
+    return this.save({ ...page, ...patch, questions: patch.questions.map((question, i) => ({ ...question, response: page.questions[i]?.response ?? question.response, teacher: page.questions[i]?.teacher ?? question.teacher })), state: 'edit' }, revision).page
+  }
   /** Late model output must still name the exact unedited source revision. */
   candidate(owner: string, id: string, revision: number, patch: Pick<WorkbookPage,'questions'|'title'|'lessons'|'indexHash'>) {
     const page = this.page(owner,id)
@@ -88,10 +101,32 @@ export class WorkbookStore {
     }
     return this.save({ ...page, ...patch, state:'edit' }, revision)
   }
+  /** Organization changes navigation only; existing questions and attempts remain untouched. */
+  organize(owner: string, id: string, revision: number, lessons: string[], indexHash: string, title: string): WorkbookPage {
+    const page = this.page(owner, id)
+    if (page.revision !== revision || this.book(owner, page.workbookId).archived) throw stale()
+    if (page.state !== 'photo' || page.questions.length || page.results.length) return page
+    return this.save({ ...page, lessons, indexHash, title }, revision).page
+  }
+  /** Only reviewed, untouched, entirely blank drafts may be released automatically. */
+  release(owner: string, id: string, revision: number, book: KnowledgeBook): WorkbookPage {
+    const page = this.page(owner, id), record = this.intake.get(page)
+    if (page.revision !== revision || page.state !== 'edit' || !page.questions.length || page.results.length || this.book(owner, page.workbookId).archived || record.approval === 'pending' || !record.transcriptionReview || record.transcriptionHash !== hash(JSON.stringify(page.questions)) || record.pageRevision !== page.revision || page.questions.some(q => q.response.trim() || q.teacher !== 'none' || q.status !== 'blank')) throw stale()
+    pageLinks(book, page)
+    return this.save({ ...page, state: 'ready' }, revision).page
+  }
   /** Serialize through StudentRecords.run. Recognition runs outside the workspace queue. */
   async command(owner: string, session: string, input: WorkbookCommand, books: KnowledgeBook[]): Promise<WorkbookReply> {
     const c = commandSchema.parse(input)
-    if (c.action === 'list') return { books:this.db.prepare('SELECT body FROM workbooks WHERE owner=? ORDER BY rowid').all(owner).map(r => workbookSchema.parse(JSON.parse(String(r.body)))), pages:this.pages(owner).map(summary) }
+    if (c.action === 'list') {
+      const collections = this.db.prepare('SELECT body FROM workbooks WHERE owner=? ORDER BY rowid').all(owner).map(r => workbookSchema.parse(JSON.parse(String(r.body))))
+      for (const workbook of collections) this.intake.migrate(owner, workbook.id)
+      const pages = this.pages(owner)
+      return { books:collections, pages:pages.map(summary), intake:pages.map(page => {
+        const record = this.intake.get(page)
+        return { pageId: page.id, revision: record.revision, pageRevision: record.pageRevision, indexHash: record.indexHash, preflight: record.preflight, organization: record.organization, approval: record.approval, transcriptionHash: record.transcriptionHash, transcriptionReviewed: !!record.transcriptionReview, repairs: record.repairs, acceptedIssues: record.acceptedIssues, message: record.message }
+      }), jobs:this.intake.jobs(owner), recaptures:this.intake.recaptures(owner), problems:Object.fromEntries(collections.map(workbook => [workbook.id, this.intake.problems(pages.filter(page => page.workbookId === workbook.id), books.find(item => item.book.id === workbook.bookId)?.index?.review.candidateSha256 ?? '')])) }
+    }
     const current = (id: string) => {
       const b = books.find(item => item.book.id === id && item.book.enabled !== false && item.indexState === 'current' && item.index)
       if (!b) throw changed()
@@ -109,6 +144,91 @@ export class WorkbookStore {
       this.db.prepare('UPDATE workbooks SET body=? WHERE id=? AND owner=?').run(JSON.stringify({...w,archived:c.archived}),w.id,owner)
       return {}
     }
+    if (c.action === 'recapture-create') {
+      return { recaptures: this.intake.createRecaptures(owner, w.id, c.kind, c.pageIds, c.detail, this.pages(owner).filter(page => page.workbookId === w.id)) }
+    }
+    if (c.action === 'split-spread') {
+      const page = p!, record = this.intake.get(page), organization = record.organization
+      if (page.revision !== c.revision || record.revision !== c.intakeRevision || record.pageRevision !== page.revision || page.state !== 'photo' || page.questions.length || page.results.length || record.approval !== 'manual' || organization?.role !== 'spread' || !record.acceptedIssues.includes('spread')) throw stale()
+      const prior = this.intake.split(page.id)
+      if (prior) {
+        if (prior.sourceRevision !== page.revision || prior.axis !== c.axis) throw new Error('本页已拆分，请刷新后查看派生页面')
+        return { splitPages:[this.page(owner,prior.leftPage),this.page(owner,prior.rightPage)].map(summary) }
+      }
+      const original = (await this.image(page, page.sourceId)).bytes
+      const { data:upright, info } = await sharp(original).rotate().toBuffer({ resolveWithObject:true })
+      const vertical = c.axis === 'vertical'
+      const extent = vertical ? info.width : info.height
+      const half = Math.floor(extent / 2)
+      if (half < 200 || (vertical ? info.height : info.width) < 200) throw new Error('照片尺寸不足，无法拆分成两张清晰页面')
+      const max = Number(this.db.prepare('SELECT COALESCE(MAX(num),0) AS n FROM workbook_pages WHERE workbook=?').get(page.workbookId)?.n ?? 0)
+      if (max > 9997) throw new Error('练习册页数已达上限，无法创建两张派生页')
+      const crops = vertical
+        ? [{ side:'left' as const, left:0, top:0, width:half, height:info.height }, { side:'right' as const, left:half, top:0, width:info.width-half, height:info.height }]
+        : [{ side:'top' as const, left:0, top:0, width:info.width, height:half }, { side:'bottom' as const, left:0, top:half, width:info.width, height:info.height-half }]
+      const children = await Promise.all(crops.map(async (crop, index) => {
+        const bytes = await sharp(upright).extract({ left:crop.left, top:crop.top, width:crop.width, height:crop.height }).jpeg({ quality:92 }).toBuffer()
+        const photo = await this.mistakes.retainPhoto(randomUUID(), bytes)
+        return pageSchema.parse({ id:randomUUID(), workbookId:page.workbookId, number:max + index + 1, revision:1, photos:[photo], sourceId:photo.id, lessons:[], indexHash:'', title:`${organization.title || `第 ${page.number} 页`} · ${crop.side === 'left' || crop.side === 'top' ? '1' : '2'}`, state:'photo', questions:[], results:[], round:0, date:'', submitted:null, archived:false })
+      }))
+      this.db.exec('BEGIN IMMEDIATE')
+      try {
+        for (let index = 0; index < children.length; index++) {
+          const child = this.save(children[index]!, 0).page
+          this.intake.captureDerived(owner, child, page.id, crops[index]!.side)
+        }
+        this.intake.saveSplit(page.id, page.revision, children[0]!.id, children[1]!.id, c.axis)
+        this.db.exec('COMMIT')
+      } catch (error) { this.db.exec('ROLLBACK'); throw error }
+      return { splitPages:children.map(summary) }
+    }
+    if (c.action === 'preflight') {
+      const pages = this.intake.migrate(owner, w.id), canonical = new Map<string,string>(), prior: { page: WorkbookPage; result: WorkbookPreflight }[] = []
+      const complete = (result: WorkbookPreflight | null) => !!result && !result.warnings.includes('unreadable')
+      for (const page of pages) {
+        const record = this.intake.get(page)
+        if (record.preflight) {
+          if (record.preflight.duplicateOf) canonical.set(record.sha256, record.preflight.duplicateOf)
+          else if (!canonical.has(record.sha256)) canonical.set(record.sha256, page.id)
+          if (complete(record.preflight)) prior.push({ page, result:record.preflight })
+        }
+      }
+      for (const page of pages) {
+        const record = this.intake.get(page)
+        if (complete(record.preflight)) continue
+        try {
+          const result = await workbookPreflight(this, page, prior, canonical)
+          this.intake.put(page, { ...record, preflight:result, message:record.message.startsWith('本地预检无法读取') ? '' : record.message }, record.revision)
+          prior.push({ page, result })
+        } catch (error) {
+          const photo = page.photos.find(item => item.id === page.sourceId)!
+          const duplicateOf = canonical.get(photo.sha256) ?? null
+          if (!duplicateOf) canonical.set(photo.sha256, page.id)
+          const result: WorkbookPreflight = { sha256:photo.sha256, width:photo.width, height:photo.height, signature:'0'.repeat(64), mean:0, deviation:0, edge:0, warnings:['unreadable'], similarTo:null, duplicateOf }
+          this.intake.put(page, { ...record, preflight:result, message:`本地预检无法读取原图：${error instanceof Error ? error.message.slice(0, 500) : '请重新拍摄'}` }, record.revision)
+        }
+      }
+      return { intake:pages.map(page => {
+        const record = this.intake.get(page)
+        return { pageId:page.id, revision:record.revision, pageRevision:record.pageRevision, indexHash:record.indexHash, preflight:record.preflight, organization:record.organization, approval:record.approval, transcriptionHash:record.transcriptionHash, transcriptionReviewed:!!record.transcriptionReview, repairs:record.repairs, acceptedIssues:record.acceptedIssues, message:record.message }
+      }) }
+    }
+    if (c.action === 'intake-save') {
+      const page = this.page(owner, c.pageId), record = this.intake.get(page)
+      if (page.revision !== c.revision || record.revision !== c.intakeRevision || !record.preflight || page.state !== 'photo' || page.questions.length || page.results.length) throw stale()
+      const acceptedIssues = [...new Set(c.acceptIssues)]
+      const requiredIssues = new Set([...c.organization.issues, ...(record.preflight.warnings.length ? ['quality' as const] : []), ...(record.preflight.duplicateOf ? ['duplicate' as const] : [])])
+      if ([...requiredIssues].some(issue => !acceptedIssues.includes(issue))) throw new Error('请先明确处理每个整理异常')
+      if (record.preflight.duplicateOf && c.organization.duplicateOf !== record.preflight.duplicateOf) throw new Error('完全重复照片必须保留为重复候选，不能直接作为独立练习页')
+      const book = books.find(item => item.book.id === w.bookId)
+      if (!book?.index || book.indexState !== 'current' || !book.index.lessons.length) throw changed()
+      if (c.organization.lessons.some(id => !book.index!.lessons.some(lesson => lesson.id === id && !lesson.supplemental))) throw new Error('课文关联已变化')
+      const revised = ['practice','test'].includes(c.organization.role) && c.organization.lessons.length && !c.organization.duplicateOf && c.organization.printedPage
+        ? this.organize(owner, page.id, page.revision, c.organization.lessons, book.index.review.candidateSha256, c.organization.title || `第 ${page.number} 页`)
+        : page
+      const updated = this.intake.put(revised, { ...record, organization:c.organization, indexHash:book.index.review.candidateSha256, approval:'manual', organizationReview:null, acceptedIssues, message:'' }, record.revision)
+      return { intake:[{ pageId:page.id, revision:updated.revision, pageRevision:updated.pageRevision, indexHash:updated.indexHash, preflight:updated.preflight, organization:updated.organization, approval:updated.approval, transcriptionHash:updated.transcriptionHash, transcriptionReviewed:!!updated.transcriptionReview, repairs:updated.repairs, acceptedIssues:updated.acceptedIssues, message:updated.message }] }
+    }
     if (c.action === 'image') {
       const img = await this.image(p!,c.photoId)
       return { image:{data:img.bytes.toString('base64'),mediaType:img.mediaType} }
@@ -117,6 +237,16 @@ export class WorkbookStore {
     const book = current(w.bookId)
     if (w.archived || book.book.subject !== w.subject) throw changed()
     if (c.action === 'upload') {
+      if (c.requestId) {
+        const prior = this.intake.requested(owner, w.id, c.requestId)
+        if (prior) {
+          if (prior.sha256 !== hash(Buffer.from(c.data, 'base64')) || prior.recaptureId !== c.recaptureId) throw stale()
+          if (c.recaptureId) this.intake.resolveRecapture(owner, w.id, c.recaptureId)
+          return { page: this.page(owner, prior.pageId) }
+        }
+      }
+      const recapture = c.recaptureId ? this.intake.recapture(owner, w.id, c.recaptureId) : undefined
+      if (recapture && (recapture.kind !== 'missing' || recapture.number !== c.number)) throw new Error('补拍任务与上传页码不匹配')
       const existing = this.db.prepare('SELECT id FROM workbook_pages WHERE workbook=? AND num=?').get(w.id,c.number)
       const bytes = Buffer.from(c.data,'base64')
       if (existing) {
@@ -125,11 +255,25 @@ export class WorkbookStore {
         throw new Error('页码已存在，请在原页补拍或更换页码')
       }
       const photo = await this.mistakes.retainPhoto(randomUUID(),bytes)
-      return this.save({id:randomUUID(),workbookId:w.id,number:c.number,revision:1,photos:[photo],sourceId:photo.id,lessons:[],indexHash:'',title:'',state:'photo',questions:[],results:[],round:0,date:'',submitted:null,archived:false},0)
+      const reply = this.save({id:randomUUID(),workbookId:w.id,number:c.number,revision:1,photos:[photo],sourceId:photo.id,lessons:[],indexHash:'',title:'',state:'photo',questions:[],results:[],round:0,date:'',submitted:null,archived:false},0)
+      this.intake.capture(owner, reply.page, c)
+      if (recapture) this.intake.resolveRecapture(owner, w.id, recapture.id)
+      return reply
     }
-    if (!p || c.revision !== p.revision) throw stale()
+    if (c.action === 'append' && p && c.requestId) {
+      const prior = this.intake.requested(owner, w.id, c.requestId)
+      if (prior) {
+        if (prior.sha256 !== hash(Buffer.from(c.data, 'base64')) || prior.recaptureId !== c.recaptureId) throw stale()
+        if (c.recaptureId) this.intake.resolveRecapture(owner, w.id, c.recaptureId)
+        return { page:this.page(owner, prior.pageId) }
+      }
+    }
+    if (!p || !('revision' in c) || c.revision !== p.revision) throw stale()
     const done = settled(p)
     if (c.action === 'append') {
+      const recapture = c.recaptureId ? this.intake.recapture(owner, w.id, c.recaptureId) : undefined
+      if (recapture && (recapture.kind !== 'replace' || recapture.pageId !== p.id || recapture.role !== c.role)) throw new Error('补拍任务与目标页不匹配')
+      if (recapture && (p.state !== 'photo' || p.questions.length || p.results.length)) throw new Error('已有识别或作答的页面不能通过补拍任务替换原照')
       if (p.state==='draft'||p.state==='review'||p.state==='complete'||p.photos.length>=40) throw new Error('请先处理当前作答或检查照片数量')
       const bytes = Buffer.from(c.data,'base64')
       const photo = p.photos.find(v=>v.sha256===hash(bytes)) ?? await this.mistakes.retainPhoto(randomUUID(),bytes)
@@ -174,7 +318,10 @@ export class WorkbookStore {
         if(wrong.length)return this.publish(w,p,wrong)
       }
     }else throw stale()
-    return this.save(p,c.revision)
+    const reply = this.save(p,c.revision)
+    if (c.action === 'append') this.intake.capture(owner, reply.page, c, c.role === 'key' ? reply.page.answerKey : reply.page.sourceId)
+    if (c.action === 'append' && c.recaptureId) this.intake.resolveRecapture(owner, w.id, c.recaptureId)
+    return reply
   }
   private async publish(w: Workbook,p: WorkbookPage,wrong: WorkbookPage['results']){
     const id=randomUUID(),photoId=randomUUID()

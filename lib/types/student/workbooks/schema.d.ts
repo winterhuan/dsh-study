@@ -1,5 +1,6 @@
 /** The host stores original photos separately from editable transcription and confirmed work. */
 import { z } from 'zod';
+import { type WorkbookIntakeSummary, type WorkbookJob, type WorkbookPlan, type WorkbookProblem, type WorkbookRecapture } from './intake-schema.ts';
 declare const question: z.ZodObject<{
     number: z.ZodString;
     prompt: z.ZodString;
@@ -134,12 +135,20 @@ export declare const commandSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
     workbookId: z.ZodString;
     number: z.ZodNumber;
     data: z.ZodString;
+    batchId: z.ZodOptional<z.ZodString>;
+    requestId: z.ZodOptional<z.ZodString>;
+    captureSeq: z.ZodOptional<z.ZodNumber>;
+    recaptureId: z.ZodOptional<z.ZodString>;
 }, z.core.$strict>, z.ZodObject<{
     role: z.ZodEnum<{
         key: "key";
         work: "work";
     }>;
     data: z.ZodString;
+    batchId: z.ZodOptional<z.ZodString>;
+    requestId: z.ZodOptional<z.ZodString>;
+    captureSeq: z.ZodOptional<z.ZodNumber>;
+    recaptureId: z.ZodOptional<z.ZodString>;
     pageId: z.ZodString;
     revision: z.ZodNumber;
     action: z.ZodLiteral<"append">;
@@ -197,6 +206,119 @@ export declare const commandSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
     action: z.ZodLiteral<"archive">;
     workbookId: z.ZodString;
     archived: z.ZodBoolean;
+}, z.core.$strict>, z.ZodObject<{
+    action: z.ZodLiteral<"preflight">;
+    workbookId: z.ZodString;
+}, z.core.$strict>, z.ZodObject<{
+    action: z.ZodLiteral<"plan">;
+    workbookId: z.ZodString;
+    kind: z.ZodEnum<{
+        organize: "organize";
+        transcribe: "transcribe";
+    }>;
+    pageIds: z.ZodArray<z.ZodString>;
+}, z.core.$strict>, z.ZodObject<{
+    action: z.ZodLiteral<"queue">;
+    workbookId: z.ZodString;
+    kind: z.ZodEnum<{
+        organize: "organize";
+        transcribe: "transcribe";
+    }>;
+    pageIds: z.ZodArray<z.ZodString>;
+    requestId: z.ZodString;
+    indexHash: z.ZodString;
+    retryUncertain: z.ZodBoolean;
+}, z.core.$strict>, z.ZodObject<{
+    action: z.ZodLiteral<"pause">;
+    workbookId: z.ZodString;
+    jobId: z.ZodString;
+}, z.core.$strict>, z.ZodObject<{
+    action: z.ZodLiteral<"resume">;
+    workbookId: z.ZodString;
+    jobId: z.ZodString;
+    retryUncertain: z.ZodBoolean;
+}, z.core.$strict>, z.ZodObject<{
+    intakeRevision: z.ZodNumber;
+    organization: z.ZodObject<{
+        role: z.ZodEnum<{
+            blank: "blank";
+            foreign: "foreign";
+            practice: "practice";
+            cover: "cover";
+            test: "test";
+            answer_key: "answer_key";
+            toc: "toc";
+            spread: "spread";
+        }>;
+        section: z.ZodString;
+        printedPage: z.ZodString;
+        title: z.ZodString;
+        lessons: z.ZodArray<z.ZodString>;
+        duplicateOf: z.ZodNullable<z.ZodString>;
+        answerFor: z.ZodArray<z.ZodObject<{
+            section: z.ZodString;
+            from: z.ZodNumber;
+            to: z.ZodNumber;
+        }, z.core.$strict>>;
+        handwriting: z.ZodEnum<{
+            none: "none";
+            present: "present";
+            unclear: "unclear";
+        }>;
+        marks: z.ZodEnum<{
+            none: "none";
+            present: "present";
+            unclear: "unclear";
+        }>;
+        issues: z.ZodArray<z.ZodEnum<{
+            number: "number";
+            review: "review";
+            duplicate: "duplicate";
+            quality: "quality";
+            lesson: "lesson";
+            spread: "spread";
+            gap: "gap";
+            order: "order";
+            handwriting: "handwriting";
+        }>>;
+        evidence: z.ZodString;
+    }, z.core.$strict>;
+    acceptIssues: z.ZodArray<z.ZodEnum<{
+        number: "number";
+        review: "review";
+        duplicate: "duplicate";
+        quality: "quality";
+        lesson: "lesson";
+        spread: "spread";
+        gap: "gap";
+        order: "order";
+        handwriting: "handwriting";
+    }>>;
+    pageId: z.ZodString;
+    revision: z.ZodNumber;
+    action: z.ZodLiteral<"intake-save">;
+}, z.core.$strict>, z.ZodObject<{
+    action: z.ZodLiteral<"recapture-create">;
+    workbookId: z.ZodString;
+    kind: z.ZodEnum<{
+        number: "number";
+        review: "review";
+        quality: "quality";
+        spread: "spread";
+        gap: "gap";
+        order: "order";
+    }>;
+    pageIds: z.ZodArray<z.ZodString>;
+    detail: z.ZodString;
+}, z.core.$strict>, z.ZodObject<{
+    intakeRevision: z.ZodNumber;
+    axis: z.ZodEnum<{
+        vertical: "vertical";
+        horizontal: "horizontal";
+    }>;
+    pageId: z.ZodString;
+    revision: z.ZodNumber;
+    action: z.ZodLiteral<"split-spread">;
 }, z.core.$strict>], "action">;
 export declare const workbookSchema: z.ZodObject<{
     id: z.ZodString;
@@ -230,10 +352,16 @@ export interface WorkbookReply {
     books?: Workbook[];
     pages?: WorkbookSummary[];
     page?: WorkbookPage;
+    splitPages?: WorkbookSummary[];
     image?: {
         data: string;
         mediaType: string;
     };
+    intake?: WorkbookIntakeSummary[];
+    jobs?: WorkbookJob[];
+    problems?: Record<string, WorkbookProblem[]>;
+    recaptures?: WorkbookRecapture[];
+    plan?: WorkbookPlan;
 }
 /** Confirmed questions cannot be overwritten by a later continuation. */
 export declare function settled(page: WorkbookPage): Set<number>;
