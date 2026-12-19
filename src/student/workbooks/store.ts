@@ -48,6 +48,11 @@ export class WorkbookStore {
   private pages(owner: string) {
     return this.db.prepare('SELECT p.body FROM workbook_pages p JOIN workbooks w ON p.workbook=w.id WHERE w.owner=? ORDER BY p.num').all(owner).map(row => pageSchema.parse(JSON.parse(String(row.body))))
   }
+  /** Read-only snapshot of owned workbooks and pages for review planning and paper generation. */
+  snapshot(owner: string): { books: Workbook[]; pages: WorkbookPage[] } {
+    const books = this.db.prepare('SELECT body FROM workbooks WHERE owner=? ORDER BY rowid').all(owner).map(r => workbookSchema.parse(JSON.parse(String(r.body))))
+    return { books, pages: this.pages(owner) }
+  }
   /** Resolve a page only through its owning collection. */
   page(owner: string, id: string) {
     const row = this.db.prepare('SELECT p.body FROM workbook_pages p JOIN workbooks w ON p.workbook=w.id WHERE w.owner=? AND p.id=?').get(owner,id)

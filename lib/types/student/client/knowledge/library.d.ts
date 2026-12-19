@@ -72,15 +72,8 @@ type ShelfOptions = {
     toggle: (book: Textbook) => Promise<void>;
     pair: () => Promise<TextbookPairing>;
 };
-/** Keep the catalog's source session stable while generation adds another session to the workspace. */
-export declare function useLibraryWorkspace<T extends {
-    id: StudentSessionId;
-    cwd?: string | undefined;
-}>(candidates: T[], source?: StudentSessionId): {
-    session: T | undefined;
-    workspaces: T[];
-    selectWorkspace: (cwd: string) => void;
-};
+import { useLibraryWorkspace } from '../library-workspace.ts';
+export { useLibraryWorkspace };
 type Props = PropsRuntime<'main'> & PropsLocale<typeof NS> & PropsRenderSlots<'student.knowledge.tools' | 'student.mistakes'> & Pick<ReadProps, 'workbook' | 'startTutoring' | 'startLesson' | 'embedded' | 'generation' | 'audioActions' | 'vocabulary' | 'chineseWordbook' | 'mathNotebook' | 'synthesizeSpeech'> & {
     shelf?: ShelfOptions;
     maintenance?: boolean;
@@ -92,5 +85,4 @@ export declare function KnowledgeShelf(props: Props & {
     pairPhone: (id: StudentSessionId) => Promise<TextbookPairing>;
     setBookEnabled: (id: StudentSessionId, book: Textbook) => Promise<void>;
 }): import("react").JSX.Element;
-export {};
 //# sourceMappingURL=library.d.ts.map

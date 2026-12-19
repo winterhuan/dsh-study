@@ -15,6 +15,9 @@ import { LearningPanel } from './learning-panel.tsx'
 import { LearningRewards, RewardEntry } from './learning-rewards.tsx'
 import { LearningProfile, activityLabel, statusLabel } from './learning-profile.tsx'
 import { supportsLocalPractice } from '../practice/eligibility.ts'
+import { CadenceEntry } from './cadence-entry.tsx'
+import type { CadenceActions } from './cadence-panel.tsx'
+const LazyCadencePanel = lazy(() => import('./cadence-panel.tsx').then(mod => ({ default: mod.CadencePanel })))
 const LazyPracticeRunner = lazy(() => import('./practice-runner.tsx').then(mod => ({ default: mod.PracticeRunner })))
 const LazyVocabularyPanel = lazy(() => import('./vocabulary-panel.tsx').then(mod => ({ default: mod.VocabularyPanel })))
 const LazyChineseWordbookPanel = lazy(() => import('./chinese-wordbook-panel.tsx').then(mod => ({ default: mod.ChineseWordbookPanel })))
@@ -45,8 +48,8 @@ type HomeClassroomAnswers = z.infer<typeof homeAnswersSchema>['answers']
 function contentValue(value: StudentJsonValue | undefined): value is StudentJsonValue & LearningContent {
   return !!value && typeof value === 'object' && 'catalog' in value && 'learnerId' in value && 'termId' in value
 }
-type Props = { openDesk?: () => void; t: Translate; openExams?: () => void; openExamAttempt?(sessionId: import('../types.ts').StudentSessionId, attemptId: string): void; synthesizeSpeech?: (sessionId: import('../types.ts').StudentSessionId, request: TtsRequest, signal: AbortSignal) => Promise<TtsReply>; rewardCommand(sessionId: import('../types.ts').StudentSessionId, command: import('../rewards/schema.ts').RewardCommand): Promise<import('../rewards/schema.ts').RewardResult> } & Playback & PropsRuntime<'student.desk'>
-type Route = 'home' | 'courses' | 'library' | 'profile' | 'rewards' | 'words' | 'practice'
+type Props = { openDesk?: () => void; t: Translate; openExams?: () => void; openExamAttempt?(sessionId: import('../types.ts').StudentSessionId, attemptId: string): void; cadenceActions?: CadenceActions | undefined; synthesizeSpeech?: (sessionId: import('../types.ts').StudentSessionId, request: TtsRequest, signal: AbortSignal) => Promise<TtsReply>; rewardCommand(sessionId: import('../types.ts').StudentSessionId, command: import('../rewards/schema.ts').RewardCommand): Promise<import('../rewards/schema.ts').RewardResult> } & Playback & PropsRuntime<'student.desk'>
+type Route = 'home' | 'courses' | 'library' | 'profile' | 'rewards' | 'words' | 'practice' | 'cadence'
 const statuses = { planned: 'courseDraft', unknown: 'openmaicUnknown', generating: 'openmaicGenerating', ready: 'openmaicReady', failed: 'openmaicFailed' } as const
 /** Session identity resets local navigation and drafts before another learner is rendered. */
 export function LearningSidebar(props: Props) { return <Workbench key={props.sessionId} {...props} /> }
@@ -54,6 +57,7 @@ function Workbench(props: Props) {
   const { sessionId, visible, useResource, t } = props
   const [route, setRoute] = useState<Route>('home'), [history, setHistory] = useState<Route[]>([])
   const [practiceSelection, setPracticeSelection] = useState<import('../tutoring/schema.ts').TutoringSelection | undefined>(undefined)
+  const [cadencePeriod, setCadencePeriod] = useState<import('../types.ts').CadencePeriod | undefined>(undefined)
   const [rewardEntry, setRewardEntry] = useState(0)
   const [recordsEntry, setRecordsEntry] = useState(0)
   const [rewardOpened, setRewardOpened] = useState(false), [rewardPage, setRewardPage] = useState(0), [evidenceId, setEvidenceId] = useState('')
@@ -68,7 +72,9 @@ function Workbench(props: Props) {
   const [filters, setFilters] = useState<Pick<import('../profile/service.ts').ProfileQuery, 'source' | 'outcome' | 'unassessedOnly'>>({})
   const scope = evidenceId ? { evidenceId } : topicId ? { topicId } : evidenceCourseId ? { courseId: evidenceCourseId } : filters
   const profileResource = useResource<'student-profile'>(visible ? profileAddress(sessionId, route === 'profile' ? { weekly: true, offset: page * 30, ...scope } : { rewardOffset: rewardPage * 20 }, refresh) : '')
-  const profile = profileResource.value
+  const [cachedProfile, setCachedProfile] = useState<import('../profile/schema.ts').LearningProfileView | undefined>(undefined)
+  useEffect(() => { if (profileResource.value) setCachedProfile(profileResource.value) }, [profileResource.value])
+  const profile = profileResource.value ?? cachedProfile
   const available = courseResource.status === 'live' && !!data && !data.catalog.error
   const profileAvailable = profileResource.status === 'live' && !!profile
   const lessons = data?.catalog.lessons.filter(row => row.learnerId === data.learnerId && row.termId === data.termId) ?? []
@@ -311,6 +317,7 @@ function Workbench(props: Props) {
         </article>)}
       </section>}
       {profile && <RewardEntry data={profile.rewards} open={() => { setRewardEntry(value => value + 1); navigate('rewards') }} t={t} />}
+      {profile?.cadence && <CadenceEntry data={profile.cadence} open={period => { setCadencePeriod(period); navigate('cadence') }} t={t} />}
       <section className={css.section}><header className={css.between}><h3>{t('wbTarget')}</h3><small>{t('wbFromProfile')}</small></header>
         {topic ? <article className={css.card}>{topic.lessonTitle !== topic.title && <small>{topic.lessonTitle}</small>}<div className={css.between}><h2>{topic.title}</h2>{topic.activityKind && <span className={css.badge}>{activityLabel(topic.activityKind, t)}</span>}</div><span className={css.badge}>{statusLabel(topic.status, t)}</span><p>{t(topic.audioOnlyUnknown ? 'wbReasonAudioOnly' : topic.status === 'weak' ? 'wbReasonWeak' : topic.status === 'assisted' ? 'wbReasonAssisted' : topic.status === 'review' ? 'wbReasonReview' : 'wbReasonUncertain')}</p>
           {topic.prerequisites && topic.prerequisites.length > 0 && <div className={css.section}>
@@ -401,6 +408,20 @@ function Workbench(props: Props) {
     {route === 'courses' && <><h2>{t('wbCourses')}</h2><LearningContentView {...props} data={data && courseId ? { ...data, catalog: { ...data.catalog, lessons: lessons.filter(row => row.id === courseId) } } : data} available={available} working={working} showEvidence={id => {
       setEvidenceId(''); setTopicId(''); setEvidenceCourseId(id); setPage(0); navigate('profile')
     }} /></>}
+    {route === 'cadence' && profile?.cadence && <Suspense fallback={<div className={css.loading} aria-busy="true" aria-label={t('menuLoading')}><span /></div>}><LazyCadencePanel
+      key={cadencePeriod ?? profile.cadence.recommendedPeriod}
+      sessionId={sessionId}
+      data={profile.cadence}
+      {...(cadencePeriod ? { initialPeriod: cadencePeriod } : {})}
+      {...(props.cadenceActions ? { actions: props.cadenceActions } : {})}
+      onPractice={selection => launchSelection(sessionId, selection, crypto.randomUUID())}
+      {...(props.openKnowledgeLesson ? { onOpenLesson: (bookId, lessonId) => props.openKnowledgeLesson!(sessionId, bookId, lessonId) } : {})}
+      onOpenNotebooks={() => navigate('words')}
+      onRefresh={() => setRefresh(value => value + 1)}
+      notify={props.notify}
+      t={t}
+      busy={busy || working}
+    /></Suspense>}
     {route === 'practice' && props.practice && practiceSelection && <Suspense fallback={<div className={css.loading} aria-busy="true" aria-label={t('menuLoading')}><span /></div>}><LazyPracticeRunner
       sessionId={sessionId}
       workspace={props.workspace}

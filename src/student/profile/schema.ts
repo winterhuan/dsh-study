@@ -157,4 +157,5 @@ export interface LearningProfileView {
   unassessedCount?: number
   allEvidenceTotal?: number
   sessionSummary?: { total: number; independent: number; assisted: number; incorrect: number; pending: number }
+  cadence?: import('../cadence/schema.ts').CadenceView
 }

@@ -1,5 +1,4 @@
 /** One selection connects the shelf, whole-lesson reader and source-backed concept map. */
-import { isStudentTaskSession, isStudentTaskWorkspace } from '../../task-session.ts'
 import { QRCodeSVG } from 'qrcode.react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { PropsLocale, PropsRuntime, PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots'
@@ -608,15 +607,8 @@ function ManageShelf({ books, shelf, t, retry }: { books: KnowledgeBook[]; shelf
   </div>
 }
 
-/** Keep the catalog's source session stable while generation adds another session to the workspace. */
-export function useLibraryWorkspace<T extends { id: StudentSessionId; cwd?: string | undefined }>(candidates: T[], source?: StudentSessionId) {
-  const sessions = candidates.filter(item => !isStudentTaskSession(item.id) && !isStudentTaskWorkspace(item.cwd))
-  const [id, setId] = useState(source ?? sessions[0]?.id)
-  const session = sessions.find(item => item.id === (source ?? id)) ?? (source ? undefined : sessions[0])
-  useEffect(() => { if (session) setId(session.id) }, [session?.id])
-  const workspaces = sessions.filter((item, index) => sessions.findIndex(other => other.cwd === item.cwd) === index)
-  return { session, workspaces, selectWorkspace: (cwd: string) => setId(sessions.find(item => item.cwd === cwd)?.id) }
-}
+import { useLibraryWorkspace } from '../library-workspace.ts'
+export { useLibraryWorkspace }
 
 type Props = PropsRuntime<'main'> & PropsLocale<typeof NS> & PropsRenderSlots<'student.knowledge.tools' | 'student.mistakes'> & Pick<ReadProps, 'workbook' | 'startTutoring' | 'startLesson' | 'embedded' | 'generation' | 'audioActions' | 'vocabulary' | 'chineseWordbook' | 'mathNotebook' | 'synthesizeSpeech'> & { shelf?: ShelfOptions; maintenance?: boolean; workspaceSessionId?: StudentSessionId }
 export function KnowledgeLibrary({ t, workbook, useSessions, useResource, renderSlot, startTutoring, startLesson, generation, audioActions, vocabulary, chineseWordbook, mathNotebook, synthesizeSpeech, embedded, maintenance, workspaceSessionId, shelf }: Props) {

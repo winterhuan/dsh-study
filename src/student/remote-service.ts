@@ -35,6 +35,9 @@ import { buildMistakeRedoDraft, generateMistakeVariantDraft, type MistakePaperIt
 import { recognizeExam } from './exams/recognize.ts'
 import { commandSchema as workbookCommand, type WorkbookCommand, type WorkbookReply } from './workbooks/schema.ts'
 import type { WorkbookJob } from './workbooks/intake-schema.ts'
+import { cadenceCommandSchema, cadencePaperRequestSchema, type CadenceCommand, type CadencePaperRequest, type CadenceCheckIn } from './cadence/schema.ts'
+import { calendarWindows } from './cadence/derive.ts'
+import { buildCadenceReviewPaper, type CadencePaperMistakeSource, type CadencePaperWorkbookSource } from './cadence/paper.ts'
 import { resolveFeedbackScope } from './profile/tool.ts'
 import { practiceCommandSchema, type PracticeCommand, type PracticeReply } from './practice/schema.ts'
 import { prepareLocalPractice } from './practice/prepare.ts'
@@ -740,6 +743,103 @@ export class StudentRemote extends TypertRemoteService {
       return store.exams.command(ownerKey, owner.learnerId, owner.termId, sessionId, sessionId, { action: 'save-draft', requestId: input.requestId, version })
     })
     if (!('version' in result)) throw new RemoteError('gateway/bad-request', '无法保存错题试卷草稿', {})
+    return result
+  }
+
+  /** Toggle review completion for a lesson or mistake inside a daily/weekly/monthly window.
+   * @param sessionId - Authorized main Student session.
+   * @param command - Validated cadence mutation command.
+   * @param signal - Cancellation before committing.
+   * @returns Updated window check-in record.
+   */
+  @Remote({ resources: { session: sessionId => sessionId } })
+  async cadence(sessionId: StudentSessionId, command: CadenceCommand, signal: AbortSignal): Promise<{ checkIn: CadenceCheckIn }> {
+    const input = cadenceCommandSchema.parse(command)
+    const agent = await this.textbookAgent(sessionId, signal)
+    const records = this.ctx.studentRecords!, workspace = agent.session.header.cwd!
+    return records.run(workspace, async () => {
+      signal.throwIfAborted()
+      const store = records.ensure({ agent, signal }), ownerKey = JSON.stringify(store.courseOwner())
+      const checkIn = store.cadence.setItemDone(ownerKey, input.period, input.windowKey, input.itemKind, input.itemKey, input.done)
+      return { checkIn }
+    })
+  }
+
+  /** Build a zero-LLM review paper draft for a daily, weekly or monthly window from period mistakes and workbook questions.
+   * @param sessionId - Authorized main Student session.
+   * @param request - Period, window key, subject and paper identity.
+   * @param signal - Cancellation before saving the draft.
+   * @returns Saved ExamVersion receipt ready to open in the Exams panel.
+   */
+  @Remote({ resources: { session: sessionId => sessionId } })
+  async createCadencePaper(sessionId: StudentSessionId, request: CadencePaperRequest, signal: AbortSignal): Promise<ExamVersionReceipt> {
+    const input = cadencePaperRequestSchema.parse(request)
+    const agent = await this.textbookAgent(sessionId, signal)
+    const records = this.ctx.studentRecords!, workspace = agent.session.header.cwd!
+    const catalog = await this.knowledge(sessionId, { kind: 'catalog' }, signal)
+    if (catalog.kind !== 'catalog') throw new RemoteError('gateway/bad-request', '请先刷新教材目录', {})
+    const book = catalog.books.find(b => b.book.subject === input.subject && b.book.enabled !== false && b.indexState === 'current' && b.index)
+    if (!book?.index) throw new RemoteError('gateway/bad-request', '请先启用对应学科的已审核课本后再生成复习卷', {})
+
+    const now = Date.now()
+    const win = calendarWindows(now)[input.period]
+    const profileView = await this.ctx.get('studentProfile')?.read(sessionId, {}, signal)
+    const periodSummary = profileView?.cadence?.periods[input.period]
+    const periodLessonIds = new Set(
+      (periodSummary?.lessons ?? [])
+        .filter(item => item.bookId === book.book.id)
+        .map(item => item.lessonId),
+    )
+    const periodMistakeIds = new Set(
+      (periodSummary?.mistakes ?? [])
+        .filter(item => item.subject === input.subject)
+        .map(item => item.mistakeId),
+    )
+
+    const result = await records.run(workspace, async () => {
+      signal.throwIfAborted()
+      const store = records.ensure({ agent, signal }), owner = store.courseOwner(), ownerKey = JSON.stringify(owner)
+
+      const batches = new Map(store.mistakes.batches().map(b => [b.id, b]))
+      const mistakeSources: CadencePaperMistakeSource[] = []
+      for (const question of store.mistakes.questions()) {
+        if (!question.confirmed) continue
+        const batch = batches.get(question.batchId)
+        if (batch?.subject !== input.subject) continue
+        const inPeriod = periodMistakeIds.has(question.id)
+          || (!!batch.date && batch.date >= win.fromDate && batch.date <= win.toDate)
+          || question.links.some(l => l.bookId === book.book.id && !!l.lessonId && periodLessonIds.has(l.lessonId))
+        if (inPeriod) mistakeSources.push({ mistake: question, sourceTitle: batch.title })
+      }
+
+      const wbSnap = store.workbooks.snapshot(ownerKey)
+      const wbById = new Map(wbSnap.books.filter(w => !w.archived && w.bookId === book.book.id).map(w => [w.id, w]))
+      const workbookSources: CadencePaperWorkbookSource[] = []
+      const readyFirst = [...wbSnap.pages].sort((a, b) => {
+        const rank = (s: string) => s === 'ready' ? 0 : s === 'draft' ? 1 : 2
+        return rank(a.state) - rank(b.state) || a.number - b.number
+      })
+      for (const page of readyFirst) {
+        if (page.archived || !page.questions.length) continue
+        const wb = wbById.get(page.workbookId)
+        if (!wb) continue
+        if (!page.lessons.some(id => periodLessonIds.has(id))) continue
+        for (const q of page.questions) {
+          if (!q.prompt.trim()) continue
+          workbookSources.push({ page, workbookTitle: wb.title, question: q })
+        }
+      }
+
+      const version = buildCadenceReviewPaper(input, book, mistakeSources, workbookSources)
+      const saved = store.exams.command(ownerKey, owner.learnerId, owner.termId, sessionId, sessionId, {
+        action: 'save-draft',
+        requestId: input.requestId,
+        version,
+      })
+      if (!('version' in saved)) throw new RemoteError('gateway/bad-request', '无法保存复习卷草稿', {})
+      store.cadence.recordExamVersion(ownerKey, input.period, input.windowKey, saved.versionId, now)
+      return saved
+    })
     return result
   }
 

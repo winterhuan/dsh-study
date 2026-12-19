@@ -16,6 +16,7 @@ import type { TextbookCommand, TextbookReply } from './textbooks/schema.ts';
 import type { TextbookDevice, TextbookPairing } from './textbooks/service.ts';
 import { type ChineseDictationPaperRequest, type EnglishDictationPaperRequest, type ExamCommand, type ExamCommandResult, type ExamGenerationRequest, type ExamVersionReceipt, type MistakeExamRequest } from './exams/schema.ts';
 import { type WorkbookCommand, type WorkbookReply } from './workbooks/schema.ts';
+import { type CadenceCommand, type CadencePaperRequest, type CadenceCheckIn } from './cadence/schema.ts';
 import { type PracticeCommand, type PracticeReply } from './practice/schema.ts';
 import type { KnowledgeRequest, KnowledgeReply } from './knowledge/schema.ts';
 import { type AudioUpload, type LessonAudio } from './knowledge/audio-schema.ts';
@@ -245,6 +246,22 @@ export declare class StudentRemote extends TypertRemoteService {
      * @returns Editable ExamVersionReceipt saved as an unsealed draft.
      */
     createMistakeExam(sessionId: StudentSessionId, request: MistakeExamRequest, signal: AbortSignal): Promise<ExamVersionReceipt>;
+    /** Toggle review completion for a lesson or mistake inside a daily/weekly/monthly window.
+     * @param sessionId - Authorized main Student session.
+     * @param command - Validated cadence mutation command.
+     * @param signal - Cancellation before committing.
+     * @returns Updated window check-in record.
+     */
+    cadence(sessionId: StudentSessionId, command: CadenceCommand, signal: AbortSignal): Promise<{
+        checkIn: CadenceCheckIn;
+    }>;
+    /** Build a zero-LLM review paper draft for a daily, weekly or monthly window from period mistakes and workbook questions.
+     * @param sessionId - Authorized main Student session.
+     * @param request - Period, window key, subject and paper identity.
+     * @param signal - Cancellation before saving the draft.
+     * @returns Saved ExamVersion receipt ready to open in the Exams panel.
+     */
+    createCadencePaper(sessionId: StudentSessionId, request: CadencePaperRequest, signal: AbortSignal): Promise<ExamVersionReceipt>;
     /** Transcribe selected paper photos; revision checks preserve concurrent parent edits.
      * @param sessionId - Authorized main Session that owns the paper attempt.
      * @param attemptId - Paper attempt whose selected page photos will be transcribed.

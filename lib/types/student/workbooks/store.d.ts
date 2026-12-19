@@ -2,7 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { type KnowledgeBook } from '../knowledge/schema.ts';
 import { type MistakeStore } from '../mistakes/store.ts';
 import type { LearningEvidence } from '../profile/schema.ts';
-import { type WorkbookPage, type WorkbookCommand, type WorkbookReply } from './schema.ts';
+import { type WorkbookPage, type WorkbookCommand, type WorkbookReply, type Workbook } from './schema.ts';
 import { WorkbookIntakeStore } from './intake-store.ts';
 /** One store per workspace. Owner keys include both learner and term. */
 export declare class WorkbookStore {
@@ -12,6 +12,11 @@ export declare class WorkbookStore {
     constructor(db: DatabaseSync, mistakes: MistakeStore);
     private book;
     private pages;
+    /** Read-only snapshot of owned workbooks and pages for review planning and paper generation. */
+    snapshot(owner: string): {
+        books: Workbook[];
+        pages: WorkbookPage[];
+    };
     /** Resolve a page only through its owning collection. */
     page(owner: string, id: string): {
         id: string;

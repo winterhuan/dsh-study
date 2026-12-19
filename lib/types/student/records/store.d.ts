@@ -10,6 +10,7 @@ import { VocabularyStore } from '../vocabulary/store.ts';
 import { ChineseWordbookStore } from '../chinese-wordbook/store.ts';
 import { MathNotebookStore } from '../math-notebook/store.ts';
 import { PracticeStore } from '../practice/store.ts';
+import { CadenceStore } from '../cadence/store.ts';
 /** Observed versions prevent stale operations from replacing newer entities. */
 export interface RecordChange {
     path: string;
@@ -39,6 +40,7 @@ export declare class StudentRecordStore {
     readonly chineseWordbook: ChineseWordbookStore;
     readonly mathNotebook: MathNotebookStore;
     readonly practice: PracticeStore;
+    readonly cadence: CadenceStore;
     constructor(path: string, workspace?: string);
     /** Merge legacy term-settings profile fields into learning_profiles once and drop the duplicate copy. */
     private unifyProfile;

@@ -2,14 +2,14 @@
 import type { TutoringSelection } from '../tutoring/schema.ts'
 
 export type WorkbenchRouteIntent =
-  | { route: 'home' | 'courses' | 'library' | 'profile' | 'rewards' | 'words'; sequence: number }
+  | { route: 'home' | 'courses' | 'library' | 'profile' | 'rewards' | 'words' | 'cadence'; sequence: number }
   | { route: 'practice'; selection: TutoringSelection; sequence: number }
 
 let current: WorkbenchRouteIntent | undefined
 let sequence = 0
 const listeners = new Set<() => void>()
 
-export function requestWorkbenchRoute(route: 'home' | 'courses' | 'library' | 'profile' | 'rewards' | 'words'): void {
+export function requestWorkbenchRoute(route: 'home' | 'courses' | 'library' | 'profile' | 'rewards' | 'words' | 'cadence'): void {
   current = { route, sequence: ++sequence }
   for (const listener of listeners) listener()
 }

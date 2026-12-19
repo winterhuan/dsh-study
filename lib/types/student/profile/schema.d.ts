@@ -353,5 +353,6 @@ export interface LearningProfileView {
         incorrect: number;
         pending: number;
     };
+    cadence?: import('../cadence/schema.ts').CadenceView;
 }
 //# sourceMappingURL=schema.d.ts.map

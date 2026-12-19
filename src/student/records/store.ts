@@ -18,6 +18,7 @@ import { VocabularyStore } from '../vocabulary/store.ts'
 import { ChineseWordbookStore } from '../chinese-wordbook/store.ts'
 import { MathNotebookStore } from '../math-notebook/store.ts'
 import { PracticeStore } from '../practice/store.ts'
+import { CadenceStore } from '../cadence/store.ts'
 
 /** Observed versions prevent stale operations from replacing newer entities. */
 export interface RecordChange { path: string; body: string; expected: string | null }
@@ -59,6 +60,7 @@ export class StudentRecordStore {
   readonly chineseWordbook: ChineseWordbookStore
   readonly mathNotebook: MathNotebookStore
   readonly practice: PracticeStore
+  readonly cadence: CadenceStore
   constructor(readonly path: string, readonly workspace = dirname(path)) {
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
     if (existsSync(path) && lstatSync(path).isSymbolicLink()) throw new Error('Student database must not be a symbolic link.')
@@ -87,6 +89,7 @@ export class StudentRecordStore {
     this.chineseWordbook = new ChineseWordbookStore(this.db)
     this.mathNotebook = new MathNotebookStore(this.db)
     this.practice = new PracticeStore(this.db)
+    this.cadence = new CadenceStore(this.db)
     this.unifyProfile()
   }
   /** Merge legacy term-settings profile fields into learning_profiles once and drop the duplicate copy. */

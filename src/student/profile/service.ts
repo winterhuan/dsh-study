@@ -18,6 +18,7 @@ import { vocabularyReviewStates } from '../vocabulary/review-state.ts'
 import { chineseWordReviewStates } from '../chinese-wordbook/review-state.ts'
 import { deriveWritingPortfolio } from '../tutoring/writing-archive.ts'
 import { mathNotebookReviewStates } from '../math-notebook/review-state.ts'
+import { calendarWindows, deriveCadenceView } from '../cadence/derive.ts'
 import { CHINESE_ERROR_TAGS, ENGLISH_ERROR_TAGS, MATH_ERROR_TAGS, type ChineseErrorTag, type EnglishErrorTag, type MathErrorTag } from '../mistakes/schema.ts'
 import { examEvidence } from '../exams/evidence.ts'
 import { setTimeout } from 'node:timers/promises'
@@ -320,6 +321,38 @@ export class StudentProfile extends TypertRemoteService {
       unassessedAttempts: unassessedCount,
       pendingAudio: pendingAudio.slice(0, 20),
     }
+    const cadenceWindows = calendarWindows(now)
+    const wbSnap = store.workbooks.snapshot(ownerKey)
+    const countDueEntries = (entries: readonly { id: string }[], states: Record<string, string>) => {
+      let due = 0
+      for (const entry of entries) {
+        const st = states[entry.id] ?? 'unknown'
+        if (st === 'weak' || st === 'assisted' || st === 'review' || st === 'uncertain' || st === 'unknown') due += 1
+      }
+      return due
+    }
+    const notebookDue = {
+      english: countDueEntries(store.vocabulary.list(ownerKey), vocabularyStates),
+      chinese: countDueEntries(chineseEntries, wordbookStates),
+      math: countDueEntries(mathEntries, notebookStates),
+    }
+    const cadence = deriveCadenceView({
+      now,
+      books,
+      topics,
+      evidence: authorized,
+      checkIns: {
+        daily: store.cadence.readCheckIn(ownerKey, 'daily', cadenceWindows.daily.windowKey, now),
+        weekly: store.cadence.readCheckIn(ownerKey, 'weekly', cadenceWindows.weekly.windowKey, now),
+        monthly: store.cadence.readCheckIn(ownerKey, 'monthly', cadenceWindows.monthly.windowKey, now),
+      },
+      mistakes: questions,
+      batches,
+      mistakeStates,
+      workbooks: wbSnap.books,
+      workbookPages: wbSnap.pages,
+      notebookDue,
+    })
     const value: LearningProfileView = {
       ...(input.weekly ? { weekly: weeklyReview(topics, authorized, now) } : {}),
       profile: store.learningProfile.read(ownerKey),
@@ -339,6 +372,7 @@ export class StudentProfile extends TypertRemoteService {
       unassessedCount,
       allEvidenceTotal: authorized.length,
       sessionSummary,
+      cadence,
     }
     if (Buffer.byteLength(JSON.stringify(value)) > this.config.maxWireBytes) throw new Error('档案内容较多，请缩小学习材料范围')
     return value

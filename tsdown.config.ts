@@ -13,11 +13,11 @@ const faces = clientBundle(import.meta.dirname, [], {
 
 function uniqueChunkName(chunk: { name: string; moduleIds: readonly string[] }): string {
   const base = chunk.name.replace(/[^A-Za-z0-9._-]/gu, '-')
-  if (base !== 'schema') return `client.${base}.js`
+  if (base !== 'schema' && base !== 'grade-band') return `client.${base}.js`
   const folder = chunk.moduleIds
-    .map(id => /\/student\/([a-z0-9-]+)\/schema\./u.exec(id)?.[1])
+    .map(id => /\/student\/([a-z0-9-]+)\/(?:schema|grade-band)\./u.exec(id)?.[1])
     .find(Boolean)
-  return folder ? `client.${folder}-schema.js` : 'client.schema.js'
+  return folder ? `client.${folder}-${base}.js` : `client.${base}.js`
 }
 
 export default function build(inline: Parameters<typeof faces>[0]) {

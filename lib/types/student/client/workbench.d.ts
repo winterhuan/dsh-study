@@ -1,5 +1,6 @@
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots';
 import { type Playback } from './learning-content.tsx';
+import type { CadenceActions } from './cadence-panel.tsx';
 import type { TtsReply, TtsRequest } from '../tts/config.ts';
 import type { Translate } from './locales.ts';
 type Props = {
@@ -7,6 +8,7 @@ type Props = {
     t: Translate;
     openExams?: () => void;
     openExamAttempt?(sessionId: import('../types.ts').StudentSessionId, attemptId: string): void;
+    cadenceActions?: CadenceActions | undefined;
     synthesizeSpeech?: (sessionId: import('../types.ts').StudentSessionId, request: TtsRequest, signal: AbortSignal) => Promise<TtsReply>;
     rewardCommand(sessionId: import('../types.ts').StudentSessionId, command: import('../rewards/schema.ts').RewardCommand): Promise<import('../rewards/schema.ts').RewardResult>;
 } & Playback & PropsRuntime<'student.desk'>;

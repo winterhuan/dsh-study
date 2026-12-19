@@ -70,3 +70,9 @@
 .phonics [data-kind="vowel"] { color: var(--dsw-alias-state-warn-primary); background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 15%, var(--dsw-alias-bg-base)); }
 .phonics [data-kind="digraph"] { color: var(--dsw-alias-state-business-primary); background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 14%, var(--dsw-alias-bg-base)); }
 .phonics [data-kind="consonant"] { color: var(--dsw-alias-label-secondary); background: var(--dsw-alias-bg-layer-2); }
+
+.cadenceCard { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-xl); background: var(--dsw-alias-bg-layer-2); }
+.cadenceHead { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.cadenceBar { height: 5px; border-radius: var(--dsw-radius-xl); overflow: hidden; background: var(--dsw-alias-interactive-bg-hover); }
+.cadenceBar > span { display: block; height: 100%; background: var(--dsw-alias-state-success-primary); border-radius: inherit; transition: width .2s; }
+.cadenceChips { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
