@@ -65,11 +65,34 @@ describe('deterministic practice evaluation and non-spoiler hints', () => {
   it('evaluates equivalent rational math answers and keeps audio-only attempts unknown', () => {
     expect(evaluatePracticeAnswer({ answer: '0.5', checkKind: 'math-expr', acceptedAnswers: ['1/2'] }).outcome).toBe('correct')
     expect(evaluatePracticeAnswer({ answer: '35 厘米', checkKind: 'math-expr', acceptedAnswers: ['35cm'] }).outcome).toBe('correct')
+    expect(evaluatePracticeAnswer({ answer: '0.5（厘米）', checkKind: 'math-expr', acceptedAnswers: ['1/2cm'] }).outcome).toBe('correct')
+    expect(evaluatePracticeAnswer({ answer: '38 平方厘米', checkKind: 'math-expr', acceptedAnswers: ['38（cm2）'] }).outcome).toBe('correct')
     expect(evaluatePracticeAnswer({ answer: '', recording: true, checkKind: 'english-spell', acceptedAnswers: ['hello'] }).outcome).toBe('unknown')
     expect(buildMathHints('42 - 17 = ?')[0]).toContain('个位不够减')
     expect(buildChineseWordHints('春风', 'chūn fēng', '春天的风', '春风吹绿了柳树。').every(h => !h.includes('春风'))).toBe(true)
     expect(classifyMistakeCheck('35cm', 'math').checkKind).toBe('math-expr')
     expect(classifyMistakeCheck('因为小明先走了三步，然后再回头，所以一共六步。', 'math').checkKind).toBe('self-check')
+  })
+
+  it('verifies full arithmetic equations with optional units while rejecting inconsistent math or wrong units', () => {
+    for (const acceptedAnswers of [['38'], ['38页'], ['38（页）'], ['68-30=38'], ['68-30=38（页）'], ['38', '38页']]) {
+      expect(evaluatePracticeAnswer({ answer: '68 - 30 = 38 页', checkKind: 'math-expr', acceptedAnswers }).outcome).toBe('correct')
+      expect(evaluatePracticeAnswer({ answer: '68-30=38（页）', checkKind: 'math-expr', acceptedAnswers }).outcome).toBe('correct')
+    }
+    expect(evaluatePracticeAnswer({ answer: '38页', checkKind: 'math-expr', acceptedAnswers: ['68 - 30 = 38（页）'] }).outcome).toBe('correct')
+    expect(evaluatePracticeAnswer({ answer: '10 + 20 + 8 = 30 + 8 = 38（页）', checkKind: 'math-expr', acceptedAnswers: ['38页'] }).outcome).toBe('correct')
+    expect(evaluatePracticeAnswer({ answer: '3余2', checkKind: 'math-expr', acceptedAnswers: ['3...2'] }).outcome).toBe('correct')
+    expect(evaluatePracticeAnswer({ answer: 'x = 4', checkKind: 'math-expr', acceptedAnswers: ['x=4'] }).outcome).toBe('correct')
+
+    // Inconsistent equations, wrong units, missing required units, and non-unit suffixes must fail.
+    expect(evaluatePracticeAnswer({ answer: '68 - 20 = 38 页', checkKind: 'math-expr', acceptedAnswers: ['38页'] }).outcome).toBe('incorrect')
+    expect(evaluatePracticeAnswer({ answer: '68 - 30 = 39 页', checkKind: 'math-expr', acceptedAnswers: ['39页'] }).outcome).toBe('incorrect')
+    expect(evaluatePracticeAnswer({ answer: '10 + 20 + 8 = 25 + 8 = 38 页', checkKind: 'math-expr', acceptedAnswers: ['38页'] }).outcome).toBe('incorrect')
+    expect(evaluatePracticeAnswer({ answer: '68 - 30 = 38 米', checkKind: 'math-expr', acceptedAnswers: ['38页'] }).outcome).toBe('incorrect')
+    expect(evaluatePracticeAnswer({ answer: '68 - 30 = 38 米', checkKind: 'math-expr', acceptedAnswers: ['38', '38页'] }).outcome).toBe('incorrect')
+    expect(evaluatePracticeAnswer({ answer: '68 - 30 = 38', checkKind: 'math-expr', acceptedAnswers: ['38页'] }).outcome).toBe('incorrect')
+    expect(evaluatePracticeAnswer({ answer: '38%', checkKind: 'math-expr', acceptedAnswers: ['38'] }).outcome).toBe('incorrect')
+    expect(evaluatePracticeAnswer({ answer: '3x', checkKind: 'math-expr', acceptedAnswers: ['3'] }).outcome).toBe('incorrect')
   })
 })
 
