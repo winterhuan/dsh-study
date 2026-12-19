@@ -34,9 +34,9 @@ export declare function LearningContentView({ sessionId, data, available, workin
     t: Translate;
     showEvidence?: (courseId: string) => void;
 }): import("react").JSX.Element;
-/** Browse textbooks, subject notebooks and textbook management in the knowledge library. */
+/** Browse textbooks, subject notebooks, extracurricular reading and textbook management in the knowledge library. */
 export declare function KnowledgeHome({ t, useSessions, useResource, renderSlot }: {
     t: Translate;
-} & PropsRuntime<'main'> & PropsRenderSlots<'student.knowledge.textbooks' | 'student.knowledge.mistakes'>): import("react").JSX.Element;
+} & PropsRuntime<'main'> & PropsRenderSlots<'student.knowledge.textbooks' | 'student.knowledge.mistakes' | 'student.knowledge.reading'>): import("react").JSX.Element;
 export { LearningSidebar } from './workbench.tsx';
 //# sourceMappingURL=learning-content.d.ts.map

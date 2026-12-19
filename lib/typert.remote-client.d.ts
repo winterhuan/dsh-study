@@ -6,12 +6,12 @@ import type {
   TypertRemoteMethod,
 } from '@deepseek-ai/dsh-typert-protocol'
 import type { OpenmaicPlaybackResult } from '@winterhuan/dsh-study/openmaic'
-import type { AudioTranscript, AudioUpload, CadenceCheckIn, CadenceCommand, CadencePaperRequest, ChineseDictationPaperRequest, ChineseWordCommand, ChineseWordReply, CourseCommand, EnglishDictationPaperRequest, ExamAttemptView, ExamCommand, ExamCommandResult, ExamGenerationRequest, ExamVersionReceipt, KnowledgeReply, KnowledgeRequest, LearningProfileView, LessonAudio, LinkSuggestion, MathNotebookCommand, MathNotebookReply, Mistake, MistakeCommand, MistakeExamRequest, MistakeReply, OpenmaicCredentialField, OpenmaicCredentialSettings, PersonalProfile, PracticeCommand, PracticeReply, ProfileCommand, ProfileQuery, RecentEntry, RecitationSegment, RewardCommand, RewardResult, StudentJsonValue, StudentPanelReply, StudentPanelRequest, StudentQueryRequest, StudentQueryResult, StudentSessionId, StudentWatchFrame, TextbookCommand, TextbookDevice, TextbookPairing, TextbookReply, TranscriptCommand, TtsReply, TtsRequest, TutoringAnswer, TutoringSelection, VocabularyCommand, VocabularyReply, WorkbookCommand, WorkbookReply } from '@winterhuan/dsh-study/types'
+import type { AudioTranscript, AudioUpload, CadenceCheckIn, CadenceCommand, CadencePaperRequest, ChineseDictationPaperRequest, ChineseWordCommand, ChineseWordReply, CourseCommand, EnglishDictationPaperRequest, EnglishTouch, ExamAttemptView, ExamCommand, ExamCommandResult, ExamGenerationRequest, ExamVersionReceipt, KnowledgeReply, KnowledgeRequest, LearningProfileView, LessonAudio, LinkSuggestion, MathNotebookCommand, MathNotebookReply, Mistake, MistakeCommand, MistakeExamRequest, MistakeReply, OpenmaicCredentialField, OpenmaicCredentialSettings, PersonalProfile, PracticeCommand, PracticeReply, ProfileCommand, ProfileQuery, ReadingCommand, ReadingEntry, ReadingReply, RecentEntry, RecitationSegment, RewardCommand, RewardResult, StudentJsonValue, StudentPanelReply, StudentPanelRequest, StudentQueryRequest, StudentQueryResult, StudentSessionId, StudentWatchFrame, TextbookCommand, TextbookDevice, TextbookPairing, TextbookReply, TranscriptCommand, TtsReply, TtsRequest, TutoringAnswer, TutoringSelection, VocabularyCommand, VocabularyReply, WorkbookCommand, WorkbookReply } from '@winterhuan/dsh-study/types'
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface TypertRemoteNamespace$73747564656e74 {
     answerTutoring: (sessionId: StudentSessionId, answer: TutoringAnswer, requestId: string, signal?: AbortSignal) => Promise<RemoteResult<StudentPanelReply>>
-    cadence: (sessionId: StudentSessionId, command: CadenceCommand, signal?: AbortSignal) => Promise<RemoteResult<{ checkIn: CadenceCheckIn; }>>
+    cadence: (sessionId: StudentSessionId, command: CadenceCommand, signal?: AbortSignal) => Promise<RemoteResult<{ checkIn?: CadenceCheckIn; englishTouch?: EnglishTouch; reading?: ReadingEntry; removed?: boolean; }>>
     checkReading: (sessionId: StudentSessionId, answer: TutoringAnswer, signal?: AbortSignal) => Promise<RemoteResult<{ reference: string; text: string; }>>
     chineseLessonPassages: (sessionId: StudentSessionId, bookId: string, lessonId: string, signal?: AbortSignal) => Promise<RemoteResult<RecitationSegment[]>>
     chineseWordbook: (sessionId: StudentSessionId, request: ChineseWordCommand, signal?: AbortSignal) => Promise<RemoteResult<ChineseWordReply>>
@@ -35,6 +35,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     mistakes: (sessionId: StudentSessionId, request: MistakeCommand, signal?: AbortSignal) => Promise<RemoteResult<MistakeReply>>
     practice: (sessionId: StudentSessionId, request: PracticeCommand, signal?: AbortSignal) => Promise<RemoteResult<PracticeReply>>
     query: (sessionId: StudentSessionId, request: StudentQueryRequest, signal?: AbortSignal) => Promise<RemoteResult<StudentQueryResult>>
+    reading: (sessionId: StudentSessionId, command: ReadingCommand, signal?: AbortSignal) => Promise<RemoteResult<ReadingReply>>
     recentLearning: (sessionId: StudentSessionId, signal?: AbortSignal) => Promise<RemoteResult<{ rows: (RecentEntry & { sessionId: StudentSessionId; })[]; partial: boolean; }>>
     recognizeExam: (sessionId: StudentSessionId, attemptId: string, requestId: string, revision: number, allowRetry: boolean, signal?: AbortSignal) => Promise<RemoteResult<import('./exams/schema.ts').ExamAttemptView>>
     startTutoring: (sessionId: StudentSessionId, selection: TutoringSelection, requestId: string, signal?: AbortSignal) => Promise<RemoteResult<StudentPanelReply>>
@@ -68,7 +69,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
   }
   interface TypertRemoteMap {
     'student/answerTutoring': (sessionId: StudentSessionId, answer: TutoringAnswer, requestId: string, signal?: AbortSignal) => Promise<RemoteResult<StudentPanelReply>>
-    'student/cadence': (sessionId: StudentSessionId, command: CadenceCommand, signal?: AbortSignal) => Promise<RemoteResult<{ checkIn: CadenceCheckIn; }>>
+    'student/cadence': (sessionId: StudentSessionId, command: CadenceCommand, signal?: AbortSignal) => Promise<RemoteResult<{ checkIn?: CadenceCheckIn; englishTouch?: EnglishTouch; reading?: ReadingEntry; removed?: boolean; }>>
     'student/checkReading': (sessionId: StudentSessionId, answer: TutoringAnswer, signal?: AbortSignal) => Promise<RemoteResult<{ reference: string; text: string; }>>
     'student/chineseLessonPassages': (sessionId: StudentSessionId, bookId: string, lessonId: string, signal?: AbortSignal) => Promise<RemoteResult<RecitationSegment[]>>
     'student/chineseWordbook': (sessionId: StudentSessionId, request: ChineseWordCommand, signal?: AbortSignal) => Promise<RemoteResult<ChineseWordReply>>
@@ -92,6 +93,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'student/mistakes': (sessionId: StudentSessionId, request: MistakeCommand, signal?: AbortSignal) => Promise<RemoteResult<MistakeReply>>
     'student/practice': (sessionId: StudentSessionId, request: PracticeCommand, signal?: AbortSignal) => Promise<RemoteResult<PracticeReply>>
     'student/query': (sessionId: StudentSessionId, request: StudentQueryRequest, signal?: AbortSignal) => Promise<RemoteResult<StudentQueryResult>>
+    'student/reading': (sessionId: StudentSessionId, command: ReadingCommand, signal?: AbortSignal) => Promise<RemoteResult<ReadingReply>>
     'student/recentLearning': (sessionId: StudentSessionId, signal?: AbortSignal) => Promise<RemoteResult<{ rows: (RecentEntry & { sessionId: StudentSessionId; })[]; partial: boolean; }>>
     'student/recognizeExam': (sessionId: StudentSessionId, attemptId: string, requestId: string, revision: number, allowRetry: boolean, signal?: AbortSignal) => Promise<RemoteResult<import('./exams/schema.ts').ExamAttemptView>>
     'student/startTutoring': (sessionId: StudentSessionId, selection: TutoringSelection, requestId: string, signal?: AbortSignal) => Promise<RemoteResult<StudentPanelReply>>
@@ -127,7 +129,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
 
 export declare const TYPERT_REMOTE: TypertRemoteInfo<{
   readonly 'student/answerTutoring': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'answer': TutoringAnswer; readonly 'requestId': string }, StudentPanelReply>
-  readonly 'student/cadence': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'command': CadenceCommand }, { checkIn: CadenceCheckIn; }>
+  readonly 'student/cadence': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'command': CadenceCommand }, { checkIn?: CadenceCheckIn; englishTouch?: EnglishTouch; reading?: ReadingEntry; removed?: boolean; }>
   readonly 'student/checkReading': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'answer': TutoringAnswer }, { reference: string; text: string; }>
   readonly 'student/chineseLessonPassages': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'bookId': string; readonly 'lessonId': string }, RecitationSegment[]>
   readonly 'student/chineseWordbook': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': ChineseWordCommand }, ChineseWordReply>
@@ -151,6 +153,7 @@ export declare const TYPERT_REMOTE: TypertRemoteInfo<{
   readonly 'student/mistakes': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': MistakeCommand }, MistakeReply>
   readonly 'student/practice': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': PracticeCommand }, PracticeReply>
   readonly 'student/query': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': StudentQueryRequest }, StudentQueryResult>
+  readonly 'student/reading': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'command': ReadingCommand }, ReadingReply>
   readonly 'student/recentLearning': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId }, { rows: (RecentEntry & { sessionId: StudentSessionId; })[]; partial: boolean; }>
   readonly 'student/recognizeExam': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'attemptId': string; readonly 'requestId': string; readonly 'revision': number; readonly 'allowRetry': boolean }, import('./exams/schema.ts').ExamAttemptView>
   readonly 'student/startTutoring': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'selection': TutoringSelection; readonly 'requestId': string }, StudentPanelReply>

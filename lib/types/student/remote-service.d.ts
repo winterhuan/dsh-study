@@ -16,7 +16,8 @@ import type { TextbookCommand, TextbookReply } from './textbooks/schema.ts';
 import type { TextbookDevice, TextbookPairing } from './textbooks/service.ts';
 import { type ChineseDictationPaperRequest, type EnglishDictationPaperRequest, type ExamCommand, type ExamCommandResult, type ExamGenerationRequest, type ExamVersionReceipt, type MistakeExamRequest } from './exams/schema.ts';
 import { type WorkbookCommand, type WorkbookReply } from './workbooks/schema.ts';
-import { type CadenceCommand, type CadencePaperRequest, type CadenceCheckIn } from './cadence/schema.ts';
+import { type CadenceCommand, type CadencePaperRequest, type CadenceCheckIn, type EnglishTouch, type ReadingEntry } from './cadence/schema.ts';
+import { type ReadingCommand, type ReadingReply } from './reading/schema.ts';
 import { type PracticeCommand, type PracticeReply } from './practice/schema.ts';
 import type { KnowledgeRequest, KnowledgeReply } from './knowledge/schema.ts';
 import { type AudioUpload, type LessonAudio } from './knowledge/audio-schema.ts';
@@ -246,15 +247,25 @@ export declare class StudentRemote extends TypertRemoteService {
      * @returns Editable ExamVersionReceipt saved as an unsealed draft.
      */
     createMistakeExam(sessionId: StudentSessionId, request: MistakeExamRequest, signal: AbortSignal): Promise<ExamVersionReceipt>;
-    /** Toggle review completion for a lesson or mistake inside a daily/weekly/monthly window.
+    /** Update cadence review completion, English daily continuity touch, or Chinese reading accumulation.
      * @param sessionId - Authorized main Student session.
      * @param command - Validated cadence mutation command.
      * @param signal - Cancellation before committing.
-     * @returns Updated window check-in record.
+     * @returns Updated window check-in, English touch, or reading entry receipt.
      */
     cadence(sessionId: StudentSessionId, command: CadenceCommand, signal: AbortSignal): Promise<{
-        checkIn: CadenceCheckIn;
+        checkIn?: CadenceCheckIn;
+        englishTouch?: EnglishTouch;
+        reading?: ReadingEntry;
+        removed?: boolean;
     }>;
+    /** Manage the extracurricular reading shelf (paper books) and private imported passage library.
+     * @param sessionId - Authorized main Student session.
+     * @param command - Validated reading shelf or passage library command.
+     * @param signal - Cancellation before committing.
+     * @returns Current reading shelf books, private passages, and grade-sorted recommendations.
+     */
+    reading(sessionId: StudentSessionId, command: ReadingCommand, signal: AbortSignal): Promise<ReadingReply>;
     /** Build a zero-LLM review paper draft for a daily, weekly or monthly window from period mistakes and workbook questions.
      * @param sessionId - Authorized main Student session.
      * @param request - Period, window key, subject and paper identity.

@@ -1,8 +1,11 @@
-/** Daily, weekly and monthly spaced-review cadence models derived from Study learning records. */
+/** Daily, weekly and monthly spaced-review cadence models with discipline-specific tracking (Math depth, English daily streak, Chinese reading volume). */
 import { z } from 'zod'
 import type { TutoringSelection } from '../tutoring/schema.ts'
 import type { LearningStatus } from '../profile/schema.ts'
+import type { ReadingGenre, ShelfBook } from '../reading/schema.ts'
 
+const idStr = z.string().regex(/^[a-zA-Z0-9_:-]{1,120}$/u)
+const dateStr = z.string().date()
 const windowKeyStr = z.string().regex(/^(?:\d{4}-\d{2}-\d{2}|\d{4}-W\d{2}|\d{4}-\d{2})$/u)
 
 /** Review cycle tier: same-evening daily, weekend weekly, or month-end monthly. */
@@ -14,6 +17,16 @@ export type CadencePeriod = z.infer<typeof cadencePeriodSchema>
 export const retentionStageSchema = z.enum(['new', 'daily', 'weekly', 'monthly'])
 /** Three-tier retention ladder stage. */
 export type RetentionStage = z.infer<typeof retentionStageSchema>
+
+/** Four-step math mastery progression: uncorrected -> redone original -> variant mastered -> spaced rechecked. */
+export const mathMasteryStageSchema = z.enum(['uncorrected', 'redone', 'mastered', 'rechecked'])
+/** Four-step math mistake mastery stage. */
+export type MathMasteryStage = z.infer<typeof mathMasteryStageSchema>
+
+/** Category of a logged Chinese reading item. */
+export const readingCategorySchema = z.enum(['workbook', 'book', 'story', 'poem', 'science'])
+/** Chinese reading material category. */
+export type ReadingCategory = z.infer<typeof readingCategorySchema>
 
 /** Persisted per-window review check-in state and generated review paper references. */
 export const cadenceCheckInSchema = z.object({
@@ -27,7 +40,33 @@ export const cadenceCheckInSchema = z.object({
 /** Persisted per-window review check-in record. */
 export type CadenceCheckIn = z.infer<typeof cadenceCheckInSchema>
 
-/** Validated mutations for marking review items done inside a daily/weekly/monthly window. */
+/** One persisted Chinese reading accumulation entry (from workbook passages, pasted passages, or extracurricular books). */
+export const readingEntrySchema = z.object({
+  id: idStr,
+  date: dateStr,
+  title: z.string().trim().min(1).max(200),
+  category: readingCategorySchema,
+  chars: z.number().int().min(0).max(500_000),
+  pages: z.number().int().min(0).max(5000),
+  sourceKey: z.string().max(240).optional(),
+  content: z.string().max(8000).optional(),
+  note: z.string().trim().max(500).default(''),
+  at: z.number().int().positive(),
+}).strict()
+/** Persisted Chinese reading entry. */
+export type ReadingEntry = z.infer<typeof readingEntrySchema>
+
+/** One persisted daily English touch record (e.g. casual listening/playlist check-in). */
+export const englishTouchSchema = z.object({
+  date: dateStr,
+  kind: z.enum(['listening', 'reading', 'vocab']),
+  note: z.string().trim().max(200).default(''),
+  at: z.number().int().positive(),
+}).strict()
+/** Persisted daily English continuity touch record. */
+export type EnglishTouch = z.infer<typeof englishTouchSchema>
+
+/** Validated mutations for cadence review completion, English daily continuity, and Chinese reading accumulation. */
 export const cadenceCommandSchema = z.discriminatedUnion('action', [
   z.object({
     action: z.literal('complete-item'),
@@ -36,6 +75,27 @@ export const cadenceCommandSchema = z.discriminatedUnion('action', [
     itemKind: z.enum(['lesson', 'mistake']),
     itemKey: z.string().trim().min(1).max(320),
     done: z.boolean(),
+  }).strict(),
+  z.object({
+    action: z.literal('english-touch'),
+    date: dateStr,
+    kind: z.enum(['listening', 'reading', 'vocab']).default('listening'),
+    note: z.string().trim().max(200).optional(),
+  }).strict(),
+  z.object({
+    action: z.literal('log-reading'),
+    date: dateStr,
+    title: z.string().trim().min(1).max(200),
+    category: readingCategorySchema,
+    chars: z.number().int().min(0).max(500_000).optional(),
+    pages: z.number().int().min(0).max(5000).optional(),
+    sourceKey: z.string().trim().min(1).max(240).optional(),
+    content: z.string().trim().max(8000).optional(),
+    note: z.string().trim().max(500).optional(),
+  }).strict(),
+  z.object({
+    action: z.literal('remove-reading'),
+    id: idStr,
   }).strict(),
 ])
 /** Authorized cadence mutation command. */
@@ -89,6 +149,86 @@ export interface CadenceMistakeItem {
   retentionStage: RetentionStage
   reviewedInWindow: boolean
   manualDone: boolean
+  mathStage?: MathMasteryStage
+}
+
+/** One math mistake tracked through the four-step mastery funnel (redo -> transfer variant -> recheck). */
+export interface MathMasteryItem {
+  mistakeId: string
+  revision: number
+  sourceTitle: string
+  number: string
+  stemExcerpt: string
+  stage: MathMasteryStage
+  originalPassed: boolean
+  variantPassed: boolean
+}
+
+/** Math depth summary ("透"): distinguishes original redo from genuine transfer-variant mastery. */
+export interface MathMasterySummary {
+  totalMistakes: number
+  uncorrected: number
+  redoneAwaitingVariant: number
+  mastered: number
+  rechecked: number
+  focusItems: MathMasteryItem[]
+}
+
+/** One day dot in the 7-day English daily continuity strip. */
+export interface EnglishDayDot {
+  date: string
+  done: boolean
+}
+
+/** English daily continuity summary ("勤"): tracks streak, today's floor, and gap warning. */
+export interface EnglishStreakSummary {
+  todayDone: boolean
+  streakDays: number
+  gapDays: number | null
+  lastActiveDate: string | null
+  recentDays: EnglishDayDot[]
+  dueVocabCount: number
+  recommendedLesson?: { bookId: string; lessonId: string; title: string }
+}
+
+/** One unread reading passage surfaced from companion Chinese workbooks for daily reading expansion. */
+export interface ChineseReadingPassage {
+  sourceKey: string
+  title: string
+  lessonTitle: string
+  pageNumber: number
+  chars: number
+  excerpt: string
+  content: string
+}
+
+/** Chinese reading volume summary ("堆"): tracks daily/weekly/monthly/total reading accumulation, bookshelf progress, genre balance, and unread passages. */
+export interface ChineseReadingSummary {
+  todayCount: number
+  weekCount: number
+  weekChars: number
+  monthCount: number
+  monthChars: number
+  totalCount: number
+  totalChars: number
+  totalPages: number
+  workbookPassageTotal: number
+  workbookPassageRead: number
+  booksReading: number
+  booksFinished: number
+  libraryPassageCount: number
+  genreCounts: Record<ReadingGenre, number>
+  leastReadGenre: ReadingGenre
+  activeBooks: ShelfBook[]
+  recommendedPassages: ChineseReadingPassage[]
+  recentReadings: ReadingEntry[]
+}
+
+/** Three-subject discipline trackers aligned with Math depth, English daily continuity, and Chinese reading volume. */
+export interface CadenceDisciplines {
+  math: MathMasterySummary
+  english: EnglishStreakSummary
+  chinese: ChineseReadingSummary
 }
 
 /** Aggregated review summary for one cadence period (daily, weekly or monthly). */
@@ -113,4 +253,5 @@ export interface CadenceView {
   monthKey: string
   recommendedPeriod: CadencePeriod
   periods: Record<CadencePeriod, CadencePeriodSummary>
+  disciplines: CadenceDisciplines
 }

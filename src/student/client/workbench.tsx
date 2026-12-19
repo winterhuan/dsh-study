@@ -48,7 +48,7 @@ type HomeClassroomAnswers = z.infer<typeof homeAnswersSchema>['answers']
 function contentValue(value: StudentJsonValue | undefined): value is StudentJsonValue & LearningContent {
   return !!value && typeof value === 'object' && 'catalog' in value && 'learnerId' in value && 'termId' in value
 }
-type Props = { openDesk?: () => void; t: Translate; openExams?: () => void; openExamAttempt?(sessionId: import('../types.ts').StudentSessionId, attemptId: string): void; cadenceActions?: CadenceActions | undefined; synthesizeSpeech?: (sessionId: import('../types.ts').StudentSessionId, request: TtsRequest, signal: AbortSignal) => Promise<TtsReply>; rewardCommand(sessionId: import('../types.ts').StudentSessionId, command: import('../rewards/schema.ts').RewardCommand): Promise<import('../rewards/schema.ts').RewardResult> } & Playback & PropsRuntime<'student.desk'>
+type Props = { openDesk?: () => void; t: Translate; openExams?: () => void; openReadingLibrary?: () => void; openExamAttempt?(sessionId: import('../types.ts').StudentSessionId, attemptId: string): void; cadenceActions?: CadenceActions | undefined; synthesizeSpeech?: (sessionId: import('../types.ts').StudentSessionId, request: TtsRequest, signal: AbortSignal) => Promise<TtsReply>; rewardCommand(sessionId: import('../types.ts').StudentSessionId, command: import('../rewards/schema.ts').RewardCommand): Promise<import('../rewards/schema.ts').RewardResult> } & Playback & PropsRuntime<'student.desk'>
 type Route = 'home' | 'courses' | 'library' | 'profile' | 'rewards' | 'words' | 'practice' | 'cadence'
 const statuses = { planned: 'courseDraft', unknown: 'openmaicUnknown', generating: 'openmaicGenerating', ready: 'openmaicReady', failed: 'openmaicFailed' } as const
 /** Session identity resets local navigation and drafts before another learner is rendered. */
@@ -412,11 +412,14 @@ function Workbench(props: Props) {
       key={cadencePeriod ?? profile.cadence.recommendedPeriod}
       sessionId={sessionId}
       data={profile.cadence}
+      learnerGrade={profile.profile.fields.grade}
       {...(cadencePeriod ? { initialPeriod: cadencePeriod } : {})}
       {...(props.cadenceActions ? { actions: props.cadenceActions } : {})}
       onPractice={selection => launchSelection(sessionId, selection, crypto.randomUUID())}
       {...(props.openKnowledgeLesson ? { onOpenLesson: (bookId, lessonId) => props.openKnowledgeLesson!(sessionId, bookId, lessonId) } : {})}
-      onOpenNotebooks={() => navigate('words')}
+      {...(props.openReadingLibrary ? { onOpenReadingLibrary: props.openReadingLibrary } : {})}
+      onOpenNotebooks={tab => { if (tab) setWordbookTab(tab); navigate('words') }}
+      onDraftTutor={prompt => props.draftTutoring(sessionId, prompt)}
       onRefresh={() => setRefresh(value => value + 1)}
       notify={props.notify}
       t={t}

@@ -1,5 +1,5 @@
 /** Cross-panel navigation intents for opening a specific library section, lesson or pending audio transcript. */
-export type KnowledgeSection = 'shelf' | 'mistakes' | 'manage';
+export type KnowledgeSection = 'shelf' | 'mistakes' | 'manage' | 'reading';
 /** One-shot request to open a specific textbook lesson and optionally expand a demonstration recording transcript editor. */
 export interface KnowledgeIntent {
     sessionId: string;

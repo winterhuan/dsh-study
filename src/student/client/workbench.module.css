@@ -76,3 +76,11 @@
 .cadenceBar { height: 5px; border-radius: var(--dsw-radius-xl); overflow: hidden; background: var(--dsw-alias-interactive-bg-hover); }
 .cadenceBar > span { display: block; height: 100%; background: var(--dsw-alias-state-success-primary); border-radius: inherit; transition: width .2s; }
 .cadenceChips { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.streakRow { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; padding: 8px 6px; border-radius: var(--dsw-radius-md); background: var(--dsw-alias-bg-layer-2); border: 1px solid var(--dsw-alias-border-l2); }
+.streakDay { display: grid; justify-items: center; gap: 4px; }
+.streakDay small { font-size: 10px; color: var(--dsw-alias-label-secondary); }
+.streakDot { width: 10px; height: 10px; border-radius: 50%; background: var(--dsw-alias-interactive-bg-hover); border: 1px solid var(--dsw-alias-border-l4); }
+.streakDot[data-done='true'] { background: var(--dsw-alias-state-success-primary); border-color: var(--dsw-alias-state-success-primary); }
+.readingFold { padding: 10px 12px; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); background: var(--dsw-alias-bg-layer-2); }
+.readingFold summary { cursor: pointer; font-weight: 500; font-size: 13px; }
+.readingFoldBody { display: grid; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--dsw-alias-border-l2); }

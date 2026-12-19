@@ -92,8 +92,8 @@ export function LearningContentView({ sessionId, data, available, working, t, op
 const answersSchema = z.object({ cached: z.boolean().optional(), answers: z.array(z.object({ id: z.string(), question: z.string(), answer: z.union([z.string(), z.array(z.string())]), grade: z.number().nullable(), feedback: z.string() })) })
 type ClassroomAnswers = z.infer<typeof answersSchema>['answers']
 
-/** Browse textbooks, subject notebooks and textbook management in the knowledge library. */
-export function KnowledgeHome({ t, useSessions, useResource, renderSlot }: { t: Translate } & PropsRuntime<'main'> & PropsRenderSlots<'student.knowledge.textbooks' | 'student.knowledge.mistakes'>) {
+/** Browse textbooks, subject notebooks, extracurricular reading and textbook management in the knowledge library. */
+export function KnowledgeHome({ t, useSessions, useResource, renderSlot }: { t: Translate } & PropsRuntime<'main'> & PropsRenderSlots<'student.knowledge.textbooks' | 'student.knowledge.mistakes' | 'student.knowledge.reading'>) {
   const sessions = useSessions(state => state.ids.map(id => state.byId[id]!).filter(item => item.cwd && !item.parentId && item.origin !== 'subagent' && (!item.projectionValues?.agentPreset || item.projectionValues.agentPreset === 'student')), (a, b) => a.length === b.length && a.every((item, i) => item === b[i]))
   const phase = useSessions(state => state.phase)
   const { session, workspaces, selectWorkspace } = useLibraryWorkspace(sessions)
@@ -106,15 +106,17 @@ export function KnowledgeHome({ t, useSessions, useResource, renderSlot }: { t: 
   </div></main>
 }
 
-function LibrarySections({ sessionId, t, useResource, renderSlot }: { sessionId: StudentSessionId; t: Translate; useResource: (address: string) => ResourceSnapshot<LearningProfileView> } & PropsRenderSlots<'student.knowledge.textbooks' | 'student.knowledge.mistakes'>) {
-  const [section, setSection] = useState<'shelf' | 'mistakes' | 'manage'>(() => readKnowledgeSectionIntent()?.section ?? 'shelf')
+function LibrarySections({ sessionId, t, useResource, renderSlot }: { sessionId: StudentSessionId; t: Translate; useResource: (address: string) => ResourceSnapshot<LearningProfileView> } & PropsRenderSlots<'student.knowledge.textbooks' | 'student.knowledge.mistakes' | 'student.knowledge.reading'>) {
+  const [section, setSection] = useState<'shelf' | 'mistakes' | 'manage' | 'reading'>(() => readKnowledgeSectionIntent()?.section ?? 'shelf')
   const [mistakesOpened, setMistakesOpened] = useState(() => readKnowledgeSectionIntent()?.section === 'mistakes')
+  const [readingOpened, setReadingOpened] = useState(() => readKnowledgeSectionIntent()?.section === 'reading')
   useEffect(() => {
     const sync = () => {
       const intent = readKnowledgeSectionIntent()
       if (!intent) return
       setSection(intent.section)
       if (intent.section === 'mistakes') setMistakesOpened(true)
+      if (intent.section === 'reading') setReadingOpened(true)
       clearKnowledgeSectionIntent(intent)
     }
     sync()
@@ -125,15 +127,22 @@ function LibrarySections({ sessionId, t, useResource, renderSlot }: { sessionId:
   const summary = fields ? [fields.name, fields.grade].filter(Boolean).join(' · ') : ''
   return <>
     <div className={css.libraryNavigation}>
-      <SegmentedControl id="knowledge-sections" className={css.libraryMenu} label={t('menuLibrary')} value={section} onChange={next => { setSection(next); if (next === 'mistakes') setMistakesOpened(true) }}
-        options={[{ value: 'shelf', label: t('menuShelf') }, { value: 'mistakes', label: t('menuMistakeShelf') }, { value: 'manage', label: t('menuManageBooks') }]} />
+      <SegmentedControl id="knowledge-sections" className={css.libraryMenu} label={t('menuLibrary')} value={section} onChange={next => {
+        setSection(next)
+        if (next === 'mistakes') setMistakesOpened(true)
+        if (next === 'reading') setReadingOpened(true)
+      }}
+        options={[{ value: 'shelf', label: t('menuShelf') }, { value: 'mistakes', label: t('menuMistakeShelf') }, { value: 'manage', label: t('menuManageBooks') }, { value: 'reading', label: t('menuReadingShelf') }]} />
       {summary && <p className={css.profile}>{summary}</p>}
     </div>
-    <div hidden={section === 'mistakes'} role="tabpanel" id={`knowledge-sections-${section === 'manage' ? 'manage' : 'shelf'}-panel`} aria-labelledby={`knowledge-sections-${section === 'manage' ? 'manage' : 'shelf'}`}>
+    <div hidden={section !== 'shelf' && section !== 'manage'} role="tabpanel" id={`knowledge-sections-${section === 'manage' ? 'manage' : 'shelf'}-panel`} aria-labelledby={`knowledge-sections-${section === 'manage' ? 'manage' : 'shelf'}`}>
       {renderSlot('student.knowledge.textbooks', { maintenance: section === 'manage', workspaceSessionId: sessionId })}
     </div>
     <div hidden={section !== 'mistakes'} role="tabpanel" id="knowledge-sections-mistakes-panel" aria-labelledby="knowledge-sections-mistakes">
       {mistakesOpened && renderSlot('student.knowledge.mistakes', { sessionId, active: section === 'mistakes', mistakeStates: view.value?.mistakeStates })}
+    </div>
+    <div hidden={section !== 'reading'} role="tabpanel" id="knowledge-sections-reading-panel" aria-labelledby="knowledge-sections-reading">
+      {readingOpened && renderSlot('student.knowledge.reading', { sessionId, active: section === 'reading', learnerGrade: fields?.grade, chineseSummary: view.value?.cadence?.disciplines.chinese })}
     </div>
   </>
 }

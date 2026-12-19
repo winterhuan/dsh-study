@@ -352,6 +352,10 @@ export class StudentProfile extends TypertRemoteService {
       workbooks: wbSnap.books,
       workbookPages: wbSnap.pages,
       notebookDue,
+      englishTouches: store.cadence.listEnglishTouches(ownerKey),
+      readings: store.cadence.listReadings(ownerKey),
+      shelfBooks: store.reading.listBooks(ownerKey),
+      libraryPassages: store.reading.listPassages(ownerKey),
     })
     const value: LearningProfileView = {
       ...(input.weekly ? { weekly: weeklyReview(topics, authorized, now) } : {}),

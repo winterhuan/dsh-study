@@ -35,9 +35,12 @@ import { buildMistakeRedoDraft, generateMistakeVariantDraft, type MistakePaperIt
 import { recognizeExam } from './exams/recognize.ts'
 import { commandSchema as workbookCommand, type WorkbookCommand, type WorkbookReply } from './workbooks/schema.ts'
 import type { WorkbookJob } from './workbooks/intake-schema.ts'
-import { cadenceCommandSchema, cadencePaperRequestSchema, type CadenceCommand, type CadencePaperRequest, type CadenceCheckIn } from './cadence/schema.ts'
+import { cadenceCommandSchema, cadencePaperRequestSchema, type CadenceCommand, type CadencePaperRequest, type CadenceCheckIn, type EnglishTouch, type ReadingEntry } from './cadence/schema.ts'
 import { calendarWindows } from './cadence/derive.ts'
 import { buildCadenceReviewPaper, type CadencePaperMistakeSource, type CadencePaperWorkbookSource } from './cadence/paper.ts'
+import { readingCommandSchema, type ReadingCommand, type ReadingGenre, type ReadingReply } from './reading/schema.ts'
+import { recommendBooksForGrade } from './reading/catalog.ts'
+import { parseImportedReadingFile } from './reading/parse.ts'
 import { resolveFeedbackScope } from './profile/tool.ts'
 import { practiceCommandSchema, type PracticeCommand, type PracticeReply } from './practice/schema.ts'
 import { prepareLocalPractice } from './practice/prepare.ts'
@@ -746,22 +749,199 @@ export class StudentRemote extends TypertRemoteService {
     return result
   }
 
-  /** Toggle review completion for a lesson or mistake inside a daily/weekly/monthly window.
+  /** Update cadence review completion, English daily continuity touch, or Chinese reading accumulation.
    * @param sessionId - Authorized main Student session.
    * @param command - Validated cadence mutation command.
    * @param signal - Cancellation before committing.
-   * @returns Updated window check-in record.
+   * @returns Updated window check-in, English touch, or reading entry receipt.
    */
   @Remote({ resources: { session: sessionId => sessionId } })
-  async cadence(sessionId: StudentSessionId, command: CadenceCommand, signal: AbortSignal): Promise<{ checkIn: CadenceCheckIn }> {
+  async cadence(sessionId: StudentSessionId, command: CadenceCommand, signal: AbortSignal): Promise<{ checkIn?: CadenceCheckIn; englishTouch?: EnglishTouch; reading?: ReadingEntry; removed?: boolean }> {
     const input = cadenceCommandSchema.parse(command)
     const agent = await this.textbookAgent(sessionId, signal)
     const records = this.ctx.studentRecords!, workspace = agent.session.header.cwd!
     return records.run(workspace, async () => {
       signal.throwIfAborted()
       const store = records.ensure({ agent, signal }), ownerKey = JSON.stringify(store.courseOwner())
-      const checkIn = store.cadence.setItemDone(ownerKey, input.period, input.windowKey, input.itemKind, input.itemKey, input.done)
-      return { checkIn }
+      if (input.action === 'complete-item') {
+        const checkIn = store.cadence.setItemDone(ownerKey, input.period, input.windowKey, input.itemKind, input.itemKey, input.done)
+        return { checkIn }
+      }
+      if (input.action === 'english-touch') {
+        const englishTouch = store.cadence.recordEnglishTouch(ownerKey, {
+          date: input.date,
+          kind: input.kind,
+          ...(input.note ? { note: input.note } : {}),
+        })
+        return { englishTouch }
+      }
+      if (input.action === 'log-reading') {
+        const contentChars = input.content ? (input.content.match(/[\p{Script=Han}]/gu)?.length ?? input.content.replace(/\s+/gu, '').length) : 0
+        const estimatedChars = input.chars ?? (contentChars > 0 ? contentChars : (input.pages ?? 0) * 250)
+        const reading = store.cadence.logReading(ownerKey, {
+          date: input.date,
+          title: input.title,
+          category: input.category,
+          chars: estimatedChars,
+          pages: input.pages ?? 0,
+          ...(input.sourceKey ? { sourceKey: input.sourceKey } : {}),
+          ...(input.content ? { content: input.content } : {}),
+          note: input.note ?? '',
+        })
+        return { reading }
+      }
+      return { removed: store.cadence.removeReading(ownerKey, input.id) }
+    })
+  }
+
+  /** Manage the extracurricular reading shelf (paper books) and private imported passage library.
+   * @param sessionId - Authorized main Student session.
+   * @param command - Validated reading shelf or passage library command.
+   * @param signal - Cancellation before committing.
+   * @returns Current reading shelf books, private passages, and grade-sorted recommendations.
+   */
+  @Remote({ resources: { session: sessionId => sessionId } })
+  async reading(sessionId: StudentSessionId, command: ReadingCommand, signal: AbortSignal): Promise<ReadingReply> {
+    const input = readingCommandSchema.parse(command)
+    const agent = await this.textbookAgent(sessionId, signal)
+    const records = this.ctx.studentRecords!, workspace = agent.session.header.cwd!
+    const genreToCategory = (genre: ReadingGenre): ReadingEntry['category'] =>
+      genre === 'science' ? 'science' : genre === 'poem' ? 'poem' : genre === 'story' || genre === 'fable' ? 'story' : 'book'
+
+    return records.run(workspace, async () => {
+      signal.throwIfAborted()
+      const store = records.ensure({ agent, signal }), ownerKey = JSON.stringify(store.courseOwner())
+      const grade = store.learningProfile.read(ownerKey).fields.grade
+      const recommendations = recommendBooksForGrade(grade)
+      const now = Date.now()
+
+      if (input.action === 'list') {
+        return {
+          books: store.reading.listBooks(ownerKey),
+          passages: store.reading.listPassages(ownerKey),
+          recommendations,
+        }
+      }
+
+      if (input.action === 'add-book') {
+        const updatedBook = store.reading.addBook(ownerKey, {
+          title: input.title,
+          ...(input.author ? { author: input.author } : {}),
+          genre: input.genre,
+          totalPages: input.totalPages,
+          ...(input.currentPage !== undefined ? { currentPage: input.currentPage } : {}),
+          ...(input.catalogId ? { catalogId: input.catalogId } : {}),
+          ...(input.note ? { note: input.note } : {}),
+          now,
+        })
+        return {
+          books: store.reading.listBooks(ownerKey),
+          passages: store.reading.listPassages(ownerKey),
+          recommendations,
+          updatedBook,
+        }
+      }
+
+      if (input.action === 'update-book-progress') {
+        const { book, deltaPages } = store.reading.updateBookProgress(ownerKey, input.id, input.currentPage, input.note, now)
+        if (deltaPages > 0) {
+          store.cadence.logReading(ownerKey, {
+            date: input.date,
+            title: `${book.title}（P.${book.currentPage}/${book.totalPages}）`,
+            category: genreToCategory(book.genre),
+            chars: deltaPages * book.charsPerPage,
+            pages: deltaPages,
+            sourceKey: `rbook:${book.id}:${input.date}:${book.currentPage}`,
+            note: input.note ?? '',
+            at: now,
+          })
+        }
+        return {
+          books: store.reading.listBooks(ownerKey),
+          passages: store.reading.listPassages(ownerKey),
+          recommendations,
+          updatedBook: book,
+        }
+      }
+
+      if (input.action === 'remove-book') {
+        store.reading.removeBook(ownerKey, input.id)
+        return {
+          books: store.reading.listBooks(ownerKey),
+          passages: store.reading.listPassages(ownerKey),
+          recommendations,
+        }
+      }
+
+      if (input.action === 'import-passages') {
+        const parsed = input.files.flatMap(file => parseImportedReadingFile(file.filename, file.content))
+        if (!parsed.length) throw new RemoteError('gateway/bad-request', '没有识别到可导入的正文内容', {})
+        const added = store.reading.importPassages(ownerKey, input.genre, parsed, now)
+        return {
+          books: store.reading.listBooks(ownerKey),
+          passages: store.reading.listPassages(ownerKey),
+          recommendations,
+          importedCount: added.length,
+        }
+      }
+
+      if (input.action === 'mark-passage-read') {
+        const passage = store.reading.markPassageRead(ownerKey, input.id, now)
+        store.cadence.logReading(ownerKey, {
+          date: input.date,
+          title: passage.title,
+          category: genreToCategory(passage.genre),
+          chars: passage.chars,
+          pages: Math.max(1, Math.round(passage.chars / 250)),
+          sourceKey: `rpas:${passage.id}`,
+          note: passage.sourceLabel,
+          at: now,
+        })
+        return {
+          books: store.reading.listBooks(ownerKey),
+          passages: store.reading.listPassages(ownerKey),
+          recommendations,
+          updatedPassage: passage,
+        }
+      }
+
+      if (input.action === 'capture-word') {
+        const catalog = await this.knowledge(sessionId, { kind: 'catalog' }, signal)
+        const zhBook = catalog.kind === 'catalog'
+          ? catalog.books.find(b => b.book.subject === 'chinese' && b.book.enabled !== false && b.indexState === 'current' && b.index)
+          : undefined
+        const firstLesson = zhBook?.index?.lessons.find(l => !l.supplemental && l.pageIds.length > 0)
+        const firstPage = firstLesson && zhBook?.pages.find(p => firstLesson.pageIds.includes(p.id) && p.status === 'confirmed' && p.contentSha256)
+        if (!zhBook?.index || !firstLesson || !firstPage?.contentSha256) {
+          throw new RemoteError('gateway/bad-request', '请先启用至少一本已校对的语文课本，才能把好词收进语文字词本', {})
+        }
+        store.chineseWordbook.command(ownerKey, {
+          action: 'add',
+          requestId: `rcap_${now}`,
+          term: input.term,
+          category: input.category,
+          note: input.passageTitle ? `课外阅读 · 《${input.passageTitle}》` : '课外阅读积累',
+          source: {
+            bookId: zhBook.book.id,
+            lessonId: firstLesson.id,
+            pageId: firstPage.id,
+            indexSha256: zhBook.index.review.candidateSha256,
+            contentSha256: firstPage.contentSha256,
+          },
+        }, now)
+        return {
+          books: store.reading.listBooks(ownerKey),
+          passages: store.reading.listPassages(ownerKey),
+          recommendations,
+        }
+      }
+
+      store.reading.removePassage(ownerKey, input.id)
+      return {
+        books: store.reading.listBooks(ownerKey),
+        passages: store.reading.listPassages(ownerKey),
+        recommendations,
+      }
     })
   }
 

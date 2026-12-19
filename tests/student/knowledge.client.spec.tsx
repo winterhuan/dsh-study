@@ -343,7 +343,7 @@ it('places mistake notebooks in a peer tab and preserves drafts across tabs, sco
     useResource:() => ({ status:'live' }),
     renderSlot:(slot: string) => slot === 'student.knowledge.mistakes' ? <input aria-label="Question draft" defaultValue="" /> : <div>Textbook content</div> }
   render(<KnowledgeHome {...props as never} />)
-  expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual([deskEn.menuShelf, deskEn.menuMistakeShelf, deskEn.menuManageBooks])
+  expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual([deskEn.menuShelf, deskEn.menuMistakeShelf, deskEn.menuManageBooks, deskEn.menuReadingShelf])
   expect(screen.queryByRole('textbox', { name:'Question draft' })).toBeNull()
   fireEvent.click(screen.getByRole('tab', { name:deskEn.menuMistakeShelf }))
   expect(screen.getByRole('tabpanel', { name:deskEn.menuMistakeShelf }).textContent).not.toContain('Textbook content')

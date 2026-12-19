@@ -3,7 +3,7 @@ import type { KnowledgeBook } from '../knowledge/schema.ts';
 import type { Capture, Mistake } from '../mistakes/schema.ts';
 import type { LearningEvidence, LearningStatus, LearningTopic } from '../profile/schema.ts';
 import type { Workbook, WorkbookPage } from '../workbooks/schema.ts';
-import type { CadenceCheckIn, CadencePeriod, CadenceView, RetentionStage } from './schema.ts';
+import type { CadenceCheckIn, CadencePeriod, CadenceView, EnglishTouch, ReadingEntry, RetentionStage } from './schema.ts';
 /** Calendar window bounds in local time for deterministic daily, weekly and monthly grouping. */
 export interface CalendarWindow {
     period: CadencePeriod;
@@ -47,6 +47,10 @@ export interface DeriveCadenceInput {
         chinese: number;
         math: number;
     };
+    englishTouches?: readonly EnglishTouch[];
+    readings?: readonly ReadingEntry[];
+    shelfBooks?: readonly import('../reading/schema.ts').ShelfBook[];
+    libraryPassages?: readonly import('../reading/schema.ts').ReadingPassage[];
 }
 /** Derive the complete daily/weekly/monthly review plan from verified Study evidence, mistakes and workbooks. */
 export declare function deriveCadenceView(input: DeriveCadenceInput): CadenceView;

@@ -78,6 +78,57 @@ function sampleCadence(): CadenceView {
         availablePaperQuestions: { math: 0, chinese: 0, english: 0 },
       },
     },
+    disciplines: {
+      math: {
+        totalMistakes: 2,
+        uncorrected: 1,
+        redoneAwaitingVariant: 1,
+        mastered: 0,
+        rechecked: 0,
+        focusItems: [
+          { mistakeId: 'm2', revision: 1, sourceTitle: 'Workbook p.8', number: '3', stemExcerpt: '63 - 19 = ?', stage: 'redone', originalPassed: true, variantPassed: false },
+        ],
+      },
+      english: {
+        todayDone: false,
+        streakDays: 3,
+        gapDays: 1,
+        lastActiveDate: '2026-12-18',
+        recentDays: [
+          { date: '2026-12-13', done: false },
+          { date: '2026-12-14', done: false },
+          { date: '2026-12-15', done: false },
+          { date: '2026-12-16', done: true },
+          { date: '2026-12-17', done: true },
+          { date: '2026-12-18', done: true },
+          { date: '2026-12-19', done: false },
+        ],
+        dueVocabCount: 4,
+        recommendedLesson: { bookId: 'book-en', lessonId: 'unit-9', title: 'Unit 9' },
+      },
+      chinese: {
+        todayCount: 0,
+        weekCount: 1,
+        weekChars: 400,
+        monthCount: 2,
+        monthChars: 1200,
+        totalCount: 2,
+        totalChars: 1200,
+        totalPages: 5,
+        workbookPassageTotal: 10,
+        workbookPassageRead: 1,
+        booksReading: 1,
+        booksFinished: 0,
+        libraryPassageCount: 2,
+        genreCounts: { story: 2, science: 0, fable: 0, poem: 0, info: 0 },
+        leastReadGenre: 'science',
+        activeBooks: [],
+        recommendedPassages: [
+          { sourceKey: 'wb:p40:5', title: '《小动物过冬》', lessonTitle: '识字4', pageNumber: 40, chars: 260, excerpt: '秋风刮起来了…', content: '秋风刮起来了，小青蛙、小燕子和小蜜蜂商量过冬。' },
+        ],
+        recentReadings: [],
+      },
+    },
   }
 }
 
@@ -141,4 +192,22 @@ it('toggles review completion, launches mistake redo and builds a period paper w
   // Open existing paper
   fireEvent.click(screen.getByRole('button', { name: /Open paper #1/ }))
   expect(openExamVersion).toHaveBeenCalledWith(SessionId('s1'), 'ver-w1')
+
+  // English daily touch
+  fireEvent.click(screen.getByRole('button', { name: en.cadEnglishTouchBtn }))
+  await waitFor(() => expect(command).toHaveBeenCalledWith(SessionId('s1'), {
+    action: 'english-touch',
+    date: '2026-12-19',
+    kind: 'listening',
+  }))
+
+  // Chinese workbook reading passage mark read
+  fireEvent.click(screen.getByRole('button', { name: en.cadChineseMarkRead }))
+  await waitFor(() => expect(command).toHaveBeenCalledWith(SessionId('s1'), expect.objectContaining({
+    action: 'log-reading',
+    date: '2026-12-19',
+    title: '《小动物过冬》',
+    category: 'workbook',
+    sourceKey: 'wb:p40:5',
+  })))
 })

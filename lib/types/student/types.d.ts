@@ -80,5 +80,6 @@ export type { WritingPortfolioEntry } from './tutoring/writing-archive.ts';
 export type { TtsConfig, TtsRequest, TtsReply } from './tts/config.ts';
 export type { FastModelConfig, ResolvedFastModel } from './fast-model/config.ts';
 export type { PracticeCommand, PracticeReply, PracticePrepared, PracticePreparedItem, PracticeCheckKind, PracticeRecordInput, PersistedPracticeAttempt, PrefetchedVariant } from './practice/schema.ts';
-export type { CadencePeriod, RetentionStage, CadenceCheckIn, CadenceCommand, CadencePaperRequest, CadenceLessonSource, CadenceLessonItem, CadenceMistakeItem, CadencePeriodSummary, CadenceView } from './cadence/schema.ts';
+export type { CadencePeriod, RetentionStage, MathMasteryStage, ReadingCategory, CadenceCheckIn, ReadingEntry, EnglishTouch, CadenceCommand, CadencePaperRequest, CadenceLessonSource, CadenceLessonItem, CadenceMistakeItem, MathMasteryItem, MathMasterySummary, EnglishDayDot, EnglishStreakSummary, ChineseReadingPassage, ChineseReadingSummary, CadenceDisciplines, CadencePeriodSummary, CadenceView } from './cadence/schema.ts';
+export type { ReadingGenre, ShelfBook, ReadingPassage, RecommendedBook, ReadingCommand, ReadingGenreBalance, ReadingReply } from './reading/schema.ts';
 //# sourceMappingURL=types.d.ts.map

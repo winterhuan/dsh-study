@@ -12,8 +12,11 @@ import type {
   CadencePeriod,
   CadencePeriodSummary,
   CadenceView,
+  EnglishTouch,
+  ReadingEntry,
   RetentionStage,
 } from './schema.ts'
+import { deriveCadenceDisciplines } from './disciplines.ts'
 
 const DAY_MS = 86_400_000
 const STAGE_INTERVAL_DAYS: Record<RetentionStage, number> = {
@@ -144,11 +147,15 @@ export interface DeriveCadenceInput {
   workbooks: readonly Workbook[]
   workbookPages: readonly WorkbookPage[]
   notebookDue: { english: number; chinese: number; math: number }
+  englishTouches?: readonly EnglishTouch[]
+  readings?: readonly ReadingEntry[]
+  shelfBooks?: readonly import('../reading/schema.ts').ShelfBook[]
+  libraryPassages?: readonly import('../reading/schema.ts').ReadingPassage[]
 }
 
 /** Derive the complete daily/weekly/monthly review plan from verified Study evidence, mistakes and workbooks. */
 export function deriveCadenceView(input: DeriveCadenceInput): CadenceView {
-  const { now, books, topics, evidence, checkIns, mistakes, batches, mistakeStates, workbooks, workbookPages, notebookDue } = input
+  const { now, books, topics, evidence, checkIns, mistakes, batches, mistakeStates, workbooks, workbookPages, notebookDue, englishTouches = [], readings = [], shelfBooks = [], libraryPassages = [] } = input
   const windows = calendarWindows(now)
   const recommendedPeriod = recommendCadencePeriod(now)
 
@@ -204,6 +211,22 @@ export function deriveCadenceView(input: DeriveCadenceInput): CadenceView {
       evidenceByMistake.set(row.targetId, list)
     }
   }
+
+  const { disciplines, mathStageByMistakeId } = deriveCadenceDisciplines({
+    now,
+    books,
+    evidence,
+    mistakes,
+    batches,
+    evidenceByMistake,
+    workbooks,
+    workbookPages,
+    englishTouches,
+    readings,
+    shelfBooks,
+    libraryPassages,
+    dueVocabCount: notebookDue.english,
+  })
 
   function buildPeriod(period: CadencePeriod): CadencePeriodSummary {
     const win = windows[period]
@@ -302,6 +325,7 @@ export function deriveCadenceView(input: DeriveCadenceInput): CadenceView {
       if (!include) continue
       const manualDone = manualMistakes.has(question.id)
       const practicedCorrectInWindow = rows.some(r => r.at !== null && r.at >= win.startMs && r.at <= win.endMs && r.outcome === 'correct' && r.hint === 'independent')
+      const mathStage = mathStageByMistakeId.get(question.id)
       mistakeCandidates.push({
         mistakeId: question.id,
         revision,
@@ -313,6 +337,7 @@ export function deriveCadenceView(input: DeriveCadenceInput): CadenceView {
         retentionStage: retention.stage,
         reviewedInWindow: manualDone || practicedCorrectInWindow,
         manualDone,
+        ...(mathStage ? { mathStage } : {}),
       })
     }
 
@@ -358,5 +383,6 @@ export function deriveCadenceView(input: DeriveCadenceInput): CadenceView {
       weekly: buildPeriod('weekly'),
       monthly: buildPeriod('monthly'),
     },
+    disciplines,
   }
 }

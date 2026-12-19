@@ -1,0 +1,64 @@
+.root { display: grid; gap: 16px; }
+.header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.header h2 { margin: 0; font-size: 18px; font-weight: 500; color: var(--dsw-alias-text-primary); }
+.header p { margin: 4px 0 0; font-size: 13px; color: var(--dsw-alias-text-secondary); }
+.statsRow { display: flex; flex-wrap: wrap; gap: 8px; }
+.statChip { font-size: 12px; padding: 4px 10px; border-radius: 999px; background: var(--dsw-alias-bg-layer-2); border: 1px solid var(--dsw-alias-border-l2); color: var(--dsw-alias-text-secondary); }
+
+.genreCard { display: grid; gap: 10px; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1); }
+.genreHead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.genreHead strong { font-size: 14px; font-weight: 500; color: var(--dsw-alias-text-primary); }
+.genreHead small { font-size: 12px; color: var(--dsw-alias-text-secondary); }
+.genreBars { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.genreCell { display: grid; gap: 4px; padding: 8px 10px; border-radius: 8px; background: var(--dsw-alias-bg-layer-2); border: 1px solid var(--dsw-alias-border-l2); }
+.genreCell[data-least="true"] { border-color: var(--dsw-alias-brand-primary); }
+.genreCellHead { display: flex; align-items: baseline; justify-content: space-between; gap: 4px; font-size: 12px; }
+.genreCellHead span { color: var(--dsw-alias-text-secondary); }
+.genreCellHead strong { font-weight: 500; color: var(--dsw-alias-text-primary); }
+.genreTrack { height: 5px; border-radius: 999px; background: var(--dsw-alias-border-l2); overflow: hidden; }
+.genreTrack > span { display: block; height: 100%; border-radius: 999px; background: var(--dsw-alias-brand-primary); }
+
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.notice { padding: 10px 12px; border-radius: 8px; border: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-text-primary); font-size: 13px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+.card { display: grid; gap: 10px; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1); align-content: start; }
+.cardHead { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.cardHead h3 { margin: 0; font-size: 15px; font-weight: 500; color: var(--dsw-alias-text-primary); }
+.cardMeta { font-size: 12px; color: var(--dsw-alias-text-secondary); }
+.cardExcerpt { margin: 0; font-size: 13px; line-height: 1.6; color: var(--dsw-alias-text-secondary); }
+.badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--dsw-alias-bg-layer-2); border: 1px solid var(--dsw-alias-border-l2); color: var(--dsw-alias-text-secondary); white-space: nowrap; }
+.badgeDone { color: var(--dsw-alias-brand-primary); border-color: var(--dsw-alias-brand-primary); }
+
+.progressTrack { height: 6px; border-radius: 999px; background: var(--dsw-alias-border-l2); overflow: hidden; }
+.progressTrack > span { display: block; height: 100%; border-radius: 999px; background: var(--dsw-alias-brand-primary); transition: width 0.2s ease; }
+
+.pageInputRow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pageInput { width: 76px; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-base); color: var(--dsw-alias-text-primary); font-size: 13px; }
+
+.fold { border: 1px solid var(--dsw-alias-border-l2); border-radius: 12px; padding: 12px 14px; background: var(--dsw-alias-bg-layer-1); }
+.fold summary { cursor: pointer; font-size: 14px; font-weight: 500; color: var(--dsw-alias-text-primary); }
+.form { display: grid; gap: 10px; margin-top: 12px; }
+.formRow { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
+.field { display: grid; gap: 4px; font-size: 12px; color: var(--dsw-alias-text-secondary); }
+.input, .select, .textarea { width: 100%; box-sizing: border-box; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-base); color: var(--dsw-alias-text-primary); font: inherit; font-size: 13px; }
+.textarea { resize: vertical; min-height: 92px; }
+
+.importBox { display: grid; gap: 10px; padding: 14px 16px; border-radius: 12px; border: 1px dashed var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1); }
+.importBox strong { font-size: 14px; font-weight: 500; color: var(--dsw-alias-text-primary); }
+.importBox small { font-size: 12px; color: var(--dsw-alias-text-secondary); }
+.fileInput { display: none; }
+
+.reader { display: grid; gap: 14px; padding: 18px 20px; border-radius: 14px; border: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-1); }
+.readerTop { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.readerTitle { margin: 0; font-size: 20px; font-weight: 500; color: var(--dsw-alias-text-primary); }
+.readerHint { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border-radius: 8px; background: var(--dsw-alias-bg-layer-2); font-size: 12px; color: var(--dsw-alias-text-secondary); }
+.readerBody { font-size: 17px; line-height: 2.1; color: var(--dsw-alias-text-primary); white-space: pre-wrap; user-select: text; padding: 6px 2px; }
+.readerBody ruby rt { font-size: 11px; color: var(--dsw-alias-text-secondary); }
+
+.empty { padding: 20px; border-radius: 12px; border: 1px dashed var(--dsw-alias-border-l2); text-align: center; font-size: 13px; color: var(--dsw-alias-text-secondary); }
+
+@media (max-width: 720px) {
+  .genreBars { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

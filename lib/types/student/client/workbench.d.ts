@@ -7,6 +7,7 @@ type Props = {
     openDesk?: () => void;
     t: Translate;
     openExams?: () => void;
+    openReadingLibrary?: () => void;
     openExamAttempt?(sessionId: import('../types.ts').StudentSessionId, attemptId: string): void;
     cadenceActions?: CadenceActions | undefined;
     synthesizeSpeech?: (sessionId: import('../types.ts').StudentSessionId, request: TtsRequest, signal: AbortSignal) => Promise<TtsReply>;

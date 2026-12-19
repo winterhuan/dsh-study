@@ -19,6 +19,16 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
                 mistakeStates?: Record<string, import('../profile/schema.ts').LearningStatus> | undefined;
             };
         };
+        'student.knowledge.reading': {
+            kind: 'single';
+            scope: 'root';
+            owner: {
+                sessionId: StudentSessionId;
+                active: boolean;
+                learnerGrade?: string | undefined;
+                chineseSummary?: import('../types.ts').ChineseReadingSummary | undefined;
+            };
+        };
         'student.mistakes': {
             kind: 'single';
             scope: 'root';

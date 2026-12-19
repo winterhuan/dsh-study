@@ -47,11 +47,14 @@ import { knowledgeGenerationPrompt } from './prompts.ts'
 import { isStudentTaskSession } from '../task-session.ts'
 import type { ExamActions, ExamsPage as ExamsPageType } from './exams-view.tsx'
 import { EXAM_NS, examEn, examZh } from './exams-copy.ts'
+import type { ReadingActions, ReadingLibrary as ReadingLibraryType } from './reading-library.tsx'
+import { READING_NS, readingEn, readingZh } from './reading-copy.ts'
 
 const LazyExamsPage = lazy(() => import('./exams-view.tsx').then(mod => ({ default: mod.ExamsPage })))
 const LazyMistakePanel = lazy(() => import('./mistakes-view.tsx').then(mod => ({ default: mod.MistakePanel })))
 const LazyKnowledgeShelf = lazy(() => import('./knowledge/library.tsx').then(mod => ({ default: mod.KnowledgeShelf })))
 const LazyTextbookLibrary = lazy(() => import('./textbooks-view.tsx').then(mod => ({ default: mod.TextbookLibrary })))
+const LazyReadingLibrary = lazy(() => import('./reading-library.tsx').then(mod => ({ default: mod.ReadingLibrary })))
 function ExamsPanel(props: ComponentProps<typeof ExamsPageType>) {
   return <Suspense fallback={null}><LazyExamsPage {...props} /></Suspense>
 }
@@ -63,6 +66,9 @@ function KnowledgeShelf(props: ComponentProps<typeof KnowledgeShelfType>) {
 }
 function TextbookLibrary(props: ComponentProps<typeof TextbookLibraryType>) {
   return <Suspense fallback={null}><LazyTextbookLibrary {...props} /></Suspense>
+}
+function ReadingLibraryPanel(props: ComponentProps<typeof ReadingLibraryType>) {
+  return <Suspense fallback={null}><LazyReadingLibrary {...props} /></Suspense>
 }
 
 export const name = 'student'
@@ -192,6 +198,7 @@ function studentCallbacks(
 declare module '@deepseek-ai/dsh-client-ui-slots' {
   interface SlotMap {
     'student.knowledge.mistakes': { kind: 'single'; scope: 'root'; owner: { sessionId: StudentSessionId; active: boolean; mistakeStates?: Record<string, import('../profile/schema.ts').LearningStatus> | undefined } }
+    'student.knowledge.reading': { kind: 'single'; scope: 'root'; owner: { sessionId: StudentSessionId; active: boolean; learnerGrade?: string | undefined; chineseSummary?: import('../types.ts').ChineseReadingSummary | undefined } }
     'student.mistakes': { kind: 'single'; scope: 'root'; owner: { sessionId: StudentSessionId; bookId?: string; pageIds?: string[] } }
     'student.desk': { kind: 'single'; scope: 'root'; owner: { sessionId: StudentSessionId; workspace?: string | undefined; visible: boolean; running: boolean; pending: boolean } }
     'student.knowledge.tools': { kind: 'single'; scope: 'root'; owner: { sessionId: StudentSessionId; pairing?: ReactNode; hiddenBookIds?: readonly string[] | undefined } }
@@ -231,6 +238,7 @@ export async function apply(context: Context): Promise<void> {
   context.effect(() => context.locale.register(NS, { zh, en }), 'student: dictionaries')
   context.effect(() => context.locale.register(knowledgeNS, { zh: knowledgeZh, en: knowledgeEn }), 'student: knowledge dictionaries')
   context.effect(() => context.locale.register(EXAM_NS, { zh: examZh, en: examEn }), 'student: exam dictionaries')
+  context.effect(() => context.locale.register(READING_NS, { zh: readingZh, en: readingEn }), 'student: reading dictionaries')
   const t = context.locale.bind(NS)
   context.effect(() => registerModeTab(context, {
     id: '@winterhuan/dsh-study', kind: 'student', keepMounted: true, title: () => t('title'),
@@ -299,7 +307,30 @@ export async function apply(context: Context): Promise<void> {
         scope.uiWorkspace.openSession(sessionId)
       },
     }
-    scope.slots.inject('main', () => scope.slots.register({ name: 'main', key: knowledgePanel, locale: NS, children: { 'student.knowledge.textbooks': { kind: 'single', scope: 'root' }, 'student.knowledge.mistakes': { kind: 'single', scope: 'root' } } }, KnowledgeHome))
+    const readingActions: ReadingActions = {
+      async command(sessionId, request) {
+        const result = await scope.remote.student.reading(sessionId, request, new AbortController().signal)
+        if (!result.ok) throw new Error(result.error.message)
+        return result.value
+      },
+      async logWorkbookPassage(sessionId, passage, date) {
+        const result = await scope.remote.student.cadence(sessionId, {
+          action: 'log-reading',
+          date,
+          title: passage.title,
+          category: 'workbook',
+          chars: passage.chars,
+          pages: 1,
+          sourceKey: passage.sourceKey,
+        }, new AbortController().signal)
+        if (!result.ok) throw new Error(result.error.message)
+      },
+    }
+    const openReadingLibrary = () => {
+      requestKnowledgeSection('reading')
+      scope.layout.selectPanel(knowledgePanel)
+    }
+    scope.slots.inject('main', () => scope.slots.register({ name: 'main', key: knowledgePanel, locale: NS, children: { 'student.knowledge.textbooks': { kind: 'single', scope: 'root' }, 'student.knowledge.mistakes': { kind: 'single', scope: 'root' }, 'student.knowledge.reading': { kind: 'single', scope: 'root' } } }, KnowledgeHome))
     const audioActions: AudioActions = {
       start: startLearning,
       async transcript(sessionId, command, signal = new AbortController().signal) {
@@ -323,8 +354,9 @@ export async function apply(context: Context): Promise<void> {
       return result.value
     } }), children: { 'student.knowledge.tools': { kind: 'single', scope: 'root' }, 'student.mistakes': { kind: 'single', scope: 'root' } } }, KnowledgeShelf))
     scope.slots.inject('student.knowledge.mistakes', () => scope.slots.register({ name: 'student.knowledge.mistakes', locale: mistakeNS, inject: () => ({ mistakeActions }) }, MistakePanel))
+    scope.slots.inject('student.knowledge.reading', () => scope.slots.register({ name: 'student.knowledge.reading', locale: READING_NS, inject: () => ({ readingActions, synthesizeSpeech, draftTutoring, notify: notifyMistake }) }, ReadingLibraryPanel))
     scope.slots.inject('student.mistakes', () => scope.slots.register({ name: 'student.mistakes', locale: mistakeNS, inject: () => ({ mistakeActions }) }, MistakePanel))
-    scope.slots.inject('student.desk', () => scope.slots.register({ name: 'student.desk', locale: NS, inject: () => ({ submitCourse: generation.submit, notify: notifyMistake, openExams: () => scope.layout.selectPanel(examPanel), openExamAttempt, cadenceActions: {
+    scope.slots.inject('student.desk', () => scope.slots.register({ name: 'student.desk', locale: NS, inject: () => ({ submitCourse: generation.submit, notify: notifyMistake, openExams: () => scope.layout.selectPanel(examPanel), openReadingLibrary, openExamAttempt, cadenceActions: {
       async command(sessionId: StudentSessionId, command: import('../types.ts').CadenceCommand) {
         const result = await scope.remote.student.cadence(sessionId, command, new AbortController().signal)
         if (!result.ok) throw new Error(result.error.message)
@@ -332,6 +364,12 @@ export async function apply(context: Context): Promise<void> {
       },
       async createPaper(sessionId: StudentSessionId, request: import('../types.ts').CadencePaperRequest) {
         const result = await scope.remote.student.createCadencePaper(sessionId, request, new AbortController().signal)
+        if (!result.ok) throw new Error(result.error.message)
+        openExamVersion(sessionId, result.value.versionId)
+        return result.value
+      },
+      async createMathVariantPaper(sessionId: StudentSessionId, request: import('../types.ts').MistakeExamRequest) {
+        const result = await scope.remote.student.createMistakeExam(sessionId, request, new AbortController().signal)
         if (!result.ok) throw new Error(result.error.message)
         openExamVersion(sessionId, result.value.versionId)
         return result.value

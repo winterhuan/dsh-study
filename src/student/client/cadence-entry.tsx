@@ -1,4 +1,4 @@
-/** Compact workbench home entry card for daily/weekly/monthly review cadence. */
+/** Compact workbench home entry card for daily/weekly/monthly review cadence and three-subject focus pills. */
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { CadencePeriod, CadenceView } from '../types.ts'
 import type { Translate } from './locales.ts'
@@ -10,7 +10,7 @@ const PERIOD_TITLE_KEYS: Record<CadencePeriod, Parameters<Translate>[0]> = {
   monthly: 'cadMonthly',
 }
 
-/** Compact workbench home card highlighting the recommended review cycle and quick switches. */
+/** Compact workbench home card highlighting the recommended review cycle, quick switches, and three-subject rhythm. */
 export function CadenceEntry({ data, open, t }: {
   data: CadenceView
   open(period: CadencePeriod): void
@@ -18,6 +18,9 @@ export function CadenceEntry({ data, open, t }: {
 }) {
   const recommended = data.periods[data.recommendedPeriod]
   const pct = recommended.totalItems > 0 ? Math.round((recommended.doneItems / recommended.totalItems) * 100) : 0
+  const mathTodo = data.disciplines.math.uncorrected + data.disciplines.math.redoneAwaitingVariant
+  const en = data.disciplines.english
+  const zh = data.disciplines.chinese
   return <article className={css.cadenceCard} aria-label={t('cadTitle')}>
     <div className={css.between}>
       <div className={css.cadenceHead}>
@@ -28,6 +31,17 @@ export function CadenceEntry({ data, open, t }: {
     </div>
     <div className={css.cadenceBar} role="progressbar" aria-label={t(PERIOD_TITLE_KEYS[data.recommendedPeriod])} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
       <span style={{ width: `${pct}%` }} />
+    </div>
+    <div className={css.evidenceMeta}>
+      <span className={`${css.badge} ${mathTodo > 0 ? css.badgeWarn : css.badgeSuccess}`}>
+        {t('cadMathPill').replace('{n}', String(mathTodo))}
+      </span>
+      <span className={`${css.badge} ${en.todayDone ? css.badgeSuccess : (en.gapDays ?? 0) >= 2 ? css.badgeError : css.badgeInfo}`}>
+        {en.todayDone ? t('cadEnglishPillDone').replace('{n}', String(en.streakDays)) : t('cadEnglishPillTodo')}
+      </span>
+      <span className={css.badge}>
+        {t('cadChinesePill').replace('{n}', String(zh.monthCount))}
+      </span>
     </div>
     <div className={css.cadenceChips}>
       {(['daily', 'weekly', 'monthly'] as const).map(period => {
