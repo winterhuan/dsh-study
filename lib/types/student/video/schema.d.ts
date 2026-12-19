@@ -21,6 +21,7 @@ export declare const renderExplainerMp4RequestSchema: z.ZodObject<{
     includeAudio: z.ZodDefault<z.ZodBoolean>;
     saveToWorkspace: z.ZodDefault<z.ZodBoolean>;
 }, z.core.$strict>;
+/** Validated request payload for local explainer MP4 rendering. */
 export type RenderExplainerMp4Request = z.infer<typeof renderExplainerMp4RequestSchema>;
 /** Rendered MP4 video metadata and optional inline base64 payload for browser playback/download. */
 export interface RenderExplainerMp4Reply {

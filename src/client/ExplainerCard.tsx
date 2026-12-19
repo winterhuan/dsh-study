@@ -468,7 +468,7 @@ export function ExplainerPlayer({
             onClick={() => setSpeedIndex(i => (i + 1) % SPEEDS.length)}
             aria-label={t('explainerSpeed')}
           >
-            {speed}x
+            {`${speed}×`}
           </Button>
           <Button
             type="button"

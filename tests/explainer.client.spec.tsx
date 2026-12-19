@@ -132,7 +132,7 @@ it('mounts inside Student TeachingAids with collapsed answer box and forwards ch
     useChat: () => snapshot,
     t,
     submit,
-  } as unknown as ComponentProps<typeof TeachingAids>
+  } as ComponentProps<typeof TeachingAids>
 
   render(<TeachingAids {...props} />)
   const frame = await screen.findByTitle('平行四边形面积 · 剪拼推导') as HTMLIFrameElement

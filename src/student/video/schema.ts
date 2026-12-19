@@ -25,6 +25,7 @@ export const renderExplainerMp4RequestSchema = z.object({
   saveToWorkspace: z.boolean().default(true),
 }).strict()
 
+/** Validated request payload for local explainer MP4 rendering. */
 export type RenderExplainerMp4Request = z.infer<typeof renderExplainerMp4RequestSchema>
 
 /** Rendered MP4 video metadata and optional inline base64 payload for browser playback/download. */
