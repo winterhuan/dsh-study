@@ -6,10 +6,12 @@ import { OpenmaicCard } from './OpenmaicCard.tsx'
 import { WidgetCard } from './WidgetCard.tsx'
 import { SlideCard } from './SlideCard.tsx'
 import type { PracticePackHandlers } from './PracticePackCard.tsx'
+import type { ExplainerHandlers } from './ExplainerCard.tsx'
 
 const LazyPracticePackCard = lazy(() => import('./PracticePackCard.tsx').then(mod => ({ default: mod.PracticePackCard })))
+const LazyExplainerCard = lazy(() => import('./ExplainerCard.tsx').then(mod => ({ default: mod.ExplainerCard })))
 
-type Props = Pick<ToolCallViewProps, 'toolName' | 'callId' | 'block'> & PropsLocale<typeof NS> & PracticePackHandlers
+type Props = Pick<ToolCallViewProps, 'toolName' | 'callId' | 'block'> & PropsLocale<typeof NS> & PracticePackHandlers & ExplainerHandlers
 
 /** Render the persisted teaching result in either the transcript or the Student reply. */
 export function TeachingAid(props: Props) {
@@ -18,6 +20,7 @@ export function TeachingAid(props: Props) {
     case 'openmaic_widget': return <WidgetCard {...props} />
     case 'openmaic_slide': return <SlideCard {...props} />
     case 'study_practice_pack': return <Suspense fallback={null}><LazyPracticePackCard {...props} /></Suspense>
+    case 'study_explainer': return <Suspense fallback={null}><LazyExplainerCard {...props} /></Suspense>
     default: return null
   }
 }

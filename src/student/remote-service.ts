@@ -5,6 +5,8 @@ import type { attemptMaterialSchema } from './profile/schema.ts'
 import { speechConfig, speechLanguage } from './knowledge/speech-config.ts'
 import type { TtsReply, TtsRequest } from './tts/config.ts'
 import { synthesizeCompanionSpeech } from './tts/service.ts'
+import type { RenderExplainerMp4Reply, RenderExplainerMp4Request } from './video/schema.ts'
+import { renderExplainerMp4 } from './video/service.ts'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import { readingText } from './tutoring/reading.ts'
 import { transcribe } from './knowledge/transcribe.ts'
@@ -138,6 +140,51 @@ export class StudentRemote extends TypertRemoteService {
         return resolved && typeof resolved === 'object' && 'value' in resolved && typeof resolved.value === 'string' ? resolved.value : ''
       },
     })
+  }
+
+  /** Render a HyperFrames-compatible study explainer into a local MP4 video with optional Student TTS narration.
+   * @param sessionId - Authorized main Session identity owning the workspace.
+   * @param request - Validated explainer HTML, title, fps, and audio/save options.
+   * @param signal - Cancels headless browser capture or FFmpeg muxing.
+   * @returns Encoded MP4 metadata, workspace relative path when saved, and inline base64 when under the wire cap.
+   */
+  @Remote({ resources: { session: sessionId => sessionId } })
+  async renderExplainerMp4(sessionId: StudentSessionId, request: RenderExplainerMp4Request, signal: AbortSignal): Promise<RenderExplainerMp4Reply> {
+    signal.throwIfAborted()
+    const live = this.ctx.sessions.get(sessionId)?.header
+    const header = live ?? (await this.ctx.get('sessionPersistence')?.stat(sessionId))?.header
+    if (!header?.cwd || header.parentSession || header.origin === 'subagent') {
+      throw new RemoteError('student/main-session-required', '请选择一个学习工作区后再导出视频', {})
+    }
+    const lifetime = AbortSignal.any([signal, this.shutdown.signal])
+    const liveConfig = this.ctx.get('studentTts')?.config
+    const ffmpegPath = this.config.speech?.ffmpegPath ?? 'ffmpeg'
+    const work = renderExplainerMp4({
+      request,
+      workspaceDir: header.cwd,
+      ffmpegPath,
+      signal: lifetime,
+      synthesizeSpeech: (ttsReq, ttsSignal) => synthesizeCompanionSpeech({
+        ...(liveConfig ? { config: liveConfig } : {}),
+        request: ttsReq,
+        signal: ttsSignal,
+        ffmpegPath,
+        resolveApiKey: async ref => {
+          const resolved: unknown = await this.ctx.credentials.resolve(credentialRef(ref))
+          if (typeof resolved === 'string') return resolved
+          return resolved && typeof resolved === 'object' && 'value' in resolved && typeof resolved.value === 'string' ? resolved.value : ''
+        },
+      }),
+    })
+    this.jobs.add(work)
+    try {
+      return await work
+    } catch (error) {
+      if (error instanceof RemoteError) throw error
+      throw new RemoteError('gateway/bad-request', error instanceof Error ? error.message : '本地导出 MP4 失败', {})
+    } finally {
+      this.jobs.delete(work)
+    }
   }
 
   /** Read a library in an authorized main Session's workspace, including a cold Session.
@@ -1145,7 +1192,7 @@ export class StudentRemote extends TypertRemoteService {
       : await this.knowledge(sessionId, { kind: 'catalog' }, signal).then(async catalog => {
         if (catalog.kind !== 'catalog') return ''
         preloadedCatalog = catalog
-        const { book, lesson, pages } = selectedKnowledgeLesson(catalog.books, material, { allowSupplemental: material.kind !== 'passage' && material.kind !== 'roleplay' && material.kind !== 'recitation' && material.kind !== 'writing' && material.kind !== 'math-example' && material.kind !== 'math-variant' })
+        const { book, lesson, pages } = selectedKnowledgeLesson(catalog.books, material, { allowSupplemental: material.kind !== 'passage' && material.kind !== 'roleplay' && material.kind !== 'recitation' && material.kind !== 'writing' && material.kind !== 'math-example' && material.kind !== 'math-variant' && material.kind !== 'lesson-explainer' })
         if (material.kind === 'recitation') {
           if (book.subject !== 'chinese' && book.subject !== 'english') throw new RemoteError('gateway/bad-request', '朗读与背诵卡片仅支持语文和英语课本', {})
           if (book.enabled === false) throw new RemoteError('gateway/bad-request', '这本课本已停用，请选择当前课本', {})
@@ -1173,7 +1220,8 @@ export class StudentRemote extends TypertRemoteService {
             : material.kind === 'writing' ? (book.subject === 'english' ? '英语写句仿写 · ' : '写话伴学 · ') + lesson.title
               : material.kind === 'math-example' ? '例题步步推 · ' + lesson.title
                 : material.kind === 'math-variant' ? '变式一练 · ' + lesson.title
-                  : material.kind === 'vocabulary' ? '生词复习 · ' + lesson.title
+                  : material.kind === 'lesson-explainer' ? '动画微课 · ' + lesson.title
+                    : material.kind === 'vocabulary' ? '生词复习 · ' + lesson.title
                     : material.kind === 'chinese-wordbook' ? '语文字词复习 · ' + lesson.title
                       : material.kind === 'math-notebook' ? '数学方法本复习 · ' + lesson.title
                         : lesson.title

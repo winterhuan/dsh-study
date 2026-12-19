@@ -12,6 +12,7 @@ function material(row: LearningEvidence): string | null {
     case 'writing':
     case 'math-example':
     case 'math-variant':
+    case 'lesson-explainer':
     case 'passage': return JSON.stringify(['lesson', selection.bookId, selection.lessonId])
     case 'audio': return JSON.stringify(['audio', selection.bookId, selection.lessonId, selection.audioId])
     case 'mistake': return JSON.stringify(['mistake', selection.mistakeId])

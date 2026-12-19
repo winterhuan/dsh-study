@@ -216,6 +216,11 @@ export declare const practiceRecordSourceSchema: z.ZodDiscriminatedUnion<[z.ZodO
         bookId: z.ZodString;
         lessonId: z.ZodString;
         indexSha256: z.ZodString;
+        kind: z.ZodLiteral<"lesson-explainer">;
+    }, z.core.$strict>, z.ZodObject<{
+        bookId: z.ZodString;
+        lessonId: z.ZodString;
+        indexSha256: z.ZodString;
         kind: z.ZodLiteral<"audio">;
         audioId: z.ZodString;
         sha256: z.ZodString;
@@ -278,6 +283,10 @@ export declare const practiceRecordSourceSchema: z.ZodDiscriminatedUnion<[z.ZodO
             usedHint: z.ZodOptional<z.ZodBoolean>;
             note: z.ZodOptional<z.ZodString>;
         }, z.core.$strict>>;
+        explainMode: z.ZodOptional<z.ZodEnum<{
+            standard: "standard";
+            explainer: "explainer";
+        }>>;
     }, z.core.$strict>], "kind">;
     itemId: z.ZodString;
 }, z.core.$strict>, z.ZodObject<{
@@ -324,6 +333,11 @@ export declare const practiceRecordSourceSchema: z.ZodDiscriminatedUnion<[z.ZodO
         bookId: z.ZodString;
         lessonId: z.ZodString;
         indexSha256: z.ZodString;
+        kind: z.ZodLiteral<"lesson-explainer">;
+    }, z.core.$strict>, z.ZodObject<{
+        bookId: z.ZodString;
+        lessonId: z.ZodString;
+        indexSha256: z.ZodString;
         kind: z.ZodLiteral<"audio">;
         audioId: z.ZodString;
         sha256: z.ZodString;
@@ -386,6 +400,10 @@ export declare const practiceRecordSourceSchema: z.ZodDiscriminatedUnion<[z.ZodO
             usedHint: z.ZodOptional<z.ZodBoolean>;
             note: z.ZodOptional<z.ZodString>;
         }, z.core.$strict>>;
+        explainMode: z.ZodOptional<z.ZodEnum<{
+            standard: "standard";
+            explainer: "explainer";
+        }>>;
     }, z.core.$strict>], "kind">;
     mistakeId: z.ZodString;
     revision: z.ZodNumber;
@@ -434,6 +452,11 @@ export declare const practiceRecordSourceSchema: z.ZodDiscriminatedUnion<[z.ZodO
         bookId: z.ZodString;
         lessonId: z.ZodString;
         indexSha256: z.ZodString;
+        kind: z.ZodLiteral<"lesson-explainer">;
+    }, z.core.$strict>, z.ZodObject<{
+        bookId: z.ZodString;
+        lessonId: z.ZodString;
+        indexSha256: z.ZodString;
         kind: z.ZodLiteral<"audio">;
         audioId: z.ZodString;
         sha256: z.ZodString;
@@ -496,6 +519,10 @@ export declare const practiceRecordSourceSchema: z.ZodDiscriminatedUnion<[z.ZodO
             usedHint: z.ZodOptional<z.ZodBoolean>;
             note: z.ZodOptional<z.ZodString>;
         }, z.core.$strict>>;
+        explainMode: z.ZodOptional<z.ZodEnum<{
+            standard: "standard";
+            explainer: "explainer";
+        }>>;
     }, z.core.$strict>], "kind">;
     segmentId: z.ZodString;
     contentSha256: z.ZodOptional<z.ZodString>;
@@ -552,6 +579,11 @@ export declare const practiceRecordInputSchema: z.ZodObject<{
             bookId: z.ZodString;
             lessonId: z.ZodString;
             indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"lesson-explainer">;
+        }, z.core.$strict>, z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
             kind: z.ZodLiteral<"audio">;
             audioId: z.ZodString;
             sha256: z.ZodString;
@@ -614,6 +646,10 @@ export declare const practiceRecordInputSchema: z.ZodObject<{
                 usedHint: z.ZodOptional<z.ZodBoolean>;
                 note: z.ZodOptional<z.ZodString>;
             }, z.core.$strict>>;
+            explainMode: z.ZodOptional<z.ZodEnum<{
+                standard: "standard";
+                explainer: "explainer";
+            }>>;
         }, z.core.$strict>], "kind">;
         itemId: z.ZodString;
     }, z.core.$strict>, z.ZodObject<{
@@ -660,6 +696,11 @@ export declare const practiceRecordInputSchema: z.ZodObject<{
             bookId: z.ZodString;
             lessonId: z.ZodString;
             indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"lesson-explainer">;
+        }, z.core.$strict>, z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
             kind: z.ZodLiteral<"audio">;
             audioId: z.ZodString;
             sha256: z.ZodString;
@@ -722,6 +763,10 @@ export declare const practiceRecordInputSchema: z.ZodObject<{
                 usedHint: z.ZodOptional<z.ZodBoolean>;
                 note: z.ZodOptional<z.ZodString>;
             }, z.core.$strict>>;
+            explainMode: z.ZodOptional<z.ZodEnum<{
+                standard: "standard";
+                explainer: "explainer";
+            }>>;
         }, z.core.$strict>], "kind">;
         mistakeId: z.ZodString;
         revision: z.ZodNumber;
@@ -770,6 +815,11 @@ export declare const practiceRecordInputSchema: z.ZodObject<{
             bookId: z.ZodString;
             lessonId: z.ZodString;
             indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"lesson-explainer">;
+        }, z.core.$strict>, z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
             kind: z.ZodLiteral<"audio">;
             audioId: z.ZodString;
             sha256: z.ZodString;
@@ -832,6 +882,10 @@ export declare const practiceRecordInputSchema: z.ZodObject<{
                 usedHint: z.ZodOptional<z.ZodBoolean>;
                 note: z.ZodOptional<z.ZodString>;
             }, z.core.$strict>>;
+            explainMode: z.ZodOptional<z.ZodEnum<{
+                standard: "standard";
+                explainer: "explainer";
+            }>>;
         }, z.core.$strict>], "kind">;
         segmentId: z.ZodString;
         contentSha256: z.ZodOptional<z.ZodString>;
@@ -899,6 +953,11 @@ export declare const verifiedPracticeRecordInputSchema: z.ZodObject<{
             bookId: z.ZodString;
             lessonId: z.ZodString;
             indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"lesson-explainer">;
+        }, z.core.$strict>, z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
             kind: z.ZodLiteral<"audio">;
             audioId: z.ZodString;
             sha256: z.ZodString;
@@ -961,6 +1020,10 @@ export declare const verifiedPracticeRecordInputSchema: z.ZodObject<{
                 usedHint: z.ZodOptional<z.ZodBoolean>;
                 note: z.ZodOptional<z.ZodString>;
             }, z.core.$strict>>;
+            explainMode: z.ZodOptional<z.ZodEnum<{
+                standard: "standard";
+                explainer: "explainer";
+            }>>;
         }, z.core.$strict>], "kind">;
         itemId: z.ZodString;
     }, z.core.$strict>, z.ZodObject<{
@@ -1007,6 +1070,11 @@ export declare const verifiedPracticeRecordInputSchema: z.ZodObject<{
             bookId: z.ZodString;
             lessonId: z.ZodString;
             indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"lesson-explainer">;
+        }, z.core.$strict>, z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
             kind: z.ZodLiteral<"audio">;
             audioId: z.ZodString;
             sha256: z.ZodString;
@@ -1069,6 +1137,10 @@ export declare const verifiedPracticeRecordInputSchema: z.ZodObject<{
                 usedHint: z.ZodOptional<z.ZodBoolean>;
                 note: z.ZodOptional<z.ZodString>;
             }, z.core.$strict>>;
+            explainMode: z.ZodOptional<z.ZodEnum<{
+                standard: "standard";
+                explainer: "explainer";
+            }>>;
         }, z.core.$strict>], "kind">;
         mistakeId: z.ZodString;
         revision: z.ZodNumber;
@@ -1117,6 +1189,11 @@ export declare const verifiedPracticeRecordInputSchema: z.ZodObject<{
             bookId: z.ZodString;
             lessonId: z.ZodString;
             indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"lesson-explainer">;
+        }, z.core.$strict>, z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
             kind: z.ZodLiteral<"audio">;
             audioId: z.ZodString;
             sha256: z.ZodString;
@@ -1179,6 +1256,10 @@ export declare const verifiedPracticeRecordInputSchema: z.ZodObject<{
                 usedHint: z.ZodOptional<z.ZodBoolean>;
                 note: z.ZodOptional<z.ZodString>;
             }, z.core.$strict>>;
+            explainMode: z.ZodOptional<z.ZodEnum<{
+                standard: "standard";
+                explainer: "explainer";
+            }>>;
         }, z.core.$strict>], "kind">;
         segmentId: z.ZodString;
         contentSha256: z.ZodOptional<z.ZodString>;
@@ -1226,6 +1307,11 @@ export declare const verifiedPracticeRecordInputSchema: z.ZodObject<{
         lessonId: z.ZodString;
         indexSha256: z.ZodString;
         kind: z.ZodLiteral<"math-variant">;
+    }, z.core.$strict>, z.ZodObject<{
+        bookId: z.ZodString;
+        lessonId: z.ZodString;
+        indexSha256: z.ZodString;
+        kind: z.ZodLiteral<"lesson-explainer">;
     }, z.core.$strict>, z.ZodObject<{
         bookId: z.ZodString;
         lessonId: z.ZodString;
@@ -1292,6 +1378,10 @@ export declare const verifiedPracticeRecordInputSchema: z.ZodObject<{
             usedHint: z.ZodOptional<z.ZodBoolean>;
             note: z.ZodOptional<z.ZodString>;
         }, z.core.$strict>>;
+        explainMode: z.ZodOptional<z.ZodEnum<{
+            standard: "standard";
+            explainer: "explainer";
+        }>>;
     }, z.core.$strict>], "kind">;
     title: z.ZodString;
     question: z.ZodString;
@@ -1394,6 +1484,11 @@ export declare const persistedPracticeAttemptSchema: z.ZodObject<{
         bookId: z.ZodString;
         lessonId: z.ZodString;
         indexSha256: z.ZodString;
+        kind: z.ZodLiteral<"lesson-explainer">;
+    }, z.core.$strict>, z.ZodObject<{
+        bookId: z.ZodString;
+        lessonId: z.ZodString;
+        indexSha256: z.ZodString;
         kind: z.ZodLiteral<"audio">;
         audioId: z.ZodString;
         sha256: z.ZodString;
@@ -1456,6 +1551,10 @@ export declare const persistedPracticeAttemptSchema: z.ZodObject<{
             usedHint: z.ZodOptional<z.ZodBoolean>;
             note: z.ZodOptional<z.ZodString>;
         }, z.core.$strict>>;
+        explainMode: z.ZodOptional<z.ZodEnum<{
+            standard: "standard";
+            explainer: "explainer";
+        }>>;
     }, z.core.$strict>], "kind">;
 }, z.core.$strict>;
 /** Validated persisted local practice attempt stored in SQLite. */
@@ -1505,6 +1604,11 @@ export declare const practiceCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject
         bookId: z.ZodString;
         lessonId: z.ZodString;
         indexSha256: z.ZodString;
+        kind: z.ZodLiteral<"lesson-explainer">;
+    }, z.core.$strict>, z.ZodObject<{
+        bookId: z.ZodString;
+        lessonId: z.ZodString;
+        indexSha256: z.ZodString;
         kind: z.ZodLiteral<"audio">;
         audioId: z.ZodString;
         sha256: z.ZodString;
@@ -1567,6 +1671,10 @@ export declare const practiceCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject
             usedHint: z.ZodOptional<z.ZodBoolean>;
             note: z.ZodOptional<z.ZodString>;
         }, z.core.$strict>>;
+        explainMode: z.ZodOptional<z.ZodEnum<{
+            standard: "standard";
+            explainer: "explainer";
+        }>>;
     }, z.core.$strict>], "kind">;
 }, z.core.$strict>, z.ZodObject<{
     action: z.ZodLiteral<"record">;
@@ -1616,6 +1724,11 @@ export declare const practiceCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject
                 bookId: z.ZodString;
                 lessonId: z.ZodString;
                 indexSha256: z.ZodString;
+                kind: z.ZodLiteral<"lesson-explainer">;
+            }, z.core.$strict>, z.ZodObject<{
+                bookId: z.ZodString;
+                lessonId: z.ZodString;
+                indexSha256: z.ZodString;
                 kind: z.ZodLiteral<"audio">;
                 audioId: z.ZodString;
                 sha256: z.ZodString;
@@ -1678,6 +1791,10 @@ export declare const practiceCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject
                     usedHint: z.ZodOptional<z.ZodBoolean>;
                     note: z.ZodOptional<z.ZodString>;
                 }, z.core.$strict>>;
+                explainMode: z.ZodOptional<z.ZodEnum<{
+                    standard: "standard";
+                    explainer: "explainer";
+                }>>;
             }, z.core.$strict>], "kind">;
             itemId: z.ZodString;
         }, z.core.$strict>, z.ZodObject<{
@@ -1724,6 +1841,11 @@ export declare const practiceCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject
                 bookId: z.ZodString;
                 lessonId: z.ZodString;
                 indexSha256: z.ZodString;
+                kind: z.ZodLiteral<"lesson-explainer">;
+            }, z.core.$strict>, z.ZodObject<{
+                bookId: z.ZodString;
+                lessonId: z.ZodString;
+                indexSha256: z.ZodString;
                 kind: z.ZodLiteral<"audio">;
                 audioId: z.ZodString;
                 sha256: z.ZodString;
@@ -1786,6 +1908,10 @@ export declare const practiceCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject
                     usedHint: z.ZodOptional<z.ZodBoolean>;
                     note: z.ZodOptional<z.ZodString>;
                 }, z.core.$strict>>;
+                explainMode: z.ZodOptional<z.ZodEnum<{
+                    standard: "standard";
+                    explainer: "explainer";
+                }>>;
             }, z.core.$strict>], "kind">;
             mistakeId: z.ZodString;
             revision: z.ZodNumber;
@@ -1834,6 +1960,11 @@ export declare const practiceCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject
                 bookId: z.ZodString;
                 lessonId: z.ZodString;
                 indexSha256: z.ZodString;
+                kind: z.ZodLiteral<"lesson-explainer">;
+            }, z.core.$strict>, z.ZodObject<{
+                bookId: z.ZodString;
+                lessonId: z.ZodString;
+                indexSha256: z.ZodString;
                 kind: z.ZodLiteral<"audio">;
                 audioId: z.ZodString;
                 sha256: z.ZodString;
@@ -1896,6 +2027,10 @@ export declare const practiceCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject
                     usedHint: z.ZodOptional<z.ZodBoolean>;
                     note: z.ZodOptional<z.ZodString>;
                 }, z.core.$strict>>;
+                explainMode: z.ZodOptional<z.ZodEnum<{
+                    standard: "standard";
+                    explainer: "explainer";
+                }>>;
             }, z.core.$strict>], "kind">;
             segmentId: z.ZodString;
             contentSha256: z.ZodOptional<z.ZodString>;
@@ -1962,6 +2097,11 @@ export declare const practiceCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject
         bookId: z.ZodString;
         lessonId: z.ZodString;
         indexSha256: z.ZodString;
+        kind: z.ZodLiteral<"lesson-explainer">;
+    }, z.core.$strict>, z.ZodObject<{
+        bookId: z.ZodString;
+        lessonId: z.ZodString;
+        indexSha256: z.ZodString;
         kind: z.ZodLiteral<"audio">;
         audioId: z.ZodString;
         sha256: z.ZodString;
@@ -2024,6 +2164,10 @@ export declare const practiceCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject
             usedHint: z.ZodOptional<z.ZodBoolean>;
             note: z.ZodOptional<z.ZodString>;
         }, z.core.$strict>>;
+        explainMode: z.ZodOptional<z.ZodEnum<{
+            standard: "standard";
+            explainer: "explainer";
+        }>>;
     }, z.core.$strict>], "kind">;
     segmentId: z.ZodString;
     contentSha256: z.ZodOptional<z.ZodString>;

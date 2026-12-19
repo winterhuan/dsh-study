@@ -46,6 +46,10 @@ export function apply(ctx: Context): void {
     { name: 'tool.call.toolview', key: 'study_practice_pack', locale: NS },
     TeachingAidToolView,
   ))
+  ctx.slots.inject('tool.call.toolview', () => ctx.slots.register(
+    { name: 'tool.call.toolview', key: 'study_explainer', locale: NS },
+    TeachingAidToolView,
+  ))
   ctx.slots.inject('conversation.input.dock', () => ctx.slots.register(
     { name: 'conversation.input.dock', id: 'openmaic-widget-stream', order: 30, locale: NS },
     StreamingWidgetPreview,

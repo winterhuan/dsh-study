@@ -13,6 +13,7 @@ export interface MistakeActions {
     practiceGroup?(selection: Extract<TutoringSelection, {
         kind: 'mistakes';
     }>, requestId: string): Promise<void>;
+    explainMistake?(id: string, revision: number, requestId: string): Promise<void>;
     practice?(id: string, revision: number, requestId: string): Promise<void>;
     openSession(id: string): Promise<void>;
     command(request: MistakeCommand): Promise<MistakeReply>;

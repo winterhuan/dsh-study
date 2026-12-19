@@ -15,6 +15,10 @@ export declare const RESOURCE_ORIGINS: readonly ["https://cdnjs.cloudflare.com",
 export declare const FRAME_CSP: string;
 /** Wire type of the frame→card height report message. */
 export declare const HEIGHT_EVENT_TYPE = "dsh-openmaic:height";
+/** Wire type of the card→frame seek message for `study_explainer`. */
+export declare const EXPLAINER_SEEK_EVENT_TYPE = "dsh-study-explainer:seek";
+/** Wire type of the frame→card ready notification for `study_explainer`. */
+export declare const EXPLAINER_READY_EVENT_TYPE = "dsh-study-explainer:ready";
 /** Inputs to one frame document assembly. */
 export interface FrameDocOptions {
     /** The validated fragment body. */
@@ -42,6 +46,12 @@ export declare function fragmentHasMath(fragment: string): boolean;
  */
 export declare function buildFrameDoc(options: FrameDocOptions): string;
 export declare function buildWidgetDoc(html: string, answerToken: string, heightToken?: string): string;
+/**
+ * Assemble a sandboxed HyperFrames-compatible explainer document for an iframe's `srcDoc`.
+ * Applies the strict sandbox CSP, centers and scales the fixed design canvas to the viewport,
+ * bridges `window.openmaicSubmitAnswer`, and wires deterministic timeline seeking.
+ */
+export declare function buildExplainerDoc(html: string, answerToken: string, stageToken?: string, width?: number, height?: number): string;
 /**
  * Keep one bridged palette value inert inside a style block: resolved
  * computed-style colors never contain declaration or block delimiters, so any

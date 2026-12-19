@@ -1,6 +1,7 @@
 import type { z as Zod } from 'zod';
 import type { attemptMaterialSchema } from './profile/schema.ts';
 import type { TtsReply, TtsRequest } from './tts/config.ts';
+import type { RenderExplainerMp4Reply, RenderExplainerMp4Request } from './video/schema.ts';
 import { type LinkSuggestion } from './mistakes/suggestions.ts';
 import { type Mistake } from './mistakes/schema.ts';
 import type { RecentEntry } from './tutoring/recent.ts';
@@ -96,6 +97,13 @@ export declare class StudentRemote extends TypertRemoteService {
      * @returns Either base64 audio bytes for real-time lip-sync or browser-TTS delegation.
      */
     synthesizeSpeech(sessionId: StudentSessionId, request: TtsRequest, signal: AbortSignal): Promise<TtsReply>;
+    /** Render a HyperFrames-compatible study explainer into a local MP4 video with optional Student TTS narration.
+     * @param sessionId - Authorized main Session identity owning the workspace.
+     * @param request - Validated explainer HTML, title, fps, and audio/save options.
+     * @param signal - Cancels headless browser capture or FFmpeg muxing.
+     * @returns Encoded MP4 metadata, workspace relative path when saved, and inline base64 when under the wire cap.
+     */
+    renderExplainerMp4(sessionId: StudentSessionId, request: RenderExplainerMp4Request, signal: AbortSignal): Promise<RenderExplainerMp4Reply>;
     /** Read a library in an authorized main Session's workspace, including a cold Session.
      * @param sessionId - Native Session whose header owns the workspace.
      * @param request - Catalog or exact page/image identity.

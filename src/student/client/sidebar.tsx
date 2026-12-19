@@ -183,6 +183,7 @@ function studentCallbacks(
       practiceGroup: (selection, requestId) => startLearning(sessionId, selection, requestId),
       async suggest(question, revision, signal) { const result = await scope.remote.student.suggestMistakeLinks(sessionId, question, revision, signal); if (!result.ok) throw new Error(result.error.message); return result.value },
       practice: (id, revision, requestId) => startLearning(sessionId, { kind: 'mistake', mistakeId: id, revision }, requestId),
+      explainMistake: (id, revision, requestId) => startLearning(sessionId, { kind: 'mistake', mistakeId: id, revision, explainMode: 'explainer' }, requestId),
       async command(request) { const result = await scope.remote.student.mistakes(sessionId, request, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value },
     }),
     textbookActions: (sessionId: StudentSessionId): TextbookActions => ({
@@ -250,6 +251,11 @@ export async function apply(context: Context): Promise<void> {
       if (!result.ok) throw new Error(result.error.message)
       return result.value
     }
+    const exportExplainerMp4 = async (sessionId: StudentSessionId, request: import('../video/schema.ts').RenderExplainerMp4Request, signal: AbortSignal) => {
+      const result = await scope.remote.student.renderExplainerMp4(sessionId, request, signal)
+      if (!result.ok) throw new Error(result.error.message)
+      return result.value
+    }
     registerTutoringAudio(scope, synthesizeSpeech)
     registerTutoringRecitation(scope, synthesizeSpeech)
     const mistakeNotice = createSnapshotStore<{ id: number; message: string; success: boolean } | undefined>(undefined)
@@ -269,7 +275,7 @@ export async function apply(context: Context): Promise<void> {
       scope.layout.selectPanel(examPanel)
     }
     const { openLesson, openKnowledge, draftTutoring, startTutoring, startLearning, practice, mistakeActions, textbookActions, openSession, prepareSession, vocabulary, chineseWordbook, mathNotebook, openKnowledgeLesson } = studentCallbacks(scope, notifyMistake, openExamAttempt, openExamVersion)
-    registerTeachingAids(scope, draftTutoring)
+    registerTeachingAids(scope, draftTutoring, synthesizeSpeech, exportExplainerMp4)
     const examActions: ExamActions = {
       synthesizeSpeech,
       async transcript(sessionId, command, signal = new AbortController().signal) {
@@ -375,7 +381,7 @@ export async function apply(context: Context): Promise<void> {
         return result.value
       },
       openExamVersion,
-    }, synthesizeSpeech, rewardCommand: async (sessionId: StudentSessionId, command: import('../rewards/schema.ts').RewardCommand) => {
+    }, synthesizeSpeech, exportExplainerMp4, rewardCommand: async (sessionId: StudentSessionId, command: import('../rewards/schema.ts').RewardCommand) => {
       const result = await scope.remote.studentProfile.reward(sessionId, command, new AbortController().signal)
       if (!result.ok) throw new Error(result.error.message)
       return result.value

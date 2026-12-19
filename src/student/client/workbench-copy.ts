@@ -102,6 +102,8 @@ export const workbenchZh = {
   rrPrevious: "上一份跟读录音",
 
   wkTitle: "近七天回顾",
+  wkMovieBtn: "播放成长小电影",
+  wkMovieTitle: "近七天学习成长回顾",
   wkCount: "近七天有 {n} 次实际作答",
   wkEmpty: "还没有带材料和时间的作答记录，完成练习后再来看",
   wkProgress: "出现的进步",
@@ -402,6 +404,8 @@ export const workbenchEn: Record<keyof typeof workbenchZh, string> = {
   rrPrevious: "Previous reading recording",
 
   wkTitle: "Seven-day review",
+  wkMovieBtn: "Play weekly recap",
+  wkMovieTitle: "Seven-day learning recap",
   wkCount: "{n} actual submissions in the last seven days",
   wkEmpty: "No dated, source-linked answers yet. Return after practicing",
   wkProgress: "Signs of progress",

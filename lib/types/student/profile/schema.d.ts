@@ -96,6 +96,11 @@ export declare const attemptMaterialSchema: z.ZodObject<{
         bookId: z.ZodString;
         lessonId: z.ZodString;
         indexSha256: z.ZodString;
+        kind: z.ZodLiteral<"lesson-explainer">;
+    }, z.core.$strict>, z.ZodObject<{
+        bookId: z.ZodString;
+        lessonId: z.ZodString;
+        indexSha256: z.ZodString;
         kind: z.ZodLiteral<"audio">;
         audioId: z.ZodString;
         sha256: z.ZodString;
@@ -158,6 +163,10 @@ export declare const attemptMaterialSchema: z.ZodObject<{
             usedHint: z.ZodOptional<z.ZodBoolean>;
             note: z.ZodOptional<z.ZodString>;
         }, z.core.$strict>>;
+        explainMode: z.ZodOptional<z.ZodEnum<{
+            standard: "standard";
+            explainer: "explainer";
+        }>>;
     }, z.core.$strict>], "kind">;
 }, z.core.$strip>;
 export declare const assessmentSchema: z.ZodObject<{

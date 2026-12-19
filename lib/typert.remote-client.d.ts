@@ -6,7 +6,7 @@ import type {
   TypertRemoteMethod,
 } from '@deepseek-ai/dsh-typert-protocol'
 import type { OpenmaicPlaybackResult } from '@winterhuan/dsh-study/openmaic'
-import type { AudioTranscript, AudioUpload, CadenceCheckIn, CadenceCommand, CadencePaperRequest, ChineseDictationPaperRequest, ChineseWordCommand, ChineseWordReply, CourseCommand, EnglishDictationPaperRequest, EnglishTouch, ExamAttemptView, ExamCommand, ExamCommandResult, ExamGenerationRequest, ExamVersionReceipt, KnowledgeReply, KnowledgeRequest, LearningProfileView, LessonAudio, LinkSuggestion, MathNotebookCommand, MathNotebookReply, Mistake, MistakeCommand, MistakeExamRequest, MistakeReply, OpenmaicCredentialField, OpenmaicCredentialSettings, PersonalProfile, PracticeCommand, PracticeReply, ProfileCommand, ProfileQuery, ReadingCommand, ReadingEntry, ReadingReply, RecentEntry, RecitationSegment, RewardCommand, RewardResult, StudentJsonValue, StudentPanelReply, StudentPanelRequest, StudentQueryRequest, StudentQueryResult, StudentSessionId, StudentWatchFrame, TextbookCommand, TextbookDevice, TextbookPairing, TextbookReply, TranscriptCommand, TtsReply, TtsRequest, TutoringAnswer, TutoringSelection, VocabularyCommand, VocabularyReply, WorkbookCommand, WorkbookReply } from '@winterhuan/dsh-study/types'
+import type { AudioTranscript, AudioUpload, CadenceCheckIn, CadenceCommand, CadencePaperRequest, ChineseDictationPaperRequest, ChineseWordCommand, ChineseWordReply, CourseCommand, EnglishDictationPaperRequest, EnglishTouch, ExamAttemptView, ExamCommand, ExamCommandResult, ExamGenerationRequest, ExamVersionReceipt, KnowledgeReply, KnowledgeRequest, LearningProfileView, LessonAudio, LinkSuggestion, MathNotebookCommand, MathNotebookReply, Mistake, MistakeCommand, MistakeExamRequest, MistakeReply, OpenmaicCredentialField, OpenmaicCredentialSettings, PersonalProfile, PracticeCommand, PracticeReply, ProfileCommand, ProfileQuery, ReadingCommand, ReadingEntry, ReadingReply, RecentEntry, RecitationSegment, RenderExplainerMp4Reply, RenderExplainerMp4Request, RewardCommand, RewardResult, StudentJsonValue, StudentPanelReply, StudentPanelRequest, StudentQueryRequest, StudentQueryResult, StudentSessionId, StudentWatchFrame, TextbookCommand, TextbookDevice, TextbookPairing, TextbookReply, TranscriptCommand, TtsReply, TtsRequest, TutoringAnswer, TutoringSelection, VideoDoctorReport, VocabularyCommand, VocabularyReply, WorkbookCommand, WorkbookReply } from '@winterhuan/dsh-study/types'
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface TypertRemoteNamespace$73747564656e74 {
@@ -38,6 +38,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     reading: (sessionId: StudentSessionId, command: ReadingCommand, signal?: AbortSignal) => Promise<RemoteResult<ReadingReply>>
     recentLearning: (sessionId: StudentSessionId, signal?: AbortSignal) => Promise<RemoteResult<{ rows: (RecentEntry & { sessionId: StudentSessionId; })[]; partial: boolean; }>>
     recognizeExam: (sessionId: StudentSessionId, attemptId: string, requestId: string, revision: number, allowRetry: boolean, signal?: AbortSignal) => Promise<RemoteResult<import('./exams/schema.ts').ExamAttemptView>>
+    renderExplainerMp4: (sessionId: StudentSessionId, request: RenderExplainerMp4Request, signal?: AbortSignal) => Promise<RemoteResult<RenderExplainerMp4Reply>>
     startTutoring: (sessionId: StudentSessionId, selection: TutoringSelection, requestId: string, signal?: AbortSignal) => Promise<RemoteResult<StudentPanelReply>>
     submitIntent: (sessionId: StudentSessionId, request: StudentPanelRequest, signal?: AbortSignal) => Promise<RemoteResult<StudentPanelReply>>
     suggestMistakeLinks: (sessionId: StudentSessionId, question: Mistake, revision: number, signal?: AbortSignal) => Promise<RemoteResult<LinkSuggestion[]>>
@@ -60,6 +61,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
   interface TypertRemoteNamespace$73747564656e744f70656e6d61696353657474696e6773 {
     describe: (signal?: AbortSignal) => Promise<RemoteResult<OpenmaicCredentialSettings>>
     set: (field: OpenmaicCredentialField, ref: string, value: string) => Promise<RemoteResult<void>>
+    videoDoctor: (signal?: AbortSignal) => Promise<RemoteResult<VideoDoctorReport>>
   }
   interface TypertRemoteNamespace$73747564656e7450726f66696c65 {
     read: (sessionId: StudentSessionId, query: ProfileQuery, signal?: AbortSignal) => Promise<RemoteResult<LearningProfileView>>
@@ -96,6 +98,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'student/reading': (sessionId: StudentSessionId, command: ReadingCommand, signal?: AbortSignal) => Promise<RemoteResult<ReadingReply>>
     'student/recentLearning': (sessionId: StudentSessionId, signal?: AbortSignal) => Promise<RemoteResult<{ rows: (RecentEntry & { sessionId: StudentSessionId; })[]; partial: boolean; }>>
     'student/recognizeExam': (sessionId: StudentSessionId, attemptId: string, requestId: string, revision: number, allowRetry: boolean, signal?: AbortSignal) => Promise<RemoteResult<import('./exams/schema.ts').ExamAttemptView>>
+    'student/renderExplainerMp4': (sessionId: StudentSessionId, request: RenderExplainerMp4Request, signal?: AbortSignal) => Promise<RemoteResult<RenderExplainerMp4Reply>>
     'student/startTutoring': (sessionId: StudentSessionId, selection: TutoringSelection, requestId: string, signal?: AbortSignal) => Promise<RemoteResult<StudentPanelReply>>
     'student/submitIntent': (sessionId: StudentSessionId, request: StudentPanelRequest, signal?: AbortSignal) => Promise<RemoteResult<StudentPanelReply>>
     'student/suggestMistakeLinks': (sessionId: StudentSessionId, question: Mistake, revision: number, signal?: AbortSignal) => Promise<RemoteResult<LinkSuggestion[]>>
@@ -114,6 +117,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'studentOpenmaicPlayback/open': (sessionId: StudentSessionId, lessonId: string, signal?: AbortSignal) => Promise<RemoteResult<OpenmaicPlaybackResult>>
     'studentOpenmaicSettings/describe': (signal?: AbortSignal) => Promise<RemoteResult<OpenmaicCredentialSettings>>
     'studentOpenmaicSettings/set': (field: OpenmaicCredentialField, ref: string, value: string) => Promise<RemoteResult<void>>
+    'studentOpenmaicSettings/videoDoctor': (signal?: AbortSignal) => Promise<RemoteResult<VideoDoctorReport>>
     'studentProfile/read': (sessionId: StudentSessionId, query: ProfileQuery, signal?: AbortSignal) => Promise<RemoteResult<LearningProfileView>>
     'studentProfile/reward': (sessionId: StudentSessionId, command: RewardCommand, signal?: AbortSignal) => Promise<RemoteResult<RewardResult>>
     'studentProfile/update': (sessionId: StudentSessionId, command: ProfileCommand, signal?: AbortSignal) => Promise<RemoteResult<PersonalProfile>>
@@ -156,6 +160,7 @@ export declare const TYPERT_REMOTE: TypertRemoteInfo<{
   readonly 'student/reading': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'command': ReadingCommand }, ReadingReply>
   readonly 'student/recentLearning': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId }, { rows: (RecentEntry & { sessionId: StudentSessionId; })[]; partial: boolean; }>
   readonly 'student/recognizeExam': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'attemptId': string; readonly 'requestId': string; readonly 'revision': number; readonly 'allowRetry': boolean }, import('./exams/schema.ts').ExamAttemptView>
+  readonly 'student/renderExplainerMp4': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': RenderExplainerMp4Request }, RenderExplainerMp4Reply>
   readonly 'student/startTutoring': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'selection': TutoringSelection; readonly 'requestId': string }, StudentPanelReply>
   readonly 'student/submitIntent': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': StudentPanelRequest }, StudentPanelReply>
   readonly 'student/suggestMistakeLinks': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'question': Mistake; readonly 'revision': number }, LinkSuggestion[]>
@@ -174,6 +179,7 @@ export declare const TYPERT_REMOTE: TypertRemoteInfo<{
   readonly 'studentOpenmaicPlayback/open': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'lessonId': string }, OpenmaicPlaybackResult>
   readonly 'studentOpenmaicSettings/describe': TypertRemoteMethod<{  }, OpenmaicCredentialSettings>
   readonly 'studentOpenmaicSettings/set': TypertRemoteMethod<{ readonly 'field': OpenmaicCredentialField; readonly 'ref': string; readonly 'value': string }, void>
+  readonly 'studentOpenmaicSettings/videoDoctor': TypertRemoteMethod<{  }, VideoDoctorReport>
   readonly 'studentProfile/read': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'query': ProfileQuery }, LearningProfileView>
   readonly 'studentProfile/reward': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'command': RewardCommand }, RewardResult>
   readonly 'studentProfile/update': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'command': ProfileCommand }, PersonalProfile>

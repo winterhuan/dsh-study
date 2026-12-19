@@ -194,6 +194,7 @@ export declare const zh: {
     chineseRubyHide: string;
     mathExampleStep: string;
     mathVariantPractice: string;
+    lessonExplainer: string;
     mathMaskSolutions: string;
     mathHiddenSolutions: string;
     mathAnnotations: string;

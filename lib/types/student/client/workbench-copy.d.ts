@@ -109,6 +109,8 @@ export declare const workbenchZh: {
     rrConfirmed: string;
     rrPrevious: string;
     wkTitle: string;
+    wkMovieBtn: string;
+    wkMovieTitle: string;
     wkCount: string;
     wkEmpty: string;
     wkProgress: string;

@@ -30,7 +30,8 @@ export interface MistakeActions {
   createMistakeExam?(request: MistakeExamRequest): Promise<ExamVersionReceipt>
   addMathPitfall?(question: Mistake, link: MistakeLink): Promise<void>
   practiceGroup?(selection: Extract<TutoringSelection, { kind: 'mistakes' }>, requestId: string): Promise<void>
- practice?(id: string, revision: number, requestId: string): Promise<void>; openSession(id: string): Promise<void>; command(request: MistakeCommand): Promise<MistakeReply>; notify(message: string, success: boolean): void }
+  explainMistake?(id: string, revision: number, requestId: string): Promise<void>
+  practice?(id: string, revision: number, requestId: string): Promise<void>; openSession(id: string): Promise<void>; command(request: MistakeCommand): Promise<MistakeReply>; notify(message: string, success: boolean): void }
 type Props = PropsRuntime<'student.mistakes'> & PropsLocale<typeof NS> & { active?: boolean; mistakeStates?: Record<string, LearningStatus> | undefined; mistakeActions: (session: StudentSessionId) => MistakeActions }
 type MistakeStage = 'redo' | 'correct' | 'check' | 'consolidated'
 function mistakeStage(status: LearningStatus | undefined): MistakeStage {
@@ -276,7 +277,10 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, mistakeSta
             if (practiceRequest.current?.id !== selected.value.id) practiceRequest.current = { id: selected.value.id, request: crypto.randomUUID() }
             await api.practice!(selected.value.id, selected.revision, practiceRequest.current.request)
             practiceRequest.current = undefined; close()
-          })}>{t('practice')}</Button>}{selected.value.confirmed && batch?.value.subject === 'math' && api.addMathPitfall && <Button variant="outline" disabled={busy} onClick={() => void run(async () => {
+          })}>{t('practice')}</Button>}{selected.value.confirmed && api.explainMistake && <Button variant="outline" disabled={busy} onClick={() => void run(async () => {
+            await api.explainMistake!(selected.value.id, selected.revision, crypto.randomUUID())
+            close()
+          })}>{t('explainAnimated')}</Button>}{selected.value.confirmed && batch?.value.subject === 'math' && api.addMathPitfall && <Button variant="outline" disabled={busy} onClick={() => void run(async () => {
             const validLink = selected.value.links.find(link => link.lessonId && practiceLinks.some(current => sameLink(current, link))) ?? selected.value.links.find(link => !!link.lessonId)
             if (!validLink) throw new Error(t('mathPitfallNeedLink'))
             await api.addMathPitfall!(selected.value, validLink)

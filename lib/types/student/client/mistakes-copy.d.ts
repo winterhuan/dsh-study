@@ -7,6 +7,7 @@ export declare const zh: {
     readonly practiceSelected: "练习所选题目";
     readonly selectPractice: "选入练习（最多五题）";
     readonly practice: "独立重做";
+    readonly explainAnimated: "动画讲讲这题";
     readonly staleResolve: "请先移除或替换已变化的课本关联";
     readonly cleanEmpty: "清理空录入";
     readonly cleanEmptyPrompt: "仅清理没有照片和题目的空录入。请先确认手机也没有这份录入的待上传照片。";

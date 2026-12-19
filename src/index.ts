@@ -12,6 +12,7 @@ import { openmaicSkillProvider } from './skill.js'
 import { openmaicWidgetTool } from './widget.js'
 import { openmaicSlideTool } from './slide.js'
 import { studyPracticePackTool } from './practice-pack.js'
+import { studyExplainerTool } from './explainer.js'
 
 type Context = CordisContext & {
   tools: ToolRegistry
@@ -36,6 +37,9 @@ Use openmaic_widget when the user wants an interactive teaching widget: a simula
 
 const SLIDE_PROMPT_TEXT = `## Render OpenMAIC slide (openmaic_slide)
 Use openmaic_slide when the user wants a structured slide (a single PPT-style page) rendered inline. Load the openmaic-slide skill, write the slide JSON (PPTist-style Slide: viewportSize, viewportRatio, and an elements array of text/image/shape/chart/code/latex/table elements), then call openmaic_slide with it in \`slide\` and a short \`title\`. The tool renders it with OpenMAIC's official renderer, so charts, formulas, and code all render.`
+
+const EXPLAINER_PROMPT_TEXT = `## Render animated step-by-step explainer (study_explainer)
+Use \`study_explainer\` when dynamic motion or progressive visual building makes a concept click (e.g. geometry cut-and-paste derivations, fraction partitioning, number-line jumps, carry/borrow steps, poem/story scene walkthroughs, or branching "why?" explanations). Load the \`study-explainer\` skill first, write a self-contained 1280×720 HyperFrames-compatible HTML composition with \`data-composition-id\`/\`data-start\`/\`data-duration\` scenes, a seekable \`window.__hfSeek(t)\` or \`window.__timelines\` animation, and a \`<script type="application/hyperframes-slideshow+json">\` manifest with progressive non-spoiler \`fragments\`, optional branching \`hotspots\`, and concise per-step \`narration\`, then call \`study_explainer\`.`
 
 const TEXT_OUTPUT = {
   schema: { type: 'string' as const },
@@ -75,6 +79,8 @@ export function apply(ctx: Context): void {
 
   ctx.effect(() => ctx.tools.register(studyPracticePackTool()), 'dsh-openmaic.practice-pack')
 
+  ctx.effect(() => ctx.tools.register(studyExplainerTool()), 'dsh-openmaic.explainer')
+
   ctx.effect(() => ctx.skills.registerProvider(() => openmaicSkillProvider), 'dsh-openmaic.skill')
 
   ctx.effect(() => ctx.systemPrompt.section({
@@ -106,4 +112,10 @@ export function apply(ctx: Context): void {
     order: 121,
     text: PRACTICE_PACK_PROMPT_TEXT,
   }), 'dsh-openmaic.practice-pack-prompt')
+
+  ctx.effect(() => ctx.systemPrompt.section({
+    name: 'tool:dsh-study-explainer',
+    order: 122,
+    text: EXPLAINER_PROMPT_TEXT,
+  }), 'dsh-openmaic.explainer-prompt')
 }

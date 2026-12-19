@@ -3,6 +3,7 @@ import type { Context } from '@deepseek-ai/cordis';
 import { TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol';
 import { z } from 'zod';
 import type { StudentOpenmaicConfig } from './service.ts';
+import type { VideoDoctorReport } from '../video/schema.ts';
 declare const fieldSchema: z.ZodEnum<{
     account: "account";
     password: "password";
@@ -25,7 +26,10 @@ declare module '@deepseek-ai/cordis' {
 export declare class StudentOpenmaicSettings extends TypertRemoteService {
     static inject: string[];
     private readonly refs;
-    constructor(ctx: Context, config: StudentOpenmaicConfig);
+    private readonly ffmpegPath;
+    constructor(ctx: Context, config: StudentOpenmaicConfig & {
+        ffmpegPath?: string;
+    });
     /** Read configured state without returning saved values or masked fragments.
      * @param signal - Cancels the configuration read when its page closes.
      * @returns Presence and writability for the active Host references.
@@ -37,6 +41,11 @@ export declare class StudentOpenmaicSettings extends TypertRemoteService {
      * @param value - Literal input, including any password whitespace.
      */
     set(field: OpenmaicCredentialField, ref: string, value: string): Promise<void>;
+    /** Probe host browser, FFmpeg, and optional HyperFrames CLI readiness for local MP4 export.
+     * @param signal - Cancels the environment check.
+     * @returns Structured dependency status report.
+     */
+    videoDoctor(signal: AbortSignal): Promise<VideoDoctorReport>;
 }
 export {};
 //# sourceMappingURL=settings.d.ts.map

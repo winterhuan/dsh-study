@@ -4,6 +4,8 @@ import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { z } from 'zod'
 import type { StudentOpenmaicConfig } from './service.ts'
+import { probeVideoEnvironment } from '../video/service.ts'
+import type { VideoDoctorReport } from '../video/schema.ts'
 
 const fieldSchema = z.enum(['account', 'password', 'accessCode'])
 /** Credentials editable on Student's plugin page. */
@@ -19,9 +21,11 @@ declare module '@deepseek-ai/cordis' {
 export class StudentOpenmaicSettings extends TypertRemoteService {
   static inject = ['credentials', 'typert']
   private readonly refs: Record<OpenmaicCredentialField, string>
-  constructor(ctx: Context, config: StudentOpenmaicConfig) {
+  private readonly ffmpegPath: string
+  constructor(ctx: Context, config: StudentOpenmaicConfig & { ffmpegPath?: string }) {
     super(ctx, 'studentOpenmaicSettings')
     this.refs = { account: config.accountRef, password: config.passwordRef, accessCode: config.accessCodeRef }
+    this.ffmpegPath = config.ffmpegPath ?? 'ffmpeg'
   }
 
   /** Read configured state without returning saved values or masked fragments.
@@ -57,5 +61,14 @@ export class StudentOpenmaicSettings extends TypertRemoteService {
     if (!parsed.success || !ref || this.refs[field] !== ref) throw new RemoteError('gateway/bad-request', 'Reload OpenMAIC settings before saving.', {})
     try { await this.ctx.credentials.set(credentialRef(ref), value) }
     catch { throw new RemoteError('gateway/internal', 'Could not save the OpenMAIC credential.', {}) }
+  }
+
+  /** Probe host browser, FFmpeg, and optional HyperFrames CLI readiness for local MP4 export.
+   * @param signal - Cancels the environment check.
+   * @returns Structured dependency status report.
+   */
+  @Remote
+  async videoDoctor(signal: AbortSignal): Promise<VideoDoctorReport> {
+    return probeVideoEnvironment({ ffmpegPath: this.ffmpegPath, signal })
   }
 }

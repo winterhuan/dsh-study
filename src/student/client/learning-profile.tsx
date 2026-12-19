@@ -62,12 +62,12 @@ function subjectName(subject: string, t: Translate): string {
   return subject
 }
 
-export function LearningProfile({ sessionId, data, available, actions, topicId, courseId = '', evidenceId = '', selectTopic, page, setPage, setFilters, recordsEntry, practice, openCourse, openExamAttempt, openExams, openMistakes, openManageBooks, openKnowledgeLesson, openRewards, notify, t }: {
+export function LearningProfile({ sessionId, data, available, actions, topicId, courseId = '', evidenceId = '', selectTopic, page, setPage, setFilters, recordsEntry, practice, openCourse, openExamAttempt, openExams, openMistakes, openManageBooks, openKnowledgeLesson, openRewards, synthesizeSpeech, exportExplainerMp4, notify, t }: {
   recordsEntry?: number
   setFilters?(filters: Pick<import('../profile/service.ts').ProfileQuery, 'source' | 'outcome' | 'unassessedOnly'>): void
   sessionId: StudentSessionId; data: LearningProfileView | undefined; available: boolean; actions: ProfileActions
   topicId: string; courseId?: string; evidenceId?: string; selectTopic(id: string): void; page: number; setPage(page: number): void
-  practice(topic: LearningTopic): Promise<void>; openCourse(id: string): void; openExamAttempt?(sessionId: StudentSessionId, attemptId: string): void; openExams?(): void; openMistakes?(): void; openManageBooks?(): void; openKnowledgeLesson?(sessionId: StudentSessionId, bookId: string, lessonId: string, audioId?: string): void; openRewards?(): void; notify(message: string, success: boolean): void; t: Translate
+  practice(topic: LearningTopic): Promise<void>; openCourse(id: string): void; openExamAttempt?(sessionId: StudentSessionId, attemptId: string): void; openExams?(): void; openMistakes?(): void; openManageBooks?(): void; openKnowledgeLesson?(sessionId: StudentSessionId, bookId: string, lessonId: string, audioId?: string): void; openRewards?(): void; synthesizeSpeech?: ((sessionId: StudentSessionId, request: import('../tts/config.ts').TtsRequest, signal: AbortSignal) => Promise<import('../tts/config.ts').TtsReply>) | undefined; exportExplainerMp4?: ((sessionId: StudentSessionId, request: import('../video/schema.ts').RenderExplainerMp4Request, signal: AbortSignal) => Promise<import('../video/schema.ts').RenderExplainerMp4Reply>) | undefined; notify(message: string, success: boolean): void; t: Translate
 }) {
   const [tab, setTab] = useState<'knowledge' | 'records' | 'basic' | 'weekly' | 'parent'>('knowledge')
   const [subject, setSubject] = useState('all')
@@ -200,9 +200,12 @@ export function LearningProfile({ sessionId, data, available, actions, topicId, 
     {tab === 'weekly' && !isScopedEvidence && data.weekly && (
       <WeeklyReview
         review={data.weekly}
+        learnerName={profile.fields.name}
         partial={data.partial}
         available={available && !busy}
         t={t}
+        synthesizeSpeech={synthesizeSpeech ? (request, signal) => synthesizeSpeech(sessionId, request, signal) : undefined}
+        exportMp4={exportExplainerMp4 ? (request, signal) => exportExplainerMp4(sessionId, request, signal) : undefined}
         practice={selected => { void run(() => practice(selected)) }}
         open={row => row.exam && openExamAttempt ? openExamAttempt(row.sessionId, row.exam.attemptId) : row.courseId ? openCourse(row.courseId) : void run(() => actions.openSession(row.sessionId))}
       />

@@ -13,6 +13,8 @@ import type { OpenmaicCredentialField, OpenmaicCredentialSettings } from '../ope
 import { JevSettings } from './jev-settings.tsx'
 import { TtsSettings } from './tts-settings.tsx'
 import { FastModelSettings } from './fast-model-settings.tsx'
+import { VideoSettings } from './video-settings.tsx'
+import type { VideoDoctorReport } from '../video/schema.ts'
 import { NS, en, zh } from './openmaic-settings-copy.ts'
 import css from './openmaic-settings.module.css'
 
@@ -24,6 +26,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
 type Actions = {
   save: (field: OpenmaicCredentialField, ref: string, value: string) => Promise<boolean>
   notify: (saved: boolean) => void
+  videoDoctor?: ((signal: AbortSignal) => Promise<VideoDoctorReport>) | undefined
 }
 type CardProps = PropsRuntime<'plugins.item'> & PropsLocale<typeof NS> & Actions
 
@@ -39,6 +42,7 @@ export function OpenmaicSettingsCard(props: CardProps) {
     <JevSettings form={props.form} t={props.t} notify={props.notify} />
     <TtsSettings form={props.form} t={props.t} notify={props.notify} />
     <FastModelSettings form={props.form} t={props.t} notify={props.notify} />
+    <VideoSettings doctor={props.videoDoctor} t={props.t} />
     <section className={css.section} aria-label={props.t('title')}>
     <h3 className={css.title}>{props.t('title')}</h3>
     {state.status === 'failed' && <div className={css.error} role="alert">{props.t('loadFailed')} <Button size="sm" onClick={() => refresh(value => value + 1)}>{props.t('retry')}</Button></div>}
@@ -100,6 +104,11 @@ export function registerOpenmaicSettings(ctx: Context): void {
     const actions: Actions = {
       save: async (field, ref, value) => (await remote.set(field, ref, value)).ok,
       notify: saved => notice.set({ id: ++id, saved }),
+      videoDoctor: async signal => {
+        const result = await remote.videoDoctor(signal)
+        if (!result.ok) throw new Error(result.error.message)
+        return result.value
+      },
     }
     scope.effect(() => scope.resources.register({
       protocol: 'student-openmaic-settings',

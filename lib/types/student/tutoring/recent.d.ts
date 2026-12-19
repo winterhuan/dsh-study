@@ -61,6 +61,11 @@ declare const entry: z.ZodObject<{
             bookId: z.ZodString;
             lessonId: z.ZodString;
             indexSha256: z.ZodString;
+            kind: z.ZodLiteral<"lesson-explainer">;
+        }, z.core.$strict>, z.ZodObject<{
+            bookId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodString;
             kind: z.ZodLiteral<"audio">;
             audioId: z.ZodString;
             sha256: z.ZodString;
@@ -123,6 +128,10 @@ declare const entry: z.ZodObject<{
                 usedHint: z.ZodOptional<z.ZodBoolean>;
                 note: z.ZodOptional<z.ZodString>;
             }, z.core.$strict>>;
+            explainMode: z.ZodOptional<z.ZodEnum<{
+                standard: "standard";
+                explainer: "explainer";
+            }>>;
         }, z.core.$strict>], "kind">;
     }, z.core.$strip>>;
 }, z.core.$strip>;
@@ -213,6 +222,11 @@ export declare class StudentRecent extends Service {
                     bookId: string;
                     lessonId: string;
                     indexSha256: string;
+                    kind: "lesson-explainer";
+                } | {
+                    bookId: string;
+                    lessonId: string;
+                    indexSha256: string;
                     kind: "audio";
                     audioId: string;
                     sha256: string;
@@ -263,6 +277,7 @@ export declare class StudentRecent extends Service {
                         usedHint?: boolean | undefined;
                         note?: string | undefined;
                     } | undefined;
+                    explainMode?: "standard" | "explainer" | undefined;
                 };
                 title?: string | undefined;
             } | undefined;
@@ -322,6 +337,11 @@ export declare class StudentRecent extends Service {
                     bookId: string;
                     lessonId: string;
                     indexSha256: string;
+                    kind: "lesson-explainer";
+                } | {
+                    bookId: string;
+                    lessonId: string;
+                    indexSha256: string;
                     kind: "audio";
                     audioId: string;
                     sha256: string;
@@ -372,6 +392,7 @@ export declare class StudentRecent extends Service {
                         usedHint?: boolean | undefined;
                         note?: string | undefined;
                     } | undefined;
+                    explainMode?: "standard" | "explainer" | undefined;
                 };
                 title?: string | undefined;
             } | undefined;
@@ -434,6 +455,11 @@ export declare class StudentRecent extends Service {
             bookId: string;
             lessonId: string;
             indexSha256: string;
+            kind: "lesson-explainer";
+        } | {
+            bookId: string;
+            lessonId: string;
+            indexSha256: string;
             kind: "audio";
             audioId: string;
             sha256: string;
@@ -484,6 +510,7 @@ export declare class StudentRecent extends Service {
                 usedHint?: boolean | undefined;
                 note?: string | undefined;
             } | undefined;
+            explainMode?: "standard" | "explainer" | undefined;
         };
         title?: string | undefined;
     } | undefined;

@@ -1,21 +1,74 @@
 /** Family review links each comparison to the original submitted answers. */
-import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { lazy, Suspense, useMemo, useState } from 'react'
+import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { LearningEvidence, LearningTopic } from '../profile/schema.ts'
 import type { WeeklyReview as Review } from '../profile/review.ts'
+import type { TtsReply, TtsRequest } from '../tts/config.ts'
+import type { RenderExplainerMp4Reply, RenderExplainerMp4Request } from '../video/schema.ts'
 import type { Translate } from './locales.ts'
+import { buildWeeklyReviewExplainer } from './weekly-review-explainer.ts'
+import cardCss from '../../client/teaching-card.module.css'
 import css from './workbench.module.css'
 
+const LazyExplainerPlayer = lazy(() => import('../../client/ExplainerCard.tsx').then(mod => ({ default: mod.ExplainerPlayer })))
+
 /** Render bounded historical changes; missing evidence never becomes an achievement. */
-export function WeeklyReview({ review, partial, available, open, practice, t }: { review: Review; partial: boolean; available: boolean; open(row: LearningEvidence): void; practice(topic: LearningTopic): void; t: Translate }) {
+export function WeeklyReview({
+  review,
+  learnerName,
+  partial,
+  available,
+  open,
+  practice,
+  synthesizeSpeech,
+  exportMp4,
+  t,
+}: {
+  review: Review
+  learnerName?: string | undefined
+  partial: boolean
+  available: boolean
+  open(row: LearningEvidence): void
+  practice(topic: LearningTopic): void
+  synthesizeSpeech?: ((request: TtsRequest, signal: AbortSignal) => Promise<TtsReply>) | undefined
+  exportMp4?: ((request: RenderExplainerMp4Request, signal: AbortSignal) => Promise<RenderExplainerMp4Reply>) | undefined
+  t: Translate
+}) {
+  const [movieOpen, setMovieOpen] = useState(false)
+  const movieMeta = useMemo(
+    () => (movieOpen && review.count > 0 ? buildWeeklyReviewExplainer(review, learnerName) : null),
+    [movieOpen, review, learnerName],
+  )
   return <section className={css.stack} aria-label={t('wkTitle')}>
     <article className={css.card}>
       <div className={css.between}>
         <h3>{t('wkTitle')}</h3>
         <span className={css.badge}>{new Date(review.from).toLocaleDateString()} – {new Date(review.to).toLocaleDateString()}</span>
       </div>
-      <p>{t('wkCount').replace('{n}', String(review.count))}</p>
+      <div className={css.between}>
+        <p>{t('wkCount').replace('{n}', String(review.count))}</p>
+        {review.count > 0 && (
+          <Button type="button" size="sm" variant="outline" onClick={() => setMovieOpen(true)}>
+            {t('wkMovieBtn')}
+          </Button>
+        )}
+      </div>
       {partial && <p className={css.muted} role="status">{t('recentPartial')}</p>}
     </article>
+    {movieMeta && (
+      <Modal open={movieOpen} onClose={() => setMovieOpen(false)} title={t('wkMovieTitle')} closeLabel={t('openmaicClose')} className={cardCss.modal}>
+        <Suspense fallback={<p className={css.muted}>{t('menuLoading')}</p>}>
+          <LazyExplainerPlayer
+            meta={movieMeta}
+            callId={`weekly-review-${review.from}-${review.to}`}
+            t={t}
+            hideExpand
+            synthesizeSpeech={synthesizeSpeech}
+            exportMp4={exportMp4}
+          />
+        </Suspense>
+      </Modal>
+    )}
 
     {!review.count ? <p className={css.notice}>{t('wkEmpty')}</p> : <>
       {(['improvements', 'difficulties'] as const).map(kind => {

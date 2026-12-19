@@ -1,0 +1,284 @@
+/** Deterministic, zero-hallucination HyperFrames explainer builder for rolling seven-day family reviews. */
+import {
+  EXPLAINER_ISLAND_TYPE,
+  validateExplainerDocument,
+  type ExplainerManifest,
+  type ExplainerMeta,
+} from '../../explainer-meta.ts'
+import type { WeeklyReview } from '../profile/review.ts'
+
+function escapeHtml(raw: string): string {
+  return raw
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;')
+}
+
+function clipText(raw: string, max: number): string {
+  const clean = raw.replace(/\s+/gu, ' ').trim()
+  return clean.length <= max ? clean : `${clean.slice(0, max - 1)}…`
+}
+
+function formatDate(ms: number): string {
+  const d = new Date(ms)
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${y}-${m}-${day}`
+}
+
+/** Build a validated HyperFrames-compatible weekly review movie strictly from verified WeeklyReview evidence.
+ * Never fabricates study durations, scores, or mastery percentages.
+ * @param review - Rolling seven-day review derived from source-bound attempts.
+ * @param learnerName - Optional learner nickname from profile.
+ * @returns Validated ExplainerMeta ready for inline playback, TTS narration, HTML export, or MP4 rendering.
+ */
+export function buildWeeklyReviewExplainer(review: WeeklyReview, learnerName = ''): ExplainerMeta {
+  const name = clipText(learnerName || '小同学', 24)
+  const range = `${formatDate(review.from)} ～ ${formatDate(review.to)}`
+  const title = `${name}的近七天学习回顾`
+
+  const impItems = review.improvements.slice(0, 3)
+  const diffItems = review.difficulties.slice(0, 3)
+
+  const impHtml = impItems.length > 0
+    ? impItems.map((row, idx) => `
+      <div class="item-card good" id="imp-${idx}" style="opacity:0;">
+        <div class="item-title">✓ ${escapeHtml(clipText(row.topic.title, 42))}</div>
+        <div class="item-detail">较早：${escapeHtml(clipText(row.before.question, 46))}</div>
+        <div class="item-detail accent-good">后来独立答对：${escapeHtml(clipText(row.after.question, 46))}</div>
+      </div>`).join('')
+    : `<div class="empty-card" id="imp-0" style="opacity:0;">近七天暂未形成同主题不同题目的前后对照进步记录，继续保持独立练习！</div>`
+
+  const diffHtml = diffItems.length > 0
+    ? diffItems.map((row, idx) => `
+      <div class="item-card warn" id="diff-${idx}" style="opacity:0;">
+        <div class="item-title">△ ${escapeHtml(clipText(row.topic.title, 42))}</div>
+        <div class="item-detail">最近遇到困难：${escapeHtml(clipText(row.after.question, 50))}</div>
+      </div>`).join('')
+    : `<div class="empty-card" id="diff-0" style="opacity:0;">近七天未发现同一主题在不同题目上的重复困难，继续稳步推进！</div>`
+
+  const suggestionHtml = review.suggestion
+    ? `<div class="suggest-box" id="s3-suggest" style="opacity:0;">
+        <div class="suggest-label">下一步建议一起练</div>
+        <div class="suggest-title">${escapeHtml(clipText(review.suggestion.topic.title, 48))}</div>
+        <div class="suggest-tip">先说说自己的想法，需要时给一点小提示，再换一道同类题检验。</div>
+      </div>`
+    : `<div class="suggest-box" id="s3-suggest" style="opacity:0;">
+        <div class="suggest-label">下一步建议</div>
+        <div class="suggest-title">可以按兴趣自主选一课或做一组小练习</div>
+        <div class="suggest-tip">本回顾只统计真实作答，不虚构学习时长或掌握率。</div>
+      </div>`
+
+  const impSpeech = impItems.length > 0
+    ? `有 ${impItems.length} 个知识点看到了实实在在的进步：${impItems.map(r => clipText(r.topic.title, 20)).join('、')}，从先前需要帮助变成独立答对新题。`
+    : '这七天暂时还没有同主题不同题目的前后对照进步记录，坚持练习很快就会看到变化。'
+
+  const diffSpeech = diffItems.length > 0
+    ? `还有 ${diffItems.length} 处可以重点陪练：${diffItems.map(r => clipText(r.topic.title, 20)).join('、')}。`
+    : '这七天没有发现同一主题上的重复困难，状态很稳。'
+
+  const suggestSpeech = review.suggestion
+    ? `接下来推荐一起练「${clipText(review.suggestion.topic.title, 24)}」，先自己讲思路，再换一道新题试试看。`
+    : '接下来可以按兴趣自主选课或做一组新练习，继续加油！'
+
+  const manifest: ExplainerManifest = {
+    slides: [
+      {
+        sceneId: 'overview',
+        label: '近七天足迹',
+        fragments: [1.8, 4.2],
+        fragmentNarrations: [
+          `${name}，一起来看看 ${range} 这七天的真实学习足迹吧！`,
+          `这七天一共留下了 ${review.count} 次真实作答记录，${impItems.length} 处进步对照，${diffItems.length} 处待继续巩固。`,
+        ],
+        speakLanguage: 'zh',
+      },
+      {
+        sceneId: 'improvements',
+        label: '看得见的进步',
+        fragments: [7.6],
+        fragmentNarrations: [impSpeech],
+        speakLanguage: 'zh',
+      },
+      {
+        sceneId: 'next-step',
+        label: '一起练什么',
+        fragments: [11.2, 14.5],
+        fragmentNarrations: [diffSpeech, suggestSpeech],
+        speakLanguage: 'zh',
+      },
+    ],
+    slideSequences: [],
+  }
+
+  const html = `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>${escapeHtml(title)}</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    width: 1280px;
+    height: 720px;
+    font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+    background: #faf7f0;
+    color: #1f2937;
+    overflow: hidden;
+  }
+  .scene {
+    position: absolute;
+    inset: 0;
+    padding: 48px 64px;
+    display: flex;
+    flex-direction: column;
+    background: radial-gradient(circle at 86% 14%, #fef3c7 0%, #faf7f0 50%, #eef2ff 100%);
+  }
+  .kicker { font-size: 22px; font-weight: 700; color: #b45309; letter-spacing: 0.05em; margin-bottom: 10px; }
+  .heading { font-size: 46px; font-weight: 800; color: #111827; line-height: 1.2; margin-bottom: 12px; }
+  .range { font-size: 26px; color: #4b5563; margin-bottom: 28px; }
+  .stat-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 26px; margin-top: 12px; }
+  .stat-card {
+    background: #ffffff;
+    border-radius: 24px;
+    padding: 32px 26px;
+    border: 3px solid #e5e7eb;
+    box-shadow: 0 12px 28px rgba(15, 23, 42, 0.07);
+    text-align: center;
+  }
+  .stat-card.blue { border-color: #3b82f6; }
+  .stat-card.green { border-color: #10b981; }
+  .stat-card.amber { border-color: #f59e0b; }
+  .stat-num { font-size: 76px; font-weight: 900; line-height: 1.05; margin-bottom: 10px; }
+  .stat-card.blue .stat-num { color: #1d4ed8; }
+  .stat-card.green .stat-num { color: #059669; }
+  .stat-card.amber .stat-num { color: #d97706; }
+  .stat-label { font-size: 26px; font-weight: 700; color: #374151; }
+  .scope-note {
+    margin-top: auto;
+    font-size: 22px;
+    color: #6b7280;
+    background: rgba(255,255,255,0.72);
+    border-radius: 14px;
+    padding: 12px 20px;
+    text-align: center;
+  }
+  .list-col { display: flex; flex-direction: column; gap: 18px; margin-top: 16px; }
+  .item-card {
+    background: #ffffff;
+    border-radius: 20px;
+    padding: 20px 28px;
+    border-left: 10px solid #10b981;
+    box-shadow: 0 8px 22px rgba(15, 23, 42, 0.06);
+  }
+  .item-card.warn { border-left-color: #f59e0b; }
+  .item-title { font-size: 30px; font-weight: 800; color: #111827; margin-bottom: 8px; }
+  .item-detail { font-size: 23px; color: #4b5563; line-height: 1.4; }
+  .accent-good { color: #047857; font-weight: 700; margin-top: 4px; }
+  .empty-card {
+    background: #ffffff;
+    border-radius: 20px;
+    padding: 36px;
+    font-size: 28px;
+    color: #4b5563;
+    line-height: 1.5;
+    border: 2px dashed #cbd5e1;
+  }
+  .two-col { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 28px; margin-top: 14px; flex: 1; align-items: start; }
+  .suggest-box {
+    background: #1e3a8a;
+    color: #ffffff;
+    border-radius: 24px;
+    padding: 30px 32px;
+    box-shadow: 0 14px 32px rgba(30, 58, 138, 0.22);
+  }
+  .suggest-label { font-size: 22px; font-weight: 700; color: #93c5fd; margin-bottom: 10px; }
+  .suggest-title { font-size: 34px; font-weight: 800; line-height: 1.3; margin-bottom: 16px; }
+  .suggest-tip { font-size: 23px; color: #dbeafe; line-height: 1.5; }
+</style>
+</head>
+<body>
+<script type="${EXPLAINER_ISLAND_TYPE}">
+${JSON.stringify(manifest, null, 2).replaceAll('<', '\\u003c')}
+</script>
+
+<div id="stage" data-width="1280" data-height="720">
+  <section class="scene" data-composition-id="overview" data-start="0" data-duration="5" data-label="近七天足迹">
+    <div class="kicker">学习成长回顾 · 真实记录版</div>
+    <div class="heading" id="s1-title">${escapeHtml(title)}</div>
+    <div class="range" id="s1-range">${escapeHtml(range)}</div>
+    <div class="stat-row">
+      <div class="stat-card blue" id="s1-stat-0" style="opacity:0;">
+        <div class="stat-num">${review.count}</div>
+        <div class="stat-label">真实作答次数</div>
+      </div>
+      <div class="stat-card green" id="s1-stat-1" style="opacity:0;">
+        <div class="stat-num">${impItems.length}</div>
+        <div class="stat-label">前后对照进步</div>
+      </div>
+      <div class="stat-card amber" id="s1-stat-2" style="opacity:0;">
+        <div class="stat-num">${diffItems.length}</div>
+        <div class="stat-label">仍需陪练关注</div>
+      </div>
+    </div>
+    <div class="scope-note">回顾仅依据真实提交作答生成；不代表学习时长、发音评分或知识掌握率</div>
+  </section>
+
+  <section class="scene" data-composition-id="improvements" data-start="5" data-duration="4" data-label="看得见的进步">
+    <div class="kicker">从需要提示到独立答对新题</div>
+    <div class="heading">这七天看得见的进步</div>
+    <div class="list-col">${impHtml}</div>
+  </section>
+
+  <section class="scene" data-composition-id="next-step" data-start="9" data-duration="6.5" data-label="一起练什么">
+    <div class="kicker">查漏补缺 · 下一步计划</div>
+    <div class="heading">仍需帮助与下一步陪练</div>
+    <div class="two-col">
+      <div class="list-col">${diffHtml}</div>
+      ${suggestionHtml}
+    </div>
+  </section>
+</div>
+
+<script>
+(function () {
+  function easeOut(p) { var x = Math.max(0, Math.min(1, p)); return 1 - Math.pow(1 - x, 3); }
+  function reveal(id, p) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    var e = easeOut(p);
+    el.style.opacity = String(e);
+    el.style.transform = 'translateY(' + ((1 - e) * 24).toFixed(1) + 'px)';
+  }
+  window.__hfSeek = function (t) {
+    reveal('s1-stat-0', (t - 1.9) / 0.7);
+    reveal('s1-stat-1', (t - 2.5) / 0.7);
+    reveal('s1-stat-2', (t - 3.1) / 0.7);
+    reveal('imp-0', (t - 5.3) / 0.7);
+    reveal('imp-1', (t - 6.0) / 0.7);
+    reveal('imp-2', (t - 6.7) / 0.7);
+    reveal('diff-0', (t - 9.3) / 0.7);
+    reveal('diff-1', (t - 10.0) / 0.7);
+    reveal('diff-2', (t - 10.7) / 0.7);
+    reveal('s3-suggest', (t - 11.8) / 1.1);
+  };
+})();
+</script>
+</body>
+</html>`
+
+  const validated = validateExplainerDocument(html)
+  return {
+    kind: 'study-explainer',
+    title,
+    html: validated.html,
+    width: validated.width,
+    height: validated.height,
+    duration: validated.duration,
+    scenes: validated.scenes,
+    manifest: validated.manifest,
+  }
+}

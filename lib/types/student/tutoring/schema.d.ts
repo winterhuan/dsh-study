@@ -42,6 +42,11 @@ export declare const tutoringSelectionSchema: z.ZodDiscriminatedUnion<[z.ZodObje
     bookId: z.ZodString;
     lessonId: z.ZodString;
     indexSha256: z.ZodString;
+    kind: z.ZodLiteral<"lesson-explainer">;
+}, z.core.$strict>, z.ZodObject<{
+    bookId: z.ZodString;
+    lessonId: z.ZodString;
+    indexSha256: z.ZodString;
     kind: z.ZodLiteral<"audio">;
     audioId: z.ZodString;
     sha256: z.ZodString;
@@ -104,6 +109,10 @@ export declare const tutoringSelectionSchema: z.ZodDiscriminatedUnion<[z.ZodObje
         usedHint: z.ZodOptional<z.ZodBoolean>;
         note: z.ZodOptional<z.ZodString>;
     }, z.core.$strict>>;
+    explainMode: z.ZodOptional<z.ZodEnum<{
+        standard: "standard";
+        explainer: "explainer";
+    }>>;
 }, z.core.$strict>], "kind">;
 /** The Host reads the material only if it still matches this selection. */
 export type TutoringSelection = z.infer<typeof tutoringSelectionSchema>;

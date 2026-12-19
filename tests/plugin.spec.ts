@@ -28,7 +28,10 @@ it('registers generation, renderers, skills and their prompts only in the owning
     expect(ctx.tools.get(`openmaic_${suffix}`)).toBeUndefined()
     expect(prompt.sections.some(section => String(section.text).includes(`openmaic_${suffix}`))).toBe(true)
   }
-  expect((await ctx.skills.list({ scope: agent })).map(skill => skill.name).sort()).toEqual(['openmaic-render', 'openmaic-slide', 'openmaic-teach', 'openmaic-widget'])
+  expect(ctx.tools.get('study_explainer', agent)).toBeDefined()
+  expect(ctx.tools.get('study_explainer')).toBeUndefined()
+  expect(prompt.sections.some(section => String(section.text).includes('study_explainer'))).toBe(true)
+  expect((await ctx.skills.list({ scope: agent })).map(skill => skill.name).sort()).toEqual(['openmaic-render', 'openmaic-slide', 'openmaic-teach', 'openmaic-widget', 'study-explainer'])
 })
 
 it.each([
