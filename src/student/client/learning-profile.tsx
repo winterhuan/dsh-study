@@ -6,6 +6,7 @@ import { Button, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives/
 import type { PersonalProfile, ProfileCommand, LearningProfileView, LearningTopic, LearningStatus, LearningEvidence, LearningActivityKind } from '../profile/schema.ts'
 import type { StudentSessionId } from '../types.ts'
 import type { Translate } from './locales.ts'
+import { buildWeeklyDioramaHighlight } from './weekly-review-explainer.ts'
 import css from './workbench.module.css'
 
 /** Authorized profile mutations and session navigation supplied by the workbench. */
@@ -203,6 +204,8 @@ export function LearningProfile({ sessionId, data, available, actions, topicId, 
         learnerName={profile.fields.name}
         partial={data.partial}
         available={available && !busy}
+        rewards={data.rewards}
+        diorama={buildWeeklyDioramaHighlight(data.rewards, { from: data.weekly.from, to: data.weekly.to })}
         t={t}
         synthesizeSpeech={synthesizeSpeech ? (request, signal) => synthesizeSpeech(sessionId, request, signal) : undefined}
         exportMp4={exportExplainerMp4 ? (request, signal) => exportExplainerMp4(sessionId, request, signal) : undefined}

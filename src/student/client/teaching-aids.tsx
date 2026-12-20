@@ -9,6 +9,7 @@ import { reportAssistantReply, reportCompanionSignal } from './companion/compani
 import { NS } from './locales.ts'
 import { TeachingAid } from '../../client/TeachingAid.tsx'
 import type { PracticePackHandlers } from '../../client/PracticePackCard.tsx'
+import type { Lab3dHandlers } from '../../client/Lab3dCard.tsx'
 import { openmaicMetaFrom } from '../../fragment.ts'
 import type { PersistedPracticeAttempt, PracticeRecordInput } from '../practice/schema.ts'
 import type { RenderExplainerMp4Reply, RenderExplainerMp4Request } from '../video/schema.ts'
@@ -21,7 +22,7 @@ type Props = PropsRuntime<'conversation.chat.turnTail'> & PropsLocale<typeof NS>
   synthesizeSpeech?: SpeakText
   exportExplainerMp4?: (sessionId: PropsRuntime<'conversation.chat.turnTail'>['sessionId'], request: RenderExplainerMp4Request, signal: AbortSignal) => Promise<RenderExplainerMp4Reply>
 }
-const aidNames = new Set(['openmaic_widget', 'openmaic_slide', 'openmaic_render', 'study_practice_pack', 'study_explainer'])
+const aidNames = new Set(['openmaic_widget', 'openmaic_slide', 'openmaic_render', 'study_practice_pack', 'study_explainer', 'study_3d_lab'])
 const boundSource = z.object({ material: z.object({ title: z.string().optional(), selection: z.object({ kind: z.string() }).passthrough() }).optional() })
 const learningSource = z.object({ studentLearning: boundSource.optional(), studentAttempt: boundSource.optional() })
 function results(block: ToolCallBlock): ToolResultNode[] {
@@ -84,10 +85,11 @@ export function TeachingAids({ turn, useSessions, sessionId, useChat, t, submit,
     <h3>{t('teachingAids')}</h3><p>{t('teachingAidsHelp')}</p>
     {aids.map(block => {
       const toolName = block.call?.name ?? block.name
-      if (toolName === 'study_practice_pack') {
-        const packHandlers: PracticePackHandlers = {
+      if (toolName === 'study_practice_pack' || toolName === 'study_3d_lab') {
+        const packHandlers: PracticePackHandlers & Lab3dHandlers = {
+          ...(toolName === 'study_3d_lab' && synthesizeSpeech ? { synthesizeSpeech: (request: Parameters<SpeakText>[1], signal: AbortSignal) => synthesizeSpeech(sessionId, request, signal) } : {}),
           ...(submit ? { submitToTutor: async (answer, requestId) => { await submit(sessionId, answer, requestId); reportCompanionSignal(sessionId, 'encouraging') } } : {}),
-          ...(recordPractice && activeMaterial ? {
+          ...(recordPractice && (activeMaterial || toolName === 'study_3d_lab') ? {
             recordPractice: (input: PracticeRecordInput) => recordPractice(sessionId, input),
             onLocalCorrect: () => reportCompanionSignal(sessionId, 'encouraging'),
           } : {}),
@@ -109,7 +111,7 @@ export function TeachingAids({ turn, useSessions, sessionId, useChat, t, submit,
  * Register discovery in the existing completed-reply surface.
  * @param context - native conversation and slot services.
  * @param draftHint - append a question without sending it.
- * @param synthesizeSpeech - optional host TTS callback for animated explainer narration.
+ * @param synthesizeSpeech - optional host TTS callback for explainer narration and scene read-aloud.
  * @param exportExplainerMp4 - optional local MP4 video renderer callback.
  */
 export function registerTeachingAids(

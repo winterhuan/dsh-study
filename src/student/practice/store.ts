@@ -22,7 +22,7 @@ export class PracticeStore {
   record(owner: string, sessionId: string, raw: VerifiedPracticeRecordInput, now = Date.now()): { attempt: PersistedPracticeAttempt; duplicated: boolean } {
     const input = verifiedPracticeRecordInputSchema.parse(raw)
     const requestHash = this.requestHash(input)
-    const evaluated = evaluatePracticeAnswer({
+    const evaluated = input.resolvedEvaluation ?? evaluatePracticeAnswer({
       answer: input.answer,
       recording: input.recording,
       checkKind: input.checkKind,
@@ -41,7 +41,7 @@ export class PracticeStore {
       at: now,
       title: input.title,
       question: input.question,
-      answer: input.answer,
+      answer: input.resolvedEvaluation ? `${input.resolvedEvaluation.summaryAnswer}；原提交：${input.answer}` : input.answer,
       recording: input.recording,
       outcome,
       hint,

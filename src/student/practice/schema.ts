@@ -14,6 +14,7 @@ export const practiceCheckKindSchema = z.enum([
   'math-expr',
   'exact',
   'self-check',
+  'lab3d',
 ])
 /** Deterministic evaluation category for a local practice item. */
 export type PracticeCheckKind = z.infer<typeof practiceCheckKindSchema>
@@ -109,6 +110,7 @@ export const practiceRecordSourceSchema = z.discriminatedUnion('kind', [
     transcriptRevision: z.number().int().nonnegative().optional(),
   }).strict(),
   z.object({ kind: z.literal('pack'), callId: z.string().min(1).max(200), itemId: z.string().min(1).max(80) }).strict(),
+  z.object({ kind: z.literal('lab3d'), callId: z.string().min(1).max(200) }).strict(),
 ])
 
 /** Learner-controlled data accepted by the `student.practice` record RPC. */
@@ -141,6 +143,7 @@ export const verifiedPracticeRecordInputSchema = z.object({
   answerRules: answerRulesSchema.optional(),
   selfOutcome: z.enum(['correct', 'incorrect', 'unknown']).optional(),
   feedback: z.string().trim().max(2000).optional(),
+  resolvedEvaluation: z.object({ outcome: z.enum(['correct', 'incorrect']), feedback: z.string().trim().min(1).max(2000), summaryAnswer: z.string().trim().min(1).max(8000) }).strict().optional(),
 }).strict().refine(value => value.answer.length > 0 || value.recording, '请填写答案或录制跟读后再提交')
 
 /** Source-bound input consumed by the persistence layer after Host verification. */

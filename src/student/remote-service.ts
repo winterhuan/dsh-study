@@ -1373,10 +1373,10 @@ export class StudentRemote extends TypertRemoteService {
       if (prior) return this.wire({ kind: 'recorded', ...prior })
 
       const source = command.input.source
-      const packMaterial = source.kind === 'pack'
+      const packMaterial = source.kind === 'pack' || source.kind === 'lab3d'
         ? this.ctx.studentRecent.materialFor(agent.session, { kind: 'aid', callId: source.callId })
         : undefined
-      const selection = source.kind === 'pack' ? packMaterial?.selection : source.selection
+      const selection = source.kind === 'pack' || source.kind === 'lab3d' ? packMaterial?.selection : source.selection
       const catalog = !selection || selection.kind === 'mistake'
         ? undefined
         : await this.knowledge(sessionId, { kind: 'catalog' }, signal)

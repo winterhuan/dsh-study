@@ -1,0 +1,29 @@
+.banner { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-xl); background: var(--dsw-alias-bg-layer-2); min-width: 0; }
+.modeBar { display: inline-flex; justify-self: start; padding: 2px; gap: 2px; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-xl); background: var(--dsw-alias-bg-base); }
+.modeButton { appearance: none; border: none; padding: 5px 10px; border-radius: var(--dsw-radius-lg); font: inherit; font-size: 12px; color: var(--dsw-alias-label-secondary); background: transparent; cursor: pointer; white-space: normal; }
+.modeButton[aria-pressed=true] { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-layer-2); box-shadow: 0 1px 2px rgb(0 0 0 / 8%); }
+.modeButton:focus-visible, .action:focus-visible, .primaryAction:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 2px; }
+.heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 10px; }
+.heading strong { font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
+.progress { font-size: 12px; color: var(--dsw-alias-label-secondary); }
+.stage { position: relative; width: 100%; height: 128px; min-width: 0; border-radius: var(--dsw-radius-lg); overflow: hidden; background: var(--dsw-alias-bg-base); touch-action: pan-y; }
+.stage canvas { display: block; width: 100%; height: 100%; }
+.stage svg { display: block; width: 100%; height: 100%; }
+.done { display: grid; gap: 8px; padding: 8px 10px; border-radius: var(--dsw-radius-md); background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 8%, var(--dsw-alias-bg-base)); }
+.done p { margin: 0; font-size: 12px; overflow-wrap: anywhere; }
+.actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.action, .primaryAction { appearance: none; padding: 6px 12px; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-xl); font: inherit; font-size: 12px; color: inherit; background: var(--dsw-alias-bg-base); cursor: pointer; white-space: normal; overflow-wrap: anywhere; }
+.primaryAction { border-color: var(--dsw-alias-state-business-primary); color: var(--dsw-alias-state-business-primary); background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 8%, var(--dsw-alias-bg-base)); }
+.action:hover:not(:disabled), .primaryAction:hover:not(:disabled) { border-color: var(--dsw-alias-state-business-primary); }
+.svgHull { fill: var(--dsw-alias-bg-layer-2); stroke: var(--dsw-alias-state-business-primary); stroke-width: 3; }
+.svgAccent { fill: var(--dsw-alias-state-business-primary); opacity: .85; }
+.svgWindow { fill: var(--dsw-alias-bg-base); stroke: var(--dsw-alias-state-business-primary); stroke-width: 2; }
+.svgBank { fill: color-mix(in srgb, var(--dsw-alias-state-success-primary, #86b27c) 45%, var(--dsw-alias-bg-layer-2)); }
+.svgWater { fill: color-mix(in srgb, #8fcbd6 55%, var(--dsw-alias-bg-base)); }
+.svgFlame { fill: color-mix(in srgb, #f4be49 75%, var(--dsw-alias-bg-base)); }
+.svgSolid { fill: var(--dsw-alias-state-business-primary); }
+.svgLit { fill: #f4be49; }
+.svgGhost { fill: none; stroke: var(--dsw-alias-label-secondary); stroke-width: 1.5; stroke-dasharray: 3 2; opacity: .7; }
+@media (prefers-reduced-motion: reduce) {
+  .modeButton, .action, .primaryAction { transition: none; }
+}

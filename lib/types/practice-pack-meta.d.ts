@@ -16,6 +16,7 @@ export declare const practicePackItemSchema: z.ZodObject<{
         "chinese-dictate": "chinese-dictate";
         "math-expr": "math-expr";
         "self-check": "self-check";
+        lab3d: "lab3d";
     }>>;
     options: z.ZodOptional<z.ZodArray<z.ZodString>>;
     acceptedAnswers: z.ZodOptional<z.ZodArray<z.ZodString>>;
@@ -130,6 +131,7 @@ export declare const practicePackMetaSchema: z.ZodObject<{
             "chinese-dictate": "chinese-dictate";
             "math-expr": "math-expr";
             "self-check": "self-check";
+            lab3d: "lab3d";
         }>>;
         options: z.ZodOptional<z.ZodArray<z.ZodString>>;
         acceptedAnswers: z.ZodOptional<z.ZodArray<z.ZodString>>;

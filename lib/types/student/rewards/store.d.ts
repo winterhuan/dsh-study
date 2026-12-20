@@ -3,6 +3,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { LearningEvidence } from '../profile/schema.ts';
 import type { StudentSessionId } from '../types.ts';
 import { type RewardCommand, type RewardReceipt, type RewardView } from './schema.ts';
+/** SQLite-backed reward preferences, evidence receipts, and diorama placements. */
 export declare class LearningRewardStore {
     private readonly db;
     constructor(db: DatabaseSync);

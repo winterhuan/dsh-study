@@ -13,6 +13,7 @@ import { openmaicWidgetTool } from './widget.js'
 import { openmaicSlideTool } from './slide.js'
 import { studyPracticePackTool } from './practice-pack.js'
 import { studyExplainerTool } from './explainer.js'
+import { study3dLabTool } from './lab3d.js'
 
 type Context = CordisContext & {
   tools: ToolRegistry
@@ -40,6 +41,10 @@ Use openmaic_slide when the user wants a structured slide (a single PPT-style pa
 
 const EXPLAINER_PROMPT_TEXT = `## Render animated step-by-step explainer (study_explainer)
 Use \`study_explainer\` when dynamic motion or progressive visual building makes a concept click (e.g. geometry cut-and-paste derivations, fraction partitioning, number-line jumps, carry/borrow steps, poem/story scene walkthroughs, or branching "why?" explanations). Load the \`study-explainer\` skill first, write a self-contained 1280×720 HyperFrames-compatible HTML composition with \`data-composition-id\`/\`data-start\`/\`data-duration\` scenes, a seekable \`window.__hfSeek(t)\` or \`window.__timelines\` animation, and a \`<script type="application/hyperframes-slideshow+json">\` manifest with progressive non-spoiler \`fragments\`, optional branching \`hotspots\`, and concise per-step \`narration\`, then call \`study_explainer\`.`
+
+/** Concise prompt for spatial, measurement and bilingual scene activities. */
+export const LAB3D_PROMPT_TEXT = `## Interactive 3D math lab (study_3d_lab)
+Use \`study_3d_lab\` for cube-net folding and opposite faces, completing cube nets, voxel structures from front/left/top views, balance scales and equations, box volume and cone/cylinder pouring, or scene-diorama English read-aloud treasure hunts and Chinese poem/text imagery lighting in sequence. Use challenge mode for learner work and keep hints visual and non-spoiling.`
 
 const TEXT_OUTPUT = {
   schema: { type: 'string' as const },
@@ -80,6 +85,7 @@ export function apply(ctx: Context): void {
   ctx.effect(() => ctx.tools.register(studyPracticePackTool()), 'dsh-openmaic.practice-pack')
 
   ctx.effect(() => ctx.tools.register(studyExplainerTool()), 'dsh-openmaic.explainer')
+  ctx.effect(() => ctx.tools.register(study3dLabTool()), 'dsh-openmaic.lab3d')
 
   ctx.effect(() => ctx.skills.registerProvider(() => openmaicSkillProvider), 'dsh-openmaic.skill')
 
@@ -118,4 +124,9 @@ export function apply(ctx: Context): void {
     order: 122,
     text: EXPLAINER_PROMPT_TEXT,
   }), 'dsh-openmaic.explainer-prompt')
+  ctx.effect(() => ctx.systemPrompt.section({
+    name: 'tool:dsh-study-lab3d',
+    order: 123,
+    text: LAB3D_PROMPT_TEXT,
+  }), 'dsh-openmaic.lab3d-prompt')
 }

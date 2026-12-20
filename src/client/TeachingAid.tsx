@@ -7,13 +7,19 @@ import { WidgetCard } from './WidgetCard.tsx'
 import { SlideCard } from './SlideCard.tsx'
 import type { PracticePackHandlers } from './PracticePackCard.tsx'
 import type { ExplainerHandlers } from './ExplainerCard.tsx'
+import type { Lab3dHandlers } from './Lab3dCard.tsx'
 
 const LazyPracticePackCard = lazy(() => import('./PracticePackCard.tsx').then(mod => ({ default: mod.PracticePackCard })))
 const LazyExplainerCard = lazy(() => import('./ExplainerCard.tsx').then(mod => ({ default: mod.ExplainerCard })))
+const LazyLab3dCard = lazy(() => import('./Lab3dCard.tsx').then(mod => ({ default: mod.Lab3dCard })))
 
-type Props = Pick<ToolCallViewProps, 'toolName' | 'callId' | 'block'> & PropsLocale<typeof NS> & PracticePackHandlers & ExplainerHandlers
+type Props = Pick<ToolCallViewProps, 'toolName' | 'callId' | 'block'> & PropsLocale<typeof NS> & PracticePackHandlers & ExplainerHandlers & Lab3dHandlers
 
-/** Render the persisted teaching result in either the transcript or the Student reply. */
+/**
+ * Render a persisted teaching result without eagerly loading interactive scene engines.
+ * @param props - Result identity, locale and optional session-bound practice, speech and tutoring callbacks.
+ * @returns The tool's teaching card, or nothing for unsupported tools.
+ */
 export function TeachingAid(props: Props) {
   switch (props.toolName) {
     case 'openmaic_render': return <OpenmaicCard {...props} />
@@ -21,6 +27,7 @@ export function TeachingAid(props: Props) {
     case 'openmaic_slide': return <SlideCard {...props} />
     case 'study_practice_pack': return <Suspense fallback={null}><LazyPracticePackCard {...props} /></Suspense>
     case 'study_explainer': return <Suspense fallback={null}><LazyExplainerCard {...props} /></Suspense>
+    case 'study_3d_lab': return <Suspense fallback={null}><LazyLab3dCard {...props} /></Suspense>
     default: return null
   }
 }

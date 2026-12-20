@@ -1,8 +1,9 @@
 /** Zero-wait local deterministic practice runner for Tier A (listening/recitation) and Tier B (notebooks/mistakes). */
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { StudentSessionId } from '../types.ts'
 import type { TutoringSelection } from '../tutoring/schema.ts'
+import type { RewardTheme } from '../rewards/schema.ts'
 import type {
   PersistedPracticeAttempt,
   PracticePrepared,
@@ -20,12 +21,28 @@ import { MathDiagramSvg } from './math-diagram-svg.tsx'
 import { MathSymbolBar } from './math-symbol-bar.tsx'
 import { MathWorkAttachment, type WorkImageAttachment } from './math-scratchpad.tsx'
 import { PhonicsChips } from './phonics-chips.tsx'
+import { ChineseRadicalWorkshop, PhonicsTrackBuilder, canUsePhonicsTrack, canUseRadicalWorkshop } from './practice-play-skins.tsx'
 import { readListeningResume, saveListeningResume } from './listening-resume.ts'
 import { readRecitationResume, saveRecitationResume } from './recitation-resume.ts'
-import { reportCompanionListening, reportCompanionSignal } from './companion/companion-bus.ts'
+import { isCompanionExamQuiet, reportCompanionListening, reportCompanionSignal, subscribeCompanionBus } from './companion/companion-bus.ts'
 import type { Translate } from './locales.ts'
 import css from './workbench.module.css'
 import learnCss from './learning.module.css'
+
+const ADVENTURE_MODE_KEY = 'study-practice-adventure-mode:v1'
+const LazyMicroAdventureBanner = lazy(() => import('./micro-adventure.tsx').then(mod => ({ default: mod.MicroAdventureBanner })))
+
+function readAdventureMode(): 'standard' | 'adventure' {
+  try {
+    if (typeof window !== 'undefined') {
+      const stored = window.localStorage.getItem(ADVENTURE_MODE_KEY)
+      if (stored === 'standard' || stored === 'adventure') return stored
+    }
+  } catch {
+    // Local preference storage is best-effort.
+  }
+  return 'adventure'
+}
 
 /** Host RPC adapters injected into PracticeRunner. */
 export interface PracticeActions {
@@ -58,6 +75,8 @@ export function PracticeRunner({
   onDone,
   onRecorded,
   notify,
+  rewardTheme,
+  onOpenRewards,
   t,
 }: {
   sessionId: StudentSessionId
@@ -70,6 +89,8 @@ export function PracticeRunner({
   onDone(): void
   onRecorded?: (() => void) | undefined
   notify(message: string, success: boolean): void
+  rewardTheme?: RewardTheme | null | undefined
+  onOpenRewards?: (() => void) | undefined
   t: Translate
 }) {
   const [prepared, setPrepared] = useState<PracticePrepared | undefined>(undefined)
@@ -247,6 +268,8 @@ export function PracticeRunner({
     onDone={onDone}
     onRecorded={onRecorded}
     notify={notify}
+    rewardTheme={rewardTheme}
+    onOpenRewards={onOpenRewards}
     t={t}
   />
 }
@@ -260,6 +283,8 @@ function ItemsRunner({
   onDone,
   onRecorded,
   notify,
+  rewardTheme,
+  onOpenRewards,
   t,
 }: {
   sessionId: StudentSessionId
@@ -270,6 +295,8 @@ function ItemsRunner({
   onDone(): void
   onRecorded?: (() => void) | undefined
   notify(message: string, success: boolean): void
+  rewardTheme?: RewardTheme | null | undefined
+  onOpenRewards?: (() => void) | undefined
   t: Translate
 }) {
   const items = prepared.items ?? []
@@ -293,6 +320,35 @@ function ItemsRunner({
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const speaker = useTextSpeaker(synthesizeSpeech ? (req, signal) => synthesizeSpeech(sessionId, req, signal) : undefined)
   const current: PracticePreparedItem | undefined = items[index]
+  const [adventureMode, setAdventureMode] = useState<'standard' | 'adventure'>(readAdventureMode)
+  const examQuiet = useSyncExternalStore(subscribeCompanionBus, isCompanionExamQuiet)
+  const completedSteps = items.filter(item => {
+    const status = states[item.id]?.status
+    return status === 'correct' || status === 'incorrect' || status === 'revealed' || status === 'escalated'
+  }).length
+
+  function changeAdventureMode(next: 'standard' | 'adventure'): void {
+    setAdventureMode(next)
+    try {
+      if (typeof window !== 'undefined') window.localStorage.setItem(ADVENTURE_MODE_KEY, next)
+    } catch {
+      // Local preference storage is best-effort.
+    }
+  }
+
+  const adventureBanner = items.length > 0 && !examQuiet
+    ? <Suspense fallback={null}><LazyMicroAdventureBanner
+        theme={rewardTheme ?? 'ocean'}
+        totalSteps={items.length}
+        completedSteps={completedSteps}
+        finished={finished}
+        mode={adventureMode}
+        onModeChange={changeAdventureMode}
+        onOpenRewards={onOpenRewards}
+        onRest={onDone}
+        t={t}
+      /></Suspense>
+    : null
 
   useEffect(() => () => speaker.stop(), [])
 
@@ -517,6 +573,7 @@ function ItemsRunner({
       }
     }
     return <div className={css.stack} data-study-practice-summary="">
+      {adventureBanner}
       <h3>{t('practiceSummaryTitle')}</h3>
       <p>{t('practiceSummaryStats')
         .replace('{total}', String(items.length))
@@ -540,6 +597,10 @@ function ItemsRunner({
 
   const st = getState(current.id)
   const isObjective = current.checkKind !== 'self-check' && Boolean(current.acceptedAnswers?.length)
+  const playTarget = current.acceptedAnswers?.[0] ?? ''
+  const playSkinsVisible = adventureMode === 'adventure' && !examQuiet && st.status !== 'correct' && st.status !== 'escalated'
+  const showPhonicsTrack = playSkinsVisible && current.checkKind === 'english-spell' && canUsePhonicsTrack(playTarget)
+  const showRadicalWorkshop = playSkinsVisible && current.checkKind === 'chinese-dictate' && canUseRadicalWorkshop(playTarget)
   const colProblem = prepared.subject === 'math' && /竖式/u.test(current.prompt) ? parseColumnArithmetic(current.prompt) : undefined
   const prefetched = current.mistakeSource ? variants[current.mistakeSource.mistakeId] : undefined
 
@@ -578,6 +639,7 @@ function ItemsRunner({
   }
 
   return <div className={css.stack} data-study-practice-runner="items">
+    {adventureBanner}
     <div className={css.between}>
       <div><strong>{prepared.title}</strong></div>
       <small className={css.muted}>{index + 1} / {items.length}</small>
@@ -610,6 +672,23 @@ function ItemsRunner({
           <p key={idx} className={css.muted}>{t('packHintPrefix').replace('{n}', String(idx + 1))}{hint}</p>
         ))}
       </div>}
+      {showPhonicsTrack && <PhonicsTrackBuilder
+        key={`phonics:${current.id}`}
+        itemId={current.id}
+        term={playTarget}
+        onUseScaffold={() => patchState(current.id, { usedHint: true })}
+        onChangeDraft={value => setDraft(value)}
+        onSpeakChunk={text => void speaker.speak(`phonics:${current.id}:${text}`, text, { language: 'en', slow: false })}
+        t={t}
+      />}
+      {showRadicalWorkshop && <ChineseRadicalWorkshop
+        key={`radical:${current.id}`}
+        itemId={current.id}
+        term={playTarget}
+        onUseScaffold={() => patchState(current.id, { usedHint: true })}
+        onChangeDraft={value => setDraft(value)}
+        t={t}
+      />}
       {colProblem && <MathColumnCalcInput problem={colProblem} value={draft} onChange={setDraft} disabled={busy || !!st.pendingSubmission || st.status === 'correct'} markHint={t('mathColumnCalcHint')} />}
       <form className={learnCss.editor} onSubmit={event => {
         event.preventDefault()

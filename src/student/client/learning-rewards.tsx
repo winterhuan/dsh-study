@@ -1,12 +1,24 @@
 /** The existing sidebar owns the album; all awards come from the host's source-backed ledger. */
-import { useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Button, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { RewardCommand, RewardKind, RewardReceipt, RewardResult, RewardTheme, RewardView } from '../rewards/schema.ts'
+import { REWARD_THEME_ITEM_IDS, type RewardCommand, type RewardKind, type RewardReceipt, type RewardResult, type RewardTheme, type RewardView } from '../rewards/schema.ts'
 import type { LearningEvidence } from '../profile/schema.ts'
+import type { TtsReply, TtsRequest } from '../tts/config.ts'
 import type { Translate } from './locales.ts'
 import { rewardArt } from './reward-art.ts'
+import type { DioramaItemId } from './scene3d/diorama-models.ts'
+import type { CompanionCharacter } from './companion/avatar-renderer.ts'
+import { readCompanionPrefs, subscribeCompanionBus } from './companion/companion-bus.ts'
 import css from './rewards.module.css'
 import wb from './workbench.module.css'
+
+const LazyRewardDiorama = lazy(() => import('./reward-diorama.tsx').then(mod => ({ default: mod.RewardDiorama })))
+
+function companionForTheme(theme: RewardTheme): CompanionCharacter {
+  if (theme === 'ocean') return 'otter'
+  if (theme === 'forest') return 'fox'
+  return 'astronaut'
+}
 
 const themes = {
   ocean: { name: 'rwOcean', line: 'rwOceanLine', cards: [['shell', 'rwShell', 'rwShellFact'], ['otter', 'rwOtter', 'rwOtterFact'], ['turtle', 'rwTurtle', 'rwTurtleFact'], ['whale', 'rwWhale', 'rwWhaleFact']] },
@@ -31,25 +43,52 @@ export function RewardEntry({ data, open, t }: { data: RewardView; open(): void;
 }
 type View = 'album' | 'themes' | 'guide' | 'card' | 'answer' | 'celebration' | 'family'
 /** Drafts survive navigation; failed mutations retain the reviewed answer and request identity. */
-export function LearningRewards({ entry = 0, data, available, command, evidence, home, refresh, page, setPage, notify, t }: {
+export function LearningRewards({ entry = 0, data, available, command, evidence, home, refresh, page, setPage, notify, t, visible = true, synthesizeSpeech, onLaunchSubject }: {
   entry?: number; data: RewardView | undefined; available: boolean; command(input: RewardCommand): Promise<RewardResult>
   evidence(id: string): void; home(): void; refresh(): void; page: number; setPage(value: number): void
   notify(message: string, success: boolean): void; t: Translate
+  visible?: boolean; synthesizeSpeech?: (request: TtsRequest, signal: AbortSignal) => Promise<TtsReply>
+  onLaunchSubject?: (subject: 'math' | 'chinese' | 'english') => void
 }) {
   const [navigation, setNavigation] = useState<{ entry: number; view: View }>({ entry, view: 'album' }), [tab, setTab] = useState<'collection' | 'memories'>('collection')
   const [cardIndex, setCardIndex] = useState(0), [answer, setAnswer] = useState<LearningEvidence | undefined>(undefined)
   const [receipt, setReceipt] = useState<RewardReceipt | undefined>(undefined), [busy, setBusy] = useState(false), lock = useRef(false)
   const [draft, setDraft] = useState<{ title: string; revision: number } | undefined>(undefined)
+  const [dioramaCelebrating, setDioramaCelebrating] = useState(false)
+  const companionPrefs = useSyncExternalStore(subscribeCompanionBus, readCompanionPrefs)
+  useEffect(() => {
+    if (!dioramaCelebrating) return
+    const timer = window.setTimeout(() => setDioramaCelebrating(false), 3200)
+    return () => window.clearTimeout(timer)
+  }, [dioramaCelebrating])
   if (!data) return <div className={wb.loading} aria-busy="true" aria-label={t('rwTitle')}><span /></div>
   const settings = data.settings, theme = settings.theme ?? 'ocean', cards = themes[theme].cards
   const current = Math.min(3, Math.floor(data.count / 5)), steps = data.count >= 15 ? 5 : data.count % 5
   const activeView = !settings.theme ? 'themes' : navigation.entry === entry ? navigation.view : 'album'
   const conflict = draft && draft.revision !== settings.revision
-  async function run(input: RewardCommand, success: (result: RewardResult) => void) {
-    if (lock.current || !available) return
+  const unlockedIds = REWARD_THEME_ITEM_IDS[theme].slice(0, current + 1) as readonly DioramaItemId[]
+  const savedPlacements = settings.diorama?.[theme] ?? {}
+  const itemMeta: Record<DioramaItemId, { name: string; fact: string }> = {
+    shell: { name: t('rwShell'), fact: t('rwShellFact') },
+    otter: { name: t('rwOtter'), fact: t('rwOtterFact') },
+    turtle: { name: t('rwTurtle'), fact: t('rwTurtleFact') },
+    whale: { name: t('rwWhale'), fact: t('rwWhaleFact') },
+    sprout: { name: t('rwSprout'), fact: t('rwSproutFact') },
+    fox: { name: t('rwFox'), fact: t('rwFoxFact') },
+    pond: { name: t('rwPond'), fact: t('rwPondFact') },
+    newSprout: { name: t('rwNewSprout'), fact: t('rwNewSproutFact') },
+    planet: { name: t('rwPlanet'), fact: t('rwPlanetFact') },
+    rocket: { name: t('rwRocket'), fact: t('rwRocketFact') },
+    saturn: { name: t('rwSaturn'), fact: t('rwSaturnFact') },
+    probe: { name: t('rwProbe'), fact: t('rwProbeFact') },
+  }
+  const companionCharacter = companionPrefs.character ?? companionForTheme(theme)
+  const hasRemember = data.receipts.some(row => row.kind === 'remember')
+  async function run(input: RewardCommand, success: (result: RewardResult) => void): Promise<boolean> {
+    if (lock.current || !available) return false
     lock.current = true; setBusy(true)
-    try { const result = await command(input); success(result); refresh() }
-    catch (error) { notify(error instanceof Error ? error.message : t('rwFailed'), false); refresh() }
+    try { const result = await command(input); success(result); refresh(); return true }
+    catch (error) { notify(error instanceof Error ? error.message : t('rwFailed'), false); refresh(); return false }
     finally { lock.current = false; setBusy(false) }
   }
   const chooseView = (next: View) => { setNavigation({ entry, view: next }) }
@@ -65,7 +104,32 @@ export function LearningRewards({ entry = 0, data, available, command, evidence,
     </>}
     {activeView === 'album' && <>
       <div className={wb.between}><h3>{t(themes[theme].name)}</h3><Button variant="ghost" size="sm" onClick={() => chooseView('themes')}>{t('rwSwitch')}</Button></div>
-      <div className={css.scene}><Art theme={theme} /></div>
+      <Suspense fallback={<div className={css.scene}><Art theme={theme} /></div>}>
+        <LazyRewardDiorama
+          theme={theme}
+          unlockedIds={unlockedIds}
+          hasRemember={hasRemember}
+          placements={savedPlacements}
+          companionCharacter={companionCharacter}
+          celebrating={dioramaCelebrating}
+          visible={visible}
+          available={available}
+          busy={busy}
+          revision={settings.revision}
+          showItemPicker={false}
+          agreement={settings.agreement}
+          agreementProgress={data.agreementProgress}
+          onOpenAgreement={() => chooseView('family')}
+          {...(onLaunchSubject ? { onLaunchSubject } : {})}
+          onSavePlacements={async next => {
+            const saved = await run({ action: 'diorama', revision: settings.revision, theme, placements: next }, () => notify(t('dioramaSaved'), true))
+            if (!saved) throw new Error(t('rwFailed'))
+          }}
+          {...(synthesizeSpeech ? { synthesizeSpeech } : {})}
+          itemMeta={itemMeta}
+          t={t}
+        />
+      </Suspense>
       <section><h3>{data.count >= 15 ? t('rwComplete') : t('rwNext').replace('{n}', String(5 - steps))}</h3><Marks count={steps} t={t} /><small>{t(data.count >= 15 ? 'rwAll' : 'rwRest')}</small></section>
       {data.pendingTotal > 0 && <section className={wb.section}><h3>{t('rwPending').replace('{n}', String(data.pendingTotal))}</h3>{data.pending.map(row => <Button key={row.id} variant="outline" className={wb.choice} onClick={() => { setAnswer(row); chooseView('answer') }}><strong>{row.question}</strong><small>{t('rwReview')}</small></Button>)}</section>}
       <SegmentedControl id="reward-tabs" label={t('rwTitle')} value={tab} onChange={setTab} options={[{ value: 'collection', label: t('rwCollection') }, { value: 'memories', label: t('rwMemories') }]} />
@@ -85,7 +149,7 @@ export function LearningRewards({ entry = 0, data, available, command, evidence,
       <small>{t(answer.hint === 'independent' ? 'wbIndependent' : answer.hint === 'assisted' ? 'wbHelped' : 'wbHintUnknown')}</small>
       <p>{answer.feedback}</p><Button variant="ghost" onClick={() => evidence(answer.id)}>{t('rwEvidence')}</Button>
       <Button variant="primary" disabled={busy || !available} onClick={() => void run({ action: 'claim', evidenceId: answer.id }, result => {
-        if (result.added && result.receipt) { setReceipt(result.receipt); chooseView('celebration') }
+        if (result.added && result.receipt) { setReceipt(result.receipt); setDioramaCelebrating(true); chooseView('celebration') }
         else { notify(t('rwDuplicate'), true); chooseView('album') }
       })}>{t('rwFinish')}</Button>
     </section>}

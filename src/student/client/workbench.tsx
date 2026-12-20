@@ -436,11 +436,18 @@ function Workbench(props: Props) {
       onDone={() => { setPracticeSelection(undefined); navigate('home') }}
       onRecorded={() => setRefresh(value => value + 1)}
       notify={props.notify}
+      rewardTheme={profile?.rewards.settings.theme}
+      onOpenRewards={() => { setRewardEntry(value => value + 1); navigate('rewards') }}
       t={t}
     /></Suspense>}
     {libraryOpened && (props.startTutoring || props.practice) && <div hidden={route !== 'library'}><LearningPanel {...props} visible={visible && route === 'library'} working={working} startTutoring={launchSelection} done={() => { if (routeRef.current === 'library') navigate('home') }} openCourse={showCourse} /></div>}
     {profileOpened && <div hidden={route !== 'profile'}><LearningProfile {...props} recordsEntry={recordsEntry} setFilters={setFilters} data={profile} available={profileAvailable} actions={props.profileActions} topicId={topicId} courseId={evidenceCourseId} evidenceId={evidenceId} selectTopic={id => { setEvidenceId(''); setTopicId(id); setEvidenceCourseId('') }} page={page} setPage={setPage} practice={practice} openCourse={showCourse} openMistakes={openMistakesSection} openManageBooks={openManageBooks} openRewards={() => { setRewardEntry(value => value + 1); navigate('rewards') }} /></div>}
-    {rewardOpened && <div hidden={route !== 'rewards'}><LearningRewards entry={rewardEntry} data={profile?.rewards} available={profileAvailable} command={async input => {
+    {rewardOpened && <div hidden={route !== 'rewards'}><LearningRewards entry={rewardEntry} data={profile?.rewards} available={profileAvailable} visible={visible && route === 'rewards'} {...(props.synthesizeSpeech ? { synthesizeSpeech: (request: TtsRequest, signal: AbortSignal) => props.synthesizeSpeech!(sessionId, request, signal) } : {})} onLaunchSubject={subject => {
+      const hasNotebook = subject === 'math' ? Boolean(props.mathNotebook) : subject === 'chinese' ? Boolean(props.chineseWordbook) : Boolean(props.vocabulary)
+      if (hasNotebook) { setWordbookTab(subject); navigate('words'); return }
+      if (profile?.cadence) { navigate('cadence'); return }
+      navigate('library')
+    }} command={async input => {
       const result = await props.rewardCommand(sessionId, input)
       if (input.action === 'claim' && result.added) reportCompanionSignal(sessionId, 'celebrating')
       return result

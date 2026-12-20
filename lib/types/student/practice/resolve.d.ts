@@ -3,7 +3,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent';
 import type { KnowledgeBook } from '../knowledge/schema.ts';
 import { attemptMaterialSchema } from '../profile/schema.ts';
 import type { StudentRecordStore } from '../records/store.ts';
-import type { z } from 'zod';
+import { z } from 'zod';
 import type { PracticeVariantPrefetcher } from './prefetch.ts';
 import { type PracticeRecordInput, type VerifiedPracticeRecordInput } from './schema.ts';
 type AttemptMaterial = z.infer<typeof attemptMaterialSchema>;

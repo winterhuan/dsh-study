@@ -23,7 +23,7 @@ export declare function TeachingAids({ turn, useSessions, sessionId, useChat, t,
  * Register discovery in the existing completed-reply surface.
  * @param context - native conversation and slot services.
  * @param draftHint - append a question without sending it.
- * @param synthesizeSpeech - optional host TTS callback for animated explainer narration.
+ * @param synthesizeSpeech - optional host TTS callback for explainer narration and scene read-aloud.
  * @param exportExplainerMp4 - optional local MP4 video renderer callback.
  */
 export declare function registerTeachingAids(context: Context, draftHint: NonNullable<Props['draftHint']>, synthesizeSpeech?: SpeakText, exportExplainerMp4?: Props['exportExplainerMp4']): void;

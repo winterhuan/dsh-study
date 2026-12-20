@@ -1,25 +1,20 @@
 /** Procedural stylized 3D companion rigs (toy/figurine aesthetic) built with Three.js. */
 import {
-  AmbientLight,
   BoxGeometry,
   CapsuleGeometry,
-  Color,
   ConeGeometry,
   CylinderGeometry,
-  DirectionalLight,
   Group,
-  HemisphereLight,
   Mesh,
-  MeshStandardMaterial,
   OctahedronGeometry,
   PerspectiveCamera,
   Scene,
   SphereGeometry,
   TorusGeometry,
-  type Material,
-  type BufferGeometry,
+  type MeshStandardMaterial,
 } from 'three'
 import type { CompanionCharacter, CompanionMood } from './avatar-renderer.ts'
+import { addToyLighting, createResourceCollector, makeToyMaterial, type ToyResourceCollector } from '../scene3d/materials.ts'
 
 export interface RigState {
   mood: CompanionMood
@@ -37,34 +32,25 @@ export interface CompanionRigHandle {
   dispose(): void
 }
 
-function makeMat(hex: number, roughness = 0.48, metalness = 0.06, extras?: { transparent?: boolean; opacity?: number; emissive?: number; emissiveIntensity?: number }): MeshStandardMaterial {
-  return new MeshStandardMaterial({
-    color: new Color(hex),
+function makeMat(
+  hex: number,
+  roughness = 0.48,
+  metalness = 0.06,
+  extras?: { transparent?: boolean; opacity?: number; emissive?: number; emissiveIntensity?: number },
+): MeshStandardMaterial {
+  return makeToyMaterial(hex, {
     roughness,
     metalness,
     ...(extras?.transparent !== undefined ? { transparent: extras.transparent } : {}),
     ...(extras?.opacity !== undefined ? { opacity: extras.opacity } : {}),
-    ...(extras?.emissive !== undefined ? { emissive: new Color(extras.emissive) } : {}),
+    ...(extras?.emissive !== undefined ? { emissive: extras.emissive } : {}),
     ...(extras?.emissiveIntensity !== undefined ? { emissiveIntensity: extras.emissiveIntensity } : {}),
   })
 }
 
-function createCollector() {
-  const geometries: BufferGeometry[] = []
-  const materials: Material[] = []
-  return {
-    geo<T extends BufferGeometry>(g: T): T { geometries.push(g); return g },
-    mat<T extends Material>(m: T): T { materials.push(m); return m },
-    dispose(): void {
-      for (const g of geometries) g.dispose()
-      for (const m of materials) m.dispose()
-    },
-  }
-}
-
 function buildFaceFeatures(
   head: Group,
-  c: ReturnType<typeof createCollector>,
+  c: ToyResourceCollector,
   options: { z: number; eyeY: number; eyeSep: number; mouthY: number; inkHex: number; blushHex: number; noseHex?: number },
 ) {
   const eyeMat = c.mat(makeMat(options.inkHex, 0.2, 0.1))
@@ -143,25 +129,14 @@ function buildFaceFeatures(
  * @param character - Selected companion persona.
  * @returns Scene, camera, per-frame updater and resource disposer.
  */
-export function createCompanionRig(character: CompanionCharacter): CompanionRigHandle {
-  const c = createCollector()
+function buildCompanionRig(character: CompanionCharacter, c: ToyResourceCollector): { handle: CompanionRigHandle; characterGroup: Group } {
   const scene = new Scene()
   const camera = new PerspectiveCamera(24, 1, 0.1, 30)
   camera.position.set(0, 0.42, character === 'astronaut' ? 4.94 : 4.62)
   camera.lookAt(0, character === 'astronaut' ? 0.48 : 0.39, 0)
 
   // Soft studio lighting so figures stay luminous in both light and dark UI themes
-  scene.add(new HemisphereLight(0xfff8f0, 0x8ea2c8, 1.95))
-  scene.add(new AmbientLight(0xffffff, 0.77))
-  const fill = new DirectionalLight(0xffebe1, 0.82)
-  fill.position.set(-1, 1, 4)
-  scene.add(fill)
-  const keyLight = new DirectionalLight(0xfffaf2, 1.45)
-  keyLight.position.set(2.8, 4.2, 3.6)
-  scene.add(keyLight)
-  const rimLight = new DirectionalLight(0x9bc4ff, 0.85)
-  rimLight.position.set(-3.2, 2.2, -2.5)
-  scene.add(rimLight)
+  addToyLighting(scene)
 
   const root = new Group()
   scene.add(root)
@@ -476,7 +451,7 @@ export function createCompanionRig(character: CompanionCharacter): CompanionRigH
   let smoothHeadX = 0
   let smoothMouth = 0
 
-  return {
+  const handle: CompanionRigHandle = {
     scene,
     camera,
     update(time, dt, state) {
@@ -571,6 +546,74 @@ export function createCompanionRig(character: CompanionCharacter): CompanionRigH
     },
     dispose() {
       c.dispose()
+    },
+  }
+  return { handle, characterGroup }
+}
+
+/**
+ * Build a complete Three.js scene and animated 3D figurine for one companion persona.
+ * @param character - Selected companion persona.
+ * @returns Scene, camera, per-frame updater and resource disposer.
+ */
+export function createCompanionRig(character: CompanionCharacter): CompanionRigHandle {
+  return buildCompanionRig(character, createResourceCollector()).handle
+}
+
+/** Compact animation state accepted by a diorama-embedded companion character. */
+export interface CompanionCharacterState {
+  /** Optional companion mood; `'celebrating'` triggers the happy jump and wave. */
+  mood?: CompanionMood | undefined
+  /** Explicit celebration flag, independent of mood. */
+  celebrating?: boolean | undefined
+  /** When true, freeze idle breathing, blinking and celebration motion. */
+  reducedMotion?: boolean | undefined
+}
+
+/** Handle for a companion character group embedded in another 3D scene. */
+export interface CompanionCharacterGroupHandle {
+  /** Root group whose origin rests at the character's feet. */
+  group: Group
+  /**
+   * Advance idle breathing, slow blinking and optional celebration motion.
+   * @param timeSeconds - Elapsed seconds used to drive periodic motion.
+   * @param dt - Delta seconds since the previous frame.
+   * @param state - Optional celebration and reduced-motion flags.
+   */
+  update(timeSeconds: number, dt: number, state?: CompanionCharacterState): void
+}
+
+/**
+ * Build a companion figurine group for embedding in the reward diorama.
+ * @param character - Selected companion persona to construct.
+ * @param collector - Resource collector that owns every geometry and material created.
+ * @returns A root group positioned with its feet at the origin and an idle/celebration updater.
+ */
+export function createCompanionCharacterGroup(
+  character: CompanionCharacter,
+  collector: ToyResourceCollector,
+): CompanionCharacterGroupHandle {
+  const { handle, characterGroup } = buildCompanionRig(character, collector)
+  characterGroup.removeFromParent()
+  const group = new Group()
+  group.name = `companion-character-${character}`
+  const feet = new Group()
+  // The figurine's feet sit near y = -0.86 in its local space; lift it so the group origin is at the feet.
+  feet.position.y = 0.86
+  feet.add(characterGroup)
+  group.add(feet)
+  return {
+    group,
+    update(timeSeconds, dt, state = {}) {
+      const mood: CompanionMood = state.celebrating === true || state.mood === 'celebrating' ? 'celebrating' : state.mood ?? 'idle'
+      handle.update(timeSeconds, dt, {
+        mood,
+        mouthOpen: 0,
+        speaking: false,
+        pointerX: 0,
+        pointerY: 0,
+        reducedMotion: state.reducedMotion ?? false,
+      })
     },
   }
 }

@@ -5,8 +5,9 @@ import type { LearningEvidence, LearningTopic } from '../profile/schema.ts'
 import type { WeeklyReview as Review } from '../profile/review.ts'
 import type { TtsReply, TtsRequest } from '../tts/config.ts'
 import type { RenderExplainerMp4Reply, RenderExplainerMp4Request } from '../video/schema.ts'
+import type { RewardView } from '../rewards/schema.ts'
 import type { Translate } from './locales.ts'
-import { buildWeeklyReviewExplainer } from './weekly-review-explainer.ts'
+import { buildWeeklyDioramaHighlight, buildWeeklyReviewExplainer, type WeeklyDioramaHighlight } from './weekly-review-explainer.ts'
 import cardCss from '../../client/teaching-card.module.css'
 import css from './workbench.module.css'
 
@@ -22,6 +23,8 @@ export function WeeklyReview({
   practice,
   synthesizeSpeech,
   exportMp4,
+  rewards,
+  diorama,
   t,
 }: {
   review: Review
@@ -32,12 +35,22 @@ export function WeeklyReview({
   practice(topic: LearningTopic): void
   synthesizeSpeech?: ((request: TtsRequest, signal: AbortSignal) => Promise<TtsReply>) | undefined
   exportMp4?: ((request: RenderExplainerMp4Request, signal: AbortSignal) => Promise<RenderExplainerMp4Reply>) | undefined
+  rewards?: RewardView | undefined
+  diorama?: WeeklyDioramaHighlight | null | undefined
   t: Translate
 }) {
   const [movieOpen, setMovieOpen] = useState(false)
+  const resolvedDiorama = useMemo(
+    () => (diorama !== undefined
+      ? diorama
+      : rewards
+        ? buildWeeklyDioramaHighlight(rewards, { from: review.from, to: review.to })
+        : null),
+    [diorama, rewards, review.from, review.to],
+  )
   const movieMeta = useMemo(
-    () => (movieOpen && review.count > 0 ? buildWeeklyReviewExplainer(review, learnerName) : null),
-    [movieOpen, review, learnerName],
+    () => (movieOpen && review.count > 0 ? buildWeeklyReviewExplainer(review, learnerName, resolvedDiorama) : null),
+    [movieOpen, review, learnerName, resolvedDiorama],
   )
   return <section className={css.stack} aria-label={t('wkTitle')}>
     <article className={css.card}>

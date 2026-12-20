@@ -5,10 +5,11 @@ import { SessionId } from '@deepseek-ai/dsh-session'
 import { createHash } from 'node:crypto'
 import type { LearningEvidence } from '../profile/schema.ts'
 import type { StudentSessionId } from '../types.ts'
-import { rewardSettingsSchema, type RewardSettings, type RewardCommand, type RewardReceipt, type RewardView } from './schema.ts'
+import { rewardCommandSchema, rewardSettingsSchema, REWARD_THEME_ITEM_IDS, type RewardSettings, type RewardCommand, type RewardReceipt, type RewardView } from './schema.ts'
 import { rewardKind, rewardQuestion } from './derive.ts'
 
 const receiptSchema = z.object({ evidenceId: z.string(), sessionId: z.string(), kind: z.enum(['try', 'progress', 'remember']), at: z.number(), step: z.number().int().positive() })
+/** SQLite-backed reward preferences, evidence receipts, and diorama placements. */
 export class LearningRewardStore {
   constructor(private readonly db: DatabaseSync) {
     db.exec('CREATE TABLE IF NOT EXISTS learning_rewards (owner TEXT PRIMARY KEY, body TEXT NOT NULL) STRICT; CREATE TABLE IF NOT EXISTS learning_reward_receipts (owner TEXT NOT NULL, question TEXT NOT NULL, evidence_id TEXT NOT NULL, session_id TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY(owner,question), UNIQUE(owner,evidence_id)) STRICT')
@@ -44,6 +45,7 @@ export class LearningRewardStore {
   }
   /** Re-read settings and deduplication keys under one write lock; failure leaves both tables unchanged. */
   command(owner: string, command: RewardCommand, evidence: LearningEvidence[], allows: (id: StudentSessionId) => boolean, now: number): { receipt: RewardReceipt | null; added: boolean } {
+    command = rewardCommandSchema.parse(command)
     this.db.exec('BEGIN IMMEDIATE')
     try {
       const settings = this.settings(owner), ledger = this.ledger(owner)
@@ -67,7 +69,20 @@ export class LearningRewardStore {
         }
       } else {
         if (command.revision !== settings.revision) throw new Error('成长探险册已更新，请刷新后核对再保存')
-        if (command.action === 'theme') { settings.theme = command.theme; settings.startedAt ??= now }
+        if (command.action === 'diorama') {
+          if (!settings.theme || settings.theme !== command.theme) throw new Error('只能摆放当前已选主题的收藏品')
+          const ids = REWARD_THEME_ITEM_IDS[command.theme]
+          const unlocked = Math.min(ids.length, Math.floor(ledger.length / 5) + 1)
+          const slots = new Set<number>()
+          for (const [itemId, placement] of Object.entries(command.placements)) {
+            const itemIndex = ids.indexOf(itemId)
+            if (itemIndex < 0) throw new Error('收藏品不属于当前主题')
+            if (itemIndex >= unlocked) throw new Error('这件收藏品还未解锁')
+            if (slots.has(placement.slot)) throw new Error('同一个生态箱槽位不能摆放两件收藏品')
+            slots.add(placement.slot)
+          }
+          settings.diorama = { ...settings.diorama, [command.theme]: command.placements }
+        } else if (command.action === 'theme') { settings.theme = command.theme; settings.startedAt ??= now }
         else {
           if (!settings.theme) throw new Error('请先选择探险主题')
           if (command.action === 'agreement') settings.agreement = { title: command.title, start: ledger.length, fulfilledAt: null }

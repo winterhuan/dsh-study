@@ -12,6 +12,7 @@ export declare const practiceCheckKindSchema: z.ZodEnum<{
     "chinese-dictate": "chinese-dictate";
     "math-expr": "math-expr";
     "self-check": "self-check";
+    lab3d: "lab3d";
 }>;
 /** Deterministic evaluation category for a local practice item. */
 export type PracticeCheckKind = z.infer<typeof practiceCheckKindSchema>;
@@ -86,6 +87,7 @@ export declare const prefetchedVariantSchema: z.ZodObject<{
         "chinese-dictate": "chinese-dictate";
         "math-expr": "math-expr";
         "self-check": "self-check";
+        lab3d: "lab3d";
     }>;
     acceptedAnswers: z.ZodOptional<z.ZodArray<z.ZodString>>;
     answerRules: z.ZodOptional<z.ZodObject<{
@@ -531,6 +533,9 @@ export declare const practiceRecordSourceSchema: z.ZodDiscriminatedUnion<[z.ZodO
     kind: z.ZodLiteral<"pack">;
     callId: z.ZodString;
     itemId: z.ZodString;
+}, z.core.$strict>, z.ZodObject<{
+    kind: z.ZodLiteral<"lab3d">;
+    callId: z.ZodString;
 }, z.core.$strict>], "kind">;
 /** Learner-controlled data accepted by the `student.practice` record RPC. */
 export declare const practiceRecordInputSchema: z.ZodObject<{
@@ -894,6 +899,9 @@ export declare const practiceRecordInputSchema: z.ZodObject<{
         kind: z.ZodLiteral<"pack">;
         callId: z.ZodString;
         itemId: z.ZodString;
+    }, z.core.$strict>, z.ZodObject<{
+        kind: z.ZodLiteral<"lab3d">;
+        callId: z.ZodString;
     }, z.core.$strict>], "kind">;
     answer: z.ZodString;
     recording: z.ZodDefault<z.ZodBoolean>;
@@ -1268,6 +1276,9 @@ export declare const verifiedPracticeRecordInputSchema: z.ZodObject<{
         kind: z.ZodLiteral<"pack">;
         callId: z.ZodString;
         itemId: z.ZodString;
+    }, z.core.$strict>, z.ZodObject<{
+        kind: z.ZodLiteral<"lab3d">;
+        callId: z.ZodString;
     }, z.core.$strict>], "kind">;
     selection: z.ZodDiscriminatedUnion<[z.ZodObject<{
         bookId: z.ZodString;
@@ -1396,6 +1407,7 @@ export declare const verifiedPracticeRecordInputSchema: z.ZodObject<{
         "chinese-dictate": "chinese-dictate";
         "math-expr": "math-expr";
         "self-check": "self-check";
+        lab3d: "lab3d";
     }>;
     acceptedAnswers: z.ZodOptional<z.ZodArray<z.ZodString>>;
     answerRules: z.ZodOptional<z.ZodObject<{
@@ -1416,6 +1428,14 @@ export declare const verifiedPracticeRecordInputSchema: z.ZodObject<{
         incorrect: "incorrect";
     }>>;
     feedback: z.ZodOptional<z.ZodString>;
+    resolvedEvaluation: z.ZodOptional<z.ZodObject<{
+        outcome: z.ZodEnum<{
+            correct: "correct";
+            incorrect: "incorrect";
+        }>;
+        feedback: z.ZodString;
+        summaryAnswer: z.ZodString;
+    }, z.core.$strict>>;
 }, z.core.$strict>;
 /** Source-bound input consumed by the persistence layer after Host verification. */
 export type VerifiedPracticeRecordInput = z.infer<typeof verifiedPracticeRecordInputSchema>;
@@ -2039,6 +2059,9 @@ export declare const practiceCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject
             kind: z.ZodLiteral<"pack">;
             callId: z.ZodString;
             itemId: z.ZodString;
+        }, z.core.$strict>, z.ZodObject<{
+            kind: z.ZodLiteral<"lab3d">;
+            callId: z.ZodString;
         }, z.core.$strict>], "kind">;
         answer: z.ZodString;
         recording: z.ZodDefault<z.ZodBoolean>;

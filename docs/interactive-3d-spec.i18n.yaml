@@ -1,0 +1,37 @@
+# Bilingual-pair consistency record for interactive-3d-spec.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/interactive-3d-spec.md
+/:
+  en: 39dc8653929f9114
+  zh: 39318db4a5182240
+/interactive-3d-manipulatives-and-growth-diorama-specification:
+  en: 6ccbf603c24c7279
+  zh: 4324508e72ada3ed
+/interactive-3d-manipulatives-and-growth-diorama-specification/summary:
+  en: 1859269caddcd7d0
+  zh: b48070da3813e83d
+/interactive-3d-manipulatives-and-growth-diorama-specification/table-of-contents:
+  en: ea4efcedf1cac16c
+  zh: e73d36d3f7c745a6
+/interactive-3d-manipulatives-and-growth-diorama-specification/scope-and-educational-guardrails:
+  en: 72eb5a93d3cfcd3a
+  zh: 6d333f26bd6d512a
+/interactive-3d-manipulatives-and-growth-diorama-specification/webgl-slot-budget-and-shared-base:
+  en: 5c5f32de1acb3823
+  zh: 8024f0202927e1b6
+/interactive-3d-manipulatives-and-growth-diorama-specification/3d-manipulative-tool-and-grading:
+  en: 0a3d2fc223f55877
+  zh: f9d4d24e07079ac9
+/interactive-3d-manipulatives-and-growth-diorama-specification/micro-adventures-play-skins-and-3d-diorama-integration:
+  en: 904e64a9ceb3e53b
+  zh: e7dbc659d1575945
+/interactive-3d-manipulatives-and-growth-diorama-specification/acceptance:
+  en: e6f35d87234e554d
+  zh: 1b4255c92f4dec54
+/interactive-3d-manipulatives-and-growth-diorama-specification/further-exploration:
+  en: 4624d6eaf549e16f
+  zh: 8272bd46e75fcc60
+/interactive-3d-manipulatives-and-growth-diorama-specification/dev-note:
+  en: 422df8f39a6676f5
+  zh: d95c00add7c92397

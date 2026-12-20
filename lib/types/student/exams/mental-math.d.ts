@@ -28,6 +28,7 @@ export declare const mentalMathDraftSchema: z.ZodObject<{
         hintsAllowed: z.ZodBoolean;
     }, z.core.$strict>;
     template: z.ZodEnum<{
+        "fill-box": "fill-box";
         "add-sub-20": "add-sub-20";
         "mul-div-table": "mul-div-table";
         "multi-digit-add-sub": "multi-digit-add-sub";
@@ -37,7 +38,6 @@ export declare const mentalMathDraftSchema: z.ZodObject<{
         "unit-conversion": "unit-conversion";
         "column-add-sub": "column-add-sub";
         "column-mul-div": "column-mul-div";
-        "fill-box": "fill-box";
         "compare-ops": "compare-ops";
         "mixed-ops": "mixed-ops";
     }>;

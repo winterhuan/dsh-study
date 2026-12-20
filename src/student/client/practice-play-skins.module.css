@@ -1,0 +1,32 @@
+.skin { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-xl); background: var(--dsw-alias-bg-layer-2); min-width: 0; }
+.toggle { appearance: none; justify-self: start; padding: 6px 12px; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-xl); font: inherit; font-size: 12px; color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-base); cursor: pointer; white-space: normal; overflow-wrap: anywhere; }
+.toggle:hover { border-color: var(--dsw-alias-state-business-primary); }
+.toggle:focus-visible, .block:focus-visible, .carriage:focus-visible, .slot:focus-visible, .clear:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 2px; }
+.body { display: grid; gap: 8px; min-width: 0; }
+.trackRow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; align-items: center; }
+.trackLabel { grid-column: 1 / -1; font-size: 11px; color: var(--dsw-alias-label-secondary); }
+.track { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 38px; padding: 6px 8px; border: 1px dashed var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-lg); background: var(--dsw-alias-bg-base); min-width: 0; }
+.trackEmpty { font-size: 12px; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
+.carriage { appearance: none; padding: 4px 9px; border: 1px solid var(--dsw-alias-state-business-primary); border-radius: var(--dsw-radius-md); font: inherit; font-size: 14px; font-weight: 600; color: inherit; background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 12%, var(--dsw-alias-bg-base)); cursor: pointer; animation: slideIn .18s ease-out; }
+.hint { font-size: 11px; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
+.pool { display: flex; flex-wrap: wrap; gap: 6px; }
+.block { appearance: none; min-width: 38px; padding: 7px 11px; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); font: inherit; font-size: 15px; color: inherit; background: var(--dsw-alias-bg-base); cursor: pointer; box-shadow: 0 2px 0 color-mix(in srgb, var(--dsw-alias-border-l2) 70%, transparent); }
+.block:hover { border-color: var(--dsw-alias-state-business-primary); }
+.clear { appearance: none; padding: 6px 10px; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-xl); font: inherit; font-size: 12px; color: inherit; background: var(--dsw-alias-bg-base); cursor: pointer; white-space: normal; overflow-wrap: anywhere; }
+.clear:disabled { cursor: not-allowed; opacity: .55; }
+.charCard { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-lg); background: var(--dsw-alias-bg-base); min-width: 0; }
+.clue { font-size: 12px; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
+.slots { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.slot { appearance: none; min-width: 52px; min-height: 44px; padding: 6px 10px; border: 1px dashed var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); font: inherit; font-size: 16px; color: inherit; background: var(--dsw-alias-bg-layer-2); cursor: pointer; overflow-wrap: anywhere; }
+.slot:disabled { cursor: default; opacity: .85; }
+.slotSolved { border-style: solid; border-color: var(--dsw-alias-state-business-primary); background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 10%, var(--dsw-alias-bg-base)); }
+.snapChar { font-size: 26px; line-height: 1; color: var(--dsw-alias-state-business-primary); animation: snap .22s ease-out; }
+.wrong { margin: 0; font-size: 12px; color: var(--dsw-alias-state-error-primary); overflow-wrap: anywhere; }
+.snap { margin: 0; font-size: 12px; color: var(--dsw-alias-state-business-primary); overflow-wrap: anywhere; }
+.shake { animation: shake .28s ease-in-out; }
+@keyframes slideIn { from { transform: translateY(-8px); opacity: .4; } to { transform: translateY(0); opacity: 1; } }
+@keyframes snap { from { transform: scale(.7); opacity: .3; } to { transform: scale(1); opacity: 1; } }
+@keyframes shake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
+@media (prefers-reduced-motion: reduce) {
+  .carriage, .snapChar, .shake { animation: none; }
+}

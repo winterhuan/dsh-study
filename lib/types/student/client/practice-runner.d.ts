@@ -1,5 +1,6 @@
 import type { StudentSessionId } from '../types.ts';
 import type { TutoringSelection } from '../tutoring/schema.ts';
+import type { RewardTheme } from '../rewards/schema.ts';
 import type { PersistedPracticeAttempt, PracticePrepared, PracticeRecordInput, PrefetchedVariant } from '../practice/schema.ts';
 import type { TtsReply, TtsRequest } from '../tts/config.ts';
 import type { Translate } from './locales.ts';
@@ -33,7 +34,7 @@ export interface PracticeActions {
     }>;
 }
 /** Local zero-wait practice view hosted inside the learning workbench. */
-export declare function PracticeRunner({ sessionId, workspace, selection, actions, escalateToTutor, synthesizeSpeech, openKnowledgeLesson, onDone, onRecorded, notify, t, }: {
+export declare function PracticeRunner({ sessionId, workspace, selection, actions, escalateToTutor, synthesizeSpeech, openKnowledgeLesson, onDone, onRecorded, notify, rewardTheme, onOpenRewards, t, }: {
     sessionId: StudentSessionId;
     workspace?: string | undefined;
     selection: TutoringSelection;
@@ -44,6 +45,8 @@ export declare function PracticeRunner({ sessionId, workspace, selection, action
     onDone(): void;
     onRecorded?: (() => void) | undefined;
     notify(message: string, success: boolean): void;
+    rewardTheme?: RewardTheme | null | undefined;
+    onOpenRewards?: (() => void) | undefined;
     t: Translate;
 }): import("react").JSX.Element;
 //# sourceMappingURL=practice-runner.d.ts.map
