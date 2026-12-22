@@ -120,14 +120,29 @@ export class MistakeStore {
       this.db.exec('COMMIT')
     } catch (error) { this.db.exec('ROLLBACK'); throw error }
   }
-  /** Photo bytes are durable before their metadata becomes visible; repeated uploads reuse their page. */
-  async upload(batchId: string, pageId: string, bytes: Buffer): Promise<MistakeRow> {
-    const batch = this.batch(batchId), fingerprint = hash(bytes), prior = batch.pages.find(p => p.id === pageId)
-    if (prior) { if (prior.sha256 !== fingerprint) throw new TextbookError('conflict', '这张照片已存在，请使用新的照片编号'); return this.row('batch/' + batchId)! }
+  private assertUploadAllowed(batch: Capture, pageId: string, fingerprint: string): 'duplicate' | 'ok' {
+    const prior = batch.pages.find(p => p.id === pageId)
+    if (prior) {
+      if (prior.sha256 !== fingerprint) throw new TextbookError('conflict', '这张照片已存在，请使用新的照片编号')
+      return 'duplicate'
+    }
     if (batch.pages.some(page => page.state === 'running')) throw new TextbookError('conflict', '整份试卷正在识别，请完成后再补拍并重新识别')
     if (batch.closed || batch.pages.length >= 40) throw new TextbookError('invalid', '录入已完成或超过 40 张照片，请新建录入')
-    batch.pages.push(await this.storePhoto(this.path(batchId, pageId), pageId, bytes))
-    return this.write('batch/' + batchId, this.row('batch/' + batchId)!.revision, 'upload-' + pageId, { pageId, fingerprint }, () => batch)
+    return 'ok'
+  }
+  /** Photo bytes are durable before their metadata becomes visible; repeated uploads reuse their page. */
+  async upload(batchId: string, pageId: string, bytes: Buffer): Promise<MistakeRow> {
+    const fingerprint = hash(bytes)
+    if (this.assertUploadAllowed(this.batch(batchId), pageId, fingerprint) === 'duplicate') return this.row('batch/' + batchId)!
+    const page = await this.storePhoto(this.path(batchId, pageId), pageId, bytes)
+    const currentRow = this.row('batch/' + batchId)
+    if (!currentRow?.value) missing()
+    if (this.assertUploadAllowed(captureSchema.parse(currentRow.value), pageId, fingerprint) === 'duplicate') return currentRow
+    return this.write('batch/' + batchId, currentRow.revision, 'upload-' + pageId, { pageId, fingerprint }, () => {
+      const latest = this.batch(batchId)
+      if (this.assertUploadAllowed(latest, pageId, fingerprint) === 'duplicate') return latest
+      return { ...latest, pages: [...latest.pages, page] }
+    })
   }
   /** Retain an independent source for a workbook or a linked mistake before publishing metadata. */
   async retainPhoto(pageId: string, bytes: Buffer, mistakeBatch?: string): Promise<SourcePage> {

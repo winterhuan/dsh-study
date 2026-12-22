@@ -60,6 +60,7 @@ export declare class MistakeStore {
         key: string;
         revision: number;
     }[]): void;
+    private assertUploadAllowed;
     /** Photo bytes are durable before their metadata becomes visible; repeated uploads reuse their page. */
     upload(batchId: string, pageId: string, bytes: Buffer): Promise<MistakeRow>;
     /** Retain an independent source for a workbook or a linked mistake before publishing metadata. */

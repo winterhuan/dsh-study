@@ -145,3 +145,32 @@ it('bounds and shares oriented previews while rejecting stale or removed origina
   await expect(store.preview('batch','page',page.sha256)).rejects.toThrow('移除')
   expect(bytes.length).toBeGreaterThan(0)
 })
+it('preserves concurrent uploads and re-checks batch state after async photo storage', async () => {
+  const { store, bytes } = await fixture()
+  const bytes2 = await sharp({ create: { width: 30, height: 40, channels: 3, background: '#111' } }).png().toBuffer()
+  const bytes3 = await sharp({ create: { width: 30, height: 40, channels: 3, background: '#888' } }).png().toBuffer()
+
+  // Concurrent uploads of distinct pages never drop either page
+  await Promise.all([store.upload('batch', 'p2', bytes2), store.upload('batch', 'p3', bytes3)])
+  expect(store.batch('batch').pages.map(p => p.id).sort()).toEqual(['p2', 'p3', 'page'])
+
+  // Concurrent upload while recognition starts mid-flight must be rejected without clobbering running state
+  const pendingRunUpload = store.upload('batch', 'during-run', bytes)
+  const runRow = store.row('batch/batch')!, runBatch = store.batch('batch')
+  store.write(runRow.key, runRow.revision, 'start-rec', {}, () => ({
+    ...runBatch,
+    pages: runBatch.pages.map(p => ({ ...p, state: 'running' as const, requestId: 'start-rec' })),
+  }))
+  await expect(pendingRunUpload).rejects.toThrow('正在识别')
+  expect(store.batch('batch').pages.every(p => p.state === 'running')).toBe(true)
+  expect(store.batch('batch').pages.some(p => p.id === 'during-run')).toBe(false)
+
+  // Concurrent upload while batch finishes mid-flight must be rejected without reopening closed batch
+  const batch2 = captureSchema.parse({ id: 'b-close', title: '关闭竞态', subject: 'math', date: '2026-12-22', closed: false, pages: [] })
+  store.write('batch/b-close', 0, 'create-close', batch2, () => batch2)
+  const pendingCloseUpload = store.upload('b-close', 'late-close', bytes)
+  const closeRow = store.row('batch/b-close')!
+  store.endIntake({ action: 'finish', id: 'b-close', revision: closeRow.revision, operationId: 'finish-close' })
+  await expect(pendingCloseUpload).rejects.toThrow(/移除|已完成/)
+  expect(store.row('batch/b-close')?.value).toBeNull()
+})
