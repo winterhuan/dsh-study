@@ -84,3 +84,27 @@
 .readingFold { padding: 10px 12px; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); background: var(--dsw-alias-bg-layer-2); }
 .readingFold summary { cursor: pointer; font-weight: 500; font-size: 13px; }
 .readingFoldBody { display: grid; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--dsw-alias-border-l2); }
+
+.topBar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 8px; }
+.topBarParent { padding: 8px 10px; margin: -4px -4px 8px; border-radius: var(--dsw-radius-md); border: 1px solid var(--dsw-alias-border-l2); border-top: 2px solid var(--dsw-alias-state-warn-primary); background: var(--dsw-alias-bg-layer-2); }
+.identityRow { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.identityRow h2 { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.identityRow small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.primaryTabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-bottom: 1px solid var(--dsw-alias-border-l2); margin: 0 -4px 12px; }
+.primaryTab { position: relative; appearance: none; border: 0; background: transparent; padding: 8px 4px 9px; font: inherit; font-size: 13px; font-weight: 500; color: var(--dsw-alias-label-secondary); display: inline-flex; align-items: center; justify-content: center; gap: 4px; white-space: nowrap; cursor: pointer; }
+.primaryTab:hover { color: var(--dsw-alias-label-primary); }
+.primaryTabActive { color: var(--dsw-alias-label-primary); font-weight: 600; }
+.primaryTabActive::after { content: ''; position: absolute; left: 12px; right: 12px; bottom: 0; height: 2px; border-radius: 2px 2px 0 0; background: var(--dsw-alias-state-business-primary); }
+.primaryTabBadge { min-width: 16px; height: 16px; padding: 0 4px; border-radius: 99px; background: var(--dsw-alias-state-warn-primary); color: var(--dsw-alias-bg-base); font-size: 10px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; line-height: 1; }
+
+.draftBar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 8px 10px; margin-bottom: 12px; border-radius: var(--dsw-radius-md); border: 1px solid color-mix(in srgb, var(--dsw-alias-state-business-primary) 32%, var(--dsw-alias-border-l2)); background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 7%, var(--dsw-alias-bg-base)); }
+.draftBarWarn { border-color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 40%, var(--dsw-alias-border-l2)); background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 8%, var(--dsw-alias-bg-base)); }
+
+.exploreGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.exploreGrid .choice { padding: 10px 11px; gap: 3px; }
+.exploreGrid .choice strong { font-size: 13px; }
+
+.cadenceStrip { appearance: none; width: 100%; text-align: left; display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-xl); background: var(--dsw-alias-bg-layer-2); color: inherit; font: inherit; cursor: pointer; }
+.cadenceStrip:hover { border-color: var(--dsw-alias-border-l4); background: var(--dsw-alias-interactive-bg-hover); }
+

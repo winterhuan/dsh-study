@@ -189,8 +189,8 @@ it('renders session summary, exam todos, classroom sync reminder, recent activit
     profileActions={{ update: vi.fn(), openSession }}
   />)
 
-  expect(screen.getByRole('article', { name: en.wbSessionSummaryTitle })).toBeTruthy()
-  expect(screen.getByRole('article', { name: en.wbSessionSummaryTitle }).textContent).toContain('31 submitted')
+  // Session summary lives in Parent view so learner Today stays uncluttered
+  expect(screen.queryByRole('article', { name: en.wbSessionSummaryTitle })).toBeNull()
   const recording = { sessionId: s2, workspace: '/one', bookId: 'b1', lessonId: 'l1', indexSha256: hashA, audioId: 'a1', sha256: hashA, title: 'Dialogue', revision: 1, index: 2, total: 5, completedCount: 2, updatedAt: 100 }
   act(() => saveListeningResume(recording))
   expect(screen.getByText('Dialogue')).toBeTruthy()
@@ -207,6 +207,8 @@ it('renders session summary, exam todos, classroom sync reminder, recent activit
 
   fireEvent.click(screen.getByRole('button', { name: en.wbStartLessonAction }))
   await waitFor(() => expect(startTutoring).toHaveBeenCalledWith(s1, selection, expect.any(String)))
+  fireEvent.click(screen.getByRole('button', { name: en.wbProfile }))
+  expect(screen.getByRole('article', { name: en.wbSessionSummaryTitle }).textContent).toContain('31 submitted')
   fireEvent.click(screen.getByRole('button', { name: en.wbRecords }))
   expect(screen.getByRole('tab', { name: en.wbRecords }).getAttribute('aria-selected')).toBe('true')
 })

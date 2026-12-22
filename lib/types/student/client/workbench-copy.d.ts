@@ -474,6 +474,24 @@ export declare const workbenchZh: {
     cadChineseGenreInfo: string;
     cadChineseBookProgress: string;
     cadChineseBookChat: string;
+    wbNavLabel: string;
+    wbTabToday: string;
+    wbTabRewards: string;
+    wbParentMode: string;
+    wbParentEntry: string;
+    wbExitParent: string;
+    wbParentBanner: string;
+    wbDraftPaused: string;
+    wbDraftResume: string;
+    wbDraftDiscard: string;
+    wbPracticeSwitchTitle: string;
+    wbPracticeSwitchBody: string;
+    wbPracticeSwitchKeep: string;
+    wbPracticeSwitchConfirm: string;
+    wbPracticeSwitchCancel: string;
+    wbCadenceGlance: string;
+    wbCadenceOpen: string;
+    wbReadingShort: string;
 };
 export declare const workbenchEn: Record<keyof typeof workbenchZh, string>;
 //# sourceMappingURL=workbench-copy.d.ts.map
