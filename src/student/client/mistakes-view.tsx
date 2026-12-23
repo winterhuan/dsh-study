@@ -144,7 +144,7 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, mistakeSta
   }
   function openQuestion(q: Mistake, revision: number, editing: boolean) { setQueue([]); setIntakeId(undefined); if (editing) start(q, revision); else { clearEditor(); setId(q.id) } }
   function startBatchReview(batchRow: MistakeRow & { value: Capture }) {
-    const batchCandidates = questions.filter(q => q.value.batchId === batchRow.value.id && !q.value.confirmed)
+    const batchCandidates = sortBatchCandidates(batchRow.value, questions.filter(q => q.value.batchId === batchRow.value.id && !q.value.confirmed))
     if (batchCandidates.length) {
       setIntakeId(batchRow.value.id)
       setQueue(batchCandidates.map(q => q.value.id))
@@ -358,7 +358,19 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, mistakeSta
     if (subject && sourceBatch?.subject !== subject) return false
     if (normalizedQuery && !(r.value.stem + r.value.answer + (sourceBatch?.title ?? '')).toLocaleLowerCase().includes(normalizedQuery)) return false
     return true
-  })
+  }).sort((a, b) => b.revision - a.revision)
+  function sortBatchCandidates(batchValue: Capture, list: Array<MistakeRow & { value: Mistake }>) {
+    const pageOrder = new Map(batchValue.pages.map((page, index) => [page.id, index] as const))
+    return [...list].sort((a, b) => {
+      const ra = a.value.regions[0], rb = b.value.regions[0]
+      const pa = ra ? (pageOrder.get(ra.pageId) ?? Number.MAX_SAFE_INTEGER) : Number.MAX_SAFE_INTEGER
+      const pb = rb ? (pageOrder.get(rb.pageId) ?? Number.MAX_SAFE_INTEGER) : Number.MAX_SAFE_INTEGER
+      if (pa !== pb) return pa - pb
+      if (ra && rb && Math.abs(ra.y - rb.y) > 0.02) return ra.y - rb.y
+      if (ra && rb && ra.x !== rb.x) return ra.x - rb.x
+      return a.revision - b.revision
+    })
+  }
   useEffect(() => { setVisibleCount(PAGE_SIZE) }, [subject, query, filter, tagFilter, stageFilter, group, bookId])
   const visibleQuestions = filtered.slice(0, visibleCount)
   const pending = openBatches.filter(b => (!subject || b.value.subject === subject) && b.value.title.toLocaleLowerCase().includes(normalizedQuery))
@@ -398,7 +410,7 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, mistakeSta
     {!value ? !resource.failure && <div role="status" aria-label={t('loading')}>{[0, 1, 2, 3].map(n => <div className={css.skeleton} key={n} />)}</div> : <>
       {!bookId && !!visibleOpenBatches.length && <section className={css.inlineReviewSection} aria-label={t('pendingSection')}>
         {visibleOpenBatches.map(row => {
-          const batchCandidates = questions.filter(q => q.value.batchId === row.value.id && !q.value.confirmed)
+          const batchCandidates = sortBatchCandidates(row.value, questions.filter(q => q.value.batchId === row.value.id && !q.value.confirmed))
           const readyCount = batchCandidates.filter(q => canQuickCollect(q.value)).length
           const hasRunning = row.value.pages.some(page => page.state === 'running')
           const isEmpty = !row.value.pages.length && !questions.some(q => q.value.batchId === row.value.id)

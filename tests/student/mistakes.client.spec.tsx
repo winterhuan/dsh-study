@@ -145,7 +145,13 @@ it('groups concept-linked questions by their parent lesson, caps selection at fi
   fireEvent.click(screen.getByRole('button', {name:en.practiceSelected}))
   await waitFor(()=>expect(f.api.practiceGroup).toHaveBeenCalledTimes(2))
   expect(f.api.practiceGroup.mock.calls[0]?.[0]).toEqual(f.api.practiceGroup.mock.calls[1]?.[0])
-  expect(f.api.practiceGroup.mock.calls[1]?.[0]).toMatchObject({kind:'mistakes',group:{bookId:'book',lessonId:'lesson'},questions:f.rows.slice(1,6).map(row=>({mistakeId:row.value!.id,revision:row.revision}))})
+  expect(f.api.practiceGroup.mock.calls[1]?.[0]).toMatchObject({kind:'mistakes',group:{bookId:'book',lessonId:'lesson'},questions:[
+    { mistakeId:'q6', revision:6 },
+    { mistakeId:'q5', revision:5 },
+    { mistakeId:'q4', revision:4 },
+    { mistakeId:'q3', revision:3 },
+    { mistakeId:'q', revision:2 },
+  ]})
   f.q.links=[]
   for (const row of f.rows.slice(2)) if (row.value && 'links' in row.value) row.value.links=[]
   f.rerender()
