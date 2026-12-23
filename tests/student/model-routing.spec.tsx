@@ -43,7 +43,7 @@ it('resolves per-category model routes with legacy fastModel compatibility and m
     expect(resolveStudyModel(ctx, agent, 'exam')).toEqual({ provider: 'main-p', model: 'main-m' })
     expect(resolveFastOrMainModel(ctx, agent)).toEqual({ provider: 'me', model: 'deepseek-chat' })
   } finally {
-    await ctx.dispose()
+    await ctx.fiber.dispose()
   }
 })
 
