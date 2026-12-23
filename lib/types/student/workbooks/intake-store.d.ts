@@ -5,6 +5,7 @@ import { type WorkbookPage } from './schema.ts';
 /** Intake metadata uses page-local revisions and the existing workspace transaction queue. */
 export declare class WorkbookIntakeStore {
     private readonly db;
+    private readonly migrated;
     constructor(db: DatabaseSync);
     private authorize;
     /** Resolve a workbook only through its learner-and-term owner. */
@@ -16,7 +17,7 @@ export declare class WorkbookIntakeStore {
         archived: boolean;
     };
     /** Backfill stable capture identities without inventing legacy timestamps or altering page bodies. */
-    migrate(owner: string, workbookId: string): WorkbookPage[];
+    migrate(owner: string, workbookId: string, preloadedPages?: WorkbookPage[]): WorkbookPage[];
     /** One request identity cannot be reused for a different upload. */
     requested(owner: string, workbookId: string, request: string): {
         id: string;
@@ -73,7 +74,9 @@ export declare class WorkbookIntakeStore {
     jobs(owner: string): WorkbookJob[];
     /** Persist scheduling intent before starting any paid work. */
     saveJob(job: WorkbookJob): WorkbookJob;
+    /** Bulk-load current intake projections for a list of pages without N+1 queries. */
+    getAll(pages: readonly WorkbookPage[]): Map<string, WorkbookIntake>;
     /** Build issues across all capture batches, keeping numbering resets separate. */
-    problems(pages: WorkbookPage[], indexHash: string): WorkbookProblem[];
+    problems(pages: WorkbookPage[], indexHash: string, preloadedIntakes?: Map<string, WorkbookIntake>): WorkbookProblem[];
 }
 //# sourceMappingURL=intake-store.d.ts.map

@@ -37,6 +37,7 @@ export class WorkbookStore {
   readonly intake: WorkbookIntakeStore
   constructor(private db: DatabaseSync, private mistakes: MistakeStore) {
     db.exec(`CREATE TABLE IF NOT EXISTS workbooks(id TEXT PRIMARY KEY,owner TEXT NOT NULL,body TEXT NOT NULL CHECK(json_valid(body))) STRICT;
+      CREATE INDEX IF NOT EXISTS workbooks_owner ON workbooks(owner);
       CREATE TABLE IF NOT EXISTS workbook_pages(id TEXT PRIMARY KEY,workbook TEXT NOT NULL REFERENCES workbooks(id),num INTEGER NOT NULL,rev INTEGER NOT NULL,body TEXT NOT NULL CHECK(json_valid(body)),UNIQUE(workbook,num)) STRICT;`)
     this.intake = new WorkbookIntakeStore(db)
   }
@@ -125,12 +126,27 @@ export class WorkbookStore {
     const c = commandSchema.parse(input)
     if (c.action === 'list') {
       const collections = this.db.prepare('SELECT body FROM workbooks WHERE owner=? ORDER BY rowid').all(owner).map(r => workbookSchema.parse(JSON.parse(String(r.body))))
-      for (const workbook of collections) this.intake.migrate(owner, workbook.id)
       const pages = this.pages(owner)
-      return { books:collections, pages:pages.map(summary), intake:pages.map(page => {
-        const record = this.intake.get(page)
-        return { pageId: page.id, revision: record.revision, pageRevision: record.pageRevision, indexHash: record.indexHash, preflight: record.preflight, organization: record.organization, approval: record.approval, transcriptionHash: record.transcriptionHash, transcriptionReviewed: !!record.transcriptionReview, repairs: record.repairs, acceptedIssues: record.acceptedIssues, message: record.message }
-      }), jobs:this.intake.jobs(owner), recaptures:this.intake.recaptures(owner), problems:Object.fromEntries(collections.map(workbook => [workbook.id, this.intake.problems(pages.filter(page => page.workbookId === workbook.id), books.find(item => item.book.id === workbook.bookId)?.index?.review.candidateSha256 ?? '')])) }
+      const pagesByWorkbook = new Map<string, WorkbookPage[]>()
+      for (const page of pages) {
+        const list = pagesByWorkbook.get(page.workbookId)
+        if (list) list.push(page)
+        else pagesByWorkbook.set(page.workbookId, [page])
+      }
+      for (const workbook of collections) this.intake.migrate(owner, workbook.id, pagesByWorkbook.get(workbook.id) ?? [])
+      const intakes = this.intake.getAll(pages)
+      const indexHashByBookId = new Map(books.map(item => [item.book.id, item.index?.review.candidateSha256 ?? ''] as const))
+      return {
+        books: collections,
+        pages: pages.map(summary),
+        intake: pages.map(page => {
+          const record = intakes.get(page.id) ?? this.intake.get(page)
+          return { pageId: page.id, revision: record.revision, pageRevision: record.pageRevision, indexHash: record.indexHash, preflight: record.preflight, organization: record.organization, approval: record.approval, transcriptionHash: record.transcriptionHash, transcriptionReviewed: !!record.transcriptionReview, repairs: record.repairs, acceptedIssues: record.acceptedIssues, message: record.message }
+        }),
+        jobs: this.intake.jobs(owner),
+        recaptures: this.intake.recaptures(owner),
+        problems: Object.fromEntries(collections.map(workbook => [workbook.id, this.intake.problems(pagesByWorkbook.get(workbook.id) ?? [], indexHashByBookId.get(workbook.bookId) ?? '', intakes)])),
+      }
     }
     const current = (id: string) => {
       const b = books.find(item => item.book.id === id && item.book.enabled !== false && item.indexState === 'current' && item.index)

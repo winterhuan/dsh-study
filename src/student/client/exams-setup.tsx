@@ -375,6 +375,13 @@ export function ExamDraftEditor({ version, book, change, t, disabled = false, se
       : { caseSensitive: rules.caseSensitive, ignoreSpaces: rules.ignoreSpaces, ignorePunctuation: rules.ignorePunctuation, ignoreHyphen: rules.ignoreHyphen, contractionInsensitive: rules.contractionInsensitive }
     update({ ...question, caseSensitive: rules.caseSensitive, normalizeSpaces: rules.ignoreSpaces, answerRules: savedRules })
   }
+  const lessonById = new Map((book?.index?.lessons ?? []).map(item => [item.id, item] as const))
+  const pageById = new Map((book?.pages ?? []).map(item => [item.id, item] as const))
+  const optionLabels = options.map(option => {
+    const lesson = lessonById.get(option.lessonId)
+    const page = option.pageId ? pageById.get(option.pageId) : undefined
+    return `${lesson?.title ?? ''} · ${page?.printedPage || page?.position || ''} · ${option.conceptTitle}`
+  })
   return <div className={css.stack}>
     {mathWarnings.length > 0 && <div className={css.mathWarn} role="alert"><strong>{t('mathDraftWarnTitle')} ({mathWarnings.length})</strong>{mathWarnings.map(item => <p key={item.questionId}>{item.questionId}: {item.message}</p>)}</div>}
     <label>{t('titleLabel')}<input disabled={disabled} maxLength={200} value={version.title} onChange={event => change({ ...version, title: event.target.value })} /></label>
@@ -411,11 +418,7 @@ export function ExamDraftEditor({ version, book, change, t, disabled = false, se
       if (option) update({ ...question, concepts: [option] })
     }}>
       {selectedOption < 0 && <option value={-1} disabled>{reference.conceptTitle} · {disabled ? reference.lessonId : t('rebindConcept')}</option>}
-      {options.map((option, number) => {
-        const lesson = book?.index?.lessons.find(item => item.id === option.lessonId)
-        const page = book?.pages.find(item => item.id === option.pageId)
-        return <option key={number} value={number}>{lesson?.title} · {page?.printedPage || page?.position} · {option.conceptTitle}</option>
-      })}
+      {optionLabels.map((label, number) => <option key={number} value={number}>{label}</option>)}
     </select></label>
   </article>
   })}</div>

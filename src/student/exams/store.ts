@@ -28,15 +28,21 @@ export class ExamStore {
   constructor(private readonly db: DatabaseSync, readonly workspace: string) {
     db.exec([
       'CREATE TABLE IF NOT EXISTS exam_papers (paper_id TEXT PRIMARY KEY, owner TEXT NOT NULL, title TEXT NOT NULL, subject TEXT NOT NULL, book_id TEXT NOT NULL, latest_version_id TEXT, row_revision INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL) STRICT;',
+      'CREATE INDEX IF NOT EXISTS exam_papers_owner_updated ON exam_papers(owner, updated_at DESC);',
       "CREATE TABLE IF NOT EXISTS exam_versions (version_id TEXT PRIMARY KEY, paper_id TEXT NOT NULL REFERENCES exam_papers, version_number INTEGER NOT NULL, status TEXT NOT NULL CHECK(status IN ('draft','sealed')), body TEXT NOT NULL CHECK(json_valid(body)), body_hash TEXT NOT NULL, row_revision INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL, sealed_at INTEGER, UNIQUE(paper_id,version_number)) STRICT;",
       "CREATE TABLE IF NOT EXISTS exam_attempts (attempt_id TEXT PRIMARY KEY, attempt_code TEXT NOT NULL UNIQUE, request_id TEXT NOT NULL UNIQUE, owner TEXT NOT NULL, learner_id TEXT NOT NULL, term_id TEXT NOT NULL, source_session_id TEXT NOT NULL, paper_id TEXT NOT NULL REFERENCES exam_papers, version_id TEXT NOT NULL REFERENCES exam_versions, mode TEXT NOT NULL CHECK(mode IN ('online','paper')), state TEXT NOT NULL CHECK(state IN ('in-progress','awaiting-pages','submitted','review','confirmed')), started_at INTEGER NOT NULL, submitted_at INTEGER, actual_date TEXT, duration_minutes INTEGER, answers_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(answers_json)), review_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(review_json)), result_json TEXT CHECK(result_json IS NULL OR json_valid(result_json)), row_revision INTEGER NOT NULL DEFAULT 1, confirm_request_id TEXT, confirm_hash TEXT) STRICT;",
       'CREATE INDEX IF NOT EXISTS exam_attempts_paper ON exam_attempts(paper_id,started_at DESC);',
+      'CREATE INDEX IF NOT EXISTS exam_attempts_owner_started ON exam_attempts(owner,started_at DESC);',
+      'CREATE INDEX IF NOT EXISTS exam_attempts_owner_state_started ON exam_attempts(owner,state,started_at DESC);',
+      'CREATE INDEX IF NOT EXISTS exam_attempts_version ON exam_attempts(version_id);',
       "CREATE TABLE IF NOT EXISTS exam_transcriptions (request_id TEXT PRIMARY KEY, attempt_id TEXT NOT NULL REFERENCES exam_attempts, photos_json TEXT NOT NULL CHECK(json_valid(photos_json)), answers_json TEXT NOT NULL CHECK(json_valid(answers_json)), state TEXT NOT NULL CHECK(state IN ('running','complete','unknown','superseded')), created_at INTEGER NOT NULL) STRICT;",
+      'CREATE INDEX IF NOT EXISTS exam_transcriptions_attempt_state ON exam_transcriptions(attempt_id,state);',
       "CREATE TABLE IF NOT EXISTS exam_generations (request_id TEXT PRIMARY KEY, input_hash TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('running','complete')), result_json TEXT NOT NULL CHECK(json_valid(result_json)), created_at INTEGER NOT NULL) STRICT;",
       'CREATE TABLE IF NOT EXISTS exam_photos (photo_id TEXT PRIMARY KEY, attempt_id TEXT NOT NULL REFERENCES exam_attempts, page_number INTEGER NOT NULL, sha256 TEXT NOT NULL, media_type TEXT NOT NULL, relative_path TEXT NOT NULL UNIQUE, selected INTEGER NOT NULL DEFAULT 0 CHECK(selected IN (0,1)), created_at INTEGER NOT NULL, UNIQUE(attempt_id,page_number,photo_id)) STRICT;',
       'CREATE INDEX IF NOT EXISTS exam_photos_page ON exam_photos(attempt_id,page_number,created_at);',
       'CREATE TABLE IF NOT EXISTS exam_corrections (correction_id TEXT PRIMARY KEY, request_id TEXT NOT NULL UNIQUE, attempt_id TEXT NOT NULL REFERENCES exam_attempts, question_id TEXT NOT NULL, previous_json TEXT NOT NULL CHECK(json_valid(previous_json)), current_json TEXT NOT NULL CHECK(json_valid(current_json)), reviewer_session_id TEXT NOT NULL, created_at INTEGER NOT NULL) STRICT;',
       'CREATE TABLE IF NOT EXISTS exam_hints (request_id TEXT PRIMARY KEY, attempt_id TEXT NOT NULL REFERENCES exam_attempts, question_id TEXT NOT NULL, created_at INTEGER NOT NULL) STRICT;',
+      'CREATE INDEX IF NOT EXISTS exam_hints_attempt_question ON exam_hints(attempt_id,question_id);',
       'CREATE TABLE IF NOT EXISTS exam_operations (request_id TEXT PRIMARY KEY, input_hash TEXT NOT NULL, result_json TEXT NOT NULL CHECK(json_valid(result_json)), created_at INTEGER NOT NULL) STRICT;',
     ].join(''))
     this.migrateAttemptCodes()
@@ -65,19 +71,23 @@ export class ExamStore {
       return result
     })
   }
-  private version(id: string): Record<string, unknown> & { body: ExamVersion } {
+  private version(id: string, cache?: Map<string, Record<string, unknown> & { body: ExamVersion }>): Record<string, unknown> & { body: ExamVersion } {
+    const cached = cache?.get(id)
+    if (cached) return cached
     const row = this.db.prepare('SELECT exam_versions.*,exam_papers.owner FROM exam_versions JOIN exam_papers USING(paper_id) WHERE version_id=?').get(id) as Record<string, unknown> | undefined
     if (!row) throw new ExamError('missing', '试卷版本不存在')
-    return { ...row, body: examVersionSchema.parse(JSON.parse(String(row.body))) }
+    const parsed = { ...row, body: examVersionSchema.parse(JSON.parse(String(row.body))) }
+    cache?.set(id, parsed)
+    return parsed
   }
   private attemptRow(id: string): Record<string, unknown> {
     const row = this.db.prepare('SELECT * FROM exam_attempts WHERE attempt_id=?').get(id) as Record<string, unknown> | undefined
     if (!row) throw new ExamError('missing', '本次作答不存在')
     return row
   }
-  private toAttempt(row: Record<string, unknown>): ExamAttemptView {
+  private toAttempt(row: Record<string, unknown>, versionCache?: Map<string, Record<string, unknown> & { body: ExamVersion }>): ExamAttemptView {
     const attemptId = String(row.attempt_id)
-    const version = this.version(String(row.version_id)), result = row.result_json ? JSON.parse(String(row.result_json)) : undefined
+    const version = this.version(String(row.version_id), versionCache), result = row.result_json ? JSON.parse(String(row.result_json)) : undefined
     const hintCounts = new Map<string, number>()
     for (const hintRow of this.db.prepare('SELECT question_id,COUNT(*) AS n FROM exam_hints WHERE attempt_id=? GROUP BY question_id').all(attemptId) as { question_id: string; n: number }[]) hintCounts.set(String(hintRow.question_id), Number(hintRow.n))
     const parsedAnswers = JSON.parse(String(row.answers_json)) as import('./schema.ts').ExamAnswerInput[]
@@ -97,9 +107,10 @@ export class ExamStore {
     }
   }
   list(owner: string) {
+    const versionCache = new Map<string, Record<string, unknown> & { body: ExamVersion }>()
     const papers: ExamPaperCard[] = this.db.prepare('SELECT * FROM exam_papers WHERE owner=? ORDER BY updated_at DESC').all(owner).map(row => {
-      const v = row.latest_version_id ? this.version(String(row.latest_version_id)) : undefined
-      const last = this.db.prepare('SELECT * FROM exam_attempts WHERE paper_id=? ORDER BY started_at DESC LIMIT 1').get(String(row.paper_id))
+      const v = row.latest_version_id ? this.version(String(row.latest_version_id), versionCache) : undefined
+      const last = this.db.prepare('SELECT attempt_id,state FROM exam_attempts WHERE paper_id=? ORDER BY started_at DESC LIMIT 1').get(String(row.paper_id))
       return {
         id: String(row.paper_id), title: String(row.title), subject: row.subject as ExamVersion['subject'], bookId: String(row.book_id),
         versionId: String(row.latest_version_id ?? ''), versionNumber: Number(v?.version_number ?? 0), sealed: v?.status === 'sealed',
@@ -108,7 +119,7 @@ export class ExamStore {
         ...(last ? { latestAttemptId: String(last.attempt_id) } : {}), createdAt: Number(row.created_at),
       }
     })
-    return { papers, attempts: this.db.prepare('SELECT * FROM exam_attempts WHERE owner=? ORDER BY started_at DESC LIMIT 100').all(owner).map(row => this.toAttempt(row)) }
+    return { papers, attempts: this.db.prepare('SELECT * FROM exam_attempts WHERE owner=? ORDER BY started_at DESC LIMIT 100').all(owner).map(row => this.toAttempt(row, versionCache)) }
   }
   /** List unconfirmed exam attempts with their owning session IDs for authorized home and parent summaries. */
   pendingSummaries(owner: string): Array<{ attemptId: string; code: string; title: string; subject: string; mode: 'online' | 'paper'; state: 'in-progress' | 'awaiting-pages' | 'submitted' | 'review'; sourceSessionId: string; startedAt: number }> {
@@ -148,9 +159,15 @@ export class ExamStore {
     return { paperId: String(row.paper_id), version: row.body, versionId: id, versionNumber: Number(row.version_number), sealed: row.status === 'sealed', revision: Number(row.row_revision) }
   }
   confirmed(owner: string) {
-    return this.db.prepare("SELECT * FROM exam_attempts WHERE owner=? AND state='confirmed' ORDER BY started_at DESC").all(owner).map(row => ({
-      attempt: this.toAttempt(row), sourceSessionId: String(row.source_session_id), version: this.version(String(row.version_id)).body,
-    }))
+    const versionCache = new Map<string, Record<string, unknown> & { body: ExamVersion }>()
+    return this.db.prepare("SELECT * FROM exam_attempts WHERE owner=? AND state='confirmed' ORDER BY started_at DESC").all(owner).map(row => {
+      const version = this.version(String(row.version_id), versionCache)
+      return {
+        attempt: this.toAttempt(row, versionCache),
+        sourceSessionId: String(row.source_session_id),
+        version: version.body,
+      }
+    })
   }
 
   command(owner: string, learnerId: string, termId: string, sourceSessionId: string, reviewer: string, input: ExamCommand): ExamCommandResult {

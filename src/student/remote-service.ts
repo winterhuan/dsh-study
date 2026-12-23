@@ -215,13 +215,17 @@ export class StudentRemote extends TypertRemoteService {
     if (request.kind === 'audio') {
       const recording = records?.audio.list(request.bookId).find(item => item.id === request.audioId && item.sha256 === request.sha256)
       if (!records || !recording) throw new RemoteError('gateway/bad-request', '音频已移除，请刷新知识库', {})
-      return { kind: 'audio', data: records.audio.bytes(recording).toString('base64'), mediaType: recording.mediaType }
+      const bytes = await records.audio.bytesAsync(recording)
+      return { kind: 'audio', data: bytes.toString('base64'), mediaType: recording.mediaType }
     }
     const value = await readKnowledge(cwd, records?.files(files) ?? files, request, signal)
-    if (value.kind === 'catalog') for (const book of value.books) {
-      book.courses = records?.chapterCourses(book.book.id) ?? []
-      book.audio = records?.audio.list(book.book.id) ?? []
-      book.transcripts = Object.fromEntries((book.audio ?? []).map(item => [item.id, records!.audio.transcriptSummary(item.id, item.sha256)]))
+    if (value.kind === 'catalog') {
+      const coursesByBook = records?.chapterCoursesByBook()
+      for (const book of value.books) {
+        book.courses = coursesByBook?.get(book.book.id) ?? []
+        book.audio = records?.audio.list(book.book.id) ?? []
+        book.transcripts = Object.fromEntries((book.audio ?? []).map(item => [item.id, records!.audio.transcriptSummary(item.id, item.sha256)]))
+      }
     }
     return value.kind === 'image' ? value : this.wire(value)
   }
@@ -416,10 +420,10 @@ export class StudentRemote extends TypertRemoteService {
       return records.run(workspace,async()=>store.workbooks.command(owner,sessionId,{action:'list'},catalog.books))
     }
     if (c.action === 'recognize') throw new Error('逐页转写已并入可暂停的批量任务，请先核对页面整理，再查看费用计划并启动')
-    return records.run(workspace,async()=>{
-      const catalog = ['image','page','archive'].includes(c.action) ? undefined : await this.knowledge(sessionId,{kind:'catalog'},signal)
+    const catalog = ['image', 'page', 'archive'].includes(c.action) ? undefined : await this.knowledge(sessionId, { kind: 'catalog' }, signal)
+    return records.run(workspace, async () => {
       check()
-      return store.workbooks.command(owner,sessionId,c,catalog?.kind==='catalog'?catalog.books:[])
+      return store.workbooks.command(owner, sessionId, c, catalog?.kind === 'catalog' ? catalog.books : [])
     })
   }
 
@@ -1743,15 +1747,25 @@ export class StudentRemote extends TypertRemoteService {
   @Remote({ mode: 'stream', resources: { session: sessionId => sessionId } })
   async *watch(sessionId: StudentSessionId, request: StudentQueryRequest, signal: AbortSignal): AsyncIterable<StudentWatchFrame> {
     let token: string | undefined
+    let lastDbToken: string | undefined
     while (!signal.aborted) {
       let delay = this.config.refreshIntervalMs
       try {
-        const value = await this.query(sessionId, request, signal)
-        if (value.token !== token) { yield this.wire({ kind: 'snapshot', value } as const); token = value.token }
-        delay = Math.max(1, Math.min(delay, value.refreshAfter - Date.now()))
+        const agent = await this.mainAgent(sessionId, signal)
+        const store = agent.ctx.get('studentRecords')?.current(agent.session.header.cwd!)
+        const dbToken = store?.changeToken()
+        if (token && dbToken && dbToken === lastDbToken) {
+          // Skip full query + schema parse when SQLite has had zero commits since the last snapshot.
+        } else {
+          const value = await this.query(sessionId, request, signal)
+          lastDbToken = dbToken
+          if (value.token !== token) { yield this.wire({ kind: 'snapshot', value } as const); token = value.token }
+          delay = Math.max(1, Math.min(delay, value.refreshAfter - Date.now()))
+        }
       } catch (error) {
         if (signal.aborted) return
         token = undefined
+        lastDbToken = undefined
         yield this.wire({ kind: 'failure', ...(error instanceof RemoteError && error.code === 'student/main-session-required' ? { reason: 'main-session-required' as const } : {}), message: (error instanceof Error ? error.message : 'Student data could not be read.').slice(0, 200) } as const)
       }
       try { await setTimeout(delay, undefined, { signal }) }
@@ -1794,7 +1808,7 @@ export class StudentRemote extends TypertRemoteService {
       const store = request.action === 'read' ? records.current(agent.session.header.cwd!) : records.ensure({ agent, signal })
       const audio = store.audio.list(request.bookId).find(item => item.id === request.audioId && item.sha256 === request.sha256)
       if (!audio) throw new Error('音频已变更，请重新打开音频详情')
-      store.audio.bytes(audio)
+      await store.audio.bytesAsync(audio)
       return this.wire(request.action === 'read'
         ? store.audio.transcript(audio.id, audio.sha256) ?? null
         : store.audio.saveTranscript(request, audio.duration))
@@ -1805,7 +1819,7 @@ export class StudentRemote extends TypertRemoteService {
     const records = agent.ctx.get('studentRecords')!, workspace = agent.session.header.cwd!, store = records.ensure({ agent, signal })
     const audio = store.audio.list(request.bookId).find(item => item.id === request.audioId && item.sha256 === request.sha256)
     if (!audio) throw new Error('音频已变化，请重新打开')
-    const bytes = store.audio.bytes(audio), prior = store.audio.transcriptReceipt(request)
+    const bytes = await store.audio.bytesAsync(audio), prior = store.audio.transcriptReceipt(request)
     if (prior) return prior
     if ((store.audio.transcript(audio.id, audio.sha256)?.revision ?? 0) !== request.revision) throw new Error('分句已更新，请重新打开')
     const catalog = await this.knowledge(sessionId, { kind: 'catalog' }, signal)
@@ -1823,7 +1837,7 @@ export class StudentRemote extends TypertRemoteService {
     return records.run(workspace, async () => {
       signal.throwIfAborted()
       if (!store.audio.list(request.bookId).some(item => item.id === audio.id && item.sha256 === audio.sha256)) throw new Error('音频已移除，请重新打开')
-      store.audio.bytes(audio)
+      await store.audio.bytesAsync(audio)
       return store.audio.saveTranscript(request, audio.duration, segments)
     })
   }

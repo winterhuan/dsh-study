@@ -38,7 +38,7 @@ export type ProfileQuery = z.infer<typeof querySchema>;
 export declare class StudentProfile extends TypertRemoteService {
     private readonly config;
     static inject: string[];
-    private sessionEventTick;
+    private readonly sessionEventTicks;
     constructor(ctx: Context, config: StudentTransportConfig);
     private agent;
     private evidence;

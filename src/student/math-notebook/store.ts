@@ -23,6 +23,7 @@ export class MathNotebookStore {
   constructor(private readonly db: DatabaseSync) {
     db.exec(
       'CREATE TABLE IF NOT EXISTS math_notebook_entries (owner TEXT NOT NULL, id TEXT NOT NULL, revision INTEGER NOT NULL CHECK(revision > 0), category TEXT NOT NULL, normalized TEXT NOT NULL, body TEXT NOT NULL CHECK(json_valid(body)), updated_at INTEGER NOT NULL, PRIMARY KEY(owner, id), UNIQUE(owner, category, normalized)) STRICT;' +
+      'CREATE INDEX IF NOT EXISTS math_notebook_entries_owner_updated ON math_notebook_entries(owner, updated_at DESC);' +
       'CREATE TABLE IF NOT EXISTS math_notebook_receipts (owner TEXT NOT NULL, request_id TEXT NOT NULL, hash TEXT NOT NULL, result TEXT NOT NULL CHECK(json_valid(result)), PRIMARY KEY(owner, request_id)) STRICT',
     )
   }

@@ -74,13 +74,22 @@ export declare class StudentRecordStore {
     questionCapture(key: string, payload?: unknown): unknown;
     /** Lightweight change token reflecting both local and cross-connection SQLite commits. */
     changeToken(): string;
+    /** Toggle SQLite query_only mode so read-only verification and guardrails fail immediately on any write. */
+    setQueryOnly(enabled: boolean): void;
     read(path: string): Row | undefined;
+    private listRevisionPaths;
     rows(prefix?: string): Row[];
     private transaction;
     commit(changes: readonly RecordChange[], snapshot?: readonly {
         path: string;
         revision: number;
     }[]): void;
+    chapterCoursesByBook(): Map<string, {
+        id: string;
+        chapterId: string;
+        title: string;
+        state: string;
+    }[]>;
     chapterCourses(bookId: string): {
         id: string;
         chapterId: string;

@@ -59,7 +59,7 @@ export function LearningPanel({ sessionId, workspace, visible, useResource, star
     finally { lock.current = false; setBusy(false) }
   }
   const resume = readListeningResume(sessionId, workspace)
-  const audio = books.flatMap(item => item.indexState === 'current' ? (item.audio ?? []).flatMap(recording => {
+  const audio = (kind === 'audio' || resume) ? books.flatMap(item => item.indexState === 'current' ? (item.audio ?? []).flatMap(recording => {
     const summary = item.transcripts?.[recording.id]
     return item.index!.lessons.filter(row => row.pageIds.every(id => item.pages.some(page => page.id === id && page.status === 'confirmed' && page.hasContent)) && audioBelongsToLesson(recording, row)).map(row => ({
       recording, row, book: item, summary,
@@ -68,14 +68,23 @@ export function LearningPanel({ sessionId, workspace, visible, useResource, star
         audioId: recording.id, sha256: recording.sha256, revision: summary.revision, total: summary.segments,
       }) ? resume : undefined,
     }))
-  }) : [])
+  }) : []) : []
   useEffect(() => {
     if (resume && catalog.status === 'live' && catalog.value?.kind === 'catalog' && !audio.some(item => item.resume)) removeListeningResume(resume)
   }, [catalog.value, catalog.status, resume?.updatedAt])
-  const questions = (mistakes.value?.rows ?? []).flatMap(row => row.value && 'stem' in row.value && row.value.confirmed ? [{ question: row.value, revision: row.revision }] : []).filter(({ question }) => {
-    const batch = mistakes.value?.rows.find(row => row.value && 'subject' in row.value && row.value.id === question.batchId)?.value
-    return matches(question.number + ' ' + question.stem, batch && 'subject' in batch ? batch.subject : '')
-  })
+  const mistakeRows = mistakes.value?.rows ?? []
+  const batchSubjectById = new Map<string, string>()
+  if (kind === 'mistake') {
+    for (const row of mistakeRows) {
+      if (row.value && 'subject' in row.value) batchSubjectById.set(row.value.id, row.value.subject)
+    }
+  }
+  const questions = kind === 'mistake'
+    ? mistakeRows
+      .flatMap(row => row.value && 'stem' in row.value && row.value.confirmed ? [{ question: row.value, revision: row.revision }] : [])
+      .filter(({ question }) => matches(question.number + ' ' + question.stem, batchSubjectById.get(question.batchId) ?? ''))
+      .sort((a, b) => b.revision - a.revision)
+    : []
   return <div className={css.stack}>
     <header className={css.between}><Button size="sm" variant="ghost" disabled={busy} onClick={() => {
       setError('')

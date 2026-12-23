@@ -600,7 +600,7 @@ export class StudentTextbooks extends Service {
       if (url.pathname === `${base}/mistakes/command` && request.method === 'POST') { json(200, await this.ctx.studentMistakes.command(agent, JSON.parse((await this.body(request, 1024 * 1024)).toString('utf8')))); return }
       if (url.pathname === `${base}/mistakes/upload` && request.method === 'POST') { json(200, await this.ctx.studentMistakes.upload(agent, url.searchParams.get('batchId') ?? '', url.searchParams.get('pageId') ?? '', await this.body(request, 20 * 1024 * 1024))); return }
       if (url.pathname === `${base}/mistakes/image` && request.method === 'GET') {
-        const result = this.ctx.studentMistakes.image(agent, url.searchParams.get('batchId') ?? '', url.searchParams.get('pageId') ?? '')
+        const result = await this.ctx.studentMistakes.imageAsync(agent, url.searchParams.get('batchId') ?? '', url.searchParams.get('pageId') ?? '')
         response.writeHead(200, { 'content-type': result.mediaType, 'content-length': result.bytes.length }); response.end(result.bytes); return
       }
       if (url.pathname.startsWith(base + '/exams/')) {
@@ -608,7 +608,10 @@ export class StudentTextbooks extends Service {
         const store = records.ensure({ agent, signal: this.shutdown.signal }), owner = JSON.stringify(store.courseOwner()), workspaceId = digest(workspace)
         const locator = () => textbookId.parse(url.searchParams.get('attemptId') ?? '')
         if (url.pathname === base + '/exams/list' && request.method === 'GET') {
-          json(200, { workspaceId, attempts: store.exams.list(owner).attempts.filter(attempt => attempt.mode === 'paper').map(attempt => store.exams.getAttemptForPhone(attempt.id, owner)) }); return
+          const attempts = store.exams.list(owner).attempts
+            .filter(attempt => attempt.mode === 'paper')
+            .map(attempt => ({ attemptId: attempt.id, code: attempt.code, title: attempt.title, paperId: attempt.paperId, versionId: attempt.versionId, versionNumber: attempt.versionNumber, state: attempt.state, expectedPageCount: attempt.expectedPageCount, pages: attempt.photos }))
+          json(200, { workspaceId, attempts }); return
         }
         if (url.pathname === base + '/exams/attempt' && request.method === 'GET') { json(200, { workspaceId, attempt: store.exams.getAttemptForPhone(locator(), owner) }); return }
         if (url.pathname === base + '/exams/upload' && request.method === 'POST') {
@@ -623,7 +626,7 @@ export class StudentTextbooks extends Service {
         if (url.pathname === base + '/exams/image' && request.method === 'GET') {
           const attempt = store.exams.getAttemptForPhone(locator(), owner), photoId = textbookId.parse(url.searchParams.get('photoId') ?? '')
           if (!attempt.pages.some(photo => photo.id === photoId)) throw new TextbookError('missing', '试卷来源照片不存在。')
-          const result = store.exams.photo(attempt.attemptId, photoId)
+          const result = await store.exams.photoAsync(attempt.attemptId, photoId)
           response.writeHead(200, { 'content-type': result.mediaType, 'content-length': result.bytes.length }); response.end(result.bytes); return
         }
       }

@@ -140,6 +140,11 @@ function ExamsWorkspace({ props, session, workspaces, selectWorkspace, initialAt
     props.notify?.(t('sealedNotice'), true)
   }
   function requestStart(paperId: string, selectedVersionId: string, mode: 'online' | 'paper') {
+    const hasExisting = model.attempts.some(item => item.versionId === selectedVersionId && item.mode === mode)
+    if (!hasExisting) {
+      void run(() => begin(paperId, selectedVersionId, mode))
+      return
+    }
     setPendingStart({ paperId, versionId: selectedVersionId, mode })
   }
   async function begin(paperId: string, selectedVersionId: string, selectedMode: 'online' | 'paper') {
@@ -359,7 +364,7 @@ function ExamsWorkspace({ props, session, workspaces, selectWorkspace, initialAt
         return <article className={css.question} key={question.id}>{showPassage && <section className={css.passageBox}><strong>{t('sheetPassageTitle')}：{passage.title}</strong><ExamMathText text={passage.content} t={t} /></section>}<h3>{index + 1}.</h3><ExamMathText text={question.prompt} t={t} />{question.mathDiagram && <MathDiagramSvg diagram={question.mathDiagram} />}<ExamListeningPrompt question={question} bookId={version.bookId} sessionId={session.id} useResource={useResource<'student-knowledge'>} synthesizeSpeech={examActions.synthesizeSpeech} t={t} /><small>{question.maxPoints} {t('points')}</small>{question.options.map((option, optionIndex) => <div key={`${optionIndex}:${option}`}><span>{String.fromCharCode(65 + optionIndex)}. </span><ExamMathText text={option} t={t} /></div>)}<QuestionAnswerArea question={question} t={t} /></article>
       })}</div><p className={css.note}>{t('studentPrint')}</p></>
         : <ExamDraftEditor sessionId={session.id} transcript={examActions.transcript} version={version} disabled={sealed} {...(books.find(book => book.book.id === version.bookId) ? { book: books.find(book => book.book.id === version.bookId)! } : {})} change={setVersion} t={t} />}
-      <div className={css.actions}>{sealed ? <><Button variant="primary" disabled={busy} onClick={() => requestStart(version.paperId, versionId, version.firstMode)}>{t(version.firstMode === 'online' ? 'startOnline' : 'startPaper')}</Button><Button variant="outline" disabled={busy} onClick={() => requestStart(version.paperId, versionId, version.firstMode === 'online' ? 'paper' : 'online')}>{t(version.firstMode === 'online' ? 'startPaper' : 'startOnline')}</Button><Button variant="ghost" disabled={busy} onClick={() => void run(async () => { const key = `new-version:${version.paperId}:${versionId}`; const next = await examActions.command(session.id, { action: 'new-version', requestId: requestId(key), paperId: version.paperId, versionId }); if (!isVersion(next)) throw new Error(t('failed')); requestIds.current.delete(key); setVersion(next.version); setVersionId(next.versionId); setVersionRevision(next.revision); setSealed(false); setTab('rubric') })}>{t('newVersion')}</Button></> : <><Button variant="outline" disabled={busy} onClick={() => void run(() => saveDraft(true))}>{t('save')}</Button><Button variant="primary" disabled={busy || tab !== 'rubric'} onClick={() => void run(async () => { const saved = await saveDraft(); await seal(saved.revision) })}>{t('seal')}</Button></>}</div>
+      <div className={css.actions}>{sealed ? <><Button variant="primary" disabled={busy} onClick={() => requestStart(version.paperId, versionId, version.firstMode)}>{t(version.firstMode === 'online' ? 'startOnline' : 'startPaper')}</Button><Button variant="outline" disabled={busy} onClick={() => requestStart(version.paperId, versionId, version.firstMode === 'online' ? 'paper' : 'online')}>{t(version.firstMode === 'online' ? 'startPaper' : 'startOnline')}</Button><Button variant="ghost" disabled={busy} onClick={() => void run(async () => { const key = `new-version:${version.paperId}:${versionId}`; const next = await examActions.command(session.id, { action: 'new-version', requestId: requestId(key), paperId: version.paperId, versionId }); if (!isVersion(next)) throw new Error(t('failed')); requestIds.current.delete(key); setVersion(next.version); setVersionId(next.versionId); setVersionRevision(next.revision); setSealed(false); setTab('rubric') })}>{t('newVersion')}</Button></> : <><Button variant="outline" disabled={busy} onClick={() => void run(() => saveDraft(true))}>{t('save')}</Button><Button variant="primary" disabled={busy} onClick={() => void run(async () => { const saved = await saveDraft(); await seal(saved.revision) })}>{t('seal')}</Button></>}</div>
     </section>}
 
     {view === 'attempt' && version && attempt && <section className={css.stack}>
@@ -474,11 +479,35 @@ function AnswerRulesLine({ question, t }: { question: ExamQuestion; t: Translate
   ].filter(Boolean)
   return <small className={css.note}>{t('answerRules')}: {active.length ? active.join(' · ') : t('none')}</small>
 }
+const examImageCacheByActions = new WeakMap<ExamActions, Map<string, Promise<{ data: string; mediaType: string }>>>()
+
+function loadExamImageCached(actions: ExamActions, sessionId: StudentSessionId, attemptId: string, photoId: string): Promise<{ data: string; mediaType: string }> {
+  let cache = examImageCacheByActions.get(actions)
+  if (!cache) {
+    cache = new Map()
+    examImageCacheByActions.set(actions, cache)
+  }
+  const key = `${sessionId}\0${attemptId}\0${photoId}`
+  const existing = cache.get(key)
+  if (existing) {
+    cache.delete(key)
+    cache.set(key, existing)
+    return existing
+  }
+  const promise = actions.image(sessionId, attemptId, photoId).catch(error => {
+    cache.delete(key)
+    throw error
+  })
+  cache.set(key, promise)
+  while (cache.size > 16) cache.delete(cache.keys().next().value!)
+  return promise
+}
+
 function ExamImage({ actions, sessionId, attemptId, photoId, cropRect, t }: { actions: ExamActions; sessionId: StudentSessionId; attemptId: string; photoId: string; cropRect?: ExamQuestionCrop; t: Translate }) {
   const [image, setImage] = useState<{ data: string; mediaType: string } | undefined>(undefined), [failure, setFailure] = useState('')
   const [cropped, setCropped] = useState(!!cropRect)
   const [croppedUrl, setCroppedUrl] = useState('')
-  useEffect(() => { let active = true; setImage(undefined); setFailure(''); setCroppedUrl(''); void actions.image(sessionId, attemptId, photoId).then(value => { if (active) setImage(value) }).catch(reason => { if (active) setFailure(reason instanceof Error ? reason.message : t('failed')) }); return () => { active = false } }, [actions, sessionId, attemptId, photoId, t])
+  useEffect(() => { let active = true; setImage(undefined); setFailure(''); setCroppedUrl(''); void loadExamImageCached(actions, sessionId, attemptId, photoId).then(value => { if (active) setImage(value) }).catch(reason => { if (active) setFailure(reason instanceof Error ? reason.message : t('failed')) }); return () => { active = false } }, [actions, sessionId, attemptId, photoId, t])
   useEffect(() => {
     if (!image || !cropRect || !cropped) { setCroppedUrl(''); return }
     let cancelled = false

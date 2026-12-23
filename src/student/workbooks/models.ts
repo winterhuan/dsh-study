@@ -8,6 +8,7 @@ import type { KnowledgeBook } from '../knowledge/schema.ts'
 import { assist } from '../tutoring/assist.ts'
 import { parseAdjudication } from '../textbooks/adjudicator.ts'
 import { question, REVIEW_MODEL, reviewImage, type ReviewRequest } from '../textbooks/reviewer.ts'
+import { PRIMARY_MARKING_COLOR_RULE } from '../vision-rules.ts'
 import { organizationSchema, type WorkbookOrganization, type WorkbookReview } from './intake-schema.ts'
 import type { WorkbookPage } from './schema.ts'
 import type { WorkbookStore } from './store.ts'
@@ -75,7 +76,7 @@ export async function workbookReviewRequest(store: WorkbookStore, page: Workbook
   } : {
     complete: question('All readable printed prompts, options, passages and teaching diagrams are fully represented in the corresponding questions. No exercise area is omitted and no old answer/teacher mark is exposed inside a printed prompt.'),
     literal: question('Every readable printed word, number, symbol and pinyin agrees literally with the original. No exercise is solved, no missing text invented and no answer copied into an originally blank response.'),
-    work: question('Handwritten responses and explicit teacher annotations are transcribed faithfully, including errors, or marked unclear. Blank response/status and none teacher marks require visible empty answer areas. No student correctness is inferred.'),
+    work: question('Handwritten responses and explicit teacher annotations are transcribed faithfully, including errors, or marked unclear. ' + PRIMARY_MARKING_COLOR_RULE + ' Blank response/status and none teacher marks require visible empty answer areas. No student correctness is inferred.'),
     references: question('Reference answers, when present, are copied only from matching supplied answer-key pixels and question numbers, without solving or inventing. An empty reference is acceptable without a matching key.'),
   }
   return { model: REVIEW_MODEL, state, assets, questions }

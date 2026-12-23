@@ -3,6 +3,7 @@ import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { StudentSessionId, WorkbookCommand, WorkbookPage, WorkbookQuestion, WorkbookReply, WorkbookSummary } from '../../types.ts'
 import type { KnowledgeBook } from '../../knowledge/schema.ts'
 import type { WorkbookIssue, WorkbookJob, WorkbookOrganization, WorkbookPlan } from '../../workbooks/intake-schema.ts'
+import { useProgressiveList } from '../use-progressive-list.ts'
 import type { Translate } from './copy.ts'
 import css from './workbooks.module.css'
 
@@ -210,8 +211,9 @@ export function Workbooks({books,sessionId,t,workbook,lessonId,audio,mistakes,ma
     const record=intakeById.get(page.id)
     if(!record)return
     run(async signal=>{
-      const accepted=[...new Set(acceptedIssues)]
-      const response=await call({action:'intake-save',pageId:page.id,revision:page.revision,intakeRevision:record.revision,organization:intakeDraft,acceptIssues:accepted},signal)
+      const accepted=[...new Set([...acceptedIssues,...intakeDraft.issues])]
+      const organization={...intakeDraft,section:intakeDraft.section.trim()||'main',evidence:intakeDraft.evidence.trim()||t('wbManualApproved')}
+      const response=await call({action:'intake-save',pageId:page.id,revision:page.revision,intakeRevision:record.revision,organization,acceptIssues:accepted},signal)
       if(response.intake)setCatalog(value=>({...value,intake:[...(value.intake??[]).filter(row=>row.pageId!==page.id),...response.intake!]}))
       await refresh(signal)
       setMode('view')
@@ -261,6 +263,7 @@ export function Workbooks({books,sessionId,t,workbook,lessonId,audio,mistakes,ma
     const names=lessons.filter(l=>r.lessons.includes(l.id)).map(l=>l.title).join(' · ')
     return [r.title,names,current?.title,String(r.number)].join(' ').toLowerCase().includes(filter.toLowerCase())
   })
+  const pagedRows=useProgressiveList(visibleRows,[bookId,workbookId,stateFilter,filter,lessonId],30)
   const listRow=(r:WorkbookSummary)=>{
     const names=lessons.filter(l=>r.lessons.includes(l.id)).map(l=>l.title).join(' · ')
     const intake=intakeById.get(r.id), org=intake?.organization
@@ -359,7 +362,8 @@ export function Workbooks({books,sessionId,t,workbook,lessonId,audio,mistakes,ma
       </div>
       {lessonId&&!rows.length&&<div className={css.row}>{t('wbNoPages')}{manage&&cmd(t('wbNew'),manage)}</div>}
       {!lessonId&&rows.length>0&&!visibleRows.length&&<p className={css.emptyInline}>{t('searchEmpty')}</p>}
-      <div className={lessonId?css.lessonPageList:css.pageList}>{visibleRows.map(listRow)}</div>
+      <div className={lessonId?css.lessonPageList:css.pageList}>{pagedRows.visible.map(listRow)}</div>
+      {pagedRows.hasMore&&<div className={css.row}>{cmd(`${t('wbShowMore')} · ${pagedRows.visibleCount}/${pagedRows.total}`,pagedRows.showMore)}{cmd(t('wbShowAll'),pagedRows.showAll)}</div>}
     </div>}
   </>
   function detail(p:WorkbookPage){
@@ -406,7 +410,7 @@ export function Workbooks({books,sessionId,t,workbook,lessonId,audio,mistakes,ma
       <div className={css.row}><label>{t('wbHandwriting')}<select value={intakeDraft.handwriting} onChange={event=>setIntakeDraft({...intakeDraft,handwriting:event.target.value as WorkbookOrganization['handwriting']})}>{(['none','present','unclear'] as const).map(value=><option key={value} value={value}>{t(value==='none'?'wbStateNone':value==='present'?'wbStatePresent':'wbStateUnclear')}</option>)}</select></label><label>{t('wbMarks')}<select value={intakeDraft.marks} onChange={event=>setIntakeDraft({...intakeDraft,marks:event.target.value as WorkbookOrganization['marks']})}>{(['none','present','unclear'] as const).map(value=><option key={value} value={value}>{t(value==='none'?'wbStateNone':value==='present'?'wbStatePresent':'wbStateUnclear')}</option>)}</select></label></div>
       {intakeDraft.issues.length>0&&<fieldset className={css.issueList}><legend>{t('wbIssue')}</legend>{intakeDraft.issues.map(issue=><label key={issue}><input type="checkbox" checked={acceptedIssues.includes(issue)} onChange={event=>setAcceptedIssues(items=>event.target.checked?[...new Set([...items,issue])]:items.filter(value=>value!==issue))}/>{t(issueNames[issue])} · {t('wbAcceptIssue')}</label>)}</fieldset>}
       <label>{t('wbEvidence')}<textarea value={intakeDraft.evidence} maxLength={3000} onChange={event=>setIntakeDraft({...intakeDraft,evidence:event.target.value})}/></label>
-      <div className={css.actions}>{cmd(t('wbSaveIntake'),saveIntake,true,intakeDraft.issues.some(issue=>!acceptedIssues.includes(issue))||!intakeDraft.section.trim()||!intakeDraft.evidence.trim())}</div>
+      <div className={css.actions}>{cmd(t('wbSaveIntake'),saveIntake,true)}</div>
     </div>:edit?<div className={css.stack}>
       {showImage}
       {p.state==='photo'&&<><p>{t('wbVision')}</p><div className={css.row}>{(()=>{const summary=(catalog.pages??[]).find(row=>row.id===p.id);return summary&&canTranscribe(summary)
@@ -436,7 +440,7 @@ export function Workbooks({books,sessionId,t,workbook,lessonId,audio,mistakes,ma
       {!!p.questions.length&&<div className={css.actions}>{confirm==='save'?<><span>{t('wbConfirm').replace('{w}',String(wrong)).replace('{n}',String(skipped))}</span>{cmd(t('wbCancel'),()=>setConfirm(undefined))}{cmd(t('wbFinal'),()=>save(true),true)}</>:<>{cmd(t('wbSave'),()=>save(false))}{cmd(t('wbCheck'),()=>setConfirm('save'),true)}</>}</div>}
     </div>:mode==='history'?<>
       {cmd(t('wbCurrent'),()=>setMode('view'))}
-      {p.results.map(r=><div className={css.question} key={r.round+'-'+r.index}><small>{t('wbDates').replace('{n}',String(r.round+1))} · {r.at?new Date(r.at).toLocaleDateString():t('wbUnknown')}</small><h3>{r.question.number}　{r.question.prompt}</h3>
+      {[...p.results].sort((a,b)=>b.round-a.round||a.index-b.index).map(r=><div className={css.question} key={r.round+'-'+r.index}><small>{t('wbDates').replace('{n}',String(r.round+1))} · {r.at?new Date(r.at).toLocaleDateString():t('wbUnknown')}</small><h3>{r.question.number}　{r.question.prompt}</h3>
         <p>{t(labels[r.question.status])} · {r.question.response}</p>{r.question.reference&&<p>{t('wbReference')} · {r.question.reference}</p>}</div>)}
     </>:<>
       {!answering&&<div className={css.row}>

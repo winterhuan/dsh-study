@@ -6,9 +6,10 @@ import type { ExamStore } from './store.ts'
 /** Regrades replace the same evidence identity; paper upload time is never an answer time. */
 export function examEvidence(store: ExamStore, owner: string): LearningEvidence[] {
   return store.confirmed(owner).flatMap(({ attempt, sourceSessionId, version }) => {
-    const hinted = store.hintedQuestionIds(attempt.id)
+    const hinted = new Set(attempt.hintedQuestionIds)
+    const questionById = new Map(version.questions.map(item => [item.id, item] as const))
     return attempt.review.map(answer => {
-      const question = version.questions.find(item => item.id === answer.questionId)!, concept = question.concepts[0]!
+      const question = questionById.get(answer.questionId)!, concept = question.concepts[0]!
       const at = attempt.mode === 'online' ? attempt.submittedAt ?? null : attempt.actualDate ? Date.parse(attempt.actualDate + 'T12:00:00') : null
       const usedHint = hinted.has(answer.questionId) || attempt.answers.some(item => item.questionId === answer.questionId && item.hintCount > 0)
       const wordbookEntryId = question.chineseSheet?.wordbookEntryId ?? question.englishSheet?.wordbookEntryId

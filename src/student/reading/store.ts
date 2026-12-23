@@ -100,6 +100,16 @@ export class ReadingStore {
       .sort((a, b) => b.createdAt - a.createdAt)
   }
 
+  /** Lightweight passage metadata for profile and cadence summaries without reading full passage bodies. */
+  listPassageMeta(owner: string): Array<Pick<ReadingPassage, 'id' | 'genre' | 'readCount'>> {
+    const rows = this.db.prepare(`SELECT id, json_extract(body, '$.genre') AS genre, json_extract(body, '$.readCount') AS read_count FROM study_reading_passages WHERE owner=? ORDER BY rowid DESC`).all(owner)
+    return rows.map(row => ({
+      id: String(row.id),
+      genre: (String(row.genre ?? 'story') as ReadingGenre),
+      readCount: Number(row.read_count ?? 0),
+    }))
+  }
+
   /** Import one or more parsed passages, deduplicating identical title+content pairs. */
   importPassages(owner: string, genre: ReadingGenre, items: readonly ParsedImportPassage[], now = Date.now()): ReadingPassage[] {
     const existing = this.listPassages(owner)

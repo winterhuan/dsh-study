@@ -227,7 +227,7 @@ export function deriveChineseReading(
   readings: readonly ReadingEntry[],
   now: number,
   shelfBooks: readonly ShelfBook[] = [],
-  libraryPassages: readonly ReadingPassage[] = [],
+  libraryPassages: readonly Pick<ReadingPassage, 'genre' | 'readCount'>[] = [],
 ): ChineseReadingSummary {
   const windows = calendarWindows(now)
   const chineseWbIds = new Set(workbooks.filter(w => !w.archived && w.subject === 'chinese').map(w => w.id))
@@ -322,7 +322,7 @@ export function deriveCadenceDisciplines(params: {
   englishTouches: readonly EnglishTouch[]
   readings: readonly ReadingEntry[]
   shelfBooks?: readonly ShelfBook[]
-  libraryPassages?: readonly ReadingPassage[]
+  libraryPassages?: readonly Pick<ReadingPassage, 'genre' | 'readCount'>[]
   dueVocabCount: number
 }): { disciplines: CadenceDisciplines; mathStageByMistakeId: Map<string, MathMasteryStage> } {
   const { summary: math, stageByMistakeId: mathStageByMistakeId } = deriveMathMastery(

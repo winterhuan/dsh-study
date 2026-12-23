@@ -150,7 +150,7 @@ export interface DeriveCadenceInput {
   englishTouches?: readonly EnglishTouch[]
   readings?: readonly ReadingEntry[]
   shelfBooks?: readonly import('../reading/schema.ts').ShelfBook[]
-  libraryPassages?: readonly import('../reading/schema.ts').ReadingPassage[]
+  libraryPassages?: readonly Pick<import('../reading/schema.ts').ReadingPassage, 'genre' | 'readCount'>[]
 }
 
 /** Derive the complete daily/weekly/monthly review plan from verified Study evidence, mistakes and workbooks. */

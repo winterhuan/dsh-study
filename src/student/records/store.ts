@@ -79,7 +79,7 @@ export class StudentRecordStore {
     } catch (error) { this.db.close(); throw error }
     this.db.exec("CREATE TABLE IF NOT EXISTS interactive_courses (id TEXT PRIMARY KEY, admission TEXT NOT NULL, source TEXT NOT NULL, lesson TEXT NOT NULL, job TEXT, result TEXT, capture_key TEXT UNIQUE, capture TEXT) STRICT")
     if (!this.db.prepare('PRAGMA table_info(interactive_courses)').all().some(row => row.name === 'images')) this.db.exec("ALTER TABLE interactive_courses ADD COLUMN images TEXT NOT NULL DEFAULT '[]'")
-    this.db.exec("CREATE INDEX IF NOT EXISTS interactive_courses_owner ON interactive_courses(json_extract(admission,'$.learnerId'), json_extract(admission,'$.termId'))")
+    this.db.exec("CREATE INDEX IF NOT EXISTS interactive_courses_owner ON interactive_courses(json_extract(admission,'$.learnerId'), json_extract(admission,'$.termId')); CREATE INDEX IF NOT EXISTS textbook_jobs_book_kind_created ON textbook_jobs(book_id, kind, created_at DESC); CREATE INDEX IF NOT EXISTS textbook_jobs_book_created ON textbook_jobs(book_id, created_at DESC)")
     this.documents = new StudentDocuments(this.db, workspace)
     this.mistakes = new MistakeStore(this.db, workspace)
     this.audio = new LessonAudioStore(this.db, workspace)
@@ -196,6 +196,10 @@ export class StudentRecordStore {
   changeToken(): string {
     return `${this.db.prepare('PRAGMA data_version').get()?.data_version}:${this.db.prepare('SELECT total_changes() AS changes').get()?.changes}`
   }
+  /** Toggle SQLite query_only mode so read-only verification and guardrails fail immediately on any write. */
+  setQueryOnly(enabled: boolean): void {
+    this.db.exec(enabled ? 'PRAGMA query_only = ON' : 'PRAGMA query_only = OFF')
+  }
   read(path: string): Row | undefined {
     // Both this connection's writes and commits from other connections invalidate projections.
     const version = this.changeToken()
@@ -212,8 +216,16 @@ export class StudentRecordStore {
     this.readCache.set(path, row)
     return { ...row }
   }
+  private listRevisionPaths(prefix: string): string[] {
+    if (!prefix) {
+      return this.db.prepare('SELECT path FROM record_revisions ORDER BY path').all().map(row => String(row.path))
+    }
+    const lastCode = prefix.charCodeAt(prefix.length - 1)
+    const upper = prefix.slice(0, -1) + String.fromCharCode(lastCode + 1)
+    return this.db.prepare('SELECT path FROM record_revisions WHERE path >= ? AND path < ? ORDER BY path').all(prefix, upper).map(row => String(row.path))
+  }
   rows(prefix = '.study/'): Row[] {
-    return this.db.prepare('SELECT path FROM record_revisions WHERE substr(path,1,?)=? ORDER BY path').all(prefix.length, prefix).flatMap(row => { const value = this.read(String(row.path)); return value ? [value] : [] })
+    return this.listRevisionPaths(prefix).flatMap(path => { const value = this.read(path); return value ? [value] : [] })
   }
   private transaction<T>(operation: () => T): T {
     this.db.exec('BEGIN IMMEDIATE')
@@ -236,13 +248,20 @@ export class StudentRecordStore {
       }
     })
   }
-  chapterCourses(bookId: string): { id: string; chapterId: string; title: string; state: string }[] {
-    return this.interactiveCards().flatMap(row => {
+  chapterCoursesByBook(): Map<string, { id: string; chapterId: string; title: string; state: string }[]> {
+    const byBook = new Map<string, { id: string; chapterId: string; title: string; state: string }[]>()
+    for (const row of this.interactiveCards()) {
       const { id, title, selection } = JSON.parse(String(row.admission))
-      return selection.bookId === bookId && selection.target.lessonId
-        ? [{ id, title, chapterId: selection.target.lessonId, state: JSON.parse(String(row.lesson)).status }]
-        : []
-    })
+      if (!selection?.bookId || !selection?.target?.lessonId) continue
+      const entry = { id, title, chapterId: selection.target.lessonId, state: JSON.parse(String(row.lesson)).status }
+      const list = byBook.get(selection.bookId)
+      if (list) list.push(entry)
+      else byBook.set(selection.bookId, [entry])
+    }
+    return byBook
+  }
+  chapterCourses(bookId: string): { id: string; chapterId: string; title: string; state: string }[] {
+    return this.chapterCoursesByBook().get(bookId) ?? []
   }
   files(source: StudyFiles): StudyFiles {
     const { remove: _remove, ...uncached } = source
@@ -265,8 +284,8 @@ export class StudentRecordStore {
         }
         // Directory enumeration needs names, not every descendant's validated JSON projection.
         const prefix = `${path}/`
-        for (const row of this.db.prepare('SELECT path FROM record_revisions WHERE substr(path,1,?)=? ORDER BY path').all(prefix.length, prefix)) {
-          const tail = String(row.path).slice(prefix.length)
+        for (const fullPath of this.listRevisionPaths(prefix)) {
+          const tail = fullPath.slice(prefix.length)
           entries.set(tail.split('/')[0]!, tail.includes('/') ? 'directory' : 'file')
         }
         return [...entries].map(([name, type]) => ({ name, type }))

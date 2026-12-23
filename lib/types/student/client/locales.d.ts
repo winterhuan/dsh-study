@@ -153,6 +153,9 @@ export declare const zh: {
     wordsSearch: string;
     wordsSelect: string;
     wordsPractice: string;
+    practiceOne: string;
+    listShowMore: string;
+    listShowAll: string;
     wordsMeaning: string;
     wordsMeaningEmpty: string;
     wordsReading: string;

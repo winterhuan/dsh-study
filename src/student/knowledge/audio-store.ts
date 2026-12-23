@@ -15,7 +15,7 @@ const hash = (value: string | Uint8Array) => createHash('sha256').update(value).
 /** One connection owns associations; source files remain available to admitted courses after removal. */
 export class LessonAudioStore {
   constructor(private readonly db: DatabaseSync, readonly workspace: string) {
-    db.exec('CREATE TABLE IF NOT EXISTS textbook_audio (id TEXT PRIMARY KEY, book_id TEXT NOT NULL REFERENCES books(book_id), body TEXT NOT NULL CHECK(json_valid(body))) STRICT')
+    db.exec('CREATE TABLE IF NOT EXISTS textbook_audio (id TEXT PRIMARY KEY, book_id TEXT NOT NULL REFERENCES books(book_id), body TEXT NOT NULL CHECK(json_valid(body))) STRICT; CREATE INDEX IF NOT EXISTS textbook_audio_book ON textbook_audio(book_id);')
     db.exec(`CREATE TABLE IF NOT EXISTS learning_transcripts (audio TEXT NOT NULL, revision INTEGER NOT NULL, body TEXT NOT NULL, PRIMARY KEY(audio,revision)) STRICT;
       CREATE TABLE IF NOT EXISTS learning_receipts (id TEXT PRIMARY KEY, hash TEXT NOT NULL, result TEXT NOT NULL) STRICT;`)
   }

@@ -39,10 +39,16 @@ function needsAssessment(row: LearningEvidence) {
 /** Profile Remote owns evidence aggregation and explicit user edits independently of material actions. */
 export class StudentProfile extends TypertRemoteService {
   static inject = ['typert', 'agents', 'sessions', 'sessionQuery', 'remoteAccess', 'studentRecords', 'studentRecent', 'student']
-  private sessionEventTick = 0
+  private readonly sessionEventTicks = new Map<string, number>()
   constructor(ctx: Context, private readonly config: StudentTransportConfig) {
     super(ctx, 'studentProfile')
-    ctx.on('session/event', () => { this.sessionEventTick += 1 })
+    ctx.on('session/event', (session, event) => {
+      const cwd = session?.header?.cwd
+      if (!cwd || session.header.parentSession || session.header.origin === 'subagent' || isStudentTaskSession(session.header.id)) return
+      const kind = typeof event?.type === 'string' ? event.type : ''
+      if (kind.includes('delta')) return
+      this.sessionEventTicks.set(cwd, (this.sessionEventTicks.get(cwd) ?? 0) + 1)
+    })
   }
 
   private async agent(sessionId: StudentSessionId, signal: AbortSignal) {
@@ -205,12 +211,13 @@ export class StudentProfile extends TypertRemoteService {
       }
     }
     const englishWritingPortfolio = deriveWritingPortfolio(authorized, englishBooks)
-    const vocabularyStates = Object.fromEntries(Object.entries(vocabularyReviewStates(store.vocabulary.list(ownerKey), authorized, Date.now())).filter(([, state]) => state !== 'unknown'))
+    const vocabularyEntries = store.vocabulary.list(ownerKey)
+    const vocabularyStates = Object.fromEntries(Object.entries(vocabularyReviewStates(vocabularyEntries, authorized, Date.now())).filter(([, state]) => state !== 'unknown'))
     const english = {
       vocabularyStates,
       listeningAttempts: listening.length,
       listeningLessons: new Set(listening.flatMap(row => row.selection && 'lessonId' in row.selection ? [row.selection.lessonId] : [])).size,
-      vocabulary: store.vocabulary.count(ownerKey),
+      vocabulary: vocabularyEntries.length,
       practiceAttempts: englishPractice.length,
       practiceLessons: new Set(englishPractice.flatMap(row => row.exam ? [row.exam.lessonId] : row.selection && 'lessonId' in row.selection ? [row.selection.lessonId] : [])).size,
       roleplayAttempts: englishRoleplay.length,
@@ -332,7 +339,7 @@ export class StudentProfile extends TypertRemoteService {
       return due
     }
     const notebookDue = {
-      english: countDueEntries(store.vocabulary.list(ownerKey), vocabularyStates),
+      english: countDueEntries(vocabularyEntries, vocabularyStates),
       chinese: countDueEntries(chineseEntries, wordbookStates),
       math: countDueEntries(mathEntries, notebookStates),
     }
@@ -355,7 +362,7 @@ export class StudentProfile extends TypertRemoteService {
       englishTouches: store.cadence.listEnglishTouches(ownerKey),
       readings: store.cadence.listReadings(ownerKey),
       shelfBooks: store.reading.listBooks(ownerKey),
-      libraryPassages: store.reading.listPassages(ownerKey),
+      libraryPassages: store.reading.listPassageMeta(ownerKey),
     })
     const value: LearningProfileView = {
       ...(input.weekly ? { weekly: weeklyReview(topics, authorized, now) } : {}),
@@ -458,7 +465,7 @@ export class StudentProfile extends TypertRemoteService {
       .map(item => `${item.header.id}:${item.live ? 1 : 0}:${item.persisted ? 1 : 0}`)
       .sort()
       .join(',')
-    return `${this.sessionEventTick}|${store.changeToken()}|${sessions}`
+    return `${this.sessionEventTicks.get(cwd) ?? 0}|${store.changeToken()}|${sessions}`
   }
 
   /** Follow profile evidence while the resource is visible; no external learning actions occur.

@@ -2,6 +2,7 @@
 import { currentSource, lessonSource } from '../notebooks/sources.ts'
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { useProgressiveList } from './use-progressive-list.ts'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type {
   ChineseWordCategory,
@@ -146,13 +147,8 @@ export function ChineseWordbookPanel({ useResource, sessionId, visible, active, 
   const badges = { unknown: 'wordsUnknown', weak: 'wordsWeak', assisted: 'wordsAssisted', uncertain: 'wordsUncertain', review: 'wordsReview', progress: 'wordsProgress', stable: 'wordsStable' } as const
   const badgeTone = (status: string) => status === 'weak' ? css.badgeError : status === 'assisted' || status === 'uncertain' || status === 'review' ? css.badgeWarn : status === 'stable' ? css.badgeSuccess : status === 'progress' ? css.badgeInfo : ''
 
-  async function practiceWords(recommended = false) {
+  async function practiceSelection(selection: TutoringSelection) {
     if (busy || !startTutoring) return
-    if (!recommended && (!group || !sameGroup || !group.current || !group.source.indexSha256)) return
-    if (recommended && !daily) return
-    const selection: TutoringSelection = recommended
-      ? { kind: 'chinese-wordbook', ...daily!, mode: reviewMode }
-      : { kind: 'chinese-wordbook', bookId: group!.source.bookId, lessonId: group!.source.lessonId, indexSha256: group!.source.indexSha256!, entryIds: selected, mode: reviewMode }
     const key = JSON.stringify(selection)
     if (practice.current?.key !== key) practice.current = { key, id: crypto.randomUUID() }
     setBusy(true); setError('')
@@ -160,6 +156,19 @@ export function ChineseWordbookPanel({ useResource, sessionId, visible, active, 
     catch (reason) { setError(reason instanceof Error ? reason.message : t('wordsStale')) }
     finally { setBusy(false) }
   }
+  async function practiceWords(recommended = false) {
+    if (!recommended && (!group || !sameGroup || !group.current || !group.source.indexSha256)) return
+    if (recommended && !daily) return
+    const selection: TutoringSelection = recommended
+      ? { kind: 'chinese-wordbook', ...daily!, mode: reviewMode }
+      : { kind: 'chinese-wordbook', bookId: group!.source.bookId, lessonId: group!.source.lessonId, indexSha256: group!.source.indexSha256!, entryIds: selected, mode: reviewMode }
+    await practiceSelection(selection)
+  }
+  async function practiceSingleWord(entry: ChineseWordEntry, source: ChineseWordSource) {
+    if (!source.indexSha256) return
+    await practiceSelection({ kind: 'chinese-wordbook', bookId: source.bookId, lessonId: source.lessonId, indexSha256: source.indexSha256, entryIds: [entry.id], mode: reviewMode })
+  }
+  const paged = useProgressiveList(shown, [query, categoryFilter, bookFilter, lessonFilter], 30)
 
   return <div className={css.stack}>
     <div className={css.between}><h2>{t('zhWordsTitle')}</h2><div className={css.filters}><small>{t('zhWordsCount').replace('{n}', String(entries.length))}</small>{openExams && <Button size="sm" variant="outline" onClick={openExams}>{t('zhOpenDictationPaper')}</Button>}<Button size="sm" variant="ghost" disabled={busy} onClick={() => setRefresh(value => value + 1)}>{t('wbRefresh')}</Button></div></div>
@@ -192,7 +201,7 @@ export function ChineseWordbookPanel({ useResource, sessionId, visible, active, 
     {error && <p role="alert">{error}</p>}
     {speech.error && <p role="alert">{t('speechFailed')}</p>}
     {!shown.length && !busy && <p className={css.notice}>{t('zhWordsEmpty')}</p>}
-    {shown.map(entry => {
+    {paged.visible.map(entry => {
       const info = sourceOf(entry)
       const status = states[entry.id] ?? 'unknown'
       const checked = selected.includes(entry.id)
@@ -219,6 +228,7 @@ export function ChineseWordbookPanel({ useResource, sessionId, visible, active, 
           <small className={css.muted}>{t('wordsSource')}：{info.label} · {t('wordsCapturedAt')} {new Date(entry.createdAt).toLocaleDateString()}</small>
           {!info.current && <p role="status">{t('wordsStale')}</p>}
           <div className={css.filters}>
+            {startTutoring && info.current && info.source.indexSha256 && <Button size="sm" variant="primary" disabled={busy} onClick={() => void practiceSingleWord(entry, info.source)}>{t('practiceOne')}</Button>}
             <Button size="sm" variant="outline" disabled={busy} onClick={() => { setEditing(entry.id); setPinyin(entry.pinyin); setMeaning(entry.meaning); setNote(entry.note); setRemoving(undefined) }}>{t('wordsEdit')}</Button>
             {openKnowledgeLesson && info.book && <Button size="sm" variant="ghost" onClick={() => openKnowledgeLesson(sessionId, info.source.bookId, info.source.lessonId)}>{t('listeningBackLesson')}</Button>}
             {removing === entry.id
@@ -228,6 +238,7 @@ export function ChineseWordbookPanel({ useResource, sessionId, visible, active, 
         </>}
       </article>
     })}
+    {paged.hasMore && <div className={css.filters}><Button size="sm" variant="outline" onClick={paged.showMore}>{t('listShowMore')} · {paged.visibleCount}/{paged.total}</Button><Button size="sm" variant="ghost" onClick={paged.showAll}>{t('listShowAll')}</Button></div>}
   </div>
 }
 

@@ -1,7 +1,10 @@
 /** Workbench math formula and method notebook; review reaches the tutor only through real answers. */
 import { currentSource, lessonSource } from '../notebooks/sources.ts'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button, MarkdownText } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { useProgressiveList } from './use-progressive-list.ts'
+
+const EMPTY_PATH_IMAGES = { resolve: () => undefined }
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type {
   ExtractedMathNotebookCandidate,
@@ -154,7 +157,18 @@ export function MathNotebookPanel({ useResource, sessionId, visible, active, act
     finally { setBusy(false) }
   }
 
-  const mdLabels = { code: { copyLabel: t('tbCopy'), copiedLabel: t('tbCopied') }, footnotes: t('tbFootnotes') }
+  const mdLabels = useMemo(() => ({ code: { copyLabel: t('tbCopy'), copiedLabel: t('tbCopied') }, footnotes: t('tbFootnotes') }), [t])
+  const paged = useProgressiveList(shown, [query, categoryFilter, bookFilter, lessonFilter], 30)
+  async function practiceSingleEntry(entry: MathNotebookEntry, source: MathNotebookSource) {
+    if (busy || !startTutoring || !source.indexSha256) return
+    const selection: TutoringSelection = { kind: 'math-notebook', bookId: source.bookId, lessonId: source.lessonId, indexSha256: source.indexSha256, entryIds: [entry.id], mode: reviewMode }
+    const key = JSON.stringify(selection)
+    if (practice.current?.key !== key) practice.current = { key, id: crypto.randomUUID() }
+    setBusy(true); setError('')
+    try { await startTutoring(sessionId, selection, practice.current.id); practice.current = undefined; notify(t('wbSent'), true) }
+    catch (reason) { setError(reason instanceof Error ? reason.message : t('wordsStale')) }
+    finally { setBusy(false) }
+  }
 
   return <section className={css.stack} aria-label={t('mathNoteTitle')}>
     <div className={css.between}><h2>{t('mathNoteTitle')} · {entries.length}</h2><Button size="sm" variant="ghost" disabled={busy} onClick={() => setRefresh(value => value + 1)}>{t('wbRefresh')}</Button></div>
@@ -195,14 +209,16 @@ export function MathNotebookPanel({ useResource, sessionId, visible, active, act
       <Button variant="primary" size="sm" disabled={busy || !selected.length || !sameGroup || !group?.current || !group.source.indexSha256} onClick={() => void practiceEntries(false)}>{t('wordsPractice')}</Button>
     </div>}
 
-    {shown.map(entry => {
+    {paged.visible.map(entry => {
       const info = sourceOf(entry)
       const status = states[entry.id] ?? 'unknown'
       const isSelected = selected.includes(entry.id)
+      const matchesGroup = !group || entry.sources.some(source => source.bookId === group.source.bookId && source.lessonId === group.source.lessonId && isCurrentSource(source))
+      const canCheck = isSelected || (selected.length < 10 && info.current && matchesGroup)
       return <article className={css.card} key={entry.id}>
         <div className={css.between}>
           <label className={css.filters}>
-            <input type="checkbox" checked={isSelected} disabled={busy || (!isSelected && selected.length >= 10) || !info.current} onChange={event => setSelected(previous => event.target.checked ? [...previous, entry.id] : previous.filter(id => id !== entry.id))} />
+            <input type="checkbox" checked={isSelected} disabled={busy || !canCheck} onChange={event => setSelected(previous => event.target.checked ? [...previous, entry.id] : previous.filter(id => id !== entry.id))} />
             <strong>{entry.title}</strong>
           </label>
           <div className={css.filters}>
@@ -211,7 +227,7 @@ export function MathNotebookPanel({ useResource, sessionId, visible, active, act
           </div>
         </div>
         {entry.expression
-          ? <MarkdownText text={entry.expression} omitHtml labels={mdLabels} pathImages={{ resolve: () => undefined }} />
+          ? <MarkdownText text={entry.expression} omitHtml labels={mdLabels} pathImages={EMPTY_PATH_IMAGES} />
           : <p className={css.muted}>{t('wordsMeaningEmpty')}</p>}
         {entry.example && <small>{t('mathExampleLabel')}: {entry.example}</small>}
         {entry.note && <small>{entry.note}</small>}
@@ -231,11 +247,13 @@ export function MathNotebookPanel({ useResource, sessionId, visible, active, act
           <Button size="sm" variant="primary" disabled={busy} onClick={() => void remove(entry)}>{t('wordsRemove')}</Button>
           <Button size="sm" variant="ghost" disabled={busy} onClick={() => setRemoving(undefined)}>{t('wordsCancel')}</Button>
         </div> : <div className={css.filters}>
+          {startTutoring && info.current && info.source.indexSha256 && <Button size="sm" variant="primary" disabled={busy} onClick={() => void practiceSingleEntry(entry, info.source)}>{t('practiceOne')}</Button>}
           <Button size="sm" variant="outline" disabled={busy} onClick={() => { setEditing(entry.id); setExpression(entry.expression); setExample(entry.example); setNote(entry.note) }}>{t('wordsEdit')}</Button>
           <Button size="sm" variant="ghost" disabled={busy} onClick={() => setRemoving(entry.id)}>{t('wordsRemove')}</Button>
         </div>}
       </article>
     })}
+    {paged.hasMore && <div className={css.filters}><Button size="sm" variant="outline" onClick={paged.showMore}>{t('listShowMore')} · {paged.visibleCount}/{paged.total}</Button><Button size="sm" variant="ghost" onClick={paged.showAll}>{t('listShowAll')}</Button></div>}
 
     {!shown.length && <p className={css.notice}>{t('mathNoteEmpty')}</p>}
   </section>

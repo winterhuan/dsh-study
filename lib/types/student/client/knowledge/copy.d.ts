@@ -85,6 +85,8 @@ export declare const zh: {
     wbShow: string;
     wbPhotoStatus: string;
     wbMore: string;
+    wbShowMore: string;
+    wbShowAll: string;
     wbPractice: string;
     wbSaved: string;
     wbPaper: string;

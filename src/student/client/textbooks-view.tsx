@@ -41,6 +41,9 @@ export function TextbookLibrary({ api, t, scope, pairing, hiddenBookIds = noHidd
   const generation = useRef(0)
   const refreshGeneration = useRef(0)
   const devicesGeneration = useRef(0)
+  const lastBooksJson = useRef('')
+  const lastBookJson = useRef('')
+  const lastDevicesJson = useRef('')
   const page = selected?.page && !hiddenBookIds.includes(selected.page.bookId) ? selected.page : undefined
   const draftKey = (pageId: string) => `student:textbook:${scope}:${pageId}`
 
@@ -52,16 +55,36 @@ export function TextbookLibrary({ api, t, scope, pairing, hiddenBookIds = noHidd
   async function refreshDevices(revoke?: string) {
     const current = ++devicesGeneration.current
     const next = await api.devices(revoke)
-    if (current === devicesGeneration.current) setDevices(next)
+    if (current !== devicesGeneration.current) return
+    const nextJson = JSON.stringify(next)
+    if (nextJson !== lastDevicesJson.current) {
+      lastDevicesJson.current = nextJson
+      setDevices(next)
+    }
   }
   async function refresh(bookId = book?.id) {
     const current = ++refreshGeneration.current
     const catalog = await api.command({ action: 'list' })
     if (current !== refreshGeneration.current) return
-    setBooks(catalog.books ?? [])
-    if (!bookId || hiddenBookIds.includes(bookId)) bookId = catalog.books?.find(item => !hiddenBookIds.includes(item.id))?.id
-    if (bookId) { const reply = await api.command({ action: 'book', bookId }); if (current !== refreshGeneration.current) return; setBook(reply.book); setPages(reply.pages ?? []); setProcessing(reply.processing) }
-    else { setBook(undefined); setPages([]); setProcessing(undefined) }
+    const nextBooks = catalog.books ?? []
+    const booksJson = JSON.stringify(nextBooks)
+    if (booksJson !== lastBooksJson.current) {
+      lastBooksJson.current = booksJson
+      setBooks(nextBooks)
+    }
+    if (!bookId || hiddenBookIds.includes(bookId)) bookId = nextBooks.find(item => !hiddenBookIds.includes(item.id))?.id
+    if (bookId) {
+      const reply = await api.command({ action: 'book', bookId })
+      if (current !== refreshGeneration.current) return
+      const bookJson = JSON.stringify({ book: reply.book, pages: reply.pages ?? [], processing: reply.processing })
+      if (bookJson !== lastBookJson.current) {
+        lastBookJson.current = bookJson
+        setBook(reply.book); setPages(reply.pages ?? []); setProcessing(reply.processing)
+      }
+    } else if (lastBookJson.current !== '') {
+      lastBookJson.current = ''
+      setBook(undefined); setPages([]); setProcessing(undefined)
+    }
   }
   useEffect(() => {
     generation.current += 1
@@ -80,7 +103,7 @@ export function TextbookLibrary({ api, t, scope, pairing, hiddenBookIds = noHidd
   }, [busy, book?.id, hiddenBookIds])
   useEffect(() => {
     let disposed = false
-    let timer: ReturnType<typeof setTimeout>
+    let timer: ReturnType<typeof setTimeout> | undefined
     async function pollDevices() {
       if (typeof document === 'undefined' || !document.hidden) {
         try { await refreshDevices() } catch (reason) { if (!disposed) setError(reason instanceof Error ? reason.message : t('networkError')) }
@@ -88,7 +111,7 @@ export function TextbookLibrary({ api, t, scope, pairing, hiddenBookIds = noHidd
       if (!disposed) timer = setTimeout(() => void pollDevices(), 3000)
     }
     void pollDevices()
-    return () => { disposed = true; clearTimeout(timer); devicesGeneration.current += 1 }
+    return () => { disposed = true; if (timer) clearTimeout(timer); devicesGeneration.current += 1 }
   }, [])
   useEffect(() => () => { generation.current += 1; refreshGeneration.current += 1 }, [])
 

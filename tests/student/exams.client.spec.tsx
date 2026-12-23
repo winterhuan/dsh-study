@@ -170,7 +170,7 @@ it('offers a direct textbook-management recovery action in ExamSetup when no con
   expect(onManageBooks).toHaveBeenCalledOnce()
 })
 
-it('creates an attempt only after explicit confirmation, including a paper sitting', async () => {
+it('starts a first-time paper sitting in one click without an extra confirmation gate', async () => {
   const attempt: ExamAttemptView = {
     id: 'new-attempt', code: 'NEW123', paperId: 'paper-1', versionId: 'ver-1', versionNumber: 1,
     title: baseVersion.title, subject: 'english', scopeTitle: 'Unit 1', mode: 'paper', state: 'in-progress',
@@ -189,8 +189,6 @@ it('creates an attempt only after explicit confirmation, including a paper sitti
   fireEvent.click(screen.getByRole('button', { name: examEn.preview }))
   await screen.findByText(examEn.studentPrint)
   fireEvent.click(screen.getByRole('button', { name: examEn.startPaper }))
-  expect(command.mock.calls.filter(([, request]) => request.action === 'start')).toHaveLength(0)
-  fireEvent.click(screen.getByRole('button', { name: examEn.confirmStart }))
   await screen.findByText(examEn.printHelp)
   expect(command.mock.calls.filter(([, request]) => request.action === 'start')).toEqual([[sessionId, expect.objectContaining({ paperId: 'paper-1', versionId: 'ver-1', mode: 'paper' })]])
   expect(screen.queryByRole('button', { name: examEn.confirmStart })).toBeNull()

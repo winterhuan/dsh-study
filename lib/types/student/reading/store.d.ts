@@ -28,6 +28,8 @@ export declare class ReadingStore {
     removeBook(owner: string, id: string): boolean;
     /** List all imported/pasted passages in the learner's private reading library, newest first. */
     listPassages(owner: string): ReadingPassage[];
+    /** Lightweight passage metadata for profile and cadence summaries without reading full passage bodies. */
+    listPassageMeta(owner: string): Array<Pick<ReadingPassage, 'id' | 'genre' | 'readCount'>>;
     /** Import one or more parsed passages, deduplicating identical title+content pairs. */
     importPassages(owner: string, genre: ReadingGenre, items: readonly ParsedImportPassage[], now?: number): ReadingPassage[];
     /** Increment read count for one private reading library passage. */

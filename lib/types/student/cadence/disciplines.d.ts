@@ -21,7 +21,7 @@ export declare function deriveEnglishStreak(books: readonly KnowledgeBook[], evi
     revision: number;
 }[], touches: readonly EnglishTouch[], dueVocabCount: number, now: number): EnglishStreakSummary;
 /** Extract reading passages from Chinese companion workbooks and aggregate reading accumulation ("堆"). */
-export declare function deriveChineseReading(workbooks: readonly Workbook[], workbookPages: readonly WorkbookPage[], readings: readonly ReadingEntry[], now: number, shelfBooks?: readonly ShelfBook[], libraryPassages?: readonly ReadingPassage[]): ChineseReadingSummary;
+export declare function deriveChineseReading(workbooks: readonly Workbook[], workbookPages: readonly WorkbookPage[], readings: readonly ReadingEntry[], now: number, shelfBooks?: readonly ShelfBook[], libraryPassages?: readonly Pick<ReadingPassage, 'genre' | 'readCount'>[]): ChineseReadingSummary;
 /** Combine all three discipline trackers into one summary block. */
 export declare function deriveCadenceDisciplines(params: {
     now: number;
@@ -38,7 +38,7 @@ export declare function deriveCadenceDisciplines(params: {
     englishTouches: readonly EnglishTouch[];
     readings: readonly ReadingEntry[];
     shelfBooks?: readonly ShelfBook[];
-    libraryPassages?: readonly ReadingPassage[];
+    libraryPassages?: readonly Pick<ReadingPassage, 'genre' | 'readCount'>[];
     dueVocabCount: number;
 }): {
     disciplines: CadenceDisciplines;

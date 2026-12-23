@@ -36,7 +36,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
 }
 /** Address one authorized paper, attempt or retained image. */
 export declare function examAddress(session: StudentSessionId, query: Query, refresh?: number): string;
-/** Poll records while visible, retaining the last good value on recoverable failures. */
+/** Poll records while visible, skipping duplicate yields and reusing immutable version receipts. */
 export declare function examProvider(remote: Pick<Context['remote']['student'], 'exams' | 'examImage'>): ResourceProvider<'student-exams'>;
 export {};
 //# sourceMappingURL=exams-resource.d.ts.map
