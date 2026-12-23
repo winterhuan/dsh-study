@@ -99,6 +99,14 @@
 .inlineCandidateRow .preview { height: 76px; }
 .inlineCandidateRow .preview svg { height: 76px; }
 .inlineAnswer { color: var(--dsw-alias-label-secondary); font-size: 12px; margin-top: 4px; line-height: 1.5; }
+.weakCard { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-xl); background: var(--dsw-alias-bg-layer-2); }
+.weakList { display: grid; gap: 8px; }
+.weakRow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 10px 12px; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-lg); background: var(--dsw-alias-bg-base); }
+.weakRow[data-active='true'] { border-color: var(--dsw-alias-state-business-primary); background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 5%, var(--dsw-alias-bg-base)); }
+.weakInfo { display: grid; gap: 4px; min-width: 0; flex: 1 1 260px; }
+.weakTitleRow { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 8px; }
+.diagReviewBox { display: grid; gap: 8px; padding: 12px; border: 1px solid color-mix(in srgb, var(--dsw-alias-state-business-primary) 30%, var(--dsw-alias-border-l2)); border-radius: var(--dsw-radius-lg); background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 4%, var(--dsw-alias-bg-base)); }
+.diagReviewRow { display: flex; align-items: start; gap: 8px; padding: 8px 10px; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); background: var(--dsw-alias-bg-base); }
 @container (max-width: 720px) {
   .inlineCandidateRow { grid-template-columns: 84px minmax(0, 1fr); }
   .inlineCandidateRow .rowActions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; }

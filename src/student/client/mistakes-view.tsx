@@ -6,9 +6,10 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button, MarkdownText, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ResourceSnapshot } from '@deepseek-ai/dsh-client-resources/client'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
-import type { Mistake, MistakeCommand, MistakeReply, MistakeRow, MistakeLink, Capture, StudentSessionId, ErrorTag, MistakeExamRequest, ExamVersionReceipt } from '../types.ts'
+import type { Mistake, MistakeCommand, MistakeReply, MistakeRow, MistakeLink, Capture, StudentSessionId, ErrorTag, MistakeExamRequest, ExamVersionReceipt, MistakeBatchDiagnosisItem } from '../types.ts'
 import type { LearningStatus } from '../profile/schema.ts'
 import { CHINESE_ERROR_TAGS, ENGLISH_ERROR_TAGS, MATH_ERROR_TAGS } from '../mistakes/schema.ts'
+import { deriveWeakConcepts, mergeDiagnosisNote } from '../mistakes/diagnosis.ts'
 import { mistakeAddress, type MistakeResource } from './mistakes-resource.ts'
 import { MistakePreview, MistakeSources } from './mistakes-source.tsx'
 import { knowledgeLinks } from '../knowledge/links.ts'
@@ -26,6 +27,7 @@ const ERROR_TAG_KEYS = {
 /** Mutations retain Host revision checks; notices live outside the notebook panel. */
 export interface MistakeActions {
   suggest?(question: Mistake, revision: number, signal: AbortSignal): Promise<LinkSuggestion[]>
+  diagnoseBatch?(mistakeIds: string[], signal: AbortSignal): Promise<MistakeBatchDiagnosisItem[]>
   openExamAttempt?(attemptId: string): void
   createMistakeExam?(request: MistakeExamRequest): Promise<ExamVersionReceipt>
   addMathPitfall?(question: Mistake, link: MistakeLink): Promise<void>
@@ -84,6 +86,12 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, mistakeSta
   const [filter, setFilter] = useState<'all' | 'unlinked' | 'partial' | 'staleFilter'>('all'), [tagFilter, setTagFilter] = useState<ErrorTag | ''>(''), [stageFilter, setStageFilter] = useState<MistakeStage | ''>('')
   const [group, setGroup] = useState(''), [practiceIds, setPracticeIds] = useState<string[]>([])
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE)
+  const [showAllWeak, setShowAllWeak] = useState(false)
+  const [diagnosing, setDiagnosing] = useState(false)
+  const [batchDiag, setBatchDiag] = useState<MistakeBatchDiagnosisItem[] | undefined>(undefined)
+  const [batchDiagPicked, setBatchDiagPicked] = useState<string[]>([])
+  const diagAbort = useRef<AbortController | undefined>(undefined)
+  useEffect(() => () => diagAbort.current?.abort(), [])
   const groupRequest = useRef<{ key: string; id: string } | undefined>(undefined)
   const examPaperRequest = useRef<{ key: string; requestId: string; paperId: string } | undefined>(undefined)
   const [last, setLast] = useState<MistakeResource | undefined>(undefined)
@@ -345,6 +353,68 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, mistakeSta
   const groups = [...groupMap.entries()]
   const groupLink = groups.find(([key]) => key === group)?.[1]
   const availableTags: readonly ErrorTag[] = subject === 'math' ? MATH_ERROR_TAGS : subject === 'chinese' ? CHINESE_ERROR_TAGS : subject === 'english' ? ENGLISH_ERROR_TAGS : []
+  const weakReport = useMemo(() => catalogReady && catalogBooks
+    ? deriveWeakConcepts({ questions: confirmed, batchById, books: catalogBooks, subject, mistakeStates })
+    : { concepts: [], attributedMistakeCount: 0, unattributedMistakeIds: [] }, [catalogReady, catalogBooks, confirmed, batchById, subject, mistakeStates])
+  const questionById = new Map(questions.map(row => [row.value.id, row] as const))
+  function startBatchDiagnosis() {
+    if (!api.diagnoseBatch || diagnosing || busy) return
+    const targetIds = weakReport.unattributedMistakeIds.slice(0, 20)
+    if (!targetIds.length) return
+    diagAbort.current?.abort()
+    const controller = new AbortController()
+    diagAbort.current = controller
+    setDiagnosing(true); setError('')
+    void api.diagnoseBatch(targetIds, controller.signal)
+      .then(items => {
+        if (controller.signal.aborted) return
+        if (!items.length) {
+          setBatchDiag(undefined); setBatchDiagPicked([])
+          api.notify?.(t('batchDiagnosisEmpty'), false)
+        } else {
+          setBatchDiag(items)
+          setBatchDiagPicked(items.map(item => item.mistakeId))
+        }
+      })
+      .catch(reason => {
+        if (controller.signal.aborted) return
+        const msg = reason instanceof Error ? reason.message : t('failed')
+        setError(msg); api.notify?.(msg, false)
+      })
+      .finally(() => { if (diagAbort.current === controller) setDiagnosing(false) })
+  }
+  function applyBatchDiagnosis() {
+    if (!batchDiag?.length) return
+    const chosen = batchDiag.filter(item => batchDiagPicked.includes(item.mistakeId))
+    if (!chosen.length) return
+    void run(async () => {
+      let applied = 0
+      for (const item of chosen) {
+        const current = questionById.get(item.mistakeId)
+        if (!current) continue
+        const mergedLinks = [...current.value.links]
+        const seenLinks = new Set(mergedLinks.map(linkKey))
+        for (const link of item.links) {
+          const k = linkKey(link)
+          if (!seenLinks.has(k) && mergedLinks.length < 20) {
+            seenLinks.add(k)
+            mergedLinks.push(link)
+          }
+        }
+        const mergedTags = [...new Set([...current.value.errorTags, ...item.errorTags])].slice(0, 5)
+        const mergedNote = item.diagnosis ? mergeDiagnosisNote(current.value.note, item.diagnosis) : current.value.note
+        await api.command({
+          action: 'save',
+          revision: current.revision,
+          operationId: crypto.randomUUID(),
+          question: { ...current.value, links: mergedLinks, errorTags: mergedTags, note: mergedNote },
+        })
+        applied += 1
+      }
+      setBatchDiag(undefined); setBatchDiagPicked([])
+      api.notify?.(t('batchDiagnosisApplied').replace('{n}', String(applied)), true)
+    })
+  }
   const normalizedQuery = query.toLocaleLowerCase()
   const filtered = confirmed.filter(r => {
     if (groupLink && !r.value.links.some(link => link.bookId === groupLink.bookId && link.lessonId === groupLink.lessonId && (!groupLink.conceptId || link.conceptId === groupLink.conceptId) && practiceLinkKeySet.has(linkKey(link)))) return false
@@ -438,9 +508,11 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, mistakeSta
                   <div className={css.questionBody}>
                     <div className={css.stemExcerpt}><Text text={qRow.value.stem.slice(0, 300)} t={t} /></div>
                     {qRow.value.answer && <div className={css.inlineAnswer}>{t('answer')} · {qRow.value.answer.slice(0, 140)}</div>}
+                    {qRow.value.note && <div className={css.inlineAnswer}>{qRow.value.note.slice(0, 160)}</div>}
                     <div className={css.metadata}>
                       {qRow.value.number && <span>{qRow.value.number}</span>}
                       <span data-tone={judgmentTone}>{t(qRow.value.judgment)}</span>
+                      {qRow.value.links.filter(l => l.conceptId).map((link, idx) => <span data-tone="info" key={`${link.conceptId}:${idx}`}>{link.label.split(' · ').at(-1)}</span>)}
                       {qRow.value.errorTags.map(tag => <span key={tag}>{t(ERROR_TAG_KEYS[tag])}</span>)}
                       {!ok && <span data-tone="warn">{t('needsFixHint')}</span>}
                     </div>
@@ -465,6 +537,94 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, mistakeSta
           })}
         </nav>}
         <div className={css.panel}>
+          {!bookId && mode === 'notebook' && catalogReady && confirmed.length > 0 && (weakReport.concepts.length > 0 || (weakReport.unattributedMistakeIds.length > 0 && !!api.diagnoseBatch)) && <section className={css.weakCard} aria-label={t('weakConceptsTitle')}>
+            <div className={css.panelHead}>
+              <div>
+                <h3>{t('weakConceptsTitle')}</h3>
+                <span className={css.notice}>
+                  {weakReport.concepts.length > 0 ? t('weakConceptsSummary').replace('{n}', String(weakReport.concepts.length)) : t('weakConceptsEmpty')}
+                  {weakReport.unattributedMistakeIds.length > 0 ? ` · ${t('weakUnattributed').replace('{n}', String(weakReport.unattributedMistakeIds.length))}` : ''}
+                </span>
+              </div>
+              {api.diagnoseBatch && weakReport.unattributedMistakeIds.length > 0 && <div className={css.toolbar}>
+                {diagnosing
+                  ? <Button size="sm" variant="outline" onClick={() => { diagAbort.current?.abort(); setDiagnosing(false) }}>{t('cancel')}</Button>
+                  : <Button size="sm" variant={weakReport.concepts.length ? 'outline' : 'primary'} disabled={busy} onClick={startBatchDiagnosis}>{t('diagnoseBatch')} · {Math.min(20, weakReport.unattributedMistakeIds.length)}</Button>}
+              </div>}
+            </div>
+            {diagnosing && <p className={css.notice} role="status">{t('diagnosingBatch')}</p>}
+            {batchDiag && batchDiag.length > 0 && <div className={css.diagReviewBox}>
+              <div className={css.panelHead}>
+                <strong>{t('diagnoseBatchTitle')}</strong>
+                <div className={css.toolbar}>
+                  <Button size="sm" disabled={busy || !batchDiagPicked.length} onClick={applyBatchDiagnosis}>{t('applyBatchDiagnosis')} · {batchDiagPicked.length}</Button>
+                  <Button size="sm" variant="ghost" disabled={busy} onClick={() => { setBatchDiag(undefined); setBatchDiagPicked([]) }}>{t('cancel')}</Button>
+                </div>
+              </div>
+              {batchDiag.map(item => {
+                const q = questionById.get(item.mistakeId)?.value
+                const checked = batchDiagPicked.includes(item.mistakeId)
+                return <label className={css.diagReviewRow} key={item.mistakeId}>
+                  <input type="checkbox" checked={checked} disabled={busy} onChange={e => setBatchDiagPicked(ids => e.target.checked ? [...new Set([...ids, item.mistakeId])] : ids.filter(v => v !== item.mistakeId))} />
+                  <div className={css.weakInfo}>
+                    <strong>{q ? `${q.number ? `${q.number} · ` : ''}${q.stem.slice(0, 72)}` : item.mistakeId}</strong>
+                    {item.diagnosis && <span className={css.notice}>{item.diagnosis}</span>}
+                    <div className={css.metadata}>
+                      {item.links.map((link, idx) => <span data-tone="info" key={`${link.conceptId ?? link.pageId}:${idx}`}>{link.label.split(' · ').at(-1)}</span>)}
+                      {item.errorTags.map(tag => <span key={tag}>{t(ERROR_TAG_KEYS[tag])}</span>)}
+                    </div>
+                  </div>
+                </label>
+              })}
+            </div>}
+            {weakReport.concepts.length > 0 && <div className={css.weakList}>
+              {(showAllWeak ? weakReport.concepts : weakReport.concepts.slice(0, 5)).map(item => {
+                const activeGroup = group === item.groupKey
+                return <div className={css.weakRow} data-active={activeGroup ? 'true' : undefined} key={item.key}>
+                  <div className={css.weakInfo}>
+                    <div className={css.weakTitleRow}>
+                      <strong>{item.conceptName}</strong>
+                      <span className={css.notice}>{item.bookTitle}{item.lessonTitle ? ` · ${item.lessonTitle}` : ''}</span>
+                    </div>
+                    <div className={css.metadata}>
+                      <span data-tone={item.unconsolidatedCount > 0 ? 'error' : 'success'}>{item.mistakeCount} {t('questionsUnit')}</span>
+                      {mistakeStates !== undefined && item.unconsolidatedCount > 0 && <span data-tone="warn">{t('weakUnconsolidated').replace('{n}', String(item.unconsolidatedCount))}</span>}
+                      {item.topErrorTags.map(entry => <span key={entry.tag}>{t(ERROR_TAG_KEYS[entry.tag])} · {entry.count}</span>)}
+                      {item.prerequisites.length > 0 && <span data-tone="info">{t('weakPrereqPrefix')} · {item.prerequisites.map(p => p.name).join(' / ')}</span>}
+                    </div>
+                    {item.sampleDiagnosis && <span className={css.notice}>{item.sampleDiagnosis}</span>}
+                  </div>
+                  <div className={css.toolbar}>
+                    <Button size="sm" variant={activeGroup ? 'primary' : 'outline'} onClick={() => { setGroup(activeGroup ? '' : item.groupKey); setPracticeIds([]) }}>{t(activeGroup ? 'weakClearConcept' : 'weakFilterConcept')}</Button>
+                    {api.practiceGroup && <Button size="sm" variant="outline" disabled={busy} onClick={() => void run(async () => {
+                      const selection: Extract<TutoringSelection, { kind: 'mistakes' }> = {
+                        kind: 'mistakes',
+                        group: { bookId: item.bookId, lessonId: item.lessonId, conceptId: item.conceptId },
+                        questions: item.mistakes.slice(0, 5),
+                      }
+                      await api.practiceGroup!(selection, crypto.randomUUID())
+                    })}>{t('weakPracticeConcept')}</Button>}
+                    {(item.subject === 'math' || item.subject === 'english') && api.createMistakeExam && <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(async () => {
+                      await api.createMistakeExam!({
+                        requestId: crypto.randomUUID(),
+                        paperId: crypto.randomUUID(),
+                        title: `${item.conceptName} · ${t('weakExamConcept')}`,
+                        mode: 'redo',
+                        firstMode: 'paper',
+                        rules: { kind: 'quiz', feedback: 'per-question', timeLimitMinutes: null, hintsAllowed: true },
+                        mistakeIds: item.mistakes.slice(0, 20).map(m => m.mistakeId),
+                        pointsPerQuestion: 10,
+                      })
+                      api.notify?.(t('mathExamCreated'), true)
+                    })}>{t('weakExamConcept')}</Button>}
+                  </div>
+                </div>
+              })}
+              {weakReport.concepts.length > 5 && <div className={css.toolbar}>
+                <Button size="sm" variant="ghost" onClick={() => setShowAllWeak(v => !v)}>{showAllWeak ? t('close') : `${t('showAll')} · ${weakReport.concepts.length}`}</Button>
+              </div>}
+            </div>}
+          </section>}
           <div className={css.filterCard}>
             <div className={css.panelHead}><h3>{t(mode === 'pending' ? 'pendingIntake' : subject ? `${subject}Notebook` : 'allQuestions')}</h3><span className={css.notice}>{mode === 'notebook' ? `${filtered.length} ${t('matches')}` : `${pending.length} ${t('batchesUnit')}`}</span></div>
             <div className={css.searchRow}>

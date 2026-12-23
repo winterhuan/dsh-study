@@ -15,6 +15,7 @@ export declare class StudentMistakes extends Service {
     private store;
     private reply;
     /** Reviewed catalogue entries are suggestions; only a human save attaches them. */
+    private subjectConcepts;
     links(agent: Agent): Promise<MistakeLink[]>;
     command(agent: Agent, input: MistakeCommand): Promise<MistakeReply>;
     private parse;

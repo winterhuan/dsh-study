@@ -182,6 +182,7 @@ function studentCallbacks(
       },
       practiceGroup: (selection, requestId) => startLearning(sessionId, selection, requestId),
       async suggest(question, revision, signal) { const result = await scope.remote.student.suggestMistakeLinks(sessionId, question, revision, signal); if (!result.ok) throw new Error(result.error.message); return result.value },
+      async diagnoseBatch(mistakeIds, signal) { const result = await scope.remote.student.diagnoseMistakes(sessionId, { mistakeIds }, signal); if (!result.ok) throw new Error(result.error.message); return result.value },
       practice: (id, revision, requestId) => startLearning(sessionId, { kind: 'mistake', mistakeId: id, revision }, requestId),
       explainMistake: (id, revision, requestId) => startLearning(sessionId, { kind: 'mistake', mistakeId: id, revision, explainMode: 'explainer' }, requestId),
       async command(request) { const result = await scope.remote.student.mistakes(sessionId, request, new AbortController().signal); if (!result.ok) throw new Error(result.error.message); return result.value },

@@ -6,7 +6,7 @@ import type {
   TypertRemoteMethod,
 } from '@deepseek-ai/dsh-typert-protocol'
 import type { OpenmaicPlaybackResult } from '@winterhuan/dsh-study/openmaic'
-import type { AudioTranscript, AudioUpload, CadenceCheckIn, CadenceCommand, CadencePaperRequest, ChineseDictationPaperRequest, ChineseWordCommand, ChineseWordReply, CourseCommand, EnglishDictationPaperRequest, EnglishTouch, ExamAttemptView, ExamCommand, ExamCommandResult, ExamGenerationRequest, ExamVersionReceipt, KnowledgeReply, KnowledgeRequest, LearningProfileView, LessonAudio, LinkSuggestion, MathNotebookCommand, MathNotebookReply, Mistake, MistakeCommand, MistakeExamRequest, MistakeReply, OpenmaicCredentialField, OpenmaicCredentialSettings, PersonalProfile, PracticeCommand, PracticeReply, ProfileCommand, ProfileQuery, ReadingCommand, ReadingEntry, ReadingReply, RecentEntry, RecitationSegment, RenderExplainerMp4Reply, RenderExplainerMp4Request, RewardCommand, RewardResult, StudentJsonValue, StudentPanelReply, StudentPanelRequest, StudentQueryRequest, StudentQueryResult, StudentSessionId, StudentWatchFrame, TextbookCommand, TextbookDevice, TextbookPairing, TextbookReply, TranscriptCommand, TtsReply, TtsRequest, TutoringAnswer, TutoringSelection, VideoDoctorReport, VocabularyCommand, VocabularyReply, WorkbookCommand, WorkbookReply } from '@winterhuan/dsh-study/types'
+import type { AudioTranscript, AudioUpload, CadenceCheckIn, CadenceCommand, CadencePaperRequest, ChineseDictationPaperRequest, ChineseWordCommand, ChineseWordReply, CourseCommand, EnglishDictationPaperRequest, EnglishTouch, ExamAttemptView, ExamCommand, ExamCommandResult, ExamGenerationRequest, ExamVersionReceipt, KnowledgeReply, KnowledgeRequest, LearningProfileView, LessonAudio, LinkSuggestion, MathNotebookCommand, MathNotebookReply, Mistake, MistakeBatchDiagnosisItem, MistakeCommand, MistakeExamRequest, MistakeReply, OpenmaicCredentialField, OpenmaicCredentialSettings, PersonalProfile, PracticeCommand, PracticeReply, ProfileCommand, ProfileQuery, ReadingCommand, ReadingEntry, ReadingReply, RecentEntry, RecitationSegment, RenderExplainerMp4Reply, RenderExplainerMp4Request, RewardCommand, RewardResult, StudentJsonValue, StudentPanelReply, StudentPanelRequest, StudentQueryRequest, StudentQueryResult, StudentSessionId, StudentWatchFrame, TextbookCommand, TextbookDevice, TextbookPairing, TextbookReply, TranscriptCommand, TtsReply, TtsRequest, TutoringAnswer, TutoringSelection, VideoDoctorReport, VocabularyCommand, VocabularyReply, WorkbookCommand, WorkbookReply } from '@winterhuan/dsh-study/types'
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface TypertRemoteNamespace$73747564656e74 {
@@ -20,6 +20,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     createChineseDictationPaper: (sessionId: StudentSessionId, request: ChineseDictationPaperRequest, signal?: AbortSignal) => Promise<RemoteResult<ExamVersionReceipt>>
     createEnglishDictationPaper: (sessionId: StudentSessionId, request: EnglishDictationPaperRequest, signal?: AbortSignal) => Promise<RemoteResult<ExamVersionReceipt>>
     createMistakeExam: (sessionId: StudentSessionId, request: MistakeExamRequest, signal?: AbortSignal) => Promise<RemoteResult<ExamVersionReceipt>>
+    diagnoseMistakes: (sessionId: StudentSessionId, request: { mistakeIds: string[]; }, signal?: AbortSignal) => Promise<RemoteResult<MistakeBatchDiagnosisItem[]>>
     examImage: (sessionId: StudentSessionId, attemptId: string, photoId: string, signal?: AbortSignal) => Promise<RemoteResult<{ data: string; mediaType: string; }>>
     examPair: (sessionId: StudentSessionId, signal?: AbortSignal) => Promise<RemoteResult<TextbookPairing>>
     exams: (sessionId: StudentSessionId, request: ExamCommand, signal?: AbortSignal) => Promise<RemoteResult<ExamCommandResult>>
@@ -80,6 +81,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'student/createChineseDictationPaper': (sessionId: StudentSessionId, request: ChineseDictationPaperRequest, signal?: AbortSignal) => Promise<RemoteResult<ExamVersionReceipt>>
     'student/createEnglishDictationPaper': (sessionId: StudentSessionId, request: EnglishDictationPaperRequest, signal?: AbortSignal) => Promise<RemoteResult<ExamVersionReceipt>>
     'student/createMistakeExam': (sessionId: StudentSessionId, request: MistakeExamRequest, signal?: AbortSignal) => Promise<RemoteResult<ExamVersionReceipt>>
+    'student/diagnoseMistakes': (sessionId: StudentSessionId, request: { mistakeIds: string[]; }, signal?: AbortSignal) => Promise<RemoteResult<MistakeBatchDiagnosisItem[]>>
     'student/examImage': (sessionId: StudentSessionId, attemptId: string, photoId: string, signal?: AbortSignal) => Promise<RemoteResult<{ data: string; mediaType: string; }>>
     'student/examPair': (sessionId: StudentSessionId, signal?: AbortSignal) => Promise<RemoteResult<TextbookPairing>>
     'student/exams': (sessionId: StudentSessionId, request: ExamCommand, signal?: AbortSignal) => Promise<RemoteResult<ExamCommandResult>>
@@ -142,6 +144,7 @@ export declare const TYPERT_REMOTE: TypertRemoteInfo<{
   readonly 'student/createChineseDictationPaper': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': ChineseDictationPaperRequest }, ExamVersionReceipt>
   readonly 'student/createEnglishDictationPaper': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': EnglishDictationPaperRequest }, ExamVersionReceipt>
   readonly 'student/createMistakeExam': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': MistakeExamRequest }, ExamVersionReceipt>
+  readonly 'student/diagnoseMistakes': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': { mistakeIds: string[]; } }, MistakeBatchDiagnosisItem[]>
   readonly 'student/examImage': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'attemptId': string; readonly 'photoId': string }, { data: string; mediaType: string; }>
   readonly 'student/examPair': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId }, TextbookPairing>
   readonly 'student/exams': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': ExamCommand }, ExamCommandResult>

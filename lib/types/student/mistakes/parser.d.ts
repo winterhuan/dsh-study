@@ -1,6 +1,7 @@
 /** Restricted native Agent submits candidates; the service owns durable intake updates. */
 import type { Context } from '@deepseek-ai/cordis';
 import { z } from 'zod';
+import type { ConceptCatalogEntry } from './diagnosis.ts';
 export declare const recognitionSchema: z.ZodObject<{
     questions: z.ZodArray<z.ZodObject<{
         number: z.ZodString;
@@ -32,6 +33,8 @@ export declare const recognitionSchema: z.ZodObject<{
             "geometry-visual": "geometry-visual";
             verification: "verification";
         }>>>;
+        conceptIds: z.ZodDefault<z.ZodArray<z.ZodString>>;
+        diagnosis: z.ZodDefault<z.ZodString>;
         regions: z.ZodArray<z.ZodObject<{
             pageId: z.ZodString;
             x: z.ZodNumber;
@@ -48,12 +51,14 @@ export declare function recognizeMistakes(ctx: Context, workspace: string, sessi
 }[], route: {
     provider: string;
     model: string;
-}, signal: AbortSignal, subject?: 'math' | 'chinese' | 'english' | 'other'): Promise<{
+}, signal: AbortSignal, subject?: 'math' | 'chinese' | 'english' | 'other', concepts?: readonly ConceptCatalogEntry[]): Promise<{
     number: string;
     stem: string;
     answer: string;
     judgment: "unknown" | "partial" | "wrong";
     errorTags: ("polyphone" | "sentence" | "pinyin" | "reading" | "recitation" | "vocabulary" | "listening" | "concept" | "calculation" | "spelling" | "grammar" | "comprehension" | "typo" | "word-usage" | "reading-condition" | "modeling" | "unit-format" | "geometry-visual" | "verification")[];
+    conceptIds: string[];
+    diagnosis: string;
     regions: {
         pageId: string;
         x: number;

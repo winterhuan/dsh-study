@@ -3,6 +3,7 @@ import type { attemptMaterialSchema } from './profile/schema.ts';
 import type { TtsReply, TtsRequest } from './tts/config.ts';
 import type { RenderExplainerMp4Reply, RenderExplainerMp4Request } from './video/schema.ts';
 import { type LinkSuggestion } from './mistakes/suggestions.ts';
+import { type MistakeBatchDiagnosisItem } from './mistakes/diagnosis.ts';
 import { type Mistake } from './mistakes/schema.ts';
 import type { RecentEntry } from './tutoring/recent.ts';
 import { type TutoringAnswer } from './tutoring/answer.ts';
@@ -449,6 +450,16 @@ export declare class StudentRemote extends TypertRemoteService {
      */
     suggestMistakeLinks(sessionId: StudentSessionId, question: Mistake, revision: number, signal: AbortSignal): Promise<LinkSuggestion[]>;
     private suggestLinks;
+    /** Batch-diagnose confirmed mistakes against current textbook concepts without mutating storage.
+     * @param sessionId - Authorized learning session.
+     * @param request - Up to 25 mistake IDs to diagnose against verified textbook concepts.
+     * @param signal - Cancels catalog reads and model work.
+     * @returns Draft concept links, error tags, and concise root-cause diagnoses for parent confirmation.
+     */
+    diagnoseMistakes(sessionId: StudentSessionId, request: {
+        mistakeIds: string[];
+    }, signal: AbortSignal): Promise<MistakeBatchDiagnosisItem[]>;
+    private runBatchDiagnosis;
     private wire;
     private textbookAgent;
     private mainAgent;

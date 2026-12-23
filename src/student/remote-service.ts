@@ -12,6 +12,7 @@ import { readingText } from './tutoring/reading.ts'
 import { transcribe } from './knowledge/transcribe.ts'
 import { assist } from './tutoring/assist.ts'
 import { linkCandidates, parseSuggestions, type LinkSuggestion } from './mistakes/suggestions.ts'
+import { buildSubjectConceptCatalog, parseBatchDiagnosis, subjectErrorTags, type MistakeBatchDiagnosisItem } from './mistakes/diagnosis.ts'
 import { knowledgeLinks } from './knowledge/links.ts'
 import { mistakeSchema, mistakeLinkKey, type Mistake } from './mistakes/schema.ts'
 import type { RecentEntry } from './tutoring/recent.ts'
@@ -1910,14 +1911,78 @@ export class StudentRemote extends TypertRemoteService {
     }
     if (!candidates.length) return []
     const result = await assist(this.ctx, agent, { title: '错题关联 · ' + question.number, timeoutMs: this.config.assistanceTimeoutMs ?? 120000,
-      instructions: 'Suggest up to three textbook links for the question. Return JSON {suggestions:[{candidate,quote,reason}]}. candidate is the zero-based source number; quote must be a verbatim excerpt from its supplied text, reason explains the connection. Prefer the specific concept over a broad lesson. Return an empty list when evidence is insufficient. Do not solve or grade the question.',
-      content: [{ type: 'text', text: JSON.stringify({ question: question.stem, candidates }) }], parse: value => parseSuggestions(value, candidates),
+      instructions: 'Suggest up to three textbook links for the mistake by inspecting BOTH the question stem and the learner’s actual wrong answer. Return JSON {suggestions:[{candidate,quote,reason}]}. candidate is the zero-based source number; quote must be a verbatim excerpt from its supplied text, reason explains which specific knowledge point the learner missed and how it connects to the mistake. Prefer the specific concept over a broad lesson. Return an empty list when evidence is insufficient. Do not solve or grade the question.',
+      content: [{ type: 'text', text: JSON.stringify({ question: question.stem, answer: question.answer, judgment: question.judgment, candidates }) }], parse: value => parseSuggestions(value, candidates),
     }, signal)
     unchanged()
     const current = await this.knowledge(sessionId, { kind: 'catalog' }, signal)
     const keys = new Set(current.kind === 'catalog' ? knowledgeLinks(current.books.filter(book => book.book.enabled !== false)).map(mistakeLinkKey) : [])
     if (result.some(row => !keys.has(mistakeLinkKey(row.link)))) throw new Error('教材来源已变化，请重新获取建议')
     return this.wire(result)
+  }
+
+  /** Batch-diagnose confirmed mistakes against current textbook concepts without mutating storage.
+   * @param sessionId - Authorized learning session.
+   * @param request - Up to 25 mistake IDs to diagnose against verified textbook concepts.
+   * @param signal - Cancels catalog reads and model work.
+   * @returns Draft concept links, error tags, and concise root-cause diagnoses for parent confirmation.
+   */
+  @Remote({ resources: { session: sessionId => sessionId } })
+  async diagnoseMistakes(sessionId: StudentSessionId, request: { mistakeIds: string[] }, signal: AbortSignal): Promise<MistakeBatchDiagnosisItem[]> {
+    const agent = await this.textbookAgent(sessionId, signal)
+    const input = jsonSchema.object({ mistakeIds: jsonSchema.array(jsonSchema.string().min(1).max(160)).min(1).max(25) }).strict().parse(request)
+    signal = AbortSignal.any([signal, this.shutdown.signal])
+    const work = this.runBatchDiagnosis(agent, sessionId, [...new Set(input.mistakeIds)], signal)
+    this.jobs.add(work)
+    try { return await work } finally { this.jobs.delete(work) }
+  }
+
+  private async runBatchDiagnosis(agent: Agent, sessionId: StudentSessionId, mistakeIds: string[], signal: AbortSignal): Promise<MistakeBatchDiagnosisItem[]> {
+    const store = agent.ctx.get('studentRecords')!.current(agent.session.header.cwd!)
+    const catalog = await this.knowledge(sessionId, { kind: 'catalog' }, signal)
+    if (catalog.kind !== 'catalog') throw new Error('请重新加载课本目录')
+    const batchById = new Map(store.mistakes.batches().map(batch => [batch.id, batch] as const))
+    const bySubject = new Map<string, Array<{ id: string; revision: number; subject: string; number: string; stem: string; answer: string; judgment: string; existingNote: string }>>()
+    for (const id of mistakeIds) {
+      const row = store.mistakes.row('question/' + id)
+      if (!row?.value || !('stem' in row.value) || !row.value.confirmed) continue
+      const subject = batchById.get(row.value.batchId)?.subject ?? 'other'
+      if (subject === 'other') continue
+      const list = bySubject.get(subject) ?? []
+      list.push({
+        id: row.value.id,
+        revision: row.revision,
+        subject,
+        number: row.value.number,
+        stem: row.value.stem.slice(0, 1200),
+        answer: row.value.answer.slice(0, 400),
+        judgment: row.value.judgment,
+        existingNote: row.value.note.slice(0, 300),
+      })
+      bySubject.set(subject, list)
+    }
+    const items: MistakeBatchDiagnosisItem[] = []
+    for (const [subject, group] of bySubject) {
+      signal.throwIfAborted()
+      const conceptCatalog = buildSubjectConceptCatalog(catalog.books, subject)
+      if (!conceptCatalog.length) continue
+      const compactConcepts = conceptCatalog.slice(0, 360).map(entry => ({
+        id: `${entry.bookId}:${entry.conceptId}`,
+        name: entry.name,
+        lesson: entry.lessonTitle,
+        ...(entry.definition ? { def: entry.definition } : {}),
+      }))
+      const allowedErrorTags = subjectErrorTags(subject)
+      const diagnosed = await assist(this.ctx, agent, {
+        title: `错题批量知识点归因 · ${subject}（${group.length} 题）`,
+        timeoutMs: this.config.assistanceTimeoutMs ?? 120000,
+        instructions: 'Analyze each learner mistake using BOTH the question stem and the learner’s actual wrong answer. Return JSON {items:[{mistakeId,conceptIds,errorTags,diagnosis}]}. For each mistake: select 1–3 exact conceptIds from the supplied concepts list representing the specific textbook knowledge points the child failed to apply (leave empty if none fits; NEVER invent IDs); select 1–2 errorTags from allowedErrorTags; and write one concise Chinese diagnosis sentence (<=80 chars) stating why the mistake happened and which knowledge point needs reinforcement. Do not solve or re-grade.',
+        content: [{ type: 'text', text: JSON.stringify({ subject, allowedErrorTags, concepts: compactConcepts, mistakes: group }) }],
+        parse: value => parseBatchDiagnosis(value, group, conceptCatalog),
+      }, signal)
+      items.push(...diagnosed)
+    }
+    return this.wire(items)
   }
 
   private wire<T>(value: T): T {

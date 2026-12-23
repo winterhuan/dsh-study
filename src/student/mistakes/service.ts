@@ -7,6 +7,7 @@ import { readKnowledge } from '../knowledge/read.ts'
 import { knowledgeLinks } from '../knowledge/links.ts'
 import { TextbookError, textbookId } from '../textbooks/schema.ts'
 import { mistakeCommandSchema, mistakeLinkKey, mistakeSchema, captureSchema, missing, type MistakeCommand, type MistakeLink, type MistakeReply } from './schema.ts'
+import { buildSubjectConceptCatalog, mergeDiagnosisNote, resolveConceptLinks, type ConceptCatalogEntry } from './diagnosis.ts'
 import { recognizeMistakes } from './parser.ts'
 import type { MistakeStore } from './store.ts'
 const hash = (value: string | Buffer) => createHash('sha256').update(value).digest('hex')
@@ -23,6 +24,17 @@ export class StudentMistakes extends Service {
   private store(agent: Agent) { return this.ctx.studentRecords.ensure({ agent, signal: this.shutdown.signal }).mistakes }
   private reply(store: MistakeStore, after = 0): MistakeReply { return { workspaceId: hash(store.workspace), ...store.changes(after) } }
   /** Reviewed catalogue entries are suggestions; only a human save attaches them. */
+  private async subjectConcepts(agent: Agent, subject: string): Promise<ConceptCatalogEntry[]> {
+    const workspace = agent.session.header.cwd
+    if (!workspace) return []
+    try {
+      const files = applicationStudyFiles({ agent, signal: this.shutdown.signal })
+      const catalog = await readKnowledge(workspace, files, { kind: 'catalog' }, this.shutdown.signal)
+      return catalog.kind === 'catalog' ? buildSubjectConceptCatalog(catalog.books, subject) : []
+    } catch {
+      return []
+    }
+  }
   async links(agent: Agent): Promise<MistakeLink[]> {
     const workspace = agent.session.header.cwd!, files = applicationStudyFiles({ agent, signal: this.shutdown.signal })
     const catalog = await readKnowledge(workspace, files, { kind: 'catalog' }, this.shutdown.signal)
@@ -95,8 +107,9 @@ export class StudentMistakes extends Service {
           const sessionId = `mistake-${randomUUID()}`, startedAt = Date.now()
           batch.pages = pageIds.map(id => ({ ...batch.pages.find(page => page.id === id)!, state: 'running', error: '', requestId: command.operationId, sessionId, startedAt, model: route }))
           store.write('batch/' + batch.id, command.revision, command.operationId, command, () => batch)
+          const concepts = await this.subjectConcepts(agent, batch.subject)
           const key = store.workspace + '/' + command.operationId
-          const work = this.parse(store, batch.id, command.operationId, route, sessionId, `错题识别 · ${batch.title} · 整份试卷（${batch.pages.length} 张）`, previous).finally(() => this.jobs.delete(key))
+          const work = this.parse(store, batch.id, command.operationId, route, sessionId, `错题识别 · ${batch.title} · 整份试卷（${batch.pages.length} 张）`, previous, concepts).finally(() => this.jobs.delete(key))
           this.jobs.set(key, work)
         }
       }
@@ -105,12 +118,17 @@ export class StudentMistakes extends Service {
     })
     return result
   }
-  private async parse(store: MistakeStore, batchId: string, requestId: string, route: { provider: string; model: string }, sessionId: string, title: string, previous: { key: string; revision: number }[]) {
+  private async parse(store: MistakeStore, batchId: string, requestId: string, route: { provider: string; model: string }, sessionId: string, title: string, previous: { key: string; revision: number }[], concepts: readonly ConceptCatalogEntry[] = []) {
     try {
       const batch = store.batch(batchId)
       const photos = batch.pages.map(page => ({ id: page.id, bytes: store.image(batchId, page.id).bytes }))
-      const candidates = await recognizeMistakes(this.ctx, store.workspace, sessionId, title, photos, route, AbortSignal.any([this.shutdown.signal, AbortSignal.timeout(600000)]), batch.subject)
-      const questions = candidates.map((candidate, i) => mistakeSchema.parse({ ...candidate, id: hash(`${requestId}/${i}`).slice(0, 40), batchId, reference: '', note: '', grading: 'teacher', confirmed: false, links: [] }))
+      const candidates = await recognizeMistakes(this.ctx, store.workspace, sessionId, title, photos, route, AbortSignal.any([this.shutdown.signal, AbortSignal.timeout(600000)]), batch.subject, concepts)
+      const questions = candidates.map((candidate, i) => {
+        const { conceptIds, diagnosis, ...base } = candidate
+        const resolvedLinks = resolveConceptLinks(concepts, conceptIds)
+        const note = diagnosis ? mergeDiagnosisNote('', diagnosis) : ''
+        return mistakeSchema.parse({ ...base, id: hash(`${requestId}/${i}`).slice(0, 40), batchId, reference: '', note, grading: 'teacher', confirmed: false, links: resolvedLinks })
+      })
       await this.ctx.studentRecords.run(store.workspace, async () => { store.completeRecognition(batchId, requestId, questions, previous) })
     } catch (error) {
       this.ctx.logger.warn('Mistake paper recognition %s failed: %s', sessionId, error)
