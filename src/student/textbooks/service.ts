@@ -27,6 +27,7 @@ import { readKnowledge } from '../knowledge/read.ts'
 import { organizationKey } from './organization.ts'
 import { organizeTextbook } from './organizer.ts'
 import { advertisePhoneMdns, type PhoneMdnsHandle } from './mdns.ts'
+import { resolveStudyModel } from '../fast-model/service.ts'
 import { REVIEW_RESERVE } from './reviewer.ts'
 import { processWorkbook } from '../workbooks/processing.ts'
 import { scanWorkbook, adjudicateWorkbook } from '../workbooks/models.ts'
@@ -103,9 +104,9 @@ export class StudentTextbooks extends Service {
 
   /** Report model calls and a conservative Jev reservation ceiling before paid work. */
   workbookPlan(agent: Agent, pageIds: string[], kind: 'organize' | 'transcribe'): WorkbookPlan {
-    const route = agent.model.current() ?? { provider: agent.options.provider ?? '', model: agent.options.model ?? '' }
+    const route = resolveStudyModel(this.ctx, agent, 'vision')
     const count = pageIds.length, reserve = REVIEW_RESERVE
-    return { pageIds, model:route.provider && route.model ? `${route.provider}/${route.model}` : '未选择视觉模型', scanCalls:kind === 'organize' ? Math.ceil(count / 6) + count : count * 3, minReviewCalls:count + 1, maxReviewCalls:count * 3 + 1, reviewModel:'jev-1.14.0', reviewReserveUsd:reserve, budgetUsd:this.config.reviewBudgetUsd ?? 0, configured:!!route.provider && !!route.model && !!this.reviewApiKey && (this.config.reviewBudgetUsd ?? 0) >= reserve }
+    return { pageIds, model: route ? `${route.provider}/${route.model}` : '未选择视觉模型', scanCalls:kind === 'organize' ? Math.ceil(count / 6) + count : count * 3, minReviewCalls:count + 1, maxReviewCalls:count * 3 + 1, reviewModel:'jev-1.14.0', reviewReserveUsd:reserve, budgetUsd:this.config.reviewBudgetUsd ?? 0, configured:!!route && !!this.reviewApiKey && (this.config.reviewBudgetUsd ?? 0) >= reserve }
   }
   /** Cancel the current model call after a durable pause has been recorded. */
   pauseWorkbook(jobId: string): void { this.workbookControllers.get(jobId)?.abort() }
@@ -281,7 +282,9 @@ export class StudentTextbooks extends Service {
   async command(agent: Agent, input: TextbookCommand): Promise<TextbookReply> {
     const command = textbookCommand.parse(input)
     const owner = this.owner(agent)
-    const model = agent.model.current() ?? { provider: agent.options.provider ?? '', model: agent.options.model ?? '' }
+    const visionModel = resolveStudyModel(this.ctx, agent, 'vision') ?? { provider: '', model: '' }
+    const knowledgeModel = resolveStudyModel(this.ctx, agent, 'knowledge') ?? visionModel
+    const model = command.action === 'process' ? knowledgeModel : visionModel
     const runsModel = command.action === 'queue' || command.action === 'process'
     if (runsModel && (!model.provider || !model.model)) throw new TextbookError('unavailable', '请先在 Student 中选择视觉模型。')
     if (command.action === 'process' && (!(this.config.reviewBudgetUsd! > 0) || !this.reviewApiKey)) throw new TextbookError('unavailable', '请在 Study 插件配置中填写 Jev API Key（或设置 TYPESAFE_API_KEY）和工作区累计审核预算 reviewBudgetUsd；生成模型费用另计。')
@@ -289,7 +292,7 @@ export class StudentTextbooks extends Service {
     const reply = await this.serialize(owner.workspace, async () => {
       const store = this.store(agent)
       if (command.action === 'process' && (await store.processing(command.bookId))?.id !== command.requestId) {
-        for (const page of await store.pages(command.bookId)) if (!page.excluded && ['received', 'failed'].includes(page.status)) await store.command({ action: 'queue', bookId: page.bookId, pageId: page.id, revision: page.revision }, model)
+        for (const page of await store.pages(command.bookId)) if (!page.excluded && ['received', 'failed'].includes(page.status)) await store.command({ action: 'queue', bookId: page.bookId, pageId: page.id, revision: page.revision }, visionModel.provider && visionModel.model ? visionModel : model)
       }
       const result = await store.command(command, model)
       if (command.action === 'process' && result.processing && this.config.autoProcess) {
@@ -307,7 +310,7 @@ export class StudentTextbooks extends Service {
   async upload(agent: Agent, input: unknown, bytes: Buffer) {
     const request = uploadSchema.parse(input)
     const owner = this.owner(agent)
-    const model = agent.model.current() ?? { provider: agent.options.provider ?? '', model: agent.options.model ?? '' }
+    const model = resolveStudyModel(this.ctx, agent, 'vision') ?? { provider: '', model: '' }
     if (request.requestId) {
       if (!model.provider || !model.model) throw new TextbookError('unavailable', '请先在 Student 中选择视觉模型。')
       await this.ctx.credentials.modifyRecord(credentialKey(scope, `workspace-${digest(owner.workspace)}`), async () => ({ kind: 'grant', payload: owner }))

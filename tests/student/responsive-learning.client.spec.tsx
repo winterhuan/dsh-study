@@ -430,26 +430,28 @@ describe('FastModelSettings hot-reloaded configuration', () => {
     const mutate = vi.fn(async () => true)
     const notify = vi.fn()
     const form = {
-      state: { status: 'ready' as const, writable: true, revision: 5, value: { fastModel: { provider: '', model: '' } } },
+      state: { status: 'ready' as const, writable: true, revision: 5, value: { models: {}, fastModel: { provider: '', model: '' } } },
       mutate,
     }
 
     render(<FastModelSettings form={form as never} t={tSettings} notify={notify} />)
 
-    const providerInput = screen.getByLabelText(settingsZh.fastModelProvider)
-    const modelInput = screen.getByLabelText(settingsZh.fastModelName)
+    const providerInputs = screen.getAllByLabelText(settingsZh.fastModelProvider)
+    const modelInputs = screen.getAllByLabelText(settingsZh.fastModelName)
+    const fastProvider = providerInputs.at(-1)!
+    const fastModel = modelInputs.at(-1)!
     const saveButton = screen.getByRole('button', { name: settingsZh.fastModelSave })
 
-    fireEvent.change(providerInput, { target: { value: 'me' } })
+    fireEvent.change(fastProvider, { target: { value: 'me' } })
     expect((saveButton as HTMLButtonElement).disabled).toBe(true)
 
-    fireEvent.change(modelInput, { target: { value: 'deepseek-chat' } })
+    fireEvent.change(fastModel, { target: { value: 'deepseek-chat' } })
     expect((saveButton as HTMLButtonElement).disabled).toBe(false)
 
     fireEvent.click(saveButton)
     await waitFor(() => expect(mutate).toHaveBeenCalledWith([
-      { op: 'set', path: ['fastModel', 'provider'], value: 'me' },
-      { op: 'set', path: ['fastModel', 'model'], value: 'deepseek-chat' },
+      { op: 'set', path: ['models', 'fast', 'provider'], value: 'me' },
+      { op: 'set', path: ['models', 'fast', 'model'], value: 'deepseek-chat' },
     ], 5))
     expect(notify).toHaveBeenCalledWith(true)
   })

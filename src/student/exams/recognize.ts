@@ -5,6 +5,7 @@ import type { AttachmentAdmissionPart } from '@deepseek-ai/dsh-attachment'
 import { z } from 'zod'
 import sharp from 'sharp'
 import { assist } from '../tutoring/assist.ts'
+import { resolveStudyModel } from '../fast-model/service.ts'
 import { EXAM_PAPER_ANNOTATION_RULE, hasAmbiguousTranscriptionMarker, subjectHandwritingGuidance } from '../vision-rules.ts'
 import { examPageRanges, type ExamPhoto, type ExamVersion, type ReviewedAnswer } from './schema.ts'
 import { scoreExamAnswer } from './scoring.ts'
@@ -41,7 +42,8 @@ export async function recognizeExam(ctx: Context, agent: Agent, version: ExamVer
     parts.push({ type: 'text', text: `Page ${metadata.pageNumber}; photoId ${metadata.id}` }, { type: 'image', mediaType: 'image/jpeg', data: image.toString('base64'), name: `exam-${metadata.pageNumber}.jpg` })
   }
   const subjectGuidance = subjectHandwritingGuidance(version.subject, 'exam')
-  return assist(ctx, agent, { title: `试卷转写 · ${version.title}`, timeoutMs,
+  const route = resolveStudyModel(ctx, agent, 'vision')
+  return assist(ctx, agent, { title: `试卷转写 · ${version.title}`, timeoutMs, ...(route ? { route } : {}),
     instructions: 'Transcribe the learner response for every supplied question ID from the selected paper photos. Do not solve questions or infer answers. Locate the printed question number and its answer area. Return JSON {answers:[{questionId,response,visibility,reason}]}, exactly one item per question. visibility is readable, blank or unreadable. Blank requires the whole answer area to be clearly visible and empty; a missing, cropped, covered, uncertain or illegible area is unreadable. For a clearly marked choice, transcribe the selected option text. Keep the actual response even if incorrect. ' + EXAM_PAPER_ANNOTATION_RULE + subjectGuidance + ' No scores or judgments. Explain uncertain visibility briefly.',
     content: parts, parse: value => parseExamTranscription(value, version),
   }, signal)

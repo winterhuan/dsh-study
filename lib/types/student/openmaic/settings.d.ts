@@ -4,6 +4,7 @@ import { TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol';
 import { z } from 'zod';
 import type { StudentOpenmaicConfig } from './service.ts';
 import type { VideoDoctorReport } from '../video/schema.ts';
+import type { AvailableStudyModel } from '../fast-model/config.ts';
 declare const fieldSchema: z.ZodEnum<{
     account: "account";
     password: "password";
@@ -46,6 +47,11 @@ export declare class StudentOpenmaicSettings extends TypertRemoteService {
      * @returns Structured dependency status report.
      */
     videoDoctor(signal: AbortSignal): Promise<VideoDoctorReport>;
+    /** List configured DSH providers and models so the settings UI offers direct per-category model pickers.
+     * @param signal - Cancels model listing when the settings page closes.
+     * @returns Flat list of configured provider/model pairs with image-input capability hints.
+     */
+    listModels(signal: AbortSignal): Promise<AvailableStudyModel[]>;
 }
 export {};
 //# sourceMappingURL=settings.d.ts.map

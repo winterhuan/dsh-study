@@ -3,7 +3,7 @@ export { StudentProfile } from './profile/service.ts'
 import { speechConfig } from './knowledge/speech-config.ts'
 import { ttsConfig, type TtsConfig } from './tts/config.ts'
 import { StudentTts } from './tts/service.ts'
-import { fastModelConfig, type FastModelConfig } from './fast-model/config.ts'
+import { fastModelConfig, studyModelsConfig, type FastModelConfig, type StudyModelsConfig } from './fast-model/config.ts'
 import { StudentFastModel } from './fast-model/service.ts'
 import { StudentRecent } from './tutoring/recent.ts'
 import type { Context } from '@deepseek-ai/cordis'
@@ -26,8 +26,8 @@ export const name = 'student'
 /** Host services mount independently from the optional browser client. */
 export const inject = ['credentials', 'agents', 'attachments', 'llm', 'typert']
 /** Validated Host refresh interval and serialized response cap. */
-export interface StudentHostConfig extends StudentTransportConfig { openmaic: StudentOpenmaicConfig; textbooks: TextbookConfig; tts?: TtsConfig; fastModel?: FastModelConfig }
-export const Config = z.object({ refreshIntervalMs: z.number().step(1).min(1).max(2_147_483_647).default(3000), speech: speechConfig.default({}), tts: ttsConfig.default({}), fastModel: fastModelConfig.default({}), assistanceTimeoutMs: z.number().step(1).min(1000).max(600000).default(120000), maxWireBytes: z.number().step(1).min(1024).default(1_048_576), openmaic: openmaicConfig.default({}), textbooks: textbookConfig.default({}) })
+export interface StudentHostConfig extends StudentTransportConfig { openmaic: StudentOpenmaicConfig; textbooks: TextbookConfig; tts?: TtsConfig; fastModel?: FastModelConfig; models?: StudyModelsConfig }
+export const Config = z.object({ refreshIntervalMs: z.number().step(1).min(1).max(2_147_483_647).default(3000), speech: speechConfig.default({}), tts: ttsConfig.default({}), fastModel: fastModelConfig.default({}), models: studyModelsConfig.default({}), assistanceTimeoutMs: z.number().step(1).min(1000).max(600000).default(120000), maxWireBytes: z.number().step(1).min(1024).default(1_048_576), openmaic: openmaicConfig.default({}), textbooks: textbookConfig.default({}) })
 
 /** Register Student reads, textbook management and course access for the Host lifetime. */
 export async function apply(context: Context, config: StudentHostConfig): Promise<void> {
@@ -39,7 +39,7 @@ export async function apply(context: Context, config: StudentHostConfig): Promis
   await context.plugin(StudentMistakes)
   await context.plugin(StudentTextbooks, config.textbooks)
   context.plugin(StudentTts, config.tts ?? {})
-  context.plugin(StudentFastModel, config.fastModel ?? {})
+  context.plugin(StudentFastModel, { fastModel: config.fastModel, models: config.models })
   await context.plugin(StudentRecent)
   context.plugin(StudentRemote, config)
   context.plugin(StudentProfile, config)

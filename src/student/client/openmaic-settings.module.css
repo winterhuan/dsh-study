@@ -4,5 +4,15 @@
 .error { font-size: 13px; color: var(--dsw-alias-label-error); }
 .loading { display: flex; justify-content: center; padding: 24px; }
 .loading svg { animation: student-openmaic-spin 1s linear infinite; }
+.routingList { display: grid; gap: 10px; }
+.routingCard { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-lg); background: var(--dsw-alias-bg-layer-2); }
+.routingHead { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px; }
+.routingTitle { font-size: 13px; font-weight: 500; color: var(--dsw-alias-label-primary); }
+.routingDesc { margin: 0; font-size: 12px; line-height: 1.45; color: var(--dsw-alias-label-secondary); }
+.routingPickerRow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.routingSelect { flex: 1 1 260px; min-height: 34px; font: inherit; font-size: 13px; color: inherit; background: var(--dsw-alias-bg-base); border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); padding: 6px 10px; }
+.routingManual { font-size: 12px; color: var(--dsw-alias-label-secondary); }
+.routingManual summary { cursor: pointer; user-select: none; }
+.routingManualFields { display: grid; gap: 8px; padding-top: 8px; }
 @keyframes student-openmaic-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .loading svg { animation: none; } }

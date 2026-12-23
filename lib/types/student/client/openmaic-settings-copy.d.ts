@@ -38,6 +38,17 @@ export declare const zh: {
     fastModelPairRequired: string;
     fastModelSave: string;
     fastModelSaveFailed: string;
+    modelFollowMain: string;
+    modelSupportsImage: string;
+    modelManualToggle: string;
+    modelCatVision: string;
+    modelCatVisionDesc: string;
+    modelCatExam: string;
+    modelCatExamDesc: string;
+    modelCatKnowledge: string;
+    modelCatKnowledgeDesc: string;
+    modelCatFast: string;
+    modelCatFastDesc: string;
     videoTitle: string;
     videoHint: string;
     videoInlineReady: string;

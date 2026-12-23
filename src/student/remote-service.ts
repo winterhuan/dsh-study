@@ -11,6 +11,7 @@ import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import { readingText } from './tutoring/reading.ts'
 import { transcribe } from './knowledge/transcribe.ts'
 import { assist } from './tutoring/assist.ts'
+import { resolveStudyModel } from './fast-model/service.ts'
 import { linkCandidates, parseSuggestions, type LinkSuggestion } from './mistakes/suggestions.ts'
 import { buildSubjectConceptCatalog, parseBatchDiagnosis, subjectErrorTags, type MistakeBatchDiagnosisItem } from './mistakes/diagnosis.ts'
 import { knowledgeLinks } from './knowledge/links.ts'
@@ -393,7 +394,7 @@ export class StudentRemote extends TypertRemoteService {
           if (c.kind==='transcribe'&&(intake.approval==='pending'||intake.pageRevision!==page.revision||!org||!['practice','test'].includes(org.role)||!!org.duplicateOf||!org.lessons.length||!org.printedPage||unresolved.some(issue=>!intake.acceptedIssues.includes(issue))||intake.indexHash!==c.indexHash)) throw new Error('精转写前，请先完成页码、重复、异常和课文关联核对')
           return {pageId:page.id,revision:page.revision,phase:'queued' as const,message:''}
         })
-        const job:WorkbookJob={id:c.requestId,workbookId:c.workbookId,owner,sessionId,kind:c.kind,state:'queued',model:agent.model.current()??{provider:agent.options.provider??'',model:agent.options.model??''},indexHash:c.indexHash,retryUncertain:c.retryUncertain,createdAt:Date.now(),message:'',items}
+        const job:WorkbookJob={id:c.requestId,workbookId:c.workbookId,owner,sessionId,kind:c.kind,state:'queued',model:resolveStudyModel(this.ctx,agent,'vision')??{provider:'',model:''},indexHash:c.indexHash,retryUncertain:c.retryUncertain,createdAt:Date.now(),message:'',items}
         const prior=store.workbooks.intake.jobs(owner).find(value=>value.id===job.id)
         if(prior){
           const identity=(value:WorkbookJob)=>JSON.stringify({workbookId:value.workbookId,owner:value.owner,sessionId:value.sessionId,kind:value.kind,model:value.model,indexHash:value.indexHash,items:value.items.map(item=>[item.pageId,item.revision])})
@@ -526,8 +527,8 @@ export class StudentRemote extends TypertRemoteService {
       reference: { bookId: input.bookId, indexSha256: input.indexSha256, conceptId: concept.id, conceptTitle: concept.name, lessonId: source.lessonId, pageId: page.id, contentSha256: page.contentSha256! },
       definition: concept.definition, example: concept.example, text: pageText.get(page.id)!,
     }))
-    const model = agent.model.current() ?? { provider: agent.options.provider ?? '', model: agent.options.model ?? '' }
-    if (!model.provider || !model.model) throw new RemoteError('gateway/bad-request', '请先为 Student 选择出卷模型', {})
+    const model = resolveStudyModel(this.ctx, agent, 'exam')
+    if (!model) throw new RemoteError('gateway/bad-request', '请先为 Student 选择出卷模型', {})
     signal.throwIfAborted()
     const reserved = await records.run(workspace, async () => store.exams.reserveGeneration(input.requestId, inputHash))
     if (reserved) return reserved
@@ -1910,7 +1911,8 @@ export class StudentRemote extends TypertRemoteService {
       if (result.kind === 'page') candidates.push({ link, text: result.markdown.slice(0, 8000) })
     }
     if (!candidates.length) return []
-    const result = await assist(this.ctx, agent, { title: '错题关联 · ' + question.number, timeoutMs: this.config.assistanceTimeoutMs ?? 120000,
+    const route = resolveStudyModel(this.ctx, agent, 'knowledge')
+    const result = await assist(this.ctx, agent, { title: '错题关联 · ' + question.number, timeoutMs: this.config.assistanceTimeoutMs ?? 120000, ...(route ? { route } : {}),
       instructions: 'Suggest up to three textbook links for the mistake by inspecting BOTH the question stem and the learner’s actual wrong answer. Return JSON {suggestions:[{candidate,quote,reason}]}. candidate is the zero-based source number; quote must be a verbatim excerpt from its supplied text, reason explains which specific knowledge point the learner missed and how it connects to the mistake. Prefer the specific concept over a broad lesson. Return an empty list when evidence is insufficient. Do not solve or grade the question.',
       content: [{ type: 'text', text: JSON.stringify({ question: question.stem, answer: question.answer, judgment: question.judgment, candidates }) }], parse: value => parseSuggestions(value, candidates),
     }, signal)
@@ -1973,9 +1975,11 @@ export class StudentRemote extends TypertRemoteService {
         ...(entry.definition ? { def: entry.definition } : {}),
       }))
       const allowedErrorTags = subjectErrorTags(subject)
+      const route = resolveStudyModel(this.ctx, agent, 'knowledge')
       const diagnosed = await assist(this.ctx, agent, {
         title: `错题批量知识点归因 · ${subject}（${group.length} 题）`,
         timeoutMs: this.config.assistanceTimeoutMs ?? 120000,
+        ...(route ? { route } : {}),
         instructions: 'Analyze each learner mistake using BOTH the question stem and the learner’s actual wrong answer. Return JSON {items:[{mistakeId,conceptIds,errorTags,diagnosis}]}. For each mistake: select 1–3 exact conceptIds from the supplied concepts list representing the specific textbook knowledge points the child failed to apply (leave empty if none fits; NEVER invent IDs); select 1–2 errorTags from allowedErrorTags; and write one concise Chinese diagnosis sentence (<=80 chars) stating why the mistake happened and which knowledge point needs reinforcement. Do not solve or re-grade.',
         content: [{ type: 'text', text: JSON.stringify({ subject, allowedErrorTags, concepts: compactConcepts, mistakes: group }) }],
         parse: value => parseBatchDiagnosis(value, group, conceptCatalog),

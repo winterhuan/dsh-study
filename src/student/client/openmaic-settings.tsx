@@ -15,6 +15,7 @@ import { TtsSettings } from './tts-settings.tsx'
 import { FastModelSettings } from './fast-model-settings.tsx'
 import { VideoSettings } from './video-settings.tsx'
 import type { VideoDoctorReport } from '../video/schema.ts'
+import type { AvailableStudyModel } from '../fast-model/config.ts'
 import { NS, en, zh } from './openmaic-settings-copy.ts'
 import css from './openmaic-settings.module.css'
 
@@ -27,6 +28,7 @@ type Actions = {
   save: (field: OpenmaicCredentialField, ref: string, value: string) => Promise<boolean>
   notify: (saved: boolean) => void
   videoDoctor?: ((signal: AbortSignal) => Promise<VideoDoctorReport>) | undefined
+  listModels?: ((signal: AbortSignal) => Promise<AvailableStudyModel[]>) | undefined
 }
 type CardProps = PropsRuntime<'plugins.item'> & PropsLocale<typeof NS> & Actions
 
@@ -41,7 +43,7 @@ export function OpenmaicSettingsCard(props: CardProps) {
   return <div className={css.section}>
     <JevSettings form={props.form} t={props.t} notify={props.notify} />
     <TtsSettings form={props.form} t={props.t} notify={props.notify} />
-    <FastModelSettings form={props.form} t={props.t} notify={props.notify} />
+    <FastModelSettings form={props.form} listModels={props.listModels} t={props.t} notify={props.notify} />
     <VideoSettings doctor={props.videoDoctor} t={props.t} />
     <section className={css.section} aria-label={props.t('title')}>
     <h3 className={css.title}>{props.t('title')}</h3>
@@ -106,6 +108,11 @@ export function registerOpenmaicSettings(ctx: Context): void {
       notify: saved => notice.set({ id: ++id, saved }),
       videoDoctor: async signal => {
         const result = await remote.videoDoctor(signal)
+        if (!result.ok) throw new Error(result.error.message)
+        return result.value
+      },
+      listModels: async signal => {
+        const result = await remote.listModels(signal)
         if (!result.ok) throw new Error(result.error.message)
         return result.value
       },

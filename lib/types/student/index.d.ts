@@ -1,6 +1,6 @@
 export { StudentProfile } from './profile/service.ts';
 import { type TtsConfig } from './tts/config.ts';
-import { type FastModelConfig } from './fast-model/config.ts';
+import { type FastModelConfig, type StudyModelsConfig } from './fast-model/config.ts';
 import type { Context } from '@deepseek-ai/cordis';
 import type { StudentTransportConfig } from './types.ts';
 import type { StudentOpenmaicConfig } from './openmaic/service.ts';
@@ -18,6 +18,7 @@ export interface StudentHostConfig extends StudentTransportConfig {
     textbooks: TextbookConfig;
     tts?: TtsConfig;
     fastModel?: FastModelConfig;
+    models?: StudyModelsConfig;
 }
 export declare const Config: z<Schemastery.ObjectS<NoInfer<{
     refreshIntervalMs: z<number, number, "defined">;
@@ -61,6 +62,65 @@ export declare const Config: z<Schemastery.ObjectS<NoInfer<{
     }>>, Schemastery.ObjectT<NoInfer<{
         provider: z<string, string, "volatile-defined">;
         model: z<string, string, "volatile-defined">;
+    }>>, "defined">;
+    models: z<Schemastery.ObjectS<NoInfer<{
+        vision: z<Schemastery.ObjectS<NoInfer<{
+            provider: z<string, string, "volatile-defined">;
+            model: z<string, string, "volatile-defined">;
+        }>>, Schemastery.ObjectT<NoInfer<{
+            provider: z<string, string, "volatile-defined">;
+            model: z<string, string, "volatile-defined">;
+        }>>, "defined">;
+        exam: z<Schemastery.ObjectS<NoInfer<{
+            provider: z<string, string, "volatile-defined">;
+            model: z<string, string, "volatile-defined">;
+        }>>, Schemastery.ObjectT<NoInfer<{
+            provider: z<string, string, "volatile-defined">;
+            model: z<string, string, "volatile-defined">;
+        }>>, "defined">;
+        knowledge: z<Schemastery.ObjectS<NoInfer<{
+            provider: z<string, string, "volatile-defined">;
+            model: z<string, string, "volatile-defined">;
+        }>>, Schemastery.ObjectT<NoInfer<{
+            provider: z<string, string, "volatile-defined">;
+            model: z<string, string, "volatile-defined">;
+        }>>, "defined">;
+        fast: z<Schemastery.ObjectS<NoInfer<{
+            provider: z<string, string, "volatile-defined">;
+            model: z<string, string, "volatile-defined">;
+        }>>, Schemastery.ObjectT<NoInfer<{
+            provider: z<string, string, "volatile-defined">;
+            model: z<string, string, "volatile-defined">;
+        }>>, "defined">;
+    }>>, Schemastery.ObjectT<NoInfer<{
+        vision: z<Schemastery.ObjectS<NoInfer<{
+            provider: z<string, string, "volatile-defined">;
+            model: z<string, string, "volatile-defined">;
+        }>>, Schemastery.ObjectT<NoInfer<{
+            provider: z<string, string, "volatile-defined">;
+            model: z<string, string, "volatile-defined">;
+        }>>, "defined">;
+        exam: z<Schemastery.ObjectS<NoInfer<{
+            provider: z<string, string, "volatile-defined">;
+            model: z<string, string, "volatile-defined">;
+        }>>, Schemastery.ObjectT<NoInfer<{
+            provider: z<string, string, "volatile-defined">;
+            model: z<string, string, "volatile-defined">;
+        }>>, "defined">;
+        knowledge: z<Schemastery.ObjectS<NoInfer<{
+            provider: z<string, string, "volatile-defined">;
+            model: z<string, string, "volatile-defined">;
+        }>>, Schemastery.ObjectT<NoInfer<{
+            provider: z<string, string, "volatile-defined">;
+            model: z<string, string, "volatile-defined">;
+        }>>, "defined">;
+        fast: z<Schemastery.ObjectS<NoInfer<{
+            provider: z<string, string, "volatile-defined">;
+            model: z<string, string, "volatile-defined">;
+        }>>, Schemastery.ObjectT<NoInfer<{
+            provider: z<string, string, "volatile-defined">;
+            model: z<string, string, "volatile-defined">;
+        }>>, "defined">;
     }>>, "defined">;
     assistanceTimeoutMs: z<number, number, "defined">;
     maxWireBytes: z<number, number, "defined">;
@@ -130,6 +190,65 @@ export declare const Config: z<Schemastery.ObjectS<NoInfer<{
     }>>, Schemastery.ObjectT<NoInfer<{
         provider: z<string, string, "volatile-defined">;
         model: z<string, string, "volatile-defined">;
+    }>>, "defined">;
+    models: z<Schemastery.ObjectS<NoInfer<{
+        vision: z<Schemastery.ObjectS<NoInfer<{
+            provider: z<string, string, "volatile-defined">;
+            model: z<string, string, "volatile-defined">;
+        }>>, Schemastery.ObjectT<NoInfer<{
+            provider: z<string, string, "volatile-defined">;
+            model: z<string, string, "volatile-defined">;
+        }>>, "defined">;
+        exam: z<Schemastery.ObjectS<NoInfer<{
+            provider: z<string, string, "volatile-defined">;
+            model: z<string, string, "volatile-defined">;
+        }>>, Schemastery.ObjectT<NoInfer<{
+            provider: z<string, string, "volatile-defined">;
+            model: z<string, string, "volatile-defined">;
+        }>>, "defined">;
+        knowledge: z<Schemastery.ObjectS<NoInfer<{
+            provider: z<string, string, "volatile-defined">;
+            model: z<string, string, "volatile-defined">;
+        }>>, Schemastery.ObjectT<NoInfer<{
+            provider: z<string, string, "volatile-defined">;
+            model: z<string, string, "volatile-defined">;
+        }>>, "defined">;
+        fast: z<Schemastery.ObjectS<NoInfer<{
+            provider: z<string, string, "volatile-defined">;
+            model: z<string, string, "volatile-defined">;
+        }>>, Schemastery.ObjectT<NoInfer<{
+            provider: z<string, string, "volatile-defined">;
+            model: z<string, string, "volatile-defined">;
+        }>>, "defined">;
+    }>>, Schemastery.ObjectT<NoInfer<{
+        vision: z<Schemastery.ObjectS<NoInfer<{
+            provider: z<string, string, "volatile-defined">;
+            model: z<string, string, "volatile-defined">;
+        }>>, Schemastery.ObjectT<NoInfer<{
+            provider: z<string, string, "volatile-defined">;
+            model: z<string, string, "volatile-defined">;
+        }>>, "defined">;
+        exam: z<Schemastery.ObjectS<NoInfer<{
+            provider: z<string, string, "volatile-defined">;
+            model: z<string, string, "volatile-defined">;
+        }>>, Schemastery.ObjectT<NoInfer<{
+            provider: z<string, string, "volatile-defined">;
+            model: z<string, string, "volatile-defined">;
+        }>>, "defined">;
+        knowledge: z<Schemastery.ObjectS<NoInfer<{
+            provider: z<string, string, "volatile-defined">;
+            model: z<string, string, "volatile-defined">;
+        }>>, Schemastery.ObjectT<NoInfer<{
+            provider: z<string, string, "volatile-defined">;
+            model: z<string, string, "volatile-defined">;
+        }>>, "defined">;
+        fast: z<Schemastery.ObjectS<NoInfer<{
+            provider: z<string, string, "volatile-defined">;
+            model: z<string, string, "volatile-defined">;
+        }>>, Schemastery.ObjectT<NoInfer<{
+            provider: z<string, string, "volatile-defined">;
+            model: z<string, string, "volatile-defined">;
+        }>>, "defined">;
     }>>, "defined">;
     assistanceTimeoutMs: z<number, number, "defined">;
     maxWireBytes: z<number, number, "defined">;
