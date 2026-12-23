@@ -210,7 +210,6 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
 
 function KnowledgeIcon({ size }: PropsRuntime<'sidebar.panellist'>) { return <IconLayersOutlineRegular size={size} /> }
 function ExamIcon({ size }: PropsRuntime<'sidebar.panellist'>) { return <IconChecklistOutlineRegular size={size} /> }
-function TaskReadOnly({ t }: PropsLocale<typeof NS>) { return <div className="student-task-readonly" role="status"><p>{t('taskReadOnly')}</p></div> }
 function KnowledgeTools({ sessionId, t, textbookActions, pairing, hiddenBookIds }: PropsRuntime<'student.knowledge.tools'> & PropsLocale<typeof NS> & Pick<ReturnType<typeof studentCallbacks>, 'textbookActions'>) {
   return <div className="student-desk student-knowledge-tools"><TextbookLibrary api={textbookActions(sessionId)} t={t} scope={sessionId} pairing={pairing} hiddenBookIds={hiddenBookIds} /></div>
 }
@@ -231,10 +230,6 @@ export async function apply(context: Context): Promise<void> {
   context.remote.$on('api-session/removed', id => {
     if (isStudentTaskSession(id)) void context.sessions.refresh().catch(error => context.logger.warn(`Student session list refresh failed: ${String(error)}`))
   })
-  context.slots.inject('conversation.composer', () => context.slots.register({
-    name: 'conversation.composer', priority: -20, locale: NS,
-    select: owner => isStudentTaskSession(owner.sessionId) ? {} : null,
-  }, TaskReadOnly))
   registerOpenmaicSettings(context)
   context.effect(() => context.locale.register(mistakeNS, { zh: mistakeZh, en: mistakeEn }), 'student: mistakes dictionaries')
   context.effect(() => context.locale.register(NS, { zh, en }), 'student: dictionaries')

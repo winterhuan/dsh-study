@@ -484,11 +484,12 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, mistakeSta
           const readyCount = batchCandidates.filter(q => canQuickCollect(q.value)).length
           const hasRunning = row.value.pages.some(page => page.state === 'running')
           const isEmpty = !row.value.pages.length && !questions.some(q => q.value.batchId === row.value.id)
+          const batchModel = row.value.pages.find(page => page.model)?.model
           return <article className={css.inlineBatchCard} key={row.key}>
             <div className={css.inlineBatchHead}>
               <div className={css.inlineBatchTitle}>
                 <h3>{t('pendingSection')} · {row.value.title}</h3>
-                <span className={css.notice}>{t(row.value.subject)} · {row.value.pages.length} {t('photo')} · {batchCandidates.length} {t('awaiting')}</span>
+                <span className={css.notice}>{t(row.value.subject)} · {row.value.pages.length} {t('photo')} · {batchCandidates.length} {t('awaiting')}{batchModel ? ` · ${batchModel.provider} / ${batchModel.model}` : ''}</span>
               </div>
               <div className={css.toolbar}>
                 {readyCount > 0 && <Button size="sm" disabled={busy} onClick={() => collectBatchAll(row)}>{t('collectAll')} · {readyCount}</Button>}
@@ -756,7 +757,7 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, mistakeSta
           <p>{t('paperHint')}</p>
           {batch.value.pages.map((page, index) => <div className={css.row} key={page.id}>
             <SourceDisclosure session={sessionId} batch={batch.value} pageId={page.id} index={index} useResource={useResource<'student-mistakes'>} {...{ active, t }} />
-            <p role="status">{t(recognitionKeys[page.state])}{page.startedAt && <> · {t('started')} <time dateTime={new Date(page.startedAt).toISOString()}>{new Date(page.startedAt).toLocaleTimeString()}</time></>}</p>{page.error && <p role="alert">{page.error}</p>}
+            <p role="status">{t(recognitionKeys[page.state])}{page.model && <> · {page.model.provider} / {page.model.model}</>}{page.startedAt && <> · {t('started')} <time dateTime={new Date(page.startedAt).toISOString()}>{new Date(page.startedAt).toLocaleTimeString()}</time></>}</p>{page.error && <p role="alert">{page.error}</p>}
             <div className={css.toolbar}>{page.sessionId ? <Button variant="outline" onClick={() => void run(() => api.openSession(page.sessionId!))}>{t('openSession')}</Button> : page.state !== 'received' && <span>{t('legacySession')}</span>}{!batch.value.closed && <Button variant="outline" onClick={() => create(batch.value, page.id)}>{t('manual')}</Button>}</div>
           </div>)}
           {!!questions.filter(q => q.value.batchId === batch.value.id).length && <fieldset><legend>{t('selectCandidates')}</legend>{questions.filter(q => q.value.batchId === batch.value.id).map(q => <div className={css.candidate} key={q.key}>{!q.value.confirmed && <input type="checkbox" aria-label={`${t('selectCandidates')} · ${q.value.number || t('noNumber')}`} checked={selectedIds.includes(q.value.id)} onChange={e => setSelectedIds(ids => e.target.checked ? [...ids, q.value.id] : ids.filter(id => id !== q.value.id))} />}<Button variant="outline" onClick={() => { setIntakeId(batch.value.id); if (q.value.confirmed) { clearEditor(); setId(q.value.id) } else { setQueue(candidates.map(c => c.value.id)); start(q.value, q.revision) } }}>{q.value.number || t('noNumber')} · {q.value.stem.slice(0, 100)} · {t(q.value.confirmed ? 'title' : 'unknown')}</Button></div>)}</fieldset>}

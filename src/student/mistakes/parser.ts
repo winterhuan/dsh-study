@@ -66,7 +66,7 @@ export async function recognizeMistakes(ctx: Context, workspace: string, session
     const model = await ctx.llm.resolveModelInfo(route.provider, route.model, signal)
     if (model.inputModalities && !model.inputModalities.includes('image')) throw new TextbookError('unavailable', '请在 Student 选择支持图片的模型')
     const compactConcepts = concepts.slice(0, 360).map(item => ({ id: `${item.bookId}:${item.conceptId}`, name: item.name, lesson: item.lessonTitle }))
-    const parts: AttachmentAdmissionPart[] = [{ type: 'text', text: JSON.stringify({ title, pages: photos.map((photo, index) => ({ pageId: photo.id, position: index + 1 })), ...(compactConcepts.length ? { concepts: compactConcepts } : {}) }) }]
+    const parts: AttachmentAdmissionPart[] = [{ type: 'text', text: JSON.stringify({ title, model: `${route.provider}/${route.model}`, pages: photos.map((photo, index) => ({ pageId: photo.id, position: index + 1 })), ...(compactConcepts.length ? { concepts: compactConcepts } : {}) }) }]
     for (const [index, photo] of photos.entries()) {
       signal.throwIfAborted()
       const upright = await sharp(photo.bytes, { limitInputPixels: 60_000_000 }).rotate().resize({ width: 2400, height: 3200, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 90 }).toBuffer()
