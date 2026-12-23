@@ -67,7 +67,7 @@ export declare class MistakeStore {
     retainPhoto(pageId: string, bytes: Buffer, mistakeBatch?: string): Promise<SourcePage>;
     private storePhoto;
     /** Prune metadata first; an interrupted file removal is retried on the next read. */
-    cleanup(batchId: string): void;
+    cleanup(batchId: string, preloadedQuestions?: Mistake[]): void;
     /** Internal cleanup advances the cursor while preserving the client's last retry receipt. */
     private replace;
     recover(): void;

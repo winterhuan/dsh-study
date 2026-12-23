@@ -22,11 +22,50 @@ function fixture(confirmed = false) {
   const props = { sessionId:SessionId('mistakes-test'), t:(key:keyof typeof en) => en[key], mistakeActions:() => api, useResource:(address:string) => address.includes('student-knowledge') ? state.catalog ? readyCatalog : unavailable : data }
   const view = render(<MistakePanel {...props as never} />)
   const rerender = () => { data = snapshot(); view.rerender(<MistakePanel {...props as never} />) }
-  const intake = () => { fireEvent.click(screen.getByRole('button', { name:en.continueIntake })); fireEvent.click(screen.getByRole('button', { name:en.reviewIntake })) }
-  const edit = () => { intake(); fireEvent.click(screen.getByRole('button', { name:/12 · 27/ })); fireEvent.click(screen.getByRole('button', { name:en.edit })) }
+  const intake = () => { fireEvent.click(screen.getByRole('button', { name:en.manageBatch })) }
+  const edit = () => { fireEvent.click(screen.getByRole('button', { name:en.edit })) }
   return { q, batch, rows, api, state, rerender, intake, edit }
 }
-it('preserves dirty drafts through cancel and requires an explicit conflict decision', async () => {
+
+it('renders inline pending math candidates and collects all + finishes intake in one click', async () => {
+  const f = fixture()
+  const q2 = mistakeSchema.parse({ id:'q2', batchId:'b', number:'13', stem:'8 + 8 + 8 + 5 = ?', answer:'C', reference:'', note:'', judgment:'wrong', grading:'teacher', confirmed:false, links:[], regions:[{ pageId:'p', x:0, y:.3, width:.5, height:.2 }] })
+  f.rows.push({ key:'question/q2', revision:3, operationId:'parse', value:q2 })
+  f.rerender()
+
+  // Both candidates are immediately visible inline without opening any modal
+  expect(screen.getByText('27 + 8 = ?')).toBeTruthy()
+  expect(screen.getByText('8 + 8 + 8 + 5 = ?')).toBeTruthy()
+
+  // One click collects both questions and automatically finishes the intake
+  fireEvent.click(screen.getByRole('button', { name:`${en.collectAll} · 2` }))
+  await waitFor(() => expect(f.api.command).toHaveBeenCalledTimes(3))
+  expect(f.api.command.mock.calls[0]?.[0]).toMatchObject({ action:'save', revision:2, question:{ id:'q', confirmed:true } })
+  expect(f.api.command.mock.calls[1]?.[0]).toMatchObject({ action:'save', revision:3, question:{ id:'q2', confirmed:true } })
+  expect(f.api.command.mock.calls[2]?.[0]).toMatchObject({ action:'finish', id:'b', revision:1 })
+})
+
+it('lets a parent dismiss a false positive inline and auto-finish when collecting the last valid candidate', async () => {
+  const f = fixture()
+  const q2 = mistakeSchema.parse({ id:'q2', batchId:'b', number:'13', stem:'real mistake', answer:'5', reference:'', note:'', judgment:'wrong', grading:'teacher', confirmed:false, links:[], regions:[{ pageId:'p', x:0, y:.3, width:.5, height:.2 }] })
+  f.rows.push({ key:'question/q2', revision:3, operationId:'parse', value:q2 })
+  f.rerender()
+
+  // Dismiss candidate 1 inline
+  const removeButtons = screen.getAllByRole('button', { name:en.dismissShort })
+  fireEvent.click(removeButtons[0]!)
+  await waitFor(() => expect(f.api.command).toHaveBeenCalledTimes(1))
+  expect(f.api.command.mock.calls[0]?.[0]).toMatchObject({ action:'delete', id:'q', revision:2 })
+  f.rows.splice(1, 1); f.rerender()
+
+  // Collect the remaining candidate inline -> auto-finishes intake
+  fireEvent.click(screen.getByRole('button', { name:en.collectOne }))
+  await waitFor(() => expect(f.api.command).toHaveBeenCalledTimes(3))
+  expect(f.api.command.mock.calls[1]?.[0]).toMatchObject({ action:'save', revision:3, question:{ id:'q2', confirmed:true } })
+  expect(f.api.command.mock.calls[2]?.[0]).toMatchObject({ action:'finish', id:'b', revision:1 })
+})
+
+it('preserves dirty drafts through cancel, requires conflict decision, and confirms + auto-finishes from editor', async () => {
   const f = fixture(); f.edit()
   fireEvent.change(screen.getByRole('textbox', { name:en.stem }), { target:{ value:'corrected question' } })
   fireEvent.click(screen.getByRole('button', { name:en.cancel }))
@@ -34,14 +73,14 @@ it('preserves dirty drafts through cancel and requires an explicit conflict deci
   fireEvent.click(screen.getAllByRole('button', { name:en.continueEdit }).at(-1)!)
   expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name:en.stem }).value).toBe('corrected question')
   f.rows[1] = { ...f.rows[1]!, revision:3 }; f.rerender()
-  expect(screen.getByRole<HTMLButtonElement>('button', { name:en.nextStep }).disabled).toBe(true)
+  expect(screen.getByRole<HTMLButtonElement>('button', { name:en.confirmAndFinish }).disabled).toBe(true)
   fireEvent.click(screen.getByRole('button', { name:en.useDraft }))
-  fireEvent.click(screen.getByRole('button', { name:en.nextStep }))
-  fireEvent.change(screen.getByRole('combobox', { name:en.linkReason }), { target:{ value:en.reasonUnavailable } })
-  fireEvent.click(screen.getByRole('button', { name:en.confirmUnlinked }))
-  await waitFor(() => expect(f.api.command).toHaveBeenCalledTimes(1))
-  expect(f.api.command.mock.calls[0]?.[0]).toMatchObject({ action:'save', revision:3, question:{ confirmed:true, stem:'corrected question', answer:'34', note:en.reasonNote + en.reasonUnavailable } })
+  fireEvent.click(screen.getByRole('button', { name:en.confirmAndFinish }))
+  await waitFor(() => expect(f.api.command).toHaveBeenCalledTimes(2))
+  expect(f.api.command.mock.calls[0]?.[0]).toMatchObject({ action:'save', revision:3, question:{ confirmed:true, stem:'corrected question', answer:'34', note:'' } })
+  expect(f.api.command.mock.calls[1]?.[0]).toMatchObject({ action:'finish', id:'b', revision:1 })
 })
+
 it('keeps loaded rows through refresh failure and distinguishes initial loading from empty data', () => {
   const f = fixture(true)
   expect(screen.getByText('27 + 8 = ?')).toBeTruthy()
@@ -53,15 +92,17 @@ it('keeps loaded rows through refresh failure and distinguishes initial loading 
   expect(screen.getByRole('status', { name:en.loading })).toBeTruthy()
   expect(screen.queryByText(en.empty)).toBeNull()
 })
+
 it('does not classify existing links as stale while the catalog is unavailable', () => {
   const f = fixture(true)
   f.q.links = [{ bookId:'book', pageId:'page', contentSha256:'b'.repeat(64), label:'Addition' }]; f.rerender()
   expect(screen.getByText(en.catalogUnknown)).toBeTruthy()
   expect(screen.getByRole<HTMLButtonElement>('button', { name:en.staleFilter }).disabled).toBe(true)
-  fireEvent.click(screen.getByRole('button', { name:en.edit })); fireEvent.click(screen.getByRole('button', { name:en.nextStep }))
+  fireEvent.click(screen.getByRole('button', { name:en.edit }))
   expect(screen.getByText('Addition')).toBeTruthy()
   expect(screen.queryByText(en.stale)).toBeNull()
 })
+
 it('updates one of two regions on the same photo and retains the other', async () => {
   const f = fixture(); f.edit()
   fireEvent.click(screen.getByRole('button', { name:en.wholePhoto }))
@@ -70,16 +111,7 @@ it('updates one of two regions on the same photo and retains the other', async (
   expect(f.api.command.mock.calls[0]?.[0]).toMatchObject({ action:'save', question:{ confirmed:false, regions:[{ pageId:'p', x:0, y:0, width:1, height:1 }, f.q.regions[1]] } })
   expect(screen.getByText(en.intakeBlocked)).toBeTruthy()
 })
-it('finishes a selected intake queue without entering another intake', async () => {
-  const f = fixture()
-  f.rows.push({ ...f.rows[1]!, key:'question/other', value:{ ...f.q, id:'other', batchId:'other' } }); f.rerender(); f.intake()
-  fireEvent.click(screen.getByRole('checkbox', { name:/12/ })); fireEvent.click(screen.getByRole('button', { name:/Review selected/ }))
-  fireEvent.click(screen.getByRole('button', { name:en.nextStep }))
-  fireEvent.change(screen.getByRole('combobox', { name:en.linkReason }), { target:{ value:en.reasonMissing } })
-  fireEvent.click(screen.getByRole('button', { name:en.confirmUnlinked }))
-  await waitFor(() => expect(screen.getByRole('button', { name:en.finishNow })).toBeTruthy())
-  expect(screen.queryByRole('button', { name:en.reviewNext })).toBeNull()
-})
+
 it('confirms empty cleanup explicitly without offering recognition', async () => {
   const f = fixture(); f.rows.splice(1); f.batch.pages=[]; f.rerender(); f.intake()
   expect(screen.getByRole<HTMLButtonElement>('button', { name:en.retry }).disabled).toBe(true)
@@ -112,7 +144,7 @@ it('groups concept-linked questions by their parent lesson, caps selection at fi
   await waitFor(()=>expect(f.api.notify).toHaveBeenCalledWith('Try again',false))
   fireEvent.click(screen.getByRole('button', {name:en.practiceSelected}))
   await waitFor(()=>expect(f.api.practiceGroup).toHaveBeenCalledTimes(2))
-  expect(f.api.practiceGroup.mock.calls[0]).toEqual(f.api.practiceGroup.mock.calls[1])
+  expect(f.api.practiceGroup.mock.calls[0]?.[0]).toEqual(f.api.practiceGroup.mock.calls[1]?.[0])
   expect(f.api.practiceGroup.mock.calls[1]?.[0]).toMatchObject({kind:'mistakes',group:{bookId:'book',lessonId:'lesson'},questions:f.rows.slice(1,6).map(row=>({mistakeId:row.value!.id,revision:row.revision}))})
   f.q.links=[]
   for (const row of f.rows.slice(2)) if (row.value && 'links' in row.value) row.value.links=[]

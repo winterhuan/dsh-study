@@ -26,14 +26,17 @@ export function mistakeProvider(remote: Pick<Context['remote']['student'], 'mist
       const rows = new Map<string, MistakeRow>()
       let cursor = 0
       let failures = 0
+      let emitted = false
       while (!signal.aborted) {
         let more = true
         let failed = false
+        let changed = false
         try {
           while (more) {
             const result = await remote.mistakes(session, { action: 'changes', after: cursor }, signal)
             if (signal.aborted) return
             if (!result.ok) { yield result; failed = true; failures = Math.min(failures + 1, 4); break }
+            if (result.value.rows.length > 0) changed = true
             for (const row of result.value.rows) { if (row.value) rows.set(row.key, row); else rows.delete(row.key) }
             cursor = result.value.cursor; more = result.value.more
           }
@@ -43,9 +46,12 @@ export function mistakeProvider(remote: Pick<Context['remote']['student'], 'mist
           failures = Math.min(failures + 1, 4)
           yield { ok: false, error: new RemoteError('student/unavailable', error instanceof Error ? error.message : 'Mistakes unavailable', {}) }
         }
-        if (!failed) {
+        if (!failed && (!emitted || changed || failures > 0)) {
           failures = 0
+          emitted = true
           yield { ok: true, value: { rows: [...rows.values()], links: [] } }
+        } else if (!failed) {
+          failures = 0
         }
         const delay = failed ? Math.min(30000, 3000 * 2 ** (failures - 1)) : 5000
         await new Promise<void>(resolve => {

@@ -13,14 +13,22 @@ const hash = (bytes: string | Uint8Array) => createHash('sha256').update(bytes).
 export const workbookPhotoPath = (id: string) => '.study/workbook-sources/' + textbookId.parse(id) + '/original'
 /** Used only by the owning StudentRecordStore connection. */
 export class MistakeStore {
-  private readonly previews = new Map<string, Promise<Buffer>>()
+  private readonly previews = new Map<string, { promise: Promise<Buffer>; size: bigint; mtimeNs: bigint; ctimeNs: bigint; ino: bigint }>()
   constructor(private readonly db: DatabaseSync, readonly workspace: string) {
-    db.exec("CREATE TABLE IF NOT EXISTS mistake_current (key TEXT PRIMARY KEY, revision INTEGER NOT NULL, operation_id TEXT NOT NULL, operation_hash TEXT NOT NULL, body TEXT) STRICT; CREATE TABLE IF NOT EXISTS mistake_clock (id INTEGER PRIMARY KEY CHECK(id=1), value INTEGER NOT NULL) STRICT; INSERT OR IGNORE INTO mistake_clock VALUES(1,0)")
+    db.exec("CREATE TABLE IF NOT EXISTS mistake_current (key TEXT PRIMARY KEY, revision INTEGER NOT NULL, operation_id TEXT NOT NULL, operation_hash TEXT NOT NULL, body TEXT) STRICT; CREATE INDEX IF NOT EXISTS idx_mistake_current_revision ON mistake_current(revision); CREATE TABLE IF NOT EXISTS mistake_clock (id INTEGER PRIMARY KEY CHECK(id=1), value INTEGER NOT NULL) STRICT; INSERT OR IGNORE INTO mistake_clock VALUES(1,0)")
   }
   private decode(row: Record<string, unknown>): MistakeRow { return { key: String(row.key), revision: Number(row.revision), operationId: String(row.operation_id), value: row.body === null ? null : String(row.key).startsWith('batch/') ? captureSchema.parse(JSON.parse(String(row.body))) : mistakeSchema.parse(JSON.parse(String(row.body))) } }
   row(key: string): MistakeRow | undefined { const row = this.db.prepare('SELECT * FROM mistake_current WHERE key=?').get(key); return row ? this.decode(row) : undefined }
   batch(id: string): Capture { const row = this.row('batch/' + textbookId.parse(id)); if (!row?.value) missing(); return captureSchema.parse(row.value) }
-  questions(batchId?: string): Mistake[] { return this.db.prepare("SELECT * FROM mistake_current WHERE key LIKE 'question/%' AND body IS NOT NULL").all().map(row => mistakeSchema.parse(this.decode(row).value)).filter(q => !batchId || q.batchId === batchId) }
+  questions(batchId?: string): Mistake[] {
+    const rows = this.db.prepare("SELECT * FROM mistake_current WHERE key LIKE 'question/%' AND body IS NOT NULL").all()
+    const out: Mistake[] = []
+    for (const row of rows) {
+      const value = this.decode(row).value
+      if (value && 'stem' in value && (!batchId || value.batchId === batchId)) out.push(value)
+    }
+    return out
+  }
   /** Read current questions and revisions together for profile counts and practice eligibility. */
   questionsWithRevision(): Array<{ question: Mistake; revision: number }> {
     return this.db.prepare("SELECT * FROM mistake_current WHERE key LIKE 'question/%' AND body IS NOT NULL").all()
@@ -35,8 +43,16 @@ export class MistakeStore {
       return { key: String(row.key), revision: Number(row.revision) }
     })
   }
-  batches(): Capture[] { return this.db.prepare("SELECT * FROM mistake_current WHERE key LIKE 'batch/%' AND body IS NOT NULL").all().map(row => captureSchema.parse(this.decode(row).value)) }
-  changes(after: number) { const all = this.db.prepare('SELECT * FROM mistake_current WHERE revision>? ORDER BY revision LIMIT 9').all(after), rows = all.slice(0, 8).map(row => this.decode(row)); return { rows, cursor: rows.at(-1)?.revision ?? after, more: all.length > 8 } }
+  batches(): Capture[] {
+    const rows = this.db.prepare("SELECT * FROM mistake_current WHERE key LIKE 'batch/%' AND body IS NOT NULL").all()
+    const out: Capture[] = []
+    for (const row of rows) {
+      const value = this.decode(row).value
+      if (value && 'pages' in value) out.push(value)
+    }
+    return out
+  }
+  changes(after: number) { const all = this.db.prepare('SELECT * FROM mistake_current WHERE revision>? ORDER BY revision LIMIT 201').all(after), rows = all.slice(0, 200).map(row => this.decode(row)); return { rows, cursor: rows.at(-1)?.revision ?? after, more: all.length > 200 } }
   /** One transaction covers the latest content and the retry receipt, never old content. */
   write(key: string, revision: number, operationId: string, input: unknown, change: () => Capture | Mistake | null): MistakeRow {
     this.db.exec('BEGIN IMMEDIATE')
@@ -91,17 +107,24 @@ export class MistakeStore {
     const page = this.batch(batchId).pages.find(p => p.id === pageId)
     if (!page) missing()
     if (page.sha256 !== sha256) throw new TextbookError('conflict', '来源照片已更新，请刷新后重试')
-    const { bytes } = await this.imageAsync(batchId, pageId)
     const key = `${batchId}/${pageId}/${sha256}`
-    let result = this.previews.get(key)
-    if (result) { this.previews.delete(key); this.previews.set(key, result); return result }
-    result = sharp(bytes, { limitInputPixels: 60_000_000 }).rotate().resize({ width: 720, height: 960, fit: 'inside', withoutEnlargement: true }).webp({ quality: 65 }).toBuffer().then(buffer => {
+    const cached = this.previews.get(key)
+    const filePath = join(this.workspace, this.path(batchId, pageId))
+    const info = await lstat(filePath, { bigint: true }).catch(() => undefined)
+    if (cached && info && info.isFile() && !info.isSymbolicLink() && info.size === cached.size && info.mtimeNs === cached.mtimeNs && info.ctimeNs === cached.ctimeNs && info.ino === cached.ino) {
+      this.previews.delete(key)
+      this.previews.set(key, cached)
+      return cached.promise
+    }
+    const { bytes } = await this.imageAsync(batchId, pageId)
+    const latestInfo = await lstat(filePath, { bigint: true })
+    const promise = sharp(bytes, { limitInputPixels: 60_000_000 }).rotate().resize({ width: 720, height: 960, fit: 'inside', withoutEnlargement: true }).webp({ quality: 65 }).toBuffer().then(buffer => {
       if (buffer.length > 512 * 1024) throw new TextbookError('invalid', '预览图片过大，请打开原题查看')
       return buffer
     }).catch(error => { this.previews.delete(key); throw error })
-    this.previews.set(key, result)
-    while (this.previews.size > 24) this.previews.delete(this.previews.keys().next().value!)
-    return result
+    this.previews.set(key, { promise, size: latestInfo.size, mtimeNs: latestInfo.mtimeNs, ctimeNs: latestInfo.ctimeNs, ino: latestInfo.ino })
+    while (this.previews.size > 96) this.previews.delete(this.previews.keys().next().value!)
+    return promise
   }
   /** Replace untouched recognition candidates and mark every page ready in the same transaction. */
   completeRecognition(batchId: string, requestId: string, candidates: Mistake[], previous: { key: string; revision: number }[]): void {
@@ -168,25 +191,46 @@ export class MistakeStore {
     return { id: pageId, sha256: fingerprint, mediaType: metadata.format === 'jpeg' ? 'image/jpeg' : metadata.format === 'png' ? 'image/png' : 'image/webp', width: (rotated ? metadata.height : metadata.width)!, height: (rotated ? metadata.width : metadata.height)!, state: 'received', error: '', requestId: '' }
   }
   /** Prune metadata first; an interrupted file removal is retried on the next read. */
-  cleanup(batchId: string): void {
+  cleanup(batchId: string, preloadedQuestions?: Mistake[]): void {
     const row = this.row('batch/' + textbookId.parse(batchId))
     if (!row) return
     const batch = row.value ? captureSchema.parse(row.value) : null
     if (batch && !batch.closed) return
-    this.db.exec('BEGIN IMMEDIATE')
-    try {
-      if (batch) {
-        for (const q of this.questions(batchId).filter(q => !q.confirmed)) this.replace('question/' + q.id, null)
-        const questions = this.questions(batchId)
-        const hasStructuredSource = questions.some(q => q.confirmed && q.examSource?.attemptId === batchId)
-        const used = new Set(questions.flatMap(q => q.regions.map(r => r.pageId)))
-        const pages = batch.pages.filter(page => used.has(page.id)).map(page => ({ ...page, state: 'ready' as const, error: '', requestId: '' }))
-        if (JSON.stringify(pages) !== JSON.stringify(batch.pages) || !pages.length && !hasStructuredSource) this.replace(row.key, pages.length || hasStructuredSource ? { ...batch, pages } : null)
+    let currentBatch: Capture | null = batch
+    if (batch) {
+      const initialQuestions = preloadedQuestions ?? this.questions(batchId)
+      const hasDraft = initialQuestions.some(q => !q.confirmed)
+      const confirmedQuestions = hasDraft ? initialQuestions.filter(q => q.confirmed) : initialQuestions
+      const hasStructuredSource = confirmedQuestions.some(q => q.examSource?.attemptId === batchId)
+      const usedPages = new Set(confirmedQuestions.flatMap(q => q.regions.map(r => r.pageId)))
+      const nextPages = batch.pages.filter(page => usedPages.has(page.id)).map(page => ({ ...page, state: 'ready' as const, error: '', requestId: '' }))
+      const batchNeedsUpdate = JSON.stringify(nextPages) !== JSON.stringify(batch.pages) || (!nextPages.length && !hasStructuredSource)
+      if (hasDraft || batchNeedsUpdate) {
+        this.db.exec('BEGIN IMMEDIATE')
+        try {
+          const fresh = this.row(row.key)
+          const latestBatch = fresh?.value ? captureSchema.parse(fresh.value) : null
+          if (latestBatch?.closed) {
+            const latestQuestions = this.questions(batchId)
+            for (const q of latestQuestions.filter(q => !q.confirmed)) this.replace('question/' + q.id, null)
+            const retained = latestQuestions.filter(q => q.confirmed)
+            const hasStructured = retained.some(q => q.examSource?.attemptId === batchId)
+            const used = new Set(retained.flatMap(q => q.regions.map(r => r.pageId)))
+            const pages = latestBatch.pages.filter(page => used.has(page.id)).map(page => ({ ...page, state: 'ready' as const, error: '', requestId: '' }))
+            if (JSON.stringify(pages) !== JSON.stringify(latestBatch.pages) || (!pages.length && !hasStructured)) {
+              currentBatch = pages.length || hasStructured ? { ...latestBatch, pages } : null
+              this.replace(row.key, currentBatch)
+            } else {
+              currentBatch = latestBatch
+            }
+          } else {
+            currentBatch = latestBatch
+          }
+          this.db.exec('COMMIT')
+        } catch (error) { this.db.exec('ROLLBACK'); throw error }
       }
-      this.db.exec('COMMIT')
-    } catch (error) { this.db.exec('ROLLBACK'); throw error }
-    const current = this.row(row.key)?.value
-    const used = new Set(current ? captureSchema.parse(current).pages.map(page => page.id) : [])
+    }
+    const used = new Set(currentBatch ? currentBatch.pages.map(page => page.id) : [])
     for (const key of this.previews.keys()) if (key.startsWith(batchId + '/') && !used.has(key.split('/')[1]!)) this.previews.delete(key)
     const parts = ['.study', 'mistake-sources', batchId, 'pages']
     let root = this.workspace
@@ -206,6 +250,15 @@ export class MistakeStore {
     this.db.prepare('UPDATE mistake_current SET revision=(SELECT value FROM mistake_clock WHERE id=1),body=? WHERE key=?').run(value ? JSON.stringify(value) : null, key)
   }
   recover(): void {
-    for (const row of this.db.prepare("SELECT key FROM mistake_current WHERE key LIKE 'batch/%'").all()) this.cleanup(String(row.key).slice(6))
+    const byBatch = new Map<string, Mistake[]>()
+    for (const q of this.questions()) {
+      const list = byBatch.get(q.batchId)
+      if (list) list.push(q)
+      else byBatch.set(q.batchId, [q])
+    }
+    for (const row of this.db.prepare("SELECT key FROM mistake_current WHERE key LIKE 'batch/%'").all()) {
+      const batchId = String(row.key).slice(6)
+      this.cleanup(batchId, byBatch.get(batchId) ?? [])
+    }
   }
 }

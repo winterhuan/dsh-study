@@ -2,7 +2,7 @@ import { MistakeSuggestions } from './mistake-suggestions.tsx'
 import type { LinkSuggestion } from '../mistakes/suggestions.ts'
 import type { TutoringSelection } from '../tutoring/schema.ts'
 /** Human confirmation is the only path from recognition candidates to the notebook. */
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button, MarkdownText, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ResourceSnapshot } from '@deepseek-ai/dsh-client-resources/client'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
@@ -50,6 +50,8 @@ const question = (row: MistakeRow): row is MistakeRow & { value: Mistake } => ro
 const capture = (row: MistakeRow): row is MistakeRow & { value: Capture } => row.value !== null && row.key.startsWith('batch/')
 const recognitionKeys = { received: 'received', running: 'recognizing', ready: 'recognized', failed: 'recognitionFailed' } as const
 const notebooks = ['math', 'chinese', 'english', 'other'] as const
+const PAGE_SIZE = 30
+const linkKey = (link: MistakeLink) => JSON.stringify([link.bookId, link.pageId, link.lessonId ?? '', link.conceptId ?? '', link.indexSha256 ?? '', link.contentSha256, link.label])
 const sameLink = (a: MistakeLink, b: MistakeLink) => (['bookId', 'pageId', 'lessonId', 'conceptId', 'indexSha256', 'contentSha256', 'label'] as const).every(k => a[k] === b[k])
 function Text({ text, t }: { text: string; t: Translate }) { return <MarkdownText text={text} omitHtml labels={{ code: { copyLabel: t('copy'), copiedLabel: t('copied') }, footnotes: t('original') }} pathImages={{ resolve: () => undefined }} /> }
 function LinkedPage({ session, link, active, useResource, t }: { session: StudentSessionId; link: MistakeLink; active: boolean; useResource: (address: string) => ResourceSnapshot<KnowledgeResource>; t: Translate }) {
@@ -76,11 +78,12 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, mistakeSta
   const [error, setError] = useState(''), [busy, setBusy] = useState(false), [confirm, setConfirm] = useState<MistakeCommand | undefined>(undefined)
   const [leaving, setLeaving] = useState<'close' | 'cancel' | undefined>(undefined), [saved, setSaved] = useState<Mistake | undefined>(undefined)
   const [focusField, setFocusField] = useState<string | undefined>(undefined)
-  const [step, setStep] = useState(1), [linkReason, setLinkReason] = useState(''), [checkedPhotos, setCheckedPhotos] = useState(false)
+  const [detailsOpen, setDetailsOpen] = useState(false), [linkOpen, setLinkOpen] = useState(false), [checkedPhotos, setCheckedPhotos] = useState(false)
   const [queue, setQueue] = useState<string[]>([]), [intakeId, setIntakeId] = useState<string | undefined>(undefined)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [filter, setFilter] = useState<'all' | 'unlinked' | 'partial' | 'staleFilter'>('all'), [tagFilter, setTagFilter] = useState<ErrorTag | ''>(''), [stageFilter, setStageFilter] = useState<MistakeStage | ''>('')
   const [group, setGroup] = useState(''), [practiceIds, setPracticeIds] = useState<string[]>([])
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE)
   const groupRequest = useRef<{ key: string; id: string } | undefined>(undefined)
   const examPaperRequest = useRef<{ key: string; requestId: string; paperId: string } | undefined>(undefined)
   const [last, setLast] = useState<MistakeResource | undefined>(undefined)
@@ -95,14 +98,24 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, mistakeSta
   useEffect(() => { if (resource.value) setLast(resource.value) }, [resource.value])
   const value = resource.value ?? last
   const catalog = useResource<'student-knowledge'>(active ? knowledgeAddress(sessionId, { kind: 'catalog' }, refresh) : '')
-  const rows = value?.rows ?? [], links = catalog.value?.kind === 'catalog' ? knowledgeLinks(catalog.value.books) : []
-  const catalogReady = catalog.value?.kind === 'catalog' && !catalog.failure
+  const rows = value?.rows ?? []
+  const catalogBooks = catalog.value?.kind === 'catalog' ? catalog.value.books : undefined
+  const links = useMemo(() => catalogBooks ? knowledgeLinks(catalogBooks) : [], [catalogBooks])
+  const linkKeySet = useMemo(() => new Set(links.map(linkKey)), [links])
+  const catalogReady = !!catalogBooks && !catalog.failure
   const batches = rows.filter(capture), questions = rows.filter(question)
-  const selected = questions.find(r => r.value.id === id)
-  const batch = batches.find(r => r.value.id === (edit?.q.batchId ?? saved?.batchId ?? selected?.value.batchId ?? id))
+  const batchById = new Map<string, Capture>()
+  for (const row of batches) batchById.set(row.value.id, row.value)
+  const selected = id ? questions.find(r => r.value.id === id) : undefined
+  const batchTargetId = edit?.q.batchId ?? saved?.batchId ?? selected?.value.batchId ?? id
+  const batch = batchTargetId ? batches.find(r => r.value.id === batchTargetId) : undefined
   const linkSubject = batch?.value.subject ?? subject
-  const subjectLinks = links.filter(link => catalog.value?.kind === 'catalog' && catalog.value.books.some(book => book.book.id === link.bookId && book.book.subject === linkSubject))
-  const dirty = !!edit && (JSON.stringify(edit.q) !== edit.original || !!linkReason)
+  const subjectLinks = useMemo(() => {
+    if (!catalogBooks) return []
+    const bookIds = new Set(catalogBooks.filter(book => book.book.subject === linkSubject).map(book => book.book.id))
+    return links.filter(link => bookIds.has(link.bookId))
+  }, [catalogBooks, links, linkSubject])
+  const dirty = !!edit && JSON.stringify(edit.q) !== edit.original
   useEffect(() => {
     if (!dirty) return
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = '' }
@@ -118,47 +131,240 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, mistakeSta
     catch (e) { const message = e instanceof Error ? e.message : t('failed'); setError(message); api.notify?.(message, false); retry() }
     finally { inFlight.current = false; setBusy(false) }
   }
-  function clearEditor() { setEdit(undefined); setSaved(undefined); setError(''); setLinkReason('') }
+  function clearEditor() { setEdit(undefined); setSaved(undefined); setError('') }
   function close() { if (busy) return; if (dirty) { setLeaving('close'); return }; clearEditor(); setId(undefined); setQueue([]); setIntakeId(undefined) }
-  function start(q: Mistake, revision: number) { setId(q.id); setEdit({ q: structuredClone(q), revision, original: JSON.stringify(q) }); setSearch(''); setSaved(undefined); setStep(1); setLinkReason(''); setError('') }
+  function start(q: Mistake, revision: number) {
+    setId(q.id)
+    setEdit({ q: structuredClone(q), revision, original: JSON.stringify(q) })
+    setSearch('')
+    setSaved(undefined)
+    setDetailsOpen(false)
+    setLinkOpen(q.links.length > 0)
+    setError('')
+  }
   function openQuestion(q: Mistake, revision: number, editing: boolean) { setQueue([]); setIntakeId(undefined); if (editing) start(q, revision); else { clearEditor(); setId(q.id) } }
+  function startBatchReview(batchRow: MistakeRow & { value: Capture }) {
+    const batchCandidates = questions.filter(q => q.value.batchId === batchRow.value.id && !q.value.confirmed)
+    if (batchCandidates.length) {
+      setIntakeId(batchRow.value.id)
+      setQueue(batchCandidates.map(q => q.value.id))
+      setSelectedIds([])
+      start(batchCandidates[0]!.value, batchCandidates[0]!.revision)
+    } else {
+      clearEditor()
+      setIntakeId(batchRow.value.id)
+      setQueue([])
+      setId(batchRow.value.id)
+      setSelectedIds([])
+    }
+  }
+  function finishBatchDirect(batchRow: MistakeRow & { value: Capture }) {
+    void run(async () => {
+      await api.command({ action: 'finish', id: batchRow.value.id, revision: batchRow.revision, operationId: crypto.randomUUID() })
+      clearEditor(); setId(undefined); setQueue([]); setIntakeId(undefined)
+      api.notify?.(t('finished'), true)
+    })
+  }
+  const canQuickCollect = (q: Mistake) => Boolean(
+    q.stem.trim()
+    && q.judgment !== 'unknown'
+    && (q.regions.length > 0 || q.examSource)
+    && (!catalogReady || q.links.every(link => linkKeySet.has(linkKey(link)))),
+  )
+  function latestBatchRevision(reply: MistakeReply | undefined, batchId: string, fallback: number): number {
+    const updated = reply?.rows?.find(row => row.key === `batch/${batchId}`)
+    return updated ? updated.revision : fallback
+  }
+  function collectBatchAll(batchRow: MistakeRow & { value: Capture }) {
+    const batchCandidates = questions.filter(q => q.value.batchId === batchRow.value.id && !q.value.confirmed)
+    const ready = batchCandidates.filter(q => canQuickCollect(q.value))
+    if (!ready.length) return
+    const allCovered = ready.length === batchCandidates.length
+    const canAutoFinish = allCovered && batchRow.value.pages.length > 0 && !batchRow.value.pages.some(page => page.state === 'running')
+    void run(async () => {
+      let batchRev = batchRow.revision
+      for (const item of ready) {
+        const reply = await api.command({ action: 'save', question: { ...item.value, confirmed: true }, revision: item.revision, operationId: crypto.randomUUID() })
+        batchRev = latestBatchRevision(reply, batchRow.value.id, batchRev)
+      }
+      if (canAutoFinish) {
+        await api.command({ action: 'finish', id: batchRow.value.id, revision: batchRev, operationId: crypto.randomUUID() })
+        api.notify?.(t('autoFinished'), true)
+      } else {
+        api.notify?.(t('saved'), true)
+      }
+      setSelectedIds(ids => ids.filter(value => !ready.some(item => item.value.id === value)))
+    })
+  }
+  function quickCollectOne(item: MistakeRow & { value: Mistake }, batchRow: MistakeRow & { value: Capture }) {
+    if (!canQuickCollect(item.value)) {
+      setIntakeId(batchRow.value.id)
+      start(item.value, item.revision)
+      return
+    }
+    const remaining = questions.filter(q => q.value.batchId === batchRow.value.id && !q.value.confirmed && q.value.id !== item.value.id)
+    const canAutoFinish = !remaining.length && batchRow.value.pages.length > 0 && !batchRow.value.pages.some(page => page.state === 'running')
+    void run(async () => {
+      const reply = await api.command({ action: 'save', question: { ...item.value, confirmed: true }, revision: item.revision, operationId: crypto.randomUUID() })
+      if (canAutoFinish) {
+        const batchRev = latestBatchRevision(reply, batchRow.value.id, batchRow.revision)
+        await api.command({ action: 'finish', id: batchRow.value.id, revision: batchRev, operationId: crypto.randomUUID() })
+        api.notify?.(t('autoFinished'), true)
+      } else {
+        api.notify?.(t('saved'), true)
+      }
+      setSelectedIds(ids => ids.filter(value => value !== item.value.id))
+    })
+  }
+  function quickDismissOne(item: MistakeRow & { value: Mistake }, batchRow: MistakeRow & { value: Capture }) {
+    const remaining = questions.filter(q => q.value.batchId === batchRow.value.id && !q.value.confirmed && q.value.id !== item.value.id)
+    const hasConfirmed = questions.some(q => q.value.batchId === batchRow.value.id && q.value.confirmed)
+    const canAutoFinish = !remaining.length && hasConfirmed && batchRow.value.pages.length > 0 && !batchRow.value.pages.some(page => page.state === 'running')
+    void run(async () => {
+      const reply = await api.command({ action: 'delete', id: item.value.id, revision: item.revision, operationId: crypto.randomUUID() })
+      if (canAutoFinish) {
+        const batchRev = latestBatchRevision(reply, batchRow.value.id, batchRow.revision)
+        await api.command({ action: 'finish', id: batchRow.value.id, revision: batchRev, operationId: crypto.randomUUID() })
+        api.notify?.(t('autoFinished'), true)
+      } else {
+        api.notify?.(t('removed'), true)
+      }
+      setSelectedIds(ids => ids.filter(value => value !== item.value.id))
+    })
+  }
   function create(source: Capture, pageId: string) { setIntakeId(source.id); start({ id: crypto.randomUUID(), batchId: source.id, number: '', stem: '', answer: '', reference: '', note: '', judgment: 'unknown', errorTags: [], grading: 'parent', confirmed: false, links: [], regions: [{ pageId, x: 0, y: 0, width: 1, height: 1 }] }, 0) }
   const changed = edit && (selected ? selected.revision !== edit.revision : edit.revision !== 0)
   const update = (next: Partial<Mistake>) => edit && setEdit({ ...edit, q: { ...edit.q, ...next } })
-  function invalid(message: string, field: string) { setError(message); setFocusField(field) }
+  function invalid(message: string, field: string) {
+    if (field === 'regions' || field === 'note' || field === 'number') setDetailsOpen(true)
+    setError(message)
+    setFocusField(field)
+  }
   function validate(confirmed: boolean) {
     if (!edit) return false
-    if (confirmed && !edit.q.stem.trim()) { setStep(1); invalid(t('validationStem'), 'stem'); return false }
-    if (confirmed && edit.q.judgment === 'unknown') { setStep(1); invalid(t('validationJudgment'), 'judgment'); return false }
-    if (!edit.q.regions.length && !edit.q.examSource || edit.q.regions.some(r => r.width <= 0 || r.height <= 0 || r.x < 0 || r.y < 0 || r.x + r.width > 1.001 || r.y + r.height > 1.001)) { setStep(1); invalid(t('validationSource'), 'regions'); return false }
+    if (confirmed && !edit.q.stem.trim()) { invalid(t('validationStem'), 'stem'); return false }
+    if (confirmed && edit.q.judgment === 'unknown') { invalid(t('validationJudgment'), 'judgment'); return false }
+    if (!edit.q.regions.length && !edit.q.examSource || edit.q.regions.some(r => r.width <= 0 || r.height <= 0 || r.x < 0 || r.y < 0 || r.x + r.width > 1.001 || r.y + r.height > 1.001)) { invalid(t('validationSource'), 'regions'); return false }
     return true
   }
+  const nextWhileEditing = edit && intakeId ? questions.find(q => queue.includes(q.value.id) && q.value.id !== edit.q.id && !q.value.confirmed && q.value.batchId === intakeId) : undefined
   function save(confirmed: boolean) {
     if (!edit || changed || !validate(confirmed)) return
-    if (confirmed && catalogReady && edit.q.links.some(link => !links.some(current => sameLink(current, link)))) { setError(t('staleResolve')); return }
-    if (confirmed && !edit.q.links.length && !linkReason && !edit.q.note.includes(t('reasonNote'))) { invalid(t('validationReason'), 'reason'); return }
+    if (confirmed && catalogReady && edit.q.links.some(link => !linkKeySet.has(linkKey(link)))) { setLinkOpen(true); setError(t('staleResolve')); return }
     const q = { ...edit.q, confirmed: confirmed || edit.q.confirmed }
-    if (confirmed && !q.links.length && linkReason) q.note = [q.note, t('reasonNote') + linkReason].filter(Boolean).join('\n')
-    if (q.note.length > 8000) { setStep(1); invalid(t('validationNote'), 'note'); return }
+    if (q.note.length > 8000) { invalid(t('validationNote'), 'note'); return }
+    const nextItem = confirmed ? nextWhileEditing : undefined
+    const wasConfirmed = edit.q.confirmed
+    const currentIntake = intakeId
+    const currentBatch = batch
+    const otherUnconfirmed = currentBatch ? questions.filter(item => item.value.batchId === currentBatch.value.id && !item.value.confirmed && item.value.id !== q.id) : []
+    const canAutoFinish = Boolean(confirmed && currentIntake && currentBatch && !currentBatch.value.closed && currentBatch.value.pages.length > 0 && !otherUnconfirmed.length && !currentBatch.value.pages.some(page => page.state === 'running'))
     void run(async () => {
-      await api.command({ action: 'save', question: q, revision: edit.revision, operationId: crypto.randomUUID() })
-      setEdit(undefined); setSaved(q); setSelectedIds(ids => ids.filter(value => value !== q.id)); api.notify?.(t(q.confirmed ? 'saved' : 'savedDraft'), true)
+      const reply = await api.command({ action: 'save', question: q, revision: edit.revision, operationId: crypto.randomUUID() })
+      setSelectedIds(ids => ids.filter(value => value !== q.id))
+      if (nextItem) {
+        api.notify?.(t('saved'), true)
+        setQueue(items => items.filter(item => item !== q.id))
+        start(nextItem.value, nextItem.revision)
+      } else if (canAutoFinish && currentBatch) {
+        const batchRev = latestBatchRevision(reply, currentBatch.value.id, currentBatch.revision)
+        await api.command({ action: 'finish', id: currentBatch.value.id, revision: batchRev, operationId: crypto.randomUUID() })
+        api.notify?.(t('autoFinished'), true)
+        clearEditor(); setId(undefined); setQueue([]); setIntakeId(undefined)
+      } else if (confirmed && wasConfirmed && !currentIntake) {
+        api.notify?.(t('saved'), true)
+        clearEditor()
+      } else {
+        api.notify?.(t(q.confirmed ? 'saved' : 'savedDraft'), true)
+        setEdit(undefined)
+        setSaved(q)
+      }
+    })
+  }
+  function dismissCandidate() {
+    if (!edit || changed || edit.q.confirmed || edit.revision <= 0) return
+    const targetId = edit.q.id
+    const targetRevision = edit.revision
+    const nextItem = nextWhileEditing
+    const currentIntake = intakeId
+    void run(async () => {
+      await api.command({ action: 'delete', id: targetId, revision: targetRevision, operationId: crypto.randomUUID() })
+      setSelectedIds(ids => ids.filter(value => value !== targetId))
+      api.notify?.(t('removed'), true)
+      if (nextItem) {
+        setQueue(items => items.filter(item => item !== targetId))
+        start(nextItem.value, nextItem.revision)
+      } else if (currentIntake) {
+        setEdit(undefined)
+        setSaved({ ...edit.q, confirmed: true })
+      } else {
+        clearEditor(); setId(undefined)
+      }
     })
   }
   function returnIntake() { const target = intakeId ?? batch?.value.id; clearEditor(); setId(target); setQueue([]) }
-  const confirmed = questions.filter(q => q.value.confirmed), awaiting = questions.filter(q => !q.value.confirmed), openBatches = batches.filter(b => !b.value.closed)
-  const stale = (q: Mistake) => catalogReady && q.links.some(link => !links.some(current => sameLink(current, link)))
+  const confirmed: typeof questions = []
+  const awaiting: typeof questions = []
+  const subjectCounts: Record<Capture['subject'], number> = { math: 0, chinese: 0, english: 0, other: 0 }
+  for (const q of questions) {
+    if (q.value.confirmed) {
+      confirmed.push(q)
+      const s = batchById.get(q.value.batchId)?.subject
+      if (s) subjectCounts[s] += 1
+    } else {
+      awaiting.push(q)
+    }
+  }
+  const openBatches = batches.filter(b => !b.value.closed)
+  const stale = (q: Mistake) => catalogReady && q.links.some(link => !linkKeySet.has(linkKey(link)))
   const groupKey = (link: MistakeLink) => JSON.stringify([link.bookId, link.lessonId, link.conceptId ?? ''])
-  const practiceLinks = links.filter(link => catalog.value?.kind === 'catalog' && catalog.value.books.some(book => book.book.id === link.bookId && book.book.enabled !== false))
-  const linkedQuestions = confirmed.filter(row => !subject || batches.some(batch => batch.value.id === row.value.batchId && batch.value.subject === subject)).flatMap(row => row.value.links).filter(link => practiceLinks.some(current => sameLink(link, current)))
-  const groups = [...new Map(practiceLinks.filter(link => link.lessonId && linkedQuestions.some(value => value.bookId === link.bookId && value.lessonId === link.lessonId && (!link.conceptId || value.conceptId === link.conceptId))).map(link => [groupKey(link), link] as const)).entries()]
+  const { practiceLinks, practiceLinkKeySet } = useMemo(() => {
+    if (!catalogBooks) return { practiceLinks: [] as MistakeLink[], practiceLinkKeySet: new Set<string>() }
+    const enabledBookIds = new Set(catalogBooks.filter(book => book.book.enabled !== false).map(book => book.book.id))
+    const list = links.filter(link => enabledBookIds.has(link.bookId))
+    return { practiceLinks: list, practiceLinkKeySet: new Set(list.map(linkKey)) }
+  }, [catalogBooks, links])
+  const linkedLessonKeys = new Set<string>()
+  const linkedConceptKeys = new Set<string>()
+  for (const row of confirmed) {
+    if (subject && batchById.get(row.value.batchId)?.subject !== subject) continue
+    for (const link of row.value.links) {
+      if (!link.lessonId || !practiceLinkKeySet.has(linkKey(link))) continue
+      linkedLessonKeys.add(`${link.bookId}\0${link.lessonId}`)
+      if (link.conceptId) linkedConceptKeys.add(`${link.bookId}\0${link.lessonId}\0${link.conceptId}`)
+    }
+  }
+  const groupMap = new Map<string, MistakeLink>()
+  for (const link of practiceLinks) {
+    if (!link.lessonId) continue
+    const matched = link.conceptId
+      ? linkedConceptKeys.has(`${link.bookId}\0${link.lessonId}\0${link.conceptId}`)
+      : linkedLessonKeys.has(`${link.bookId}\0${link.lessonId}`)
+    if (matched) groupMap.set(groupKey(link), link)
+  }
+  const groups = [...groupMap.entries()]
   const groupLink = groups.find(([key]) => key === group)?.[1]
   const availableTags: readonly ErrorTag[] = subject === 'math' ? MATH_ERROR_TAGS : subject === 'chinese' ? CHINESE_ERROR_TAGS : subject === 'english' ? ENGLISH_ERROR_TAGS : []
-  const filtered = questions.filter(r => r.value.confirmed && (!groupLink || r.value.links.some(link => link.bookId === groupLink.bookId && link.lessonId === groupLink.lessonId && (!groupLink.conceptId || link.conceptId === groupLink.conceptId) && practiceLinks.some(current => sameLink(link, current)))) && (filter === 'all' || (filter === 'unlinked' ? !r.value.links.length : filter === 'staleFilter' ? stale(r.value) : r.value.judgment === 'partial')) && (!tagFilter || r.value.errorTags.includes(tagFilter)) && (!stageFilter || mistakeStage(mistakeStates?.[r.value.id]) === stageFilter) && (!bookId || r.value.links.some(l => l.bookId === bookId && (!pageIds?.length || pageIds.includes(l.pageId)))) && (!subject || batches.find(b => b.value.id === r.value.batchId)?.value.subject === subject) && (r.value.stem + r.value.answer + batches.find(b => b.value.id === r.value.batchId)?.value.title).toLocaleLowerCase().includes(query.toLocaleLowerCase()))
-  const pending = openBatches.filter(b => (!subject || b.value.subject === subject) && b.value.title.toLocaleLowerCase().includes(query.toLocaleLowerCase()))
+  const normalizedQuery = query.toLocaleLowerCase()
+  const filtered = confirmed.filter(r => {
+    if (groupLink && !r.value.links.some(link => link.bookId === groupLink.bookId && link.lessonId === groupLink.lessonId && (!groupLink.conceptId || link.conceptId === groupLink.conceptId) && practiceLinkKeySet.has(linkKey(link)))) return false
+    if (filter === 'unlinked' && r.value.links.length) return false
+    if (filter === 'partial' && r.value.judgment !== 'partial') return false
+    if (filter === 'staleFilter' && !stale(r.value)) return false
+    if (tagFilter && !r.value.errorTags.includes(tagFilter)) return false
+    if (stageFilter && mistakeStage(mistakeStates?.[r.value.id]) !== stageFilter) return false
+    if (bookId && !r.value.links.some(l => l.bookId === bookId && (!pageIds?.length || pageIds.includes(l.pageId)))) return false
+    const sourceBatch = batchById.get(r.value.batchId)
+    if (subject && sourceBatch?.subject !== subject) return false
+    if (normalizedQuery && !(r.value.stem + r.value.answer + (sourceBatch?.title ?? '')).toLocaleLowerCase().includes(normalizedQuery)) return false
+    return true
+  })
+  useEffect(() => { setVisibleCount(PAGE_SIZE) }, [subject, query, filter, tagFilter, stageFilter, group, bookId])
+  const visibleQuestions = filtered.slice(0, visibleCount)
+  const pending = openBatches.filter(b => (!subject || b.value.subject === subject) && b.value.title.toLocaleLowerCase().includes(normalizedQuery))
   const candidates = questions.filter(q => q.value.batchId === batch?.value.id && !q.value.confirmed && (!saved?.confirmed || q.value.id !== saved.id))
   const next = questions.find(q => queue.includes(q.value.id) && q.value.id !== saved?.id && !q.value.confirmed && q.value.batchId === intakeId)
-  function selectSubject(value?: Capture['subject']) { setSubject(value); setQuery(''); setFilter('all'); setTagFilter(''); setStageFilter(''); setGroup(''); setPracticeIds([]); setMode('notebook') }
+  function selectSubject(value?: Capture['subject']) { setSubject(value); setQuery(''); setFilter('all'); setTagFilter(''); setStageFilter(''); setGroup(''); setPracticeIds([]); setVisibleCount(PAGE_SIZE); setMode('notebook') }
   function confirmAction(request: MistakeCommand) { setCheckedPhotos(false); setConfirm(request) }
   async function mutate() {
     if (!confirm) return
@@ -171,25 +377,78 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, mistakeSta
   const confirmBatch = confirm?.action === 'finish' || confirm?.action === 'clean-empty' ? batches.find(row => row.value.id === confirm.id)?.value : undefined
   const emptyBatch = confirmBatch && !confirmBatch.pages.length && !questions.some(q => q.value.batchId === confirmBatch.id)
   const finishBlocked = confirmBatch && questions.some(q => q.value.batchId === confirmBatch.id && !q.value.confirmed)
+  const visibleOpenBatches = openBatches.filter(b => !subject || b.value.subject === subject)
+  const canDirectFinishSaved = Boolean(saved?.confirmed && intakeId && batch && !batch.value.closed && batch.value.pages.length > 0 && !candidates.length && !batch.value.pages.some(page => page.state === 'running'))
+  const queueIndex = edit && queue.length > 1 ? queue.indexOf(edit.q.id) + 1 : 0
   const dialogFooter = saved ? <div className={css.toolbar}>
-    {intakeId && (next ? <Button disabled={busy} onClick={() => start(next.value, next.revision)}>{t('reviewNext')}</Button> : <Button onClick={returnIntake}>{t(candidates.length ? 'returnIntake' : 'finishNow')}</Button>)}
-    <Button variant="outline" onClick={close}>{t('returnNotebook')}</Button>{intakeId && <Button variant="outline" onClick={returnIntake}>{t('returnIntake')}</Button>}
+    {intakeId && (next ? <Button disabled={busy} onClick={() => start(next.value, next.revision)}>{t('reviewNext')}</Button> : canDirectFinishSaved && batch ? <Button disabled={busy} onClick={() => finishBatchDirect(batch)}>{t('finishIntakeDirect')}</Button> : <Button onClick={returnIntake}>{t(candidates.length ? 'returnIntake' : 'finishNow')}</Button>)}
+    <Button variant="outline" onClick={close}>{t('returnNotebook')}</Button>{intakeId && <Button variant="outline" onClick={returnIntake}>{t('manageBatch')}</Button>}
   </div> : edit ? <div className={css.toolbar}>
     <Button variant="outline" disabled={busy} onClick={() => { if (dirty) setLeaving('cancel'); else setEdit(undefined) }}>{t('cancel')}</Button>
-    {step === 2 && <Button variant="outline" disabled={busy} onClick={() => setStep(1)}>{t('previousStep')}</Button>}
+    {!edit.q.confirmed && edit.revision > 0 && <Button variant="ghost" disabled={busy || !!changed} onClick={dismissCandidate}>{t('notMistakeDelete')}</Button>}
     {!edit.q.confirmed && <Button variant="outline" disabled={busy || !!changed} onClick={() => save(false)}>{t('draft')}</Button>}
-    <Button disabled={busy || !!changed} onClick={() => { if (step === 1) { if (validate(true)) { setError(''); setStep(2) } } else save(true) }}>{t(step === 1 ? 'nextStep' : edit.q.confirmed ? 'save' : edit.q.links.length ? 'confirmLinked' : 'confirmUnlinked')}</Button>
+    <span className={css.footerSpacer} />
+    <Button disabled={busy || !!changed} onClick={() => save(true)}>
+      {edit.q.confirmed ? t('save') : nextWhileEditing ? `${t('confirmAndNext')}${queueIndex > 0 ? ` (${queueIndex}/${queue.length})` : ''}` : t('confirmAndFinish')}
+    </Button>
   </div> : undefined
   return <section className={css.root} aria-label={t(bookId ? 'related' : 'shelf')}>
     <div className={css.shelfHeader}><div><h2>{t(bookId ? 'related' : 'subjectNotebook')}</h2>{!bookId && <p className={css.notice}>{t('shelfHint')}</p>}</div><span>{t('allScope')} · {value ? confirmed.length : '—'} {t('collected')}</span><Button variant="outline" size="sm" disabled={busy} onClick={retry}>{t('refresh')}</Button></div>
     {resource.failure && <div className={css.readNotice} role="alert">{resource.failure.message || t('readFailed')} <Button variant="outline" size="sm" onClick={retry}>{t('refresh')}</Button></div>}
     {!value ? !resource.failure && <div role="status" aria-label={t('loading')}>{[0, 1, 2, 3].map(n => <div className={css.skeleton} key={n} />)}</div> : <>
-      {!bookId && !!openBatches.length && <div className={css.intakeReminder}><span>{openBatches.length} {t('batchesUnit')} · {awaiting.length} {t('awaiting')}</span><Button size="sm" variant="outline" onClick={() => setMode(mode === 'pending' ? 'notebook' : 'pending')}>{t(mode === 'pending' ? 'returnNotebook' : 'continueIntake')}</Button></div>}
+      {!bookId && !!visibleOpenBatches.length && <section className={css.inlineReviewSection} aria-label={t('pendingSection')}>
+        {visibleOpenBatches.map(row => {
+          const batchCandidates = questions.filter(q => q.value.batchId === row.value.id && !q.value.confirmed)
+          const readyCount = batchCandidates.filter(q => canQuickCollect(q.value)).length
+          const hasRunning = row.value.pages.some(page => page.state === 'running')
+          const isEmpty = !row.value.pages.length && !questions.some(q => q.value.batchId === row.value.id)
+          return <article className={css.inlineBatchCard} key={row.key}>
+            <div className={css.inlineBatchHead}>
+              <div className={css.inlineBatchTitle}>
+                <h3>{t('pendingSection')} · {row.value.title}</h3>
+                <span className={css.notice}>{t(row.value.subject)} · {row.value.pages.length} {t('photo')} · {batchCandidates.length} {t('awaiting')}</span>
+              </div>
+              <div className={css.toolbar}>
+                {readyCount > 0 && <Button size="sm" disabled={busy} onClick={() => collectBatchAll(row)}>{t('collectAll')} · {readyCount}</Button>}
+                {!batchCandidates.length && !hasRunning && row.value.pages.length > 0 && <Button size="sm" disabled={busy} onClick={() => finishBatchDirect(row)}>{t('finishIntakeDirect')}</Button>}
+                {isEmpty && <Button size="sm" variant="outline" disabled={busy} onClick={() => confirmAction({ action: 'clean-empty', id: row.value.id, revision: row.revision, operationId: crypto.randomUUID() })}>{t('cleanEmpty')}</Button>}
+                <Button size="sm" variant="outline" onClick={() => { clearEditor(); setIntakeId(row.value.id); setQueue([]); setId(row.value.id); setSelectedIds([]) }}>{t('manageBatch')}</Button>
+              </div>
+            </div>
+            {!!batchCandidates.length && <div className={css.inlineCandidateList}>
+              {batchCandidates.map(qRow => {
+                const ok = canQuickCollect(qRow.value)
+                const judgmentTone = qRow.value.judgment === 'wrong' ? 'error' : qRow.value.judgment === 'partial' ? 'warn' : undefined
+                return <div className={css.inlineCandidateRow} key={qRow.key}>
+                  <button className={css.previewButton} aria-label={`${t('edit')} · ${qRow.value.number || t('noNumber')}`} onClick={() => { setIntakeId(row.value.id); setQueue(batchCandidates.map(c => c.value.id)); start(qRow.value, qRow.revision) }}>
+                    <MistakePreview {...{ active, t }} session={sessionId} batch={row.value} q={qRow.value} useResource={useResource<'student-mistakes'>} />
+                  </button>
+                  <div className={css.questionBody}>
+                    <div className={css.stemExcerpt}><Text text={qRow.value.stem.slice(0, 300)} t={t} /></div>
+                    {qRow.value.answer && <div className={css.inlineAnswer}>{t('answer')} · {qRow.value.answer.slice(0, 140)}</div>}
+                    <div className={css.metadata}>
+                      {qRow.value.number && <span>{qRow.value.number}</span>}
+                      <span data-tone={judgmentTone}>{t(qRow.value.judgment)}</span>
+                      {qRow.value.errorTags.map(tag => <span key={tag}>{t(ERROR_TAG_KEYS[tag])}</span>)}
+                      {!ok && <span data-tone="warn">{t('needsFixHint')}</span>}
+                    </div>
+                  </div>
+                  <div className={css.rowActions}>
+                    <Button size="sm" disabled={busy} onClick={() => quickCollectOne(qRow, row)}>{t(ok ? 'collectOne' : 'edit')}</Button>
+                    {ok && <Button size="sm" variant="outline" disabled={busy} onClick={() => { setIntakeId(row.value.id); setQueue(batchCandidates.map(c => c.value.id)); start(qRow.value, qRow.revision) }}>{t('edit')}</Button>}
+                    <Button size="sm" variant="ghost" disabled={busy} onClick={() => quickDismissOne(qRow, row)}>{t('dismissShort')}</Button>
+                  </div>
+                </div>
+              })}
+            </div>}
+          </article>
+        })}
+      </section>}
       <div className={!bookId ? css.workspace : undefined}>
         {!bookId && <nav className={css.subjects} aria-label={t('subjectNotebook')}>
           <button aria-current={!subject} onClick={() => selectSubject()}><span>{t('allQuestions')}</span><span className={css.subjectCount}>{confirmed.length}</span></button>
           {notebooks.filter(s => s !== 'other' || batches.some(b => b.value.subject === s)).map(s => {
-            const count = confirmed.filter(q => batches.some(b => b.value.id === q.value.batchId && b.value.subject === s)).length
+            const count = subjectCounts[s]
             return <button key={s} aria-current={subject === s} aria-label={`${t(`${s}Notebook`)} ${count} ${t('collected')}`} onClick={() => selectSubject(s)}><span className={css.subjectBook} data-subject={s} aria-hidden="true" /><span>{t(s)}</span><span className={css.subjectCount}>{count}</span></button>
           })}
         </nav>}
@@ -228,13 +487,21 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, mistakeSta
               </>}
             </div>}
           </div>
-          {mode === 'pending' ? pending.length ? pending.map(row => <article className={css.row} key={row.key}>
-            <h3>{row.value.title}</h3><span>{row.value.pages.length} {t('photo')} · {questions.filter(q => q.value.batchId === row.value.id && !q.value.confirmed).length} {t('awaiting')}</span>
-            <div className={css.toolbar}><Button variant="outline" onClick={() => { clearEditor(); setId(row.value.id); setSelectedIds([]) }}>{t('reviewIntake')}</Button>
-              {!row.value.pages.length && !questions.some(q => q.value.batchId === row.value.id) && <Button variant="outline" onClick={() => confirmAction({ action: 'clean-empty', id: row.value.id, revision: row.revision, operationId: crypto.randomUUID() })}>{t('cleanEmpty')}</Button>}
-            </div>
-          </article>) : <p>{t('noPending')}</p> : filtered.length ? <div className={css.questionList}>{filtered.map(row => {
-            const source = batches.find(b => b.value.id === row.value.batchId)?.value
+          {mode === 'pending' ? pending.length ? pending.map(row => {
+            const batchCandidates = questions.filter(q => q.value.batchId === row.value.id && !q.value.confirmed)
+            const hasRunning = row.value.pages.some(page => page.state === 'running')
+            const isEmpty = !row.value.pages.length && !questions.some(q => q.value.batchId === row.value.id)
+            return <article className={css.row} key={row.key}>
+              <h3>{row.value.title}</h3><span>{row.value.pages.length} {t('photo')} · {batchCandidates.length} {t('awaiting')}</span>
+              <div className={css.toolbar}>
+                {batchCandidates.length > 0 && <Button onClick={() => startBatchReview(row)}>{t('startReview')} · {batchCandidates.length}</Button>}
+                {!batchCandidates.length && !hasRunning && row.value.pages.length > 0 && <Button disabled={busy} onClick={() => finishBatchDirect(row)}>{t('finishIntakeDirect')}</Button>}
+                <Button variant="outline" onClick={() => { clearEditor(); setIntakeId(row.value.id); setQueue([]); setId(row.value.id); setSelectedIds([]) }}>{t('manageBatch')}</Button>
+                {isEmpty && <Button variant="outline" onClick={() => confirmAction({ action: 'clean-empty', id: row.value.id, revision: row.revision, operationId: crypto.randomUUID() })}>{t('cleanEmpty')}</Button>}
+              </div>
+            </article>
+          }) : <p>{t('noPending')}</p> : filtered.length ? <div className={css.questionList}>{visibleQuestions.map(row => {
+            const source = batchById.get(row.value.batchId)
             const stage = mistakeStates !== undefined ? mistakeStage(mistakeStates[row.value.id]) : undefined
             const judgmentTone = row.value.judgment === 'wrong' ? 'error' : row.value.judgment === 'partial' ? 'warn' : undefined
             const stageTone = stage === 'consolidated' ? 'success' : stage === 'check' ? 'info' : undefined
@@ -244,33 +511,49 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, mistakeSta
                 <div className={css.metadata}><span data-tone={judgmentTone}>{t(row.value.judgment)}</span>{stage && <span data-tone={stageTone}>{t(STAGE_LABELS[stage])}</span>}<span>{t(!row.value.links.length ? 'unlinked' : !catalogReady ? 'catalogUnknown' : stale(row.value) ? 'stale' : 'linkedCount')}</span>{row.value.errorTags.map(tag => <span key={tag}>{t(ERROR_TAG_KEYS[tag])}</span>)}</div>
               </div><div className={css.rowActions}><Button size="sm" variant="outline" onClick={() => openQuestion(row.value, row.revision, false)}>{t('viewQuestion')}</Button><Button size="sm" variant="ghost" onClick={() => openQuestion(row.value, row.revision, true)}>{t('edit')}</Button></div>
             </article>
-          })}</div> : <div className={css.empty}><p>{t(query || filter !== 'all' || tagFilter || stageFilter ? 'noMatches' : 'empty')}</p>{(query || filter !== 'all' || tagFilter || stageFilter) && <Button variant="outline" onClick={() => { setQuery(''); setFilter('all'); setTagFilter(''); setStageFilter('') }}>{t('clearFilters')}</Button>}</div>}
+          })}{filtered.length > visibleCount && <div className={css.toolbar}><Button variant="outline" size="sm" onClick={() => setVisibleCount(count => count + PAGE_SIZE)}>{t('showMore')} · {visibleCount}/{filtered.length}</Button><Button variant="ghost" size="sm" onClick={() => setVisibleCount(filtered.length)}>{t('showAll')}</Button></div>}</div> : <div className={css.empty}><p>{t(query || filter !== 'all' || tagFilter || stageFilter ? 'noMatches' : 'empty')}</p>{(query || filter !== 'all' || tagFilter || stageFilter) && <Button variant="outline" onClick={() => { setQuery(''); setFilter('all'); setTagFilter(''); setStageFilter('') }}>{t('clearFilters')}</Button>}</div>}
         </div>
       </div>
     </>}
     <Modal open={active && !!id} title={t(saved ? 'saved' : edit ? 'edit' : selected ? 'viewQuestion' : 'pendingIntake')} closeLabel={t('close')} onClose={close} className={css.dialog} contentClassName={css.dialogContent} footer={dialogFooter}>
       <div className={css.root} ref={form}>
         {error && <p role="alert">{error}</p>}
-        {saved ? <div className={css.success} role="status"><h3>{saved.confirmed ? `${t('collectedInto')} ${t(`${batch?.value.subject ?? subject ?? 'other'}Notebook`)}` : t('savedDraft')}</h3><p>{t(saved.confirmed ? 'savedHint' : 'draftOutside')}</p>{intakeId && <p>{t(candidates.length ? 'intakeBlocked' : 'intakeComplete')}</p>}{!saved.links.length && <p>{saved.note || t('unlinked')}</p>}</div> : edit ? <>
-          <div className={css.steps}><strong aria-current={step === 1 ? 'step' : undefined}>{t('reviewStep')}</strong><span aria-hidden="true">→</span><strong aria-current={step === 2 ? 'step' : undefined}>{t('linkStep')}</strong></div>
+        {saved ? <div className={css.success} role="status"><h3>{canDirectFinishSaved ? t('intakeAllReviewed') : saved.confirmed ? `${t('collectedInto')} ${t(`${batch?.value.subject ?? subject ?? 'other'}Notebook`)}` : t('savedDraft')}</h3><p>{t(saved.confirmed ? 'savedHint' : 'draftOutside')}</p>{intakeId && <p>{t(candidates.length ? 'intakeBlocked' : 'intakeComplete')}</p>}</div> : edit ? <>
+          {batch && <div className={css.reviewHeader}><strong>{batch.value.title}{edit.q.number ? ` · ${edit.q.number}` : ''}</strong>{queueIndex > 0 && <span className={css.reviewProgress}>{queueIndex} / {queue.length}</span>}</div>}
           {changed && <div role="alert"><p>{t('changed')}</p>{selected && <details open><summary>{t('useCurrent')}</summary>{(['stem', 'answer', 'reference', 'note'] as const).map(field => <section key={field}><h3>{t(field)}</h3><Text text={selected.value[field]} t={t} /></section>)}</details>}<Button variant="outline" onClick={() => setEdit(undefined)}>{t('useCurrent')}</Button>{selected && <Button variant="outline" onClick={() => setEdit({ ...edit, revision: selected.revision })}>{t('useDraft')}</Button>}</div>}
           <div className={css.compare}>
-            {edit.q.examSource ? <div className={css.notice}>{t('examQuestionSource')} · {edit.q.examSource.paperId} · {t('number')} {edit.q.number}<Button size="sm" variant="ghost" onClick={() => api.openExamAttempt?.(edit.q.examSource!.attemptId)}>{t('openSourceAttempt')}</Button><MistakeSources key={edit.q.id} session={sessionId} batch={batch?.value ?? { id: edit.q.batchId, title: edit.q.examSource.paperId, subject: 'other', date: '', closed: true, pages: [] }} regions={edit.q.regions} examSource={edit.q.examSource} useResource={useResource<'student-mistakes'>} {...{ active, t }} /></div> : batch && <MistakeSources key={edit.q.id} session={sessionId} batch={batch.value} regions={edit.q.regions} onRegion={step === 1 ? (index, region) => update({ regions: edit.q.regions.map((r, n) => n === index ? region : r) }) : undefined} useResource={useResource<'student-mistakes'>} {...{ active, t }} />}
-            <div className={css.fields}>{step === 1 ? <>
-              {(['number', 'stem', 'answer', 'reference', 'note'] as const).map(field => <label key={field}>{t(field)}<textarea data-field={field} rows={field === 'stem' ? 5 : 2} maxLength={field === 'number' ? 40 : 8000} value={edit.q[field]} onChange={e => update({ [field]: e.target.value })} /></label>)}
-              <label>{t('judgment')}<select data-field="judgment" value={edit.q.judgment} onChange={e => update({ judgment: e.target.value as Mistake['judgment'] })}>{(['unknown', 'wrong', 'partial'] as const).map(k => <option key={k} value={k}>{t(k)}</option>)}</select></label>
-              <label>{t('reviewer')}<select value={edit.q.grading} onChange={e => update({ grading: e.target.value as Mistake['grading'] })}>{(['teacher', 'parent', 'self'] as const).map(k => <option key={k} value={k}>{t(k)}</option>)}</select></label>
-              {(batch?.value.subject === 'math' || batch?.value.subject === 'chinese' || batch?.value.subject === 'english') && <fieldset><legend>{t('errorTags')}</legend>{(batch.value.subject === 'math' ? MATH_ERROR_TAGS : batch.value.subject === 'chinese' ? CHINESE_ERROR_TAGS : ENGLISH_ERROR_TAGS).map((tag: ErrorTag) => <label key={tag}><span><input type="checkbox" checked={edit.q.errorTags.includes(tag)} disabled={!edit.q.errorTags.includes(tag) && edit.q.errorTags.length >= 5} onChange={e => update({ errorTags: e.target.checked ? [...edit.q.errorTags, tag] : edit.q.errorTags.filter(item => item !== tag) })} /> {t(ERROR_TAG_KEYS[tag])}</span></label>)}</fieldset>}
-              <fieldset data-field="regions" tabIndex={-1}><legend>{t('regions')}</legend>{batch?.value.pages.map((page, index) => <label key={page.id}><span><input type="checkbox" checked={edit.q.regions.some(r => r.pageId === page.id)} onChange={e => update({ regions: e.target.checked ? [...edit.q.regions, { pageId: page.id, x: 0, y: 0, width: 1, height: 1 }] : edit.q.regions.filter(r => r.pageId !== page.id) })} /> {t('photo')} {index + 1}</span></label>)}</fieldset>
-              <details><summary>{t('preciseCrop')}</summary>{edit.q.regions.map((region, index) => <fieldset key={`${region.pageId}:${index}`}><legend>{t('sourceRegion')} {index + 1}</legend>{(['x', 'y', 'width', 'height'] as const).map(axis => <label key={axis}>{t(axis)}<input type="number" min={axis === 'width' || axis === 'height' ? .001 : 0} max={1} step={.01} value={region[axis]} onChange={e => update({ regions: edit.q.regions.map((r, n) => n === index ? { ...r, [axis]: Number(e.target.value) } : r) })} /></label>)}</fieldset>)}</details>
-            </> : <>
-              <p>{t('linkHint')}</p>
-              {api.suggest && catalogReady && <MistakeSuggestions key={JSON.stringify([edit.q.id, edit.q.stem, edit.revision])} question={edit.q} revision={edit.revision} suggest={api.suggest} choose={link => update({ links: [...edit.q.links, link] })} preview={link => <LinkedPage session={sessionId} link={link} useResource={useResource<'student-knowledge'>} {...{ active, t }} />} t={t} />}{!catalogReady && <p role="status">{t(catalog.failure ? 'linkUnavailable' : 'loading')}</p>}
-              {edit.q.links.map((link, index) => <div key={`${link.bookId}:${link.pageId}:${link.lessonId}:${link.conceptId ?? ''}:${index}`}><span>{link.label} {catalogReady && !links.some(l => sameLink(l, link)) && t('stale')}</span><Button size="sm" variant="outline" onClick={() => update({ links: edit.q.links.filter((_, n) => n !== index) })}>{t('remove')}</Button></div>)}
-              {!edit.q.links.length && <label>{t('linkReason')}<select data-field="reason" value={linkReason} onChange={e => setLinkReason(e.target.value)}><option value="">{t('chooseReason')}</option>{(['reasonMissing', 'reasonEdition', 'reasonUnavailable', 'reasonLater'] as const).map(reason => <option key={reason} value={t(reason)}>{t(reason)}</option>)}</select></label>}
-              <label>{t('linkSearch')}<input value={search} onChange={e => setSearch(e.target.value)} /></label>
-              {(search ? subjectLinks.filter(link => link.label.toLocaleLowerCase().includes(search.toLocaleLowerCase())) : subjectLinks).slice(0, 30).map((link, index) => <div className={css.linkChoice} key={`${link.bookId}:${link.pageId}:${link.lessonId}:${link.conceptId ?? ''}:${index}`}><LinkedPage session={sessionId} link={link} useResource={useResource<'student-knowledge'>} {...{ active, t }} /><Button variant="outline" size="sm" disabled={!catalogReady || edit.q.links.some(l => sameLink(l, link)) || edit.q.links.length >= 20} onClick={() => update({ links: [...edit.q.links, link] })}>{t('link')}</Button></div>)}
-            </>}</div>
+            {edit.q.examSource ? <div className={css.notice}>{t('examQuestionSource')} · {edit.q.examSource.paperId} · {t('number')} {edit.q.number}<Button size="sm" variant="ghost" onClick={() => api.openExamAttempt?.(edit.q.examSource!.attemptId)}>{t('openSourceAttempt')}</Button><MistakeSources key={edit.q.id} session={sessionId} batch={batch?.value ?? { id: edit.q.batchId, title: edit.q.examSource.paperId, subject: 'other', date: '', closed: true, pages: [] }} regions={edit.q.regions} examSource={edit.q.examSource} useResource={useResource<'student-mistakes'>} {...{ active, t }} /></div> : batch && <MistakeSources key={edit.q.id} session={sessionId} batch={batch.value} regions={edit.q.regions} onRegion={(index, region) => update({ regions: edit.q.regions.map((r, n) => n === index ? region : r) })} useResource={useResource<'student-mistakes'>} {...{ active, t }} />}
+            <div className={css.fields}>
+              <label>{t('stem')}<textarea data-field="stem" rows={4} maxLength={8000} value={edit.q.stem} onChange={e => update({ stem: e.target.value })} /></label>
+              <label>{t('answer')}<textarea data-field="answer" rows={2} maxLength={8000} value={edit.q.answer} onChange={e => update({ answer: e.target.value })} /></label>
+              <div className={css.compactRow}>
+                <label>{t('judgment')}<select data-field="judgment" value={edit.q.judgment} onChange={e => update({ judgment: e.target.value as Mistake['judgment'] })}>{(['unknown', 'wrong', 'partial'] as const).map(k => <option key={k} value={k}>{t(k)}</option>)}</select></label>
+              </div>
+              {(batch?.value.subject === 'math' || batch?.value.subject === 'chinese' || batch?.value.subject === 'english') && <fieldset><legend>{t('errorTags')}</legend><div className={css.tagGrid}>{(batch.value.subject === 'math' ? MATH_ERROR_TAGS : batch.value.subject === 'chinese' ? CHINESE_ERROR_TAGS : ENGLISH_ERROR_TAGS).map((tag: ErrorTag) => <label className={css.tagChip} key={tag}><input type="checkbox" checked={edit.q.errorTags.includes(tag)} disabled={!edit.q.errorTags.includes(tag) && edit.q.errorTags.length >= 5} onChange={e => update({ errorTags: e.target.checked ? [...edit.q.errorTags, tag] : edit.q.errorTags.filter(item => item !== tag) })} /><span>{t(ERROR_TAG_KEYS[tag])}</span></label>)}</div></fieldset>}
+              <details className={css.collapseSection} open={linkOpen} onToggle={e => setLinkOpen(e.currentTarget.open)}>
+                <summary><span>{t('optionalLink')}</span><span className={css.notice}>{edit.q.links.length ? `${t('linkedSummary')} · ${edit.q.links.length}` : t('unlinked')}</span></summary>
+                <div className={css.collapseBody}>
+                  {api.suggest && catalogReady && <MistakeSuggestions key={JSON.stringify([edit.q.id, edit.q.stem, edit.revision])} question={edit.q} revision={edit.revision} suggest={api.suggest} choose={link => update({ links: [...edit.q.links, link] })} preview={link => <LinkedPage session={sessionId} link={link} useResource={useResource<'student-knowledge'>} {...{ active, t }} />} t={t} />}
+                  {!catalogReady && <p role="status">{t(catalog.failure ? 'linkUnavailable' : 'loading')}</p>}
+                  {edit.q.links.map((link, index) => <div key={`${link.bookId}:${link.pageId}:${link.lessonId}:${link.conceptId ?? ''}:${index}`}><span>{link.label} {catalogReady && !linkKeySet.has(linkKey(link)) && t('stale')}</span><Button size="sm" variant="outline" onClick={() => update({ links: edit.q.links.filter((_, n) => n !== index) })}>{t('remove')}</Button></div>)}
+                  <label>{t('linkSearch')}<input value={search} onChange={e => setSearch(e.target.value)} /></label>
+                  {(search ? subjectLinks.filter(link => link.label.toLocaleLowerCase().includes(search.toLocaleLowerCase())) : subjectLinks).slice(0, 30).map((link, index) => <div className={css.linkChoice} key={`${link.bookId}:${link.pageId}:${link.lessonId}:${link.conceptId ?? ''}:${index}`}><LinkedPage session={sessionId} link={link} useResource={useResource<'student-knowledge'>} {...{ active, t }} /><Button variant="outline" size="sm" disabled={!catalogReady || edit.q.links.some(l => sameLink(l, link)) || edit.q.links.length >= 20} onClick={() => update({ links: [...edit.q.links, link] })}>{t('link')}</Button></div>)}
+                </div>
+              </details>
+              <details className={css.collapseSection} open={detailsOpen} onToggle={e => setDetailsOpen(e.currentTarget.open)}>
+                <summary><span>{t('moreDetails')}</span></summary>
+                <div className={css.collapseBody}>
+                  <div className={css.compactRow}>
+                    <label>{t('number')}<input data-field="number" maxLength={40} value={edit.q.number} onChange={e => update({ number: e.target.value })} /></label>
+                    <label>{t('reviewer')}<select value={edit.q.grading} onChange={e => update({ grading: e.target.value as Mistake['grading'] })}>{(['teacher', 'parent', 'self'] as const).map(k => <option key={k} value={k}>{t(k)}</option>)}</select></label>
+                  </div>
+                  <label>{t('reference')}<textarea data-field="reference" rows={2} maxLength={8000} value={edit.q.reference} onChange={e => update({ reference: e.target.value })} /></label>
+                  <label>{t('note')}<textarea data-field="note" rows={2} maxLength={8000} value={edit.q.note} onChange={e => update({ note: e.target.value })} /></label>
+                  <fieldset data-field="regions" tabIndex={-1}><legend>{t('regions')}</legend>{batch?.value.pages.map((page, index) => <label key={page.id}><span><input type="checkbox" checked={edit.q.regions.some(r => r.pageId === page.id)} onChange={e => update({ regions: e.target.checked ? [...edit.q.regions, { pageId: page.id, x: 0, y: 0, width: 1, height: 1 }] : edit.q.regions.filter(r => r.pageId !== page.id) })} /> {t('photo')} {index + 1}</span></label>)}</fieldset>
+                  <details><summary>{t('preciseCrop')}</summary>{edit.q.regions.map((region, index) => <fieldset key={`${region.pageId}:${index}`}><legend>{t('sourceRegion')} {index + 1}</legend>{(['x', 'y', 'width', 'height'] as const).map(axis => <label key={axis}>{t(axis)}<input type="number" min={axis === 'width' || axis === 'height' ? .001 : 0} max={1} step={.01} value={region[axis]} onChange={e => update({ regions: edit.q.regions.map((r, n) => n === index ? { ...r, [axis]: Number(e.target.value) } : r) })} /></label>)}</fieldset>)}</details>
+                </div>
+              </details>
+            </div>
           </div>
         </> : selected ? <>
           <h3>{batch?.value.title} · {selected.value.number || t('noNumber')}</h3><div className={css.toolbar}>{selected.value.confirmed && api.practice && <Button disabled={busy} onClick={() => void run(async () => {
@@ -292,8 +575,9 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, mistakeSta
           <h3>{batch.value.title}</h3><p className={css.notice}>{t('intakeFlow')}</p>
           {!batch.value.pages.length && <p>{t('emptyIntake')}</p>}
           {!batch.value.closed && <div className={css.toolbar}>
-            <Button variant="outline" disabled={busy || !!candidates.length || batch.value.pages.some(page => page.state === 'running')} onClick={() => confirmAction({ action: !batch.value.pages.length ? 'clean-empty' : 'finish', id: batch.value.id, revision: batch.revision, operationId: crypto.randomUUID() })}>{t(!batch.value.pages.length ? 'cleanEmpty' : 'finish')}</Button>
-            <Button disabled={busy || !batch.value.pages.length || batch.value.pages.some(page => page.state === 'running') || questions.some(q => q.value.batchId === batch.value.id && (q.value.confirmed || !batch.value.pages.some(p => p.requestId === q.operationId)))} onClick={() => void run(async () => { await api.command({ action: 'recognize-paper', id: batch.value.id, pageIds: batch.value.pages.map(page => page.id), revision: batch.revision, operationId: crypto.randomUUID() }) })}>{t('retry')}</Button>
+            {!!candidates.length && <Button disabled={busy} onClick={() => startBatchReview(batch)}>{t('startReview')} · {candidates.length}</Button>}
+            {!batch.value.pages.length ? <Button variant="outline" disabled={busy || !!candidates.length} onClick={() => confirmAction({ action: 'clean-empty', id: batch.value.id, revision: batch.revision, operationId: crypto.randomUUID() })}>{t('cleanEmpty')}</Button> : <Button variant={candidates.length ? 'outline' : 'primary'} disabled={busy || !!candidates.length || batch.value.pages.some(page => page.state === 'running')} onClick={() => finishBatchDirect(batch)}>{t('finishIntakeDirect')}</Button>}
+            <Button variant="outline" disabled={busy || !batch.value.pages.length || batch.value.pages.some(page => page.state === 'running') || questions.some(q => q.value.batchId === batch.value.id && (q.value.confirmed || !batch.value.pages.some(p => p.requestId === q.operationId)))} onClick={() => void run(async () => { await api.command({ action: 'recognize-paper', id: batch.value.id, pageIds: batch.value.pages.map(page => page.id), revision: batch.revision, operationId: crypto.randomUUID() }) })}>{t('retry')}</Button>
           </div>}
           {!!candidates.length && <p>{t('intakeBlocked')}</p>}
           {questions.some(q => q.value.batchId === batch.value.id && (q.value.confirmed || !batch.value.pages.some(p => p.requestId === q.operationId))) && <p className={css.notice}>{t('recognitionEdited')}</p>}
@@ -303,8 +587,8 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, mistakeSta
             <p role="status">{t(recognitionKeys[page.state])}{page.startedAt && <> · {t('started')} <time dateTime={new Date(page.startedAt).toISOString()}>{new Date(page.startedAt).toLocaleTimeString()}</time></>}</p>{page.error && <p role="alert">{page.error}</p>}
             <div className={css.toolbar}>{page.sessionId ? <Button variant="outline" onClick={() => void run(() => api.openSession(page.sessionId!))}>{t('openSession')}</Button> : page.state !== 'received' && <span>{t('legacySession')}</span>}{!batch.value.closed && <Button variant="outline" onClick={() => create(batch.value, page.id)}>{t('manual')}</Button>}</div>
           </div>)}
-          <fieldset><legend>{t('selectCandidates')}</legend>{questions.filter(q => q.value.batchId === batch.value.id).map(q => <div className={css.candidate} key={q.key}>{!q.value.confirmed && <input type="checkbox" aria-label={`${t('selectCandidates')} · ${q.value.number || t('noNumber')}`} checked={selectedIds.includes(q.value.id)} onChange={e => setSelectedIds(ids => e.target.checked ? [...ids, q.value.id] : ids.filter(id => id !== q.value.id))} />}<Button variant="outline" onClick={() => { setIntakeId(batch.value.id); setId(q.value.id) }}>{q.value.number || t('noNumber')} · {q.value.stem.slice(0, 100)} · {t(q.value.confirmed ? 'title' : 'unknown')}</Button></div>)}</fieldset>
-          <Button disabled={busy || !candidates.some(q => selectedIds.includes(q.value.id))} onClick={() => { const selected = candidates.filter(q => selectedIds.includes(q.value.id)); if (selected[0]) { setQueue(selected.map(q => q.value.id)); setIntakeId(batch.value.id); start(selected[0].value, selected[0].revision) } }}>{t('reviewSelected')} · {selectedIds.length}</Button>
+          {!!questions.filter(q => q.value.batchId === batch.value.id).length && <fieldset><legend>{t('selectCandidates')}</legend>{questions.filter(q => q.value.batchId === batch.value.id).map(q => <div className={css.candidate} key={q.key}>{!q.value.confirmed && <input type="checkbox" aria-label={`${t('selectCandidates')} · ${q.value.number || t('noNumber')}`} checked={selectedIds.includes(q.value.id)} onChange={e => setSelectedIds(ids => e.target.checked ? [...ids, q.value.id] : ids.filter(id => id !== q.value.id))} />}<Button variant="outline" onClick={() => { setIntakeId(batch.value.id); if (q.value.confirmed) { clearEditor(); setId(q.value.id) } else { setQueue(candidates.map(c => c.value.id)); start(q.value, q.revision) } }}>{q.value.number || t('noNumber')} · {q.value.stem.slice(0, 100)} · {t(q.value.confirmed ? 'title' : 'unknown')}</Button></div>)}</fieldset>}
+          {!!selectedIds.length && <Button disabled={busy || !candidates.some(q => selectedIds.includes(q.value.id))} onClick={() => { const selected = candidates.filter(q => selectedIds.includes(q.value.id)); if (selected[0]) { setQueue(selected.map(q => q.value.id)); setIntakeId(batch.value.id); start(selected[0].value, selected[0].revision) } }}>{t('reviewSelected')} · {selectedIds.length}</Button>}
         </> : <p>{t('removed')}</p>}
       </div>
     </Modal>

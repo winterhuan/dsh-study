@@ -14,6 +14,7 @@ declare module '@deepseek-ai/cordis' { interface Context { studentMistakes: Stud
 export class StudentMistakes extends Service {
   static inject = ['studentRecords', 'llm', 'attachments', 'agents', 'sessionTitle']
   private readonly jobs = new Map<string, Promise<void>>()
+  private readonly recoveredWorkspaces = new Set<string>()
   private readonly shutdown = new AbortController()
   constructor(ctx: Context) {
     super(ctx, 'studentMistakes')
@@ -33,11 +34,14 @@ export class StudentMistakes extends Service {
     const command = mistakeCommandSchema.parse(input), records = this.ctx.studentRecords.ensure({ agent, signal: this.shutdown.signal }), store = records.mistakes, owner = JSON.stringify(records.courseOwner())
     if (command.action === 'links') { const links = await this.links(agent); return { workspaceId: hash(store.workspace), rows: [], cursor: 0, more: false, links: links.slice(command.after, command.after + 100), linksCursor: Math.min(links.length, command.after + 100), linksMore: links.length > command.after + 100 } }
     const result = await this.ctx.studentRecords.run(store.workspace, async () => {
-      store.recover()
-      for (const batch of store.batches()) for (const page of batch.pages) if (page.state === 'running' && !this.jobs.has(store.workspace + '/' + page.requestId)) {
-        page.state = 'failed'; page.error = '识别已中断，请重试或手动录入'
-        const row = store.row('batch/' + batch.id)!
-        store.write(row.key, row.revision, randomUUID(), {}, () => batch)
+      if (!this.recoveredWorkspaces.has(store.workspace)) {
+        store.recover()
+        for (const batch of store.batches()) for (const page of batch.pages) if (page.state === 'running' && !this.jobs.has(store.workspace + '/' + page.requestId)) {
+          page.state = 'failed'; page.error = '识别已中断，请重试或手动录入'
+          const row = store.row('batch/' + batch.id)!
+          store.write(row.key, row.revision, randomUUID(), {}, () => batch)
+        }
+        this.recoveredWorkspaces.add(store.workspace)
       }
       if (command.action === 'changes') return this.reply(store, command.after)
       if (command.action === 'create') {

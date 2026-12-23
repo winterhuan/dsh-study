@@ -9,6 +9,7 @@ declare module '@deepseek-ai/cordis' {
 export declare class StudentMistakes extends Service {
     static inject: string[];
     private readonly jobs;
+    private readonly recoveredWorkspaces;
     private readonly shutdown;
     constructor(ctx: Context);
     private store;

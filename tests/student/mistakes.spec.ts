@@ -1,4 +1,4 @@
-import { mkdtemp, rm, readFile, symlink, mkdir } from 'node:fs/promises'
+import { mkdtemp, rm, readFile, writeFile, symlink, mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -173,4 +173,19 @@ it('preserves concurrent uploads and re-checks batch state after async photo sto
   store.endIntake({ action: 'finish', id: 'b-close', revision: closeRow.revision, operationId: 'finish-close' })
   await expect(pendingCloseUpload).rejects.toThrow(/移除|已完成/)
   expect(store.row('batch/b-close')?.value).toBeNull()
+})
+it('paginates changes in batches of up to 200 rows and invalidates preview cache on disk tampering', async () => {
+  const { store, q, root } = await fixture(), page = store.batch('batch').pages[0]!
+  for (let i = 0; i < 20; i++) {
+    const item = q(`bulk-${i}`)
+    store.write('question/' + item.id, 0, `bulk-${i}`, item, () => item)
+  }
+  const first = store.changes(0)
+  expect(first.rows.length).toBe(21) // 1 batch + 20 questions in a single round-trip
+  expect(first.more).toBe(false)
+
+  const cached = await store.preview('batch', 'page', page.sha256)
+  expect(await store.preview('batch', 'page', page.sha256)).toBe(cached)
+  await writeFile(join(root, store.path('batch', 'page')), Buffer.from('tampered-bytes'))
+  await expect(store.preview('batch', 'page', page.sha256)).rejects.toThrow('已改变')
 })
