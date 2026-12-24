@@ -16,6 +16,7 @@ import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import type { NS, Translate } from '../student/client/locales.ts'
 import type { Slide } from '@openmaic/dsl'
 import { slideMetaFrom } from '../slide-meta.ts'
+import { cardHeaderStyle, firstResultLine } from './card-frame.ts'
 
 const LazySlideCanvas = lazy(() => import('./SafeSlideCanvas.tsx'))
 
@@ -27,17 +28,6 @@ class SlideChunkBoundary extends Component<{ fallback: ReactNode; children: Reac
 
 const SLIDE_HEIGHT = 480
 
-const headerStyle: CSSProperties = {
-  display: 'flex',
-  alignItems: 'center',
-  gap: 8,
-  fontSize: 12,
-  color: 'var(--dsw-alias-label-secondary)',
-  margin: '2px 0 6px',
-  overflow: 'hidden',
-  whiteSpace: 'nowrap',
-}
-
 const canvasWrapStyle: CSSProperties = {
   width: '100%',
   height: SLIDE_HEIGHT,
@@ -47,37 +37,26 @@ const canvasWrapStyle: CSSProperties = {
   background: 'var(--dsw-alias-bg-layer-1, transparent)',
 }
 
-/** First text line of the durable result content, for the error row. */
-function firstResultLine(content: readonly { type: string; text?: string }[], fallback: string): string {
-  for (const block of content) {
-    if (block.type === 'text' && typeof block.text === 'string' && block.text.length > 0) {
-      const newline = block.text.indexOf('\n')
-      return newline === -1 ? block.text : block.text.slice(0, newline)
-    }
-  }
-  return fallback
-}
-
 function Frame({ slide, title, t }: { t: Translate; slide: Slide; title: string }) {
   const [expanded, setExpanded] = useState(false)
   return (
     <div>
-      <div style={headerStyle}>
+      <div style={cardHeaderStyle}>
         <span style={{ fontWeight: 500 }}>{title}</span>
         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{t('openmaicSlideLabel')}</span>
         <Button type="button" size="sm" variant="outline" style={{ marginLeft: 'auto' }} onClick={() => setExpanded(true)}>{t('openmaicExpand')}</Button>
       </div>
       <div style={canvasWrapStyle}>
-        <SlideChunkBoundary fallback={<div style={headerStyle}>{t('openmaicSlideFailed')}</div>}>
-          <Suspense fallback={<div style={headerStyle}>{t('openmaicRenderingSlide')}</div>}>
+        <SlideChunkBoundary fallback={<div style={cardHeaderStyle}>{t('openmaicSlideFailed')}</div>}>
+          <Suspense fallback={<div style={cardHeaderStyle}>{t('openmaicRenderingSlide')}</div>}>
             <LazySlideCanvas slide={slide} />
           </Suspense>
         </SlideChunkBoundary>
       </div>
       <Modal open={expanded} onClose={() => setExpanded(false)} title={title} closeLabel={t('openmaicClose')} className={css.modal}>
         <div className={css.content}>
-          <SlideChunkBoundary fallback={<div style={headerStyle}>{t('openmaicSlideFailed')}</div>}>
-            <Suspense fallback={<div style={headerStyle}>{t('openmaicRenderingSlide')}</div>}>
+          <SlideChunkBoundary fallback={<div style={cardHeaderStyle}>{t('openmaicSlideFailed')}</div>}>
+            <Suspense fallback={<div style={cardHeaderStyle}>{t('openmaicRenderingSlide')}</div>}>
               <LazySlideCanvas slide={slide} />
             </Suspense>
           </SlideChunkBoundary>
@@ -94,14 +73,14 @@ function Frame({ slide, title, t }: { t: Translate; slide: Slide; title: string 
  */
 export function SlideCard({ block, t }: Pick<ToolCallViewProps, 'block'> & PropsLocale<typeof NS>) {
   if (!('kind' in block)) {
-    return <div style={headerStyle}>{t('openmaicRenderingSlide')}</div>
+    return <div style={cardHeaderStyle}>{t('openmaicRenderingSlide')}</div>
   }
   if (block.isError) {
-    return <div style={headerStyle}>{t('openmaicBrand')} · {firstResultLine(block.content, t('openmaicSlideFailed'))}</div>
+    return <div style={cardHeaderStyle}>{t('openmaicBrand')} · {firstResultLine(block.content, t('openmaicSlideFailed'))}</div>
   }
   const meta = slideMetaFrom(block.meta)
   if (meta === undefined) {
-    return <div style={headerStyle}>{firstResultLine(block.content, t('openmaicSlideFailed'))}</div>
+    return <div style={cardHeaderStyle}>{firstResultLine(block.content, t('openmaicSlideFailed'))}</div>
   }
   return <Frame slide={meta.slide as Slide} title={meta.title} t={t} />
 }

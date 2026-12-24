@@ -1,3 +1,4 @@
+/** Deterministic review states derived only from actual authorized Chinese wordbook answers. */
 import type { LearningEvidence, LearningStatus } from '../profile/schema.ts';
 import type { ChineseWordEntry, ChineseWordSource } from './schema.ts';
 /** Compute descriptive review status for each Chinese wordbook entry from all authorized answers. */

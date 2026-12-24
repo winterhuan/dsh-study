@@ -1,3 +1,4 @@
+/** Deterministic review states derived only from actual authorized math notebook answers. */
 import type { LearningEvidence, LearningStatus } from '../profile/schema.ts';
 import type { MathNotebookEntry, MathNotebookSource } from './schema.ts';
 /** Compute descriptive review status for each math notebook entry from all authorized answers. */

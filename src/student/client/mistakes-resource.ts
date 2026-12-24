@@ -3,6 +3,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { ResourceProvider } from '@deepseek-ai/dsh-client-resources/client'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import type { StudentSessionId, MistakeRow, MistakeLink } from '../types.ts'
+import { sleepWhileVisible } from './polling-resource.ts'
 export interface MistakeResource { rows: MistakeRow[]; links: MistakeLink[]; image?: { data: string; mediaType: string } }
 declare module '@deepseek-ai/dsh-client-ui-slots' { interface ResourceProtocolMap { 'student-mistakes': MistakeResource } }
 type MistakeImageRequest = { batchId: string; pageId: string; preview?: string } | { examAttemptId: string; photoId: string }
@@ -54,22 +55,7 @@ export function mistakeProvider(remote: Pick<Context['remote']['student'], 'mist
           failures = 0
         }
         const delay = failed ? Math.min(30000, 3000 * 2 ** (failures - 1)) : 5000
-        await new Promise<void>(resolve => {
-          let timer: ReturnType<typeof setTimeout> | undefined
-          let ready = false
-          const end = () => {
-            if (timer) clearTimeout(timer)
-            signal.removeEventListener('abort', end)
-            if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisible)
-            resolve()
-          }
-          // Do not bypass error backoff on rapid tab switches; only wake immediately once the backoff window has elapsed or on healthy polls.
-          const onVisible = () => { if (typeof document !== 'undefined' && !document.hidden && (!failed || ready)) end() }
-          if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisible)
-          timer = setTimeout(() => { ready = true; if (typeof document !== 'undefined' && document.hidden) return; end() }, delay)
-          signal.addEventListener('abort', end, { once: true })
-          if (signal.aborted) end()
-        })
+        await sleepWhileVisible(delay, !failed, signal)
       }
     } catch (error) { if (!signal.aborted) yield { ok: false, error: new RemoteError('student/unavailable', error instanceof Error ? error.message : 'Mistakes unavailable', {}) } }
   } }

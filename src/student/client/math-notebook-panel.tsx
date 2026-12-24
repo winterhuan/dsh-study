@@ -1,8 +1,9 @@
 /** Workbench math formula and method notebook; review reaches the tutor only through real answers. */
-import { currentSource, lessonSource } from '../notebooks/sources.ts'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { currentSource } from '../notebooks/sources.ts'
+import { useMemo, useState } from 'react'
 import { Button, MarkdownText } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { useProgressiveList } from './use-progressive-list.ts'
+import { NOTEBOOK_STATUS_BADGES, notebookBadgeTone, useNotebookPanel } from './use-notebook-panel.ts'
 
 const EMPTY_PATH_IMAGES = { resolve: () => undefined }
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
@@ -19,7 +20,6 @@ import type { LearningStatus } from '../profile/schema.ts'
 import { selectMathDailyReviewBatch } from '../math-notebook/review-state.ts'
 import type { KnowledgeBook } from '../knowledge/schema.ts'
 import type { MathNotebookActions } from './math-notebook-actions.ts'
-import { knowledgeAddress } from './resource.ts'
 import type { Translate } from './locales.ts'
 import css from './workbench.module.css'
 
@@ -49,54 +49,21 @@ type Props = Pick<PropsRuntime<'student.desk'>, 'useResource' | 'sessionId' | 'v
 
 /** List, extract, edit and review captured math formulas, unit conversions, methods and pitfalls. */
 export function MathNotebookPanel({ useResource, sessionId, visible, active, actions, startTutoring, openKnowledgeLesson, notify, t, states = {} }: Props) {
-  const [entries, setEntries] = useState<MathNotebookEntry[]>([])
-  const [refresh, setRefresh] = useState(0), [query, setQuery] = useState('')
   const [categoryFilter, setCategoryFilter] = useState<'all' | MathNotebookCategory>('all')
-  const [bookFilter, setBookFilter] = useState('all'), [lessonFilter, setLessonFilter] = useState('all')
   const [reviewMode, setReviewMode] = useState<MathNotebookReviewMode>('recall')
-  const [selected, setSelected] = useState<string[]>([])
-  const [editing, setEditing] = useState<string>(), [expression, setExpression] = useState(''), [example, setExample] = useState(''), [note, setNote] = useState('')
-  const [removing, setRemoving] = useState<string>(), [busy, setBusy] = useState(false), [error, setError] = useState('')
-  const requests = useRef(new Map<string, string>()), practice = useRef<{ key: string; id: string } | undefined>(undefined)
-  const catalog = useResource<'student-knowledge'>(visible && active ? knowledgeAddress(sessionId, { kind: 'catalog' }, refresh) : '')
-  const books = catalog.value?.kind === 'catalog' ? catalog.value.books : undefined
-
-  useEffect(() => {
-    if (!visible || !active) return
-    let alive = true
-    setBusy(true); setError('')
-    void actions.command(sessionId, { action: 'list' })
-      .then(reply => { if (alive) setEntries(reply.entries ?? []) })
-      .catch(reason => { if (alive) setError(reason instanceof Error ? reason.message : t('mathNoteEmpty')) })
-      .finally(() => { if (alive) setBusy(false) })
-    return () => { alive = false }
-  }, [visible, active, refresh, sessionId])
-
-  function requestId(key: string) {
-    if (!requests.current.has(key)) requests.current.set(key, crypto.randomUUID())
-    return requests.current.get(key)!
-  }
-
-  function isCurrentSource(source: MathNotebookSource) {
-    return !!currentSource(books, 'math', source)
-  }
-  function sourceOf(entry: MathNotebookEntry) {
-    const preferred = entry.sources.find(source => (bookFilter === 'all' || source.bookId === bookFilter) && (lessonFilter === 'all' || source.lessonId === lessonFilter) && isCurrentSource(source))
-      ?? entry.sources.find(source => (bookFilter === 'all' || source.bookId === bookFilter) && (lessonFilter === 'all' || source.lessonId === lessonFilter))
-      ?? entry.sources.find(source => isCurrentSource(source))
-      ?? entry.sources[0]!
-    const book = books?.find(item => item.book.id === preferred.bookId)
-    const lesson = book?.index?.lessons.find(item => item.id === preferred.lessonId)
-    const resolved = lessonSource(books ?? [], 'math', entry.sources, { bookId: preferred.bookId, lessonId: preferred.lessonId })
-    return { source: resolved ?? preferred, book, current: !!resolved, label: [book?.book.title ?? preferred.bookId, lesson?.title ?? preferred.lessonId].join(' · ') }
-  }
-
-  const bookOptions = [...new Map(entries.flatMap(entry => entry.sources.map(source => [source.bookId, books?.find(item => item.book.id === source.bookId)?.book.title ?? source.bookId] as const))).entries()]
-  const lessonOptions = [...new Map(entries.flatMap(entry => entry.sources.filter(source => bookFilter === 'all' || source.bookId === bookFilter).map(source => {
-    const book = books?.find(item => item.book.id === source.bookId)
-    const lesson = book?.index?.lessons.find(item => item.id === source.lessonId)
-    return [source.lessonId, lesson?.title ?? source.lessonId] as const
-  }))).entries()]
+  const [expression, setExpression] = useState(''), [example, setExample] = useState(''), [note, setNote] = useState('')
+  const {
+    entries, setRefresh, query, setQuery, bookFilter, setBookFilter, lessonFilter, setLessonFilter,
+    selected, setSelected, editing, setEditing, removing, setRemoving, busy, error,
+    books, isCurrentSource, sourceOf, bookOptions, lessonOptions, chosen, group, sameGroup,
+    save, remove, practiceSelection,
+  } = useNotebookPanel<MathNotebookSource, MathNotebookEntry>({
+    subject: 'math', useResource, sessionId, visible, active, emptyFallbackKey: 'mathNoteEmpty',
+    listEntries: async () => (await actions.command(sessionId, { action: 'list' })).entries ?? [],
+    updateEntry: async (entry, reqId) => (await actions.command(sessionId, { action: 'update', requestId: reqId, id: entry.id, revision: entry.revision, expression, example, note })).entry,
+    removeEntry: async (entry, reqId) => { await actions.command(sessionId, { action: 'remove', requestId: reqId, id: entry.id, revision: entry.revision }) },
+    startTutoring, notify, t,
+  })
 
   const shown = entries.filter(entry => {
     if (categoryFilter !== 'all' && entry.category !== categoryFilter) return false
@@ -107,67 +74,24 @@ export function MathNotebookPanel({ useResource, sessionId, visible, active, act
     return true
   })
 
-  const chosen = entries.filter(entry => selected.includes(entry.id))
-  const group = chosen.length ? sourceOf(chosen[0]!) : undefined
-  const sameGroup = !!group && chosen.every(entry => entry.sources.some(source => source.bookId === group.source.bookId && source.lessonId === group.source.lessonId && isCurrentSource(source)))
-
-  async function save(entry: MathNotebookEntry) {
-    if (busy) return
-    const key = `update:${entry.id}:${entry.revision}`
-    setBusy(true); setError('')
-    try {
-      const reply = await actions.command(sessionId, { action: 'update', requestId: requestId(key), id: entry.id, revision: entry.revision, expression, example, note })
-      if (reply.entry) setEntries(previous => previous.map(item => item.id === entry.id ? reply.entry! : item))
-      requests.current.delete(key); setEditing(undefined); notify(t('wordsSave'), true)
-    } catch (reason) { setError(reason instanceof Error ? reason.message : t('wordsStale')) }
-    finally { setBusy(false) }
-  }
-
-  async function remove(entry: MathNotebookEntry) {
-    if (busy) return
-    const key = `remove:${entry.id}:${entry.revision}`
-    setBusy(true); setError('')
-    try {
-      await actions.command(sessionId, { action: 'remove', requestId: requestId(key), id: entry.id, revision: entry.revision })
-      requests.current.delete(key); setEntries(previous => previous.filter(item => item.id !== entry.id)); setSelected(previous => previous.filter(id => id !== entry.id)); setRemoving(undefined); notify(t('wordsRemove'), true)
-    } catch (reason) { setError(reason instanceof Error ? reason.message : t('wordsStale')) }
-    finally { setBusy(false) }
-  }
-
   const daily = selectMathDailyReviewBatch(entries, states, source => currentSource(books, 'math', source)?.source.indexSha256 ?? false)
-  const badges = { unknown: 'wordsUnknown', weak: 'wordsWeak', assisted: 'wordsAssisted', uncertain: 'wordsUncertain', review: 'wordsReview', progress: 'wordsProgress', stable: 'wordsStable' } as const
-  const badgeTone = (status: string) => status === 'weak' ? css.badgeError : status === 'assisted' || status === 'uncertain' || status === 'review' ? css.badgeWarn : status === 'stable' ? css.badgeSuccess : status === 'progress' ? css.badgeInfo : ''
+  const badges = NOTEBOOK_STATUS_BADGES
+  const badgeTone = notebookBadgeTone
 
   async function practiceEntries(recommended = false) {
-    if (busy || !startTutoring) return
     if (!recommended && (!group || !sameGroup || !group.current || !group.source.indexSha256)) return
     if (recommended && !daily) return
     const selection: TutoringSelection = recommended
       ? { kind: 'math-notebook', bookId: daily!.bookId, lessonId: daily!.lessonId, indexSha256: daily!.indexSha256, entryIds: daily!.entryIds, mode: reviewMode }
       : { kind: 'math-notebook', bookId: group!.source.bookId, lessonId: group!.source.lessonId, indexSha256: group!.source.indexSha256!, entryIds: chosen.map(entry => entry.id), mode: reviewMode }
-    const key = JSON.stringify(selection)
-    if (practice.current?.key !== key) practice.current = { key, id: crypto.randomUUID() }
-    setBusy(true); setError('')
-    try {
-      await startTutoring(sessionId, selection, practice.current.id)
-      practice.current = undefined
-      if (!recommended) setSelected([])
-      notify(t('wbSent'), true)
-    } catch (reason) { setError(reason instanceof Error ? reason.message : t('wordsStale')) }
-    finally { setBusy(false) }
+    await practiceSelection(selection, !recommended)
   }
 
   const mdLabels = useMemo(() => ({ code: { copyLabel: t('tbCopy'), copiedLabel: t('tbCopied') }, footnotes: t('tbFootnotes') }), [t])
   const paged = useProgressiveList(shown, [query, categoryFilter, bookFilter, lessonFilter], 30)
   async function practiceSingleEntry(entry: MathNotebookEntry, source: MathNotebookSource) {
-    if (busy || !startTutoring || !source.indexSha256) return
-    const selection: TutoringSelection = { kind: 'math-notebook', bookId: source.bookId, lessonId: source.lessonId, indexSha256: source.indexSha256, entryIds: [entry.id], mode: reviewMode }
-    const key = JSON.stringify(selection)
-    if (practice.current?.key !== key) practice.current = { key, id: crypto.randomUUID() }
-    setBusy(true); setError('')
-    try { await startTutoring(sessionId, selection, practice.current.id); practice.current = undefined; notify(t('wbSent'), true) }
-    catch (reason) { setError(reason instanceof Error ? reason.message : t('wordsStale')) }
-    finally { setBusy(false) }
+    if (!source.indexSha256) return
+    await practiceSelection({ kind: 'math-notebook', bookId: source.bookId, lessonId: source.lessonId, indexSha256: source.indexSha256, entryIds: [entry.id], mode: reviewMode })
   }
 
   return <section className={css.stack} aria-label={t('mathNoteTitle')}>

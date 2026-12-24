@@ -12,47 +12,18 @@
  * @module @openmaic/dsh-openmaic/client/WidgetCard
  */
 
-import { useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { useMemo, useState } from 'react'
 import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import css from './teaching-card.module.css'
 import type { ToolCallViewProps } from '@deepseek-ai/dsh-client-ui-tool/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import type { NS, Translate } from '../student/client/locales.ts'
 import { widgetMetaFrom, type WidgetMeta } from '../widget-meta.ts'
-import { buildWidgetDoc, HEIGHT_EVENT_TYPE } from './shell.ts'
+import { cardFrameStyle, cardHeaderStyle, firstResultLine, useFrameHeight } from './card-frame.ts'
+import { buildWidgetDoc } from './shell.ts'
 
 const MIN_HEIGHT = 280
 const HEIGHT_CAP = 1600
-
-const headerStyle: CSSProperties = {
-  display: 'flex',
-  alignItems: 'center',
-  gap: 8,
-  fontSize: 12,
-  color: 'var(--dsw-alias-label-secondary)',
-  margin: '2px 0 6px',
-  overflow: 'hidden',
-  whiteSpace: 'nowrap',
-}
-
-const frameStyle: CSSProperties = {
-  display: 'block',
-  width: '100%',
-  border: 0,
-  background: 'transparent',
-  colorScheme: 'normal',
-}
-
-/** First text line of the durable result content, for the error row. */
-function firstResultLine(content: readonly { type: string; text?: string }[], fallback: string): string {
-  for (const block of content) {
-    if (block.type === 'text' && typeof block.text === 'string' && block.text.length > 0) {
-      const newline = block.text.indexOf('\n')
-      return newline === -1 ? block.text : block.text.slice(0, newline)
-    }
-  }
-  return fallback
-}
 
 function WidgetFrame({ meta, callId, reportToken = callId, height }: { meta: WidgetMeta; callId: string; reportToken?: string; height?: number | string }) {
   const doc = useMemo(() => buildWidgetDoc(meta.html, callId, reportToken), [meta.html, callId, reportToken])
@@ -63,31 +34,18 @@ function WidgetFrame({ meta, callId, reportToken = callId, height }: { meta: Wid
       referrerPolicy="no-referrer"
       title={meta.title}
       srcDoc={doc}
-      style={{ ...frameStyle, ...(height !== undefined ? { height } : {}) }}
+      style={{ ...cardFrameStyle, ...(height !== undefined ? { height } : {}) }}
     />
   )
 }
 
 function Frame({ meta, callId, t }: { t: Translate; meta: WidgetMeta; callId: string }) {
-  const [height, setHeight] = useState(MIN_HEIGHT)
+  const height = useFrameHeight(callId, MIN_HEIGHT, HEIGHT_CAP)
   const [expanded, setExpanded] = useState(false)
-
-  useEffect(() => {
-    const onMessage = (event: MessageEvent) => {
-      const data: unknown = event.data
-      if (typeof data !== 'object' || data === null) return
-      const report = data as { type?: unknown; token?: unknown; height?: unknown }
-      if (report.type !== HEIGHT_EVENT_TYPE || report.token !== callId) return
-      if (typeof report.height !== 'number' || !Number.isFinite(report.height)) return
-      setHeight(Math.max(MIN_HEIGHT, Math.min(Math.ceil(report.height), HEIGHT_CAP)))
-    }
-    addEventListener('message', onMessage)
-    return () => removeEventListener('message', onMessage)
-  }, [callId])
 
   return (
     <div>
-      <div style={headerStyle}>
+      <div style={cardHeaderStyle}>
         <span style={{ fontWeight: 500 }}>{meta.title}</span>
         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{t('openmaicBrand')} · {meta.widgetType}</span>
         <Button type="button" size="sm" variant="outline" style={{ marginLeft: 'auto' }} onClick={() => setExpanded(true)}>{t('openmaicExpand')}</Button>
@@ -107,14 +65,14 @@ function Frame({ meta, callId, t }: { t: Translate; meta: WidgetMeta; callId: st
  */
 export function WidgetCard({ callId, block, t }: Pick<ToolCallViewProps, 'callId' | 'block'> & PropsLocale<typeof NS>) {
   if (!('kind' in block)) {
-    return <div style={headerStyle}>{t('openmaicGeneratingWidget')}</div>
+    return <div style={cardHeaderStyle}>{t('openmaicGeneratingWidget')}</div>
   }
   if (block.isError) {
-    return <div style={headerStyle}>{t('openmaicBrand')} · {firstResultLine(block.content, t('openmaicWidgetFailed'))}</div>
+    return <div style={cardHeaderStyle}>{t('openmaicBrand')} · {firstResultLine(block.content, t('openmaicWidgetFailed'))}</div>
   }
   const meta = widgetMetaFrom(block.meta)
   if (meta === undefined) {
-    return <div style={headerStyle}>{firstResultLine(block.content, t('openmaicWidgetFailed'))}</div>
+    return <div style={cardHeaderStyle}>{firstResultLine(block.content, t('openmaicWidgetFailed'))}</div>
   }
   return <Frame meta={meta} callId={callId} t={t} />
 }

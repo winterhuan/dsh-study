@@ -12,19 +12,15 @@ import { useTextSpeaker } from './english-speech.ts'
 import type { Translate } from './locales.ts'
 import { ReadingReview, type CheckReading } from './reading-review.tsx'
 import { readRecording } from './recording.ts'
+import { formatRecordingClock, useAudioRecorder } from './use-audio-recorder.ts'
 import { diffLearnerText } from './text-diff.ts'
 import type { SubmitTutoringAnswer } from './tutoring-answer.tsx'
 import css from './learning.module.css'
 
 type Recording = NonNullable<TutoringAnswer['recording']>
-const MAX_BYTES = 6 * 1024 * 1024
 const MASK_MODES: readonly RecitationMaskMode[] = ['full', 'keywords', 'clue', 'blind']
 const MASK_KEYS = { full: 'reciteMaskFull', keywords: 'reciteMaskKeywords', clue: 'reciteMaskClue', blind: 'reciteMaskBlind' } as const
-
-function formatClock(seconds: number): string {
-  const clamped = Math.max(0, Math.floor(seconds))
-  return `${String(Math.floor(clamped / 60)).padStart(2, '0')}:${String(clamped % 60).padStart(2, '0')}`
-}
+const formatClock = formatRecordingClock
 
 /**
  * Practice confirmed Chinese or English passages without requiring uploaded audio.
@@ -104,21 +100,21 @@ export function RecitationPractice({
   const [review, setReview] = useState<TutoringAnswer['readingReview'] | undefined>(undefined)
   const [checking, setChecking] = useState(false)
   const [autoCheck, setAutoCheck] = useState(false)
-  const [recordingNow, setRecordingNow] = useState(false)
-  const [recordingSeconds, setRecordingSeconds] = useState(0)
-  const [asking, setAsking] = useState(false)
   const [pending, setPending] = useState(false)
   const [sent, setSent] = useState(false)
   const [error, setError] = useState('')
   const [pendingNext, setPendingNext] = useState<number | undefined>(undefined)
 
-  const recorder = useRef<MediaRecorder | undefined>(undefined)
-  const stream = useRef<MediaStream | undefined>(undefined)
-  const alive = useRef(true)
   const busy = useRef(false)
-  const acquiring = useRef(false)
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const request = useRef<{ payload: string; id: string } | undefined>(undefined)
+  const { recordingNow, recordingSeconds, asking, setAsking, alive, toggleRecord: record } = useAudioRecorder({
+    isBlocked: () => busy.current,
+    onBeforeStart: () => { speech.stop(); setError('') },
+    onStarted: () => setSent(false),
+    onCaptured: value => { replaceRecording(value); setSent(false) },
+    onError: kind => setError(t(kind === 'mic' ? 'listeningMicFailed' : 'listeningFileFailed')),
+    onRecordingChange,
+  })
 
   const segment = segments[index]
   const reference = scope === 'whole' ? segments.map(item => item.text).join('\n') : (segment?.text ?? '')
@@ -151,64 +147,7 @@ export function RecitationPractice({
     applySentence(next)
   }
 
-  useEffect(() => {
-    onRecordingChange?.(recordingNow)
-    if (!recordingNow) { setRecordingSeconds(0); return }
-    const startedAt = Date.now()
-    setRecordingSeconds(0)
-    const tick = window.setInterval(() => setRecordingSeconds(Math.min(120, Math.floor((Date.now() - startedAt) / 1000))), 1000)
-    return () => { window.clearInterval(tick); onRecordingChange?.(false) }
-  }, [recordingNow])
-
-  useEffect(() => {
-    alive.current = true
-    return () => {
-      alive.current = false
-      clearTimeout(timer.current)
-      if (recorder.current?.state === 'recording') recorder.current.stop()
-      stream.current?.getTracks().forEach(track => track.stop())
-      speech.stop()
-    }
-  }, [])
-
-  async function record() {
-    speech.stop()
-    if (acquiring.current || busy.current) return
-    if (recorder.current?.state === 'recording') { recorder.current.stop(); return }
-    acquiring.current = true; setAsking(true); setError('')
-    try {
-      if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') throw new Error('microphone')
-      const input = await navigator.mediaDevices.getUserMedia({ audio: true })
-      if (!alive.current) { input.getTracks().forEach(track => track.stop()); return }
-      stream.current = input
-      const mimeType = ['audio/webm', 'audio/mp4', 'audio/ogg'].find(type => MediaRecorder.isTypeSupported(type))
-      const capture = new MediaRecorder(input, mimeType ? { mimeType } : undefined)
-      recorder.current = capture
-      const chunks: Blob[] = []
-      let bytes = 0
-      capture.ondataavailable = event => {
-        bytes += event.data.size
-        if (bytes <= MAX_BYTES) chunks.push(event.data)
-        else if (capture.state === 'recording') capture.stop()
-      }
-      capture.onerror = () => { input.getTracks().forEach(track => track.stop()); if (alive.current) { setRecordingNow(false); setError(t('listeningMicFailed')) } }
-      capture.onstop = () => {
-        clearTimeout(timer.current)
-        input.getTracks().forEach(track => track.stop())
-        if (!alive.current) return
-        setRecordingNow(false)
-        if (bytes > MAX_BYTES) { setError(t('listeningFileFailed')); return }
-        void readRecording(new Blob(chunks, { type: capture.mimeType }))
-          .then(value => { if (alive.current) { replaceRecording(value); setSent(false) } })
-          .catch(() => { if (alive.current) setError(t('listeningFileFailed')) })
-      }
-      capture.start(1000); setRecordingNow(true); setSent(false)
-      timer.current = setTimeout(() => { if (capture.state === 'recording') capture.stop() }, 120000)
-    } catch {
-      stream.current?.getTracks().forEach(track => track.stop())
-      if (alive.current) setError(t('listeningMicFailed'))
-    } finally { acquiring.current = false; if (alive.current) setAsking(false) }
-  }
+  useEffect(() => () => { speech.stop() }, [])
 
   if (!segment) return null
   const exercise = useActiveExercise(sessionId, !sent)

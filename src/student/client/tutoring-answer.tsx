@@ -7,7 +7,7 @@ import { useActiveExercise } from './companion/active-exercise.ts'
 import { isCompanionExamQuiet } from './companion/companion-bus.ts'
 import type { Translate } from './locales.ts'
 import css from './learning.module.css'
-import { readRecording } from './recording.ts'
+import { useAudioRecorder } from './use-audio-recorder.ts'
 import { MathSymbolBar } from './math-symbol-bar.tsx'
 import { MathWorkAttachment, type WorkImageAttachment } from './math-scratchpad.tsx'
 import { MathColumnCalcInput } from './math-column-calc.tsx'
@@ -28,13 +28,20 @@ export function TutoringAnswerForm({ sessionId, draftHint, callId, sourceKind = 
   const question = sourceKind === 'turn' ? initialQuestion : aidQuestion
   const [recording, setRecording] = useState<TutoringAnswer['recording']>(undefined)
   const [workImage, setWorkImage] = useState<WorkImageAttachment | undefined>(undefined)
-  const [recordingNow, setRecordingNow] = useState(false), [asking, setAsking] = useState(false)
-  const recorder = useRef<MediaRecorder | undefined>(undefined), stream = useRef<MediaStream | undefined>(undefined)
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined), alive = useRef(true), acquiring = useRef(false)
+  const alive = useRef(true)
   const [open, setOpen] = useState(!defaultCollapsed)
   const [captured, setCaptured] = useState(false)
   const [pending, setPending] = useState(false), [error, setError] = useState(''), [sent, setSent] = useState(false)
   const request = useRef<{ payload: string; id: string } | undefined>(undefined), busy = useRef(false)
+  const { recordingNow, asking, isActive: isRecorderActive, toggleRecord: record } = useAudioRecorder({
+    resetKey: callId,
+    isBlocked: () => busy.current,
+    onBeforeStart: () => setError(''),
+    onStarted: () => setSent(false),
+    onCaptured: value => { setRecording(value); setSent(false) },
+    onError: kind => setError(t(kind === 'mic' ? 'listeningMicFailed' : 'listeningFileFailed')),
+    lockWhileDecoding: true,
+  })
   useRecordingPriority(asking || recordingNow)
   const [hintFor, setHintFor] = useState<string>()
   const hint = firstStep(question, t)
@@ -54,7 +61,7 @@ export function TutoringAnswerForm({ sessionId, draftHint, callId, sourceKind = 
 
   function sendAnswer(nextQuestion: string, nextAnswer: string, expandOnError = false, nextTargetId = targetId) {
     const fn = submitRef.current
-    if (!fn || busy.current || recorder.current?.state === 'recording' || acquiring.current || (!nextAnswer.trim() && !recording && !workImage)) return
+    if (!fn || busy.current || isRecorderActive() || (!nextAnswer.trim() && !recording && !workImage)) return
     const source: TutoringAnswer['source'] = sourceKind === 'turn'
       ? { kind: 'turn', turnId: callId, question: nextQuestion }
       : { kind: 'aid', callId, question: nextQuestion }
@@ -75,55 +82,8 @@ export function TutoringAnswerForm({ sessionId, draftHint, callId, sourceKind = 
 
   useEffect(() => {
     alive.current = true
-    return () => {
-      alive.current = false; clearTimeout(timer.current)
-      if (recorder.current?.state === 'recording') recorder.current.stop()
-      stream.current?.getTracks().forEach(track => track.stop())
-    }
+    return () => { alive.current = false }
   }, [callId])
-
-  async function record() {
-    if (busy.current || acquiring.current) return
-    if (recorder.current?.state === 'recording') { recorder.current.stop(); return }
-    acquiring.current = true; setAsking(true); setError('')
-    try {
-      if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') throw new Error('microphone')
-      const input = await navigator.mediaDevices.getUserMedia({ audio: true })
-      if (!alive.current) { input.getTracks().forEach(track => track.stop()); return }
-      stream.current = input
-      const mimeType = ['audio/webm', 'audio/mp4', 'audio/ogg'].find(type => MediaRecorder.isTypeSupported(type))
-      const capture = new MediaRecorder(input, mimeType ? { mimeType } : undefined)
-      recorder.current = capture
-      const chunks: Blob[] = []
-      let bytes = 0, failed = false
-      capture.ondataavailable = event => {
-        bytes += event.data.size
-        if (bytes <= 6 * 1024 * 1024) chunks.push(event.data)
-        else if (capture.state === 'recording') capture.stop()
-      }
-      capture.onerror = () => {
-        failed = true
-        clearTimeout(timer.current); input.getTracks().forEach(track => track.stop())
-        if (alive.current) { setRecordingNow(false); setError(t('listeningMicFailed')) }
-      }
-      capture.onstop = () => {
-        clearTimeout(timer.current); input.getTracks().forEach(track => track.stop())
-        if (!alive.current) return
-        setRecordingNow(false)
-        if (failed) return
-        if (bytes > 6 * 1024 * 1024) { setError(t('listeningFileFailed')); return }
-        acquiring.current = true; setAsking(true)
-        void readRecording(new Blob(chunks, { type: capture.mimeType })).then(value => {
-          if (alive.current) { setRecording(value); setSent(false) }
-        }).catch(() => { if (alive.current) setError(t('listeningFileFailed')) }).finally(() => { acquiring.current = false; if (alive.current) setAsking(false) })
-      }
-      capture.start(1000); setRecordingNow(true); setSent(false)
-      timer.current = setTimeout(() => { if (capture.state === 'recording') capture.stop() }, 120000)
-    } catch {
-      stream.current?.getTracks().forEach(track => track.stop())
-      if (alive.current) setError(t('listeningMicFailed'))
-    } finally { acquiring.current = false; if (alive.current) setAsking(false) }
-  }
 
   useEffect(() => {
     const receive = (event: MessageEvent) => {

@@ -1,5 +1,5 @@
 /** Workbench vocabulary notebook; review material reaches the tutor only through a real answer. */
-import { currentSource, lessonSource } from '../notebooks/sources.ts'
+import { currentSource } from '../notebooks/sources.ts'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
@@ -11,11 +11,11 @@ import { phonicsFamilyKeys } from '../vocabulary/phonics.ts'
 import { selectDailyReviewBatch } from '../vocabulary/review-state.ts'
 import type { KnowledgeBook } from '../knowledge/schema.ts'
 import type { VocabularyActions } from './vocabulary-actions.ts'
-import { knowledgeAddress } from './resource.ts'
 import type { Translate } from './locales.ts'
 import { useEnglishSpeaker, type SpeakEnglish } from './english-speech.ts'
 import { PhonicsChips } from './phonics-chips.tsx'
 import { useProgressiveList } from './use-progressive-list.ts'
+import { NOTEBOOK_STATUS_BADGES, notebookBadgeTone, useNotebookPanel } from './use-notebook-panel.ts'
 import css from './workbench.module.css'
 
 type Props = Pick<PropsRuntime<'student.desk'>, 'useResource' | 'sessionId' | 'visible'> & {
@@ -35,48 +35,22 @@ export function VocabularyPanel({ useResource, sessionId, visible, active, actio
   const gradeDefaults = englishGradeDefaults(learnerGrade)
   const speech = useEnglishSpeaker(synthesizeSpeech ? (request, signal) => synthesizeSpeech(sessionId, request, signal) : undefined)
   useEffect(() => { if (!visible || !active) speech.stop() }, [visible, active, sessionId])
-  const [entries, setEntries] = useState<VocabularyEntry[]>([])
-  const [refresh, setRefresh] = useState(0), [query, setQuery] = useState('')
-  const [bookFilter, setBookFilter] = useState('all'), [lessonFilter, setLessonFilter] = useState('all')
   const [statusFilter, setStatusFilter] = useState<'all' | 'focus' | 'unpracticed' | 'stable'>('all')
   const [reviewMode, setReviewMode] = useState<EnglishWordReviewMode>(gradeDefaults.defaultWordReviewMode)
   useEffect(() => { setReviewMode(gradeDefaults.defaultWordReviewMode) }, [gradeDefaults.band])
-  const [selected, setSelected] = useState<string[]>([])
-  const [editing, setEditing] = useState<string>(), [meaning, setMeaning] = useState(''), [reading, setReading] = useState(''), [note, setNote] = useState('')
-  const [removing, setRemoving] = useState<string>(), [busy, setBusy] = useState(false), [error, setError] = useState('')
-  const requests = useRef(new Map<string, string>()), practice = useRef<{ key: string; id: string } | undefined>(undefined)
-  const catalog = useResource<'student-knowledge'>(visible && active ? knowledgeAddress(sessionId, { kind: 'catalog' }, refresh) : '')
-  const books = catalog.value?.kind === 'catalog' ? catalog.value.books : undefined
-  useEffect(() => {
-    if (!visible || !active) return
-    let alive = true
-    setBusy(true); setError('')
-    void actions.command(sessionId, { action: 'list' }).then(reply => { if (alive) setEntries(reply.entries ?? []) }).catch(reason => { if (alive) setError(reason instanceof Error ? reason.message : t('wordsEmpty')) }).finally(() => { if (alive) setBusy(false) })
-    return () => { alive = false }
-  }, [visible, active, refresh, sessionId])
-  function requestId(key: string) {
-    if (!requests.current.has(key)) requests.current.set(key, crypto.randomUUID())
-    return requests.current.get(key)!
-  }
-  function isCurrentSource(source: VocabularySource) {
-    return !!currentSource(books, 'english', source)
-  }
-  function sourceOf(entry: VocabularyEntry) {
-    const preferred = entry.sources.find(source => (bookFilter === 'all' || source.bookId === bookFilter) && (lessonFilter === 'all' || source.lessonId === lessonFilter) && isCurrentSource(source))
-      ?? entry.sources.find(source => (bookFilter === 'all' || source.bookId === bookFilter) && (lessonFilter === 'all' || source.lessonId === lessonFilter))
-      ?? entry.sources.find(source => isCurrentSource(source))
-      ?? entry.sources[0]!
-    const book = books?.find(item => item.book.id === preferred.bookId)
-    const lesson = book?.index?.lessons.find(item => item.id === preferred.lessonId)
-    const resolved = lessonSource(books ?? [], 'english', entry.sources, { bookId: preferred.bookId, lessonId: preferred.lessonId })
-    return { source: resolved ?? preferred, book, current: !!resolved, label: [book?.book.title ?? preferred.bookId, lesson?.title ?? preferred.lessonId].join(' · ') }
-  }
-  const bookOptions = [...new Map(entries.flatMap(entry => entry.sources.map(source => [source.bookId, books?.find(item => item.book.id === source.bookId)?.book.title ?? source.bookId] as const))).entries()]
-  const lessonOptions = [...new Map(entries.flatMap(entry => entry.sources.filter(source => bookFilter === 'all' || source.bookId === bookFilter).map(source => {
-    const book = books?.find(item => item.book.id === source.bookId)
-    const lesson = book?.index?.lessons.find(item => item.id === source.lessonId)
-    return [source.lessonId, lesson?.title ?? source.lessonId] as const
-  }))).entries()]
+  const [meaning, setMeaning] = useState(''), [reading, setReading] = useState(''), [note, setNote] = useState('')
+  const {
+    entries, setRefresh, query, setQuery, bookFilter, setBookFilter, lessonFilter, setLessonFilter,
+    selected, setSelected, editing, setEditing, removing, setRemoving, busy, error,
+    books, isCurrentSource, sourceOf, bookOptions, lessonOptions, chosen, group, sameGroup,
+    save, remove, practiceSelection,
+  } = useNotebookPanel<VocabularySource, VocabularyEntry>({
+    subject: 'english', useResource, sessionId, visible, active, emptyFallbackKey: 'wordsEmpty',
+    listEntries: async () => (await actions.command(sessionId, { action: 'list' })).entries ?? [],
+    updateEntry: async (entry, reqId) => (await actions.command(sessionId, { action: 'update', requestId: reqId, id: entry.id, revision: entry.revision, meaning, reading, note })).entry,
+    removeEntry: async (entry, reqId) => { await actions.command(sessionId, { action: 'remove', requestId: reqId, id: entry.id, revision: entry.revision }) },
+    startTutoring, notify, t,
+  })
   const shown = entries.filter(entry => {
     const text = `${entry.term} ${entry.meaning} ${entry.reading} ${entry.note}`.toLocaleLowerCase()
     if (query.trim() && !text.includes(query.trim().toLocaleLowerCase())) return false
@@ -88,33 +62,9 @@ export function VocabularyPanel({ useResource, sessionId, visible, active, actio
     if (statusFilter === 'stable' && status !== 'stable' && status !== 'progress') return false
     return true
   })
-  const chosen = entries.filter(entry => selected.includes(entry.id))
-  const group = chosen.length ? sourceOf(chosen[0]!) : undefined
-  const sameGroup = !!group && chosen.every(entry => entry.sources.some(source => source.bookId === group.source.bookId && source.lessonId === group.source.lessonId && isCurrentSource(source)))
-  async function save(entry: VocabularyEntry) {
-    if (busy) return
-    const key = `update:${entry.id}:${entry.revision}`
-    setBusy(true); setError('')
-    try {
-      const reply = await actions.command(sessionId, { action: 'update', requestId: requestId(key), id: entry.id, revision: entry.revision, meaning, reading, note })
-      if (reply.entry) setEntries(previous => previous.map(item => item.id === entry.id ? reply.entry! : item))
-      requests.current.delete(key); setEditing(undefined); notify(t('wordsSave'), true)
-    } catch (reason) { setError(reason instanceof Error ? reason.message : t('wordsStale')) }
-    finally { setBusy(false) }
-  }
-  async function remove(entry: VocabularyEntry) {
-    if (busy) return
-    const key = `remove:${entry.id}:${entry.revision}`
-    setBusy(true); setError('')
-    try {
-      await actions.command(sessionId, { action: 'remove', requestId: requestId(key), id: entry.id, revision: entry.revision })
-      requests.current.delete(key); setEntries(previous => previous.filter(item => item.id !== entry.id)); setSelected(previous => previous.filter(id => id !== entry.id)); setRemoving(undefined); notify(t('wordsRemove'), true)
-    } catch (reason) { setError(reason instanceof Error ? reason.message : t('wordsStale')) }
-    finally { setBusy(false) }
-  }
   const daily = selectDailyReviewBatch(entries, states, source => currentSource(books, 'english', source)?.source.indexSha256 ?? false)
-  const badges = { unknown: 'wordsUnknown', weak: 'wordsWeak', assisted: 'wordsAssisted', uncertain: 'wordsUncertain', review: 'wordsReview', progress: 'wordsProgress', stable: 'wordsStable' } as const
-  const badgeTone = (status: string) => status === 'weak' ? css.badgeError : status === 'assisted' || status === 'uncertain' || status === 'review' ? css.badgeWarn : status === 'stable' ? css.badgeSuccess : status === 'progress' ? css.badgeInfo : ''
+  const badges = NOTEBOOK_STATUS_BADGES
+  const badgeTone = notebookBadgeTone
   const phonicsIndex = useMemo(() => {
     const index = new Map<string, Array<{ id: string; term: string }>>()
     for (const candidate of entries) {
@@ -150,15 +100,6 @@ export function VocabularyPanel({ useResource, sessionId, visible, active, actio
       }
     }
     return peers
-  }
-  async function practiceSelection(selection: TutoringSelection) {
-    if (busy || !startTutoring) return
-    const key = JSON.stringify(selection)
-    if (practice.current?.key !== key) practice.current = { key, id: crypto.randomUUID() }
-    setBusy(true); setError('')
-    try { await startTutoring(sessionId, selection, practice.current.id); practice.current = undefined; notify(t('wbSent'), true) }
-    catch (reason) { setError(reason instanceof Error ? reason.message : t('wordsStale')) }
-    finally { setBusy(false) }
   }
   async function practiceWords(recommended = false) {
     if (!recommended && (!group || !sameGroup || !group.current || !group.source.indexSha256)) return

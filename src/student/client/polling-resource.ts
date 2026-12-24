@@ -9,6 +9,25 @@ export interface PollWhileVisibleOptions<T> {
   unavailableMessage?: string
 }
 
+/** Wait for `delayMs` while pausing wakes in background tabs without bypassing error backoff windows. */
+export function sleepWhileVisible(delayMs: number, allowImmediateOnVisible: boolean, signal: AbortSignal): Promise<void> {
+  return new Promise<void>(resolve => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let ready = false
+    const end = () => {
+      if (timer) clearTimeout(timer)
+      signal.removeEventListener('abort', end)
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisible)
+      resolve()
+    }
+    const onVisible = () => { if (typeof document !== 'undefined' && !document.hidden && (allowImmediateOnVisible || ready)) end() }
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisible)
+    timer = setTimeout(() => { ready = true; if (typeof document !== 'undefined' && document.hidden) return; end() }, delayMs)
+    signal.addEventListener('abort', end, { once: true })
+    if (signal.aborted) end()
+  })
+}
+
 /**
  * Poll while the document is visible and yield only when the payload fingerprint changes or recovers from an error.
  * Exponentially backs off after failures without bypassing the backoff window on rapid tab switches.
@@ -46,20 +65,6 @@ export async function* pollWhileVisible<T>(options: PollWhileVisibleOptions<T>):
     }
 
     const delay = failed ? Math.min(30000, intervalMs * 2 ** (failures - 1)) : intervalMs
-    await new Promise<void>(resolve => {
-      let timer: ReturnType<typeof setTimeout> | undefined
-      let ready = false
-      const end = () => {
-        if (timer) clearTimeout(timer)
-        signal.removeEventListener('abort', end)
-        if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisible)
-        resolve()
-      }
-      const onVisible = () => { if (typeof document !== 'undefined' && !document.hidden && (!failed || ready)) end() }
-      if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisible)
-      timer = setTimeout(() => { ready = true; if (typeof document !== 'undefined' && document.hidden) return; end() }, delay)
-      signal.addEventListener('abort', end, { once: true })
-      if (signal.aborted) end()
-    })
+    await sleepWhileVisible(delay, !failed, signal)
   }
 }

@@ -26,6 +26,7 @@ import {
 } from './shell.ts'
 import cardCss from './teaching-card.module.css'
 import css from './explainer-card.module.css'
+import { firstResultLine } from './card-frame.ts'
 
 /** Optional host-backed speech and local MP4 export callbacks wired in Student sessions. */
 export interface ExplainerHandlers {
@@ -35,15 +36,6 @@ export interface ExplainerHandlers {
 
 const SPEEDS = [0.75, 1, 1.25] as const
 
-function firstResultLine(content: readonly { type: string; text?: string }[], fallback: string): string {
-  for (const block of content) {
-    if (block.type === 'text' && typeof block.text === 'string' && block.text.length > 0) {
-      const newline = block.text.indexOf('\n')
-      return newline === -1 ? block.text : block.text.slice(0, newline)
-    }
-  }
-  return fallback
-}
 
 function formatClock(seconds: number): string {
   const safe = Math.max(0, Number.isFinite(seconds) ? seconds : 0)

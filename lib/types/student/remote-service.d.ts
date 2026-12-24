@@ -223,6 +223,9 @@ export declare class StudentRemote extends TypertRemoteService {
      * @returns Ordered deterministic segments stripped of supplementary tables.
      */
     chineseLessonPassages(sessionId: StudentSessionId, bookId: string, lessonId: string, signal: AbortSignal): Promise<RecitationSegment[]>;
+    private resolveDictationContext;
+    private listSubjectMistakes;
+    private saveExamDraft;
     /** Deterministically create an editable Chinese dictation or recitation paper draft without calling a model.
      * @param sessionId - Authorized main Session.
      * @param request - Selected Chinese wordbook entries or confirmed lesson sentences and print grid style.
@@ -368,14 +371,15 @@ export declare class StudentRemote extends TypertRemoteService {
      */
     practice(sessionId: StudentSessionId, request: PracticeCommand, signal: AbortSignal): Promise<PracticeReply>;
     private submitPanel;
-    /** Read or mutate the learner's vocabulary notebook in the authorized workspace.
-     * @param sessionId - Authorized main Session that owns the workspace notebook.
+    private validateNotebookSource;
+    private runNotebookCommand;
+    /** Read, extract or mutate protected vocabulary entries with idempotent retry receipts.
+     * @param sessionId - Authorized main Session owning the workspace.
      * @param request - Read, extract, add, batch, update or remove command; mutations carry a request ID and revision.
      * @param signal - Cancellation while resolving the Session or validating a textbook source.
      * @returns Matching entries, the saved entry or a removal receipt; stale sources and revisions reject.
      */
     vocabulary(sessionId: StudentSessionId, request: VocabularyCommand, signal: AbortSignal): Promise<VocabularyReply>;
-    private validateVocabularySource;
     /** Read or mutate protected Chinese wordbook entries separately from English vocabulary.
      * @param sessionId - Authorized main Session owning the workspace.
      * @param request - Validated Chinese wordbook read, extraction or idempotent mutation.
@@ -383,7 +387,6 @@ export declare class StudentRemote extends TypertRemoteService {
      * @returns Current entries, extracted candidates or one updated entry.
      */
     chineseWordbook(sessionId: StudentSessionId, request: ChineseWordCommand, signal: AbortSignal): Promise<ChineseWordReply>;
-    private validateChineseWordSource;
     /** Read or mutate protected math formula and method notebook entries separately from language wordbooks.
      * @param sessionId - Authorized main Session owning the workspace.
      * @param request - Validated math notebook read, extraction or idempotent mutation.
@@ -391,7 +394,6 @@ export declare class StudentRemote extends TypertRemoteService {
      * @returns Current entries, extracted candidates or one updated entry.
      */
     mathNotebook(sessionId: StudentSessionId, request: MathNotebookCommand, signal: AbortSignal): Promise<MathNotebookReply>;
-    private validateMathNotebookSource;
     /**
      * Read a shared validated Student projection without activating an absent Agent.
      * @param sessionId - native Session identity resolved through the registered main Agent lookup.
