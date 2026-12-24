@@ -15,7 +15,7 @@ export declare function isPaseoRoute(route?: {
     provider?: string;
     model?: string;
 } | null): boolean;
-/** Heuristic capability check matching verified Paseo models (e.g. gpt-6.3-astra rejects images while gpt-6-luna supports them). */
+/** Heuristic capability check matching verified Paseo models (e.g. gpt-6.3-astra and gpt-6.2-sol do not read images while gpt-6.1-sol / gpt-6.1-terra / gemini / deepseek-v4.1-flash do). */
 export declare function paseoModelSupportsImage(modelId: string): boolean;
 /** Resolve the Paseo CLI executable path, checking `PASEO_BIN` and `~/.local/bin/paseo` for launchd environments. */
 export declare function resolvePaseoBin(): string;

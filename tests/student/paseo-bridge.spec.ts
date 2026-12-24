@@ -38,7 +38,9 @@ describe('paseo bridge helpers', () => {
     expect(isPaseoRoute({ provider: 'paseo:codex-dafeiyu', model: 'gpt-6-luna' })).toBe(true)
     expect(isPaseoRoute(undefined)).toBe(false)
 
-    expect(paseoModelSupportsImage('gpt-6-luna')).toBe(true)
+    expect(paseoModelSupportsImage('gpt-6.1-sol')).toBe(true)
+    expect(paseoModelSupportsImage('gpt-6.1-terra')).toBe(true)
+    expect(paseoModelSupportsImage('gpt-6.2-sol')).toBe(false)
     expect(paseoModelSupportsImage('gpt-6.3-astra')).toBe(false)
     expect(paseoModelSupportsImage('deepseek-v4.1-flash')).toBe(true)
     expect(paseoModelSupportsImage('gemini-4-neon-cc-format')).toBe(true)
@@ -75,18 +77,33 @@ appendFileSync(logPath, JSON.stringify({
 
 if (args[0] === 'provider' && args[1] === 'ls') {
   console.log(JSON.stringify([
+    { provider: 'claude', available: true },
+    { provider: 'anyrouter-claude', available: true },
     { provider: 'codex-dafeiyu', available: true },
-    { provider: 'codex-key-ruo', available: true },
+    { provider: 'codex-666', available: true },
+    { provider: 'codex-qingxiang-2458320131', available: true },
     { provider: 'codebuddy-code', available: true },
   ]))
   process.exit(0)
 }
 if (args[0] === 'provider' && args[1] === 'models') {
   const provider = args[3]
-  if (provider.startsWith('codex')) {
+  if (provider === 'claude' || provider === 'anyrouter-claude') {
+    console.log(JSON.stringify([{ id: 'gemini-4-neon-cc-format', model: 'gemini-4-neon-cc-format' }]))
+  } else if (provider === 'codex-dafeiyu') {
     console.log(JSON.stringify([
-      { id: 'gpt-6-luna', model: 'gpt-6-luna' },
+      { id: 'gpt-6.1-sol', model: 'gpt-6.1-sol' },
       { id: 'gpt-6.3-astra', model: 'gpt-6.3-astra' },
+    ]))
+  } else if (provider === 'codex-666') {
+    // Advertises only astra/6.2-sol, so codex-vision must skip it
+    console.log(JSON.stringify([
+      { id: 'gpt-6.2-sol', model: 'gpt-6.2-sol' },
+      { id: 'gpt-6.3-astra', model: 'gpt-6.3-astra' },
+    ]))
+  } else if (provider === 'codex-qingxiang-2458320131') {
+    console.log(JSON.stringify([
+      { id: 'ai-2458320131/gpt-6.1-sol', model: 'ai-2458320131/gpt-6.1-sol' },
     ]))
   } else {
     console.log(JSON.stringify([{ id: 'deepseek-v4.1-flash', model: 'deepseek-v4.1-flash' }]))
@@ -133,11 +150,18 @@ process.exit(1)
     process.env.PASEO_WORKSPACE_ID = 'wks_parent_should_be_stripped'
 
     const catalog = await listPaseoStudyModels()
-    expect(catalog.some(m => m.provider === PASEO_POOL_PROVIDER && m.model === 'codex-vision' && m.supportsImage)).toBe(true)
+    const geminiPool = catalog.find(m => m.provider === PASEO_POOL_PROVIDER && m.model === 'gemini-vision')
+    expect(geminiPool?.supportsImage).toBe(true)
+    expect(geminiPool?.modelName).toContain('gemini-4-neon-cc-format')
+    expect(geminiPool?.modelName).toContain('2站')
+    const visionPool = catalog.find(m => m.provider === PASEO_POOL_PROVIDER && m.model === 'codex-vision')
+    expect(visionPool?.supportsImage).toBe(true)
+    expect(visionPool?.modelName).toContain('gpt-6.1-sol')
+    expect(visionPool?.modelName).toContain('2站')
     expect(catalog.some(m => m.provider === PASEO_POOL_PROVIDER && m.model === 'codex-reasoning' && !m.supportsImage)).toBe(true)
     expect(catalog.some(m => m.provider === PASEO_POOL_PROVIDER && m.model === 'codebuddy-flash' && m.supportsImage)).toBe(true)
-    expect(catalog.some(m => m.provider === 'paseo:codex-dafeiyu' && m.model === 'gpt-6-luna' && m.supportsImage)).toBe(true)
-    expect(catalog.some(m => m.provider === 'paseo:codex-dafeiyu' && m.model === 'gpt-6.3-astra' && !m.supportsImage)).toBe(true)
+    expect(catalog.some(m => m.provider === 'paseo:codex-dafeiyu' && m.model === 'gpt-6.1-sol' && m.supportsImage)).toBe(true)
+    expect(catalog.some(m => m.provider === 'paseo:codex-666' && m.model === 'gpt-6.2-sol' && !m.supportsImage)).toBe(true)
 
     const warn = vi.fn()
     const result = await runPaseoStructuredTask({
@@ -154,7 +178,8 @@ process.exit(1)
     })
 
     expect(result.value).toEqual({ ok: true, source: 'fallback' })
-    expect(result.actualRoute).toEqual({ provider: 'paseo:codex-key-ruo', model: 'gpt-6-luna' })
+    // Skipped codex-666 (no gpt-6.1-sol) and failed over to prefixed model on codex-qingxiang-2458320131
+    expect(result.actualRoute).toEqual({ provider: 'paseo:codex-qingxiang-2458320131', model: 'ai-2458320131/gpt-6.1-sol' })
     expect(warn).toHaveBeenCalledTimes(1)
 
     const calls = (await readFile(logPath, 'utf8'))

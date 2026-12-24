@@ -21,13 +21,18 @@ export interface PaseoTarget {
 
 /** One built-in Paseo failover pool selectable directly in Study Settings. */
 interface PaseoPoolSpec {
-  id: 'codex-vision' | 'codex-reasoning' | 'codebuddy-flash'
+  id: 'gemini-vision' | 'codex-vision' | 'codex-reasoning' | 'codebuddy-flash'
   label: string
   defaultModel: string
   supportsImage: boolean
   fallbackProviders: readonly string[]
-  pstackPoolKey: 'codex-pool' | 'codebuddy-pool'
+  pstackPoolKey?: 'codex-pool' | 'codebuddy-pool' | undefined
 }
+
+const DEFAULT_GEMINI_PROVIDERS = [
+  'claude',
+  'anyrouter-claude',
+] as const
 
 const DEFAULT_CODEX_PROVIDERS = [
   'codex-dafeiyu',
@@ -53,9 +58,16 @@ const DEFAULT_CODEBUDDY_PROVIDERS = [
 
 const BUILTIN_POOLS: readonly PaseoPoolSpec[] = [
   {
+    id: 'gemini-vision',
+    label: 'Gemini 视觉容灾池 (gemini-4-neon-cc-format)',
+    defaultModel: 'gemini-4-neon-cc-format',
+    supportsImage: true,
+    fallbackProviders: DEFAULT_GEMINI_PROVIDERS,
+  },
+  {
     id: 'codex-vision',
-    label: 'Codex 视觉容灾池 (gpt-6-luna)',
-    defaultModel: 'gpt-6-luna',
+    label: 'Codex 视觉容灾池 (gpt-6.1-sol)',
+    defaultModel: 'gpt-6.1-sol',
     supportsImage: true,
     fallbackProviders: DEFAULT_CODEX_PROVIDERS,
     pstackPoolKey: 'codex-pool',
@@ -79,7 +91,7 @@ const BUILTIN_POOLS: readonly PaseoPoolSpec[] = [
 ]
 
 const CATALOG_TTL_MS = 30_000
-let cachedCatalog: { expiresAt: number; models: AvailableStudyModel[]; liveProviders: string[] } | undefined
+let cachedCatalog: { expiresAt: number; models: AvailableStudyModel[]; liveProviders: string[]; providerModels: Map<string, string[]> } | undefined
 let cachedRunnerWorkspace: { dir: string; id: string } | undefined
 
 /** Clear cached Paseo catalog and runner workspace ID (for isolated unit tests). */
@@ -94,11 +106,11 @@ export function isPaseoRoute(route?: { provider?: string; model?: string } | nul
   return provider === PASEO_POOL_PROVIDER || provider.startsWith(PASEO_PROVIDER_PREFIX)
 }
 
-/** Heuristic capability check matching verified Paseo models (e.g. gpt-6.3-astra rejects images while gpt-6-luna supports them). */
+/** Heuristic capability check matching verified Paseo models (e.g. gpt-6.3-astra and gpt-6.2-sol do not read images while gpt-6.1-sol / gpt-6.1-terra / gemini / deepseek-v4.1-flash do). */
 export function paseoModelSupportsImage(modelId: string): boolean {
   const lower = modelId.toLowerCase()
-  if (lower.includes('astra')) return false
-  if (/(luna|sol|terra|gemini|claude|deepseek-v4\.1-flash|kimi|glm-5|grok|gpt-5\.4|gpt-5\.5)/u.test(lower)) return true
+  if (lower.includes('astra') || lower.includes('6.2-sol') || lower.includes('6.3-sol')) return false
+  if (/(6\.1-sol|6-sol|5\.6-sol|luna|terra|gemini|claude|deepseek-v4\.1-flash|kimi|glm-5|grok|gpt-5\.4|gpt-5\.5)/u.test(lower)) return true
   return false
 }
 
@@ -169,26 +181,60 @@ export function readPstackPoolProviders(poolKey: 'codex-pool' | 'codebuddy-pool'
   }
 }
 
+function matchAdvertisedModel(advertised: readonly string[] | undefined, targetModel: string): string | undefined {
+  if (!advertised?.length) return undefined
+  return advertised.find(id => id === targetModel || id.endsWith(`/${targetModel}`))
+}
+
 /** Fetch live available Paseo providers and models for Study Settings pickers; gracefully returns [] if Paseo is unavailable. */
 export async function listPaseoStudyModels(signal?: AbortSignal): Promise<AvailableStudyModel[]> {
   if (cachedCatalog && Date.now() < cachedCatalog.expiresAt) return cachedCatalog.models
   try {
     const { stdout } = await execPaseo(['provider', 'ls', '--json'], 5000, signal)
-    const raw = JSON.parse(stdout) as Array<{ provider?: string; id?: string; available?: boolean }> | { providers?: Array<{ provider?: string; id?: string; available?: boolean }> }
+    const raw = JSON.parse(stdout) as Array<{ provider?: string; id?: string; available?: boolean; status?: string; enabled?: string | boolean }> | { providers?: Array<{ provider?: string; id?: string; available?: boolean; status?: string; enabled?: string | boolean }> }
     const rows = Array.isArray(raw) ? raw : (raw.providers ?? [])
     const liveProviders = rows
-      .filter(row => row.available !== false)
+      .filter(row => row.available !== false && row.status !== 'unavailable' && row.enabled !== false && row.enabled !== 'Disabled')
       .map(row => (row.provider ?? row.id ?? '').trim())
       .filter(Boolean)
     if (!liveProviders.length) return []
 
+    const providerModels = new Map<string, string[]>()
+    const listed = await Promise.all(liveProviders.map(async providerId => {
+      try {
+        const res = await execPaseo(['provider', 'models', '--json', providerId], 5000, signal)
+        const items = JSON.parse(res.stdout) as Array<{ id?: string; model?: string; name?: string }>
+        if (!Array.isArray(items)) return [] as AvailableStudyModel[]
+        const validIds: string[] = []
+        const out: AvailableStudyModel[] = []
+        for (const item of items) {
+          if (typeof item.id !== 'string' || !item.id.trim()) continue
+          const id = item.id.trim()
+          validIds.push(id)
+          const display = (item.model ?? item.name ?? id).trim()
+          out.push({
+            provider: `${PASEO_PROVIDER_PREFIX}${providerId}`,
+            providerName: `Paseo · ${providerId}`,
+            model: id,
+            modelName: display,
+            supportsImage: paseoModelSupportsImage(id),
+          })
+        }
+        providerModels.set(providerId, validIds)
+        return out
+      } catch {
+        return [] as AvailableStudyModel[]
+      }
+    }))
+
     const liveSet = new Set(liveProviders)
     const models: AvailableStudyModel[] = []
 
-    // 1. Expose built-in failover pools first when at least one member provider is live
+    // 1. Expose built-in failover pools first, counting only live providers that actually advertise the pool model
     for (const pool of BUILTIN_POOLS) {
-      const configured = readPstackPoolProviders(pool.pstackPoolKey)
-      const ordered = [...new Set([...configured, ...pool.fallbackProviders])].filter(p => liveSet.has(p))
+      const configured = pool.pstackPoolKey ? readPstackPoolProviders(pool.pstackPoolKey) : []
+      const ordered = [...new Set([...configured, ...pool.fallbackProviders])]
+        .filter(p => liveSet.has(p) && Boolean(matchAdvertisedModel(providerModels.get(p), pool.defaultModel)))
       if (ordered.length > 0) {
         models.push({
           provider: PASEO_POOL_PROVIDER,
@@ -200,32 +246,9 @@ export async function listPaseoStudyModels(signal?: AbortSignal): Promise<Availa
       }
     }
 
-    // 2. Expose individual Paseo providers & models (prioritizing codex*, codebuddy*, claude, anyrouter*)
-    const listed = await Promise.all(liveProviders.map(async providerId => {
-      try {
-        const res = await execPaseo(['provider', 'models', '--json', providerId], 5000, signal)
-        const items = JSON.parse(res.stdout) as Array<{ id?: string; model?: string; name?: string }>
-        if (!Array.isArray(items)) return [] as AvailableStudyModel[]
-        return items
-          .filter(item => typeof item.id === 'string' && item.id.trim().length > 0)
-          .map(item => {
-            const id = item.id!.trim()
-            const display = (item.model ?? item.name ?? id).trim()
-            return {
-              provider: `${PASEO_PROVIDER_PREFIX}${providerId}`,
-              providerName: `Paseo · ${providerId}`,
-              model: id,
-              modelName: display,
-              supportsImage: paseoModelSupportsImage(id),
-            }
-          })
-      } catch {
-        return [] as AvailableStudyModel[]
-      }
-    }))
-
+    // 2. Expose individual Paseo providers & models
     for (const group of listed) models.push(...group)
-    cachedCatalog = { expiresAt: Date.now() + CATALOG_TTL_MS, models, liveProviders }
+    cachedCatalog = { expiresAt: Date.now() + CATALOG_TTL_MS, models, liveProviders, providerModels }
     return models
   } catch {
     return []
@@ -246,11 +269,23 @@ export async function resolvePaseoCandidates(route: ResolvedFastModel, signal?: 
       await listPaseoStudyModels(signal)
     }
     const liveSet = new Set(cachedCatalog?.liveProviders ?? [])
-    const configured = readPstackPoolProviders(pool.pstackPoolKey)
+    const providerModels = cachedCatalog?.providerModels
+    const configured = pool.pstackPoolKey ? readPstackPoolProviders(pool.pstackPoolKey) : []
     const ordered = [...new Set([...configured, ...pool.fallbackProviders])]
-    const filtered = liveSet.size > 0 ? ordered.filter(p => liveSet.has(p)) : ordered
-    if (!filtered.length) throw new Error(`Paseo 容灾池 ${pool.id} 当前无可用 Provider，请检查 Paseo 状态`)
-    return filtered.map(provider => ({ provider, model: pool.defaultModel }))
+    const targets: PaseoTarget[] = []
+    for (const provider of ordered) {
+      if (liveSet.size > 0 && !liveSet.has(provider)) continue
+      const advertised = providerModels?.get(provider)
+      if (advertised) {
+        const matched = matchAdvertisedModel(advertised, pool.defaultModel)
+        if (!matched) continue
+        targets.push({ provider, model: matched })
+      } else {
+        targets.push({ provider, model: pool.defaultModel })
+      }
+    }
+    if (!targets.length) throw new Error(`Paseo 容灾池 ${pool.id} 当前无可用 Provider，请检查 Paseo 状态`)
+    return targets
   }
   throw new Error(`不是有效的 Paseo 模型路由：${route.provider}/${route.model}`)
 }
@@ -432,7 +467,7 @@ export async function runPaseoStructuredTask<T>(options: PaseoStructuredTaskOpti
         if (options.signal.aborted) throw error
         const rawMessage = error instanceof Error ? error.message : String(error)
         const message = /image input is not supported/iu.test(rawMessage)
-          ? `模型 ${candidate.model} 不支持图片输入，请改用支持图片的视觉模型（如 Codex 视觉容灾池 gpt-6-luna 或 CodeBuddy 容灾池）`
+          ? `模型 ${candidate.model} 不支持图片输入，请改用支持图片的视觉模型（如 Codex 视觉容灾池 gpt-6.1-sol 或 CodeBuddy 容灾池）`
           : rawMessage
         errors.push(`${candidate.provider}/${candidate.model}: ${message}`)
         options.onWarn?.(`Paseo route ${candidate.provider}/${candidate.model} failed (${message}); trying next fallback if available.`)
