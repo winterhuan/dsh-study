@@ -48,6 +48,7 @@ describe('paseo bridge helpers', () => {
     expect(paseoModelSupportsImage('gpt-6.2-sol')).toBe(false)
     expect(paseoModelSupportsImage('gpt-6.3-astra')).toBe(false)
     expect(paseoModelSupportsImage('deepseek-v4.1-flash')).toBe(true)
+    expect(paseoModelSupportsImage('sn-deepseek-v4-1-flash-1214')).toBe(true)
     expect(paseoModelSupportsImage('gemini-4-neon-cc-format')).toBe(true)
   })
 
@@ -88,6 +89,7 @@ if (args[0] === 'provider' && args[1] === 'ls') {
     { provider: 'codex-666', available: true },
     { provider: 'codex-qingxiang-2458320131', available: true },
     { provider: 'codebuddy-code', available: true },
+    { provider: 'raccoon', available: true },
   ]))
   process.exit(0)
 }
@@ -109,6 +111,10 @@ if (args[0] === 'provider' && args[1] === 'models') {
   } else if (provider === 'codex-qingxiang-2458320131') {
     console.log(JSON.stringify([
       { id: 'ai-2458320131/gpt-6.1-sol', model: 'ai-2458320131/gpt-6.1-sol' },
+    ]))
+  } else if (provider === 'raccoon') {
+    console.log(JSON.stringify([
+      { id: 'sn-deepseek-v4-1-flash-1214', model: 'DeepSeek V4.1 Flash 1214' },
     ]))
   } else {
     console.log(JSON.stringify([{ id: 'deepseek-v4.1-flash', model: 'deepseek-v4.1-flash' }]))
@@ -164,7 +170,10 @@ process.exit(1)
     expect(visionPool?.modelName).toContain('gpt-6.1-sol')
     expect(visionPool?.modelName).toContain('2站')
     expect(catalog.some(m => m.provider === PASEO_POOL_PROVIDER && m.model === 'codex-reasoning' && !m.supportsImage)).toBe(true)
-    expect(catalog.some(m => m.provider === PASEO_POOL_PROVIDER && m.model === 'codebuddy-flash' && m.supportsImage)).toBe(true)
+    const flashPool = catalog.find(m => m.provider === PASEO_POOL_PROVIDER && m.model === 'codebuddy-flash')
+    expect(flashPool?.supportsImage).toBe(true)
+    expect(flashPool?.modelName).toContain('2站')
+    expect(catalog.some(m => m.provider === 'paseo:raccoon' && m.model === 'sn-deepseek-v4-1-flash-1214' && m.supportsImage)).toBe(true)
     expect(catalog.some(m => m.provider === 'paseo:codex-dafeiyu' && m.model === 'gpt-6.1-sol' && m.supportsImage)).toBe(true)
     expect(catalog.some(m => m.provider === 'paseo:codex-666' && m.model === 'gpt-6.2-sol' && !m.supportsImage)).toBe(true)
 

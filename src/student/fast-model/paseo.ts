@@ -24,6 +24,7 @@ interface PaseoPoolSpec {
   id: 'gemini-vision' | 'codex-vision' | 'codex-reasoning' | 'codebuddy-flash'
   label: string
   defaultModel: string
+  alternateModels?: readonly string[] | undefined
   supportsImage: boolean
   fallbackProviders: readonly string[]
   pstackPoolKey?: 'codex-pool' | 'codebuddy-pool' | undefined
@@ -53,6 +54,7 @@ const DEFAULT_CODEBUDDY_PROVIDERS = [
   'codebuddy-4',
   'codebuddycn-1',
   'codebuddycn-2',
+  'raccoon',
 ] as const
 
 const BUILTIN_POOLS: readonly PaseoPoolSpec[] = [
@@ -81,8 +83,9 @@ const BUILTIN_POOLS: readonly PaseoPoolSpec[] = [
   },
   {
     id: 'codebuddy-flash',
-    label: 'CodeBuddy 容灾池 (deepseek-v4.1-flash)',
+    label: 'Flash 容灾池 (DeepSeek-V4.1-Flash · CodeBuddy+Raccoon)',
     defaultModel: 'deepseek-v4.1-flash',
+    alternateModels: ['sn-deepseek-v4-1-flash-1214'],
     supportsImage: true,
     fallbackProviders: DEFAULT_CODEBUDDY_PROVIDERS,
     pstackPoolKey: 'codebuddy-pool',
@@ -168,7 +171,7 @@ export function isPaseoRoute(route?: { provider?: string; model?: string } | nul
 export function paseoModelSupportsImage(modelId: string): boolean {
   const lower = modelId.toLowerCase()
   if (lower.includes('astra') || lower.includes('6.2-sol') || lower.includes('6.3-sol')) return false
-  if (/(6\.1-sol|6-sol|5\.6-sol|luna|terra|gemini|claude|deepseek-v4\.1-flash|kimi|glm-5|grok|gpt-5\.4|gpt-5\.5)/u.test(lower)) return true
+  if (/(6\.1-sol|6-sol|5\.6-sol|luna|terra|gemini|claude|deepseek-v4[.-]1-flash|kimi|glm-5|grok|gpt-5\.4|gpt-5\.5)/u.test(lower)) return true
   return false
 }
 
@@ -239,9 +242,14 @@ export function readPstackPoolProviders(poolKey: 'codex-pool' | 'codebuddy-pool'
   }
 }
 
-function matchAdvertisedModel(advertised: readonly string[] | undefined, targetModel: string): string | undefined {
+function matchAdvertisedModel(advertised: readonly string[] | undefined, targetModel: string, alternateModels?: readonly string[]): string | undefined {
   if (!advertised?.length) return undefined
-  return advertised.find(id => id === targetModel || id.endsWith(`/${targetModel}`))
+  const candidates = [targetModel, ...(alternateModels ?? [])]
+  for (const target of candidates) {
+    const found = advertised.find(id => id === target || id.endsWith(`/${target}`))
+    if (found) return found
+  }
+  return undefined
 }
 
 /** Fetch live available Paseo providers and models for Study Settings pickers; gracefully returns [] if Paseo is unavailable. */
@@ -292,7 +300,7 @@ export async function listPaseoStudyModels(signal?: AbortSignal): Promise<Availa
     for (const pool of BUILTIN_POOLS) {
       const configured = pool.pstackPoolKey ? readPstackPoolProviders(pool.pstackPoolKey) : []
       const ordered = [...new Set([...configured, ...pool.fallbackProviders])]
-        .filter(p => liveSet.has(p) && Boolean(matchAdvertisedModel(providerModels.get(p), pool.defaultModel)))
+        .filter(p => liveSet.has(p) && Boolean(matchAdvertisedModel(providerModels.get(p), pool.defaultModel, pool.alternateModels)))
       if (ordered.length > 0) {
         models.push({
           provider: PASEO_POOL_PROVIDER,
@@ -335,7 +343,7 @@ export async function resolvePaseoCandidates(route: ResolvedFastModel, signal?: 
       if (liveSet.size > 0 && !liveSet.has(provider)) continue
       const advertised = providerModels?.get(provider)
       if (advertised) {
-        const matched = matchAdvertisedModel(advertised, pool.defaultModel)
+        const matched = matchAdvertisedModel(advertised, pool.defaultModel, pool.alternateModels)
         if (!matched) continue
         targets.push({ provider, model: matched })
       } else {
@@ -389,12 +397,14 @@ export function extractJsonPayload(raw: string): unknown {
   throw new Error('Paseo 模型未返回有效 JSON')
 }
 
-function readonlyModeFor(provider: string): string {
+function readonlyModeFor(provider: string): string | undefined {
+  if (provider === 'raccoon') return undefined
   if (provider.startsWith('codebuddy') || provider === 'claude' || provider === 'anyrouter-claude') return 'plan'
   return 'auto'
 }
 
-function thinkingFor(provider: string, preferred: 'low' | 'medium' | 'high'): string {
+function thinkingFor(provider: string, preferred: 'low' | 'medium' | 'high'): string | undefined {
+  if (provider === 'raccoon') return undefined
   if (provider.startsWith('codebuddycn-')) return 'high'
   return preferred
 }
@@ -498,12 +508,14 @@ export async function runPaseoStructuredTask<T>(options: PaseoStructuredTaskOpti
       const waitSec = Math.max(15, Math.min(540, Math.floor(attemptTimeoutMs / 1000)))
       let agentId = ''
       try {
+        const mode = readonlyModeFor(candidate.provider)
+        const thinking = thinkingFor(candidate.provider, options.thinking ?? 'medium')
         const args = [
           'run',
           '--provider', candidate.provider,
           '--model', candidate.model,
-          '--mode', readonlyModeFor(candidate.provider),
-          '--thinking', thinkingFor(candidate.provider, options.thinking ?? 'medium'),
+          ...(mode ? ['--mode', mode] : []),
+          ...(thinking ? ['--thinking', thinking] : []),
           '--title', `[study] ${options.title}`.slice(0, 120),
           '--cwd', runnerDir,
           ...(workspaceId ? ['--workspace', workspaceId] : []),
