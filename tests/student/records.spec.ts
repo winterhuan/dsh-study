@@ -301,6 +301,42 @@ it('reports a failed generation without automatically submitting another classro
   expect(await courseOperation(f.exec, { action: 'read', id: f.id })).toMatchObject({ lesson: { status: 'failed', jobId: 'job' } })
 })
 
+it('keeps human confirmation outside OpenMAIC wait timeout and returns clear non-retryable guidance when confirmation cannot be answered', async () => {
+  const f = await courseFixture()
+  const run = vi.fn().mockResolvedValue({ status: 'ready', jobId: 'job', classroomId: 'room', learnerKey: 'child', url: 'https://class.test/classroom/room' })
+  const generate = await generationTool(f, run)
+  Object.assign(f.ctx.studentOpenmaic, { maxWaitMs: 40, pollIntervalMs: 10 })
+  expect(f.ctx.tools.get('openmaic_generate', f.agent)?.timeoutMs).toBeUndefined()
+
+  const ask = vi.mocked(f.ctx.userQuestions.ask)
+  ask.mockRejectedValueOnce(new Error('no user-questions answerer accepted the request'))
+  const unavailable = await generate({ requirement: '先读课文再互动。' })
+  expect(unavailable.isError).toBe(true)
+  expect(JSON.stringify(unavailable.content)).toContain('尚未收到用户点击“确认生成”')
+  expect(JSON.stringify(unavailable.content)).toContain('请勿自动重试')
+  expect(run).not.toHaveBeenCalled()
+
+  // Waiting longer than maxWaitMs for human approval must NOT time out as an OpenMAIC error.
+  ask.mockImplementationOnce(async () => {
+    await new Promise(resolve => setTimeout(resolve, 90))
+    return { answers: [{ id: 'course-requirement', selected: ['确认生成'] }] }
+  })
+  const ok = await generate({ requirement: '先读课文再互动。' })
+  expect(ok.isError).toBe(false)
+  expect(ok.content).toEqual([{ type: 'text', text: 'Classroom ID: room\nClassroom URL:\nhttps://class.test/classroom/room' }])
+  expect(run).toHaveBeenCalledTimes(1)
+})
+
+it('returns a clean resumable job message when OpenMAIC polling exceeds maxWaitMs after approval', async () => {
+  const f = await courseFixture()
+  const run = vi.fn().mockResolvedValue({ status: 'generating', jobId: 'job-poll', pollUrl: 'https://class.test/api/generate-classroom/job-poll', learnerKey: 'child' })
+  const generate = await generationTool(f, run)
+  Object.assign(f.ctx.studentOpenmaic, { maxWaitMs: 40, pollIntervalMs: 200 })
+  const result = await generate({ requirement: '数三点。' })
+  expect(result.isError).toBe(false)
+  expect(result.content).toEqual([{ type: 'text', text: 'Job ID: job-poll\nPoll URL: https://class.test/api/generate-classroom/job-poll\nResume this course to check its progress.' }])
+})
+
 it('rejects unprotected writes and keeps invalid related writes atomic', async () => {
   const fixture = await createFixture()
   const book = { format: 1, id: 'book', title: 'Math', subject: 'math', expectedPages: 1, revision: 1 }

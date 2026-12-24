@@ -60,7 +60,6 @@ const TEXT_OUTPUT = {
 
 /** Register classroom generation and the upstream teaching tools in the study preset. */
 export function apply(ctx: Context): void {
-  const provider = ctx.studentOpenmaic
   ctx.effect(() => ctx.tools.register(defineTool({
     name: 'openmaic_generate',
     description: 'Generate an OpenMAIC classroom (an interactive AI lesson) from a teaching requirement and return a playable classroom URL. Show the full requirement for user confirmation before uploading materials and starting the job.',
@@ -69,7 +68,6 @@ export function apply(ctx: Context): void {
       blockId: { type: 'string', required: true, description: 'Course id from the textbook selection. Reuse it when retrying or resuming generation.' },
     },
     output: TEXT_OUTPUT,
-    timeoutMs: provider.maxWaitMs,
     isConcurrencySafe: () => true,
     execute: (args, execution) => generateClassroom(args, execution),
   })), 'dsh-openmaic.generate')

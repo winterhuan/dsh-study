@@ -91,28 +91,55 @@ export async function admitCourse(exec: Execution, requestId: string, hash: stri
     return request
   })
 }
-export async function courseOperation(exec: Execution, raw: CourseCommand): Promise<StudentJsonValue> {
+const reviewResultSchema = z.object({ reviewRequirement: z.string(), title: z.string(), audioTitles: z.array(z.string()) })
+
+/**
+ * Wait for explicit human approval when a `continue` command introduces an unapproved course requirement.
+ * @param exec - Authorized Study agent and caller cancellation signal, unbounded by OpenMAIC wait timeout.
+ * @param raw - Course command; only `continue` may require confirmation.
+ * @returns Newly approved requirement text, or `undefined` when already approved, submitted, or ready.
+ */
+export async function confirmCourseRequirement(exec: Execution, raw: CourseCommand): Promise<string | undefined> {
   const command = commandSchema.parse(raw)
-  const result = await runCourseCommand(exec, command)
-  if (command.action !== 'continue') return result
-  const review = z.object({ reviewRequirement: z.string(), title: z.string(), audioTitles: z.array(z.string()) }).safeParse(result)
-  if (!review.success) return result
-  const { reviewRequirement, title } = review.data
+  if (command.action !== 'continue') return undefined
+  const result = await runCourseCommand(exec, command, undefined, true)
+  const review = reviewResultSchema.safeParse(result)
+  if (!review.success) return undefined
+  const { reviewRequirement, title, audioTitles } = review.data
   const questions = exec.agent?.ctx.get('userQuestions')
   if (!questions || !exec.agent) throw new Error('请在学习会话中打开制课要求并确认后生成。')
-  const { answers } = await questions.ask({
-    agent: exec.agent, signal: exec.signal,
-    questions: [{
-      id: 'course-requirement', header: '制课要求', question: `按以下要求生成《${title}》吗？`,
-      detail: reviewRequirement + (review.data.audioTitles.length ? `\n\n随课上传的示范音频：\n${review.data.audioTitles.map(title => `- ${title}`).join('\n')}` : ''),
-      options: [{ label: '确认生成' }, { label: '暂不生成' }],
-    }],
-  })
+  let answers: Awaited<ReturnType<typeof questions.ask>>['answers']
+  try {
+    ({ answers } = await questions.ask({
+      agent: exec.agent, signal: exec.signal,
+      questions: [{
+        id: 'course-requirement', header: '制课要求', question: `按以下要求生成《${title}》吗？`,
+        detail: reviewRequirement + (audioTitles.length ? `\n\n随课上传的示范音频：\n${audioTitles.map(item => `- ${item}`).join('\n')}` : ''),
+        options: [{ label: '确认生成' }, { label: '暂不生成' }],
+      }],
+    }))
+  } catch (error) {
+    if (exec.signal.aborted) throw error
+    throw new Error('尚未收到用户点击“确认生成”，制课要求已保存且尚未提交到 OpenMAIC；请勿自动重试，等待用户在页面确认后再继续。')
+  }
   const answer = answers.find(item => item.id === 'course-requirement')
   if (answer?.custom?.trim()) throw new Error(`请按用户意见修改制课要求，再展示完整新稿：\n${answer.custom.trim()}`)
   if (answer?.selected.length !== 1 || answer.selected[0] !== '确认生成') throw new Error('已保留制课要求，等待用户决定是否生成。')
   exec.signal.throwIfAborted()
-  return runCourseCommand(exec, command, reviewRequirement)
+  return reviewRequirement
+}
+
+/**
+ * Execute one authorized course command, requesting user confirmation first when a `continue` draft is unapproved.
+ * @param exec - Authorized Study agent and cancellation signal.
+ * @param raw - Validated course command.
+ * @param approved - Optional requirement already confirmed by {@link confirmCourseRequirement}.
+ * @returns Persisted course record or read projection.
+ */
+export async function courseOperation(exec: Execution, raw: CourseCommand, approved?: string): Promise<StudentJsonValue> {
+  const command = commandSchema.parse(raw)
+  const confirmed = approved ?? await confirmCourseRequirement(exec, command)
+  return runCourseCommand(exec, command, confirmed)
 }
 
 const parseLesson = (raw: unknown) => lessonSchema.parse(JSON.parse(String(raw)))
@@ -133,7 +160,7 @@ function validateLessonCommand(
   return 'proceed'
 }
 
-async function runCourseCommand(exec: Execution, command: CourseCommand, approved?: string): Promise<StudentJsonValue> {
+async function runCourseCommand(exec: Execution, command: CourseCommand, approved?: string, reviewOnly = false): Promise<StudentJsonValue> {
   const agent = exec.agent
   if (!agent?.session.header.cwd) throw new Error('Open a Student workspace.')
   const workspace = agent.session.header.cwd, records = agent.ctx.get('studentRecords')!, provider = agent.ctx.get('studentOpenmaic')!
@@ -212,11 +239,13 @@ async function runCourseCommand(exec: Execution, command: CourseCommand, approve
       latestLesson.approvedRequirementHash = recordHash(requirement)
       store.saveInteractive(request.id, 'lesson', latestLesson)
     }
+    if (reviewOnly) return { kind: 'proceed' as const }
     const audio = !latestLesson.jobId && request.audio?.length ? await Promise.all(request.audio.map(async item => ({ filename: item.filename, mediaType: item.mediaType, data: (await store.audio.bytesAsync(item)).toString('base64') }))) : undefined
     return { kind: 'run' as const, lesson: latestLesson, source: String(latestRow.source), images: String(latestRow.images ?? '[]'), audio }
   })
   if (prepared.kind === 'ready') return z.json().parse(prepared.lesson)
   if (prepared.kind === 'review') return { reviewRequirement: prepared.reviewRequirement, title: prepared.title, audioTitles: prepared.audioTitles }
+  if (prepared.kind === 'proceed') return null
   const activeLesson = prepared.lesson
   try {
     const result = await provider.generation(workspace).run({ ...owner, ...(activeLesson.jobId ? { jobId: activeLesson.jobId, ...(command.action === 'retry' ? { retry: { elementId: command.elementId } } : {}) } : { requirement, material: { filename: request.title.slice(0, 100) + '.md', text: prepared.source, images: z.array(z.object({ filename: z.string(), data: z.string() })).parse(JSON.parse(prepared.images)), ...(prepared.audio ? { audio: prepared.audio } : {}) } }) }, exec.signal)

@@ -2,7 +2,7 @@
 import { setTimeout } from 'node:timers/promises'
 import { z } from 'zod'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
-import { courseOperation } from './student/records/courses.ts'
+import { confirmCourseRequirement, courseOperation } from './student/records/courses.ts'
 import { COURSE_REQUIREMENT_LIMIT, lessonSchema, type InteractiveLesson } from './student/openmaic.ts'
 import { boundedOpenmaicOperation, OpenmaicError } from './student/openmaic/connection.ts'
 import type {} from './student/openmaic/service.ts'
@@ -23,10 +23,12 @@ export async function generateClassroom(raw: unknown, exec: ToolExecution): Prom
   if (!exec.agent) throw new Error('Open a Study session to generate a course.')
   const provider = exec.agent.ctx.get('studentOpenmaic')!
   let lesson: InteractiveLesson | undefined
+  // Keep human confirmation outside OpenMAIC's wait budget so waiting for approval never times out as an OpenMAIC error.
+  const approved = await confirmCourseRequirement(exec, { action: 'continue', id: blockId, ...options })
   try {
     return await boundedOpenmaicOperation(exec.signal, provider.maxWaitMs, async signal => {
       const execution = { ...exec, signal }
-      lesson = lessonSchema.parse(await courseOperation(execution, { action: 'continue', id: blockId, ...options }))
+      lesson = lessonSchema.parse(await courseOperation(execution, { action: 'continue', id: blockId, ...options }, approved))
       while (lesson.status === 'generating') {
         await setTimeout(provider.pollIntervalMs, undefined, { signal })
         try {

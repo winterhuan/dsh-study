@@ -140,6 +140,20 @@ export declare function courseEvidence(store: StudentRecordStore): {
     }[];
 }[];
 export declare function admitCourse(exec: Execution, requestId: string, hash: string, selection: KnowledgeGeneration, books: KnowledgeBook[]): Promise<CourseRequest>;
-export declare function courseOperation(exec: Execution, raw: CourseCommand): Promise<StudentJsonValue>;
+/**
+ * Wait for explicit human approval when a `continue` command introduces an unapproved course requirement.
+ * @param exec - Authorized Study agent and caller cancellation signal, unbounded by OpenMAIC wait timeout.
+ * @param raw - Course command; only `continue` may require confirmation.
+ * @returns Newly approved requirement text, or `undefined` when already approved, submitted, or ready.
+ */
+export declare function confirmCourseRequirement(exec: Execution, raw: CourseCommand): Promise<string | undefined>;
+/**
+ * Execute one authorized course command, requesting user confirmation first when a `continue` draft is unapproved.
+ * @param exec - Authorized Study agent and cancellation signal.
+ * @param raw - Validated course command.
+ * @param approved - Optional requirement already confirmed by {@link confirmCourseRequirement}.
+ * @returns Persisted course record or read projection.
+ */
+export declare function courseOperation(exec: Execution, raw: CourseCommand, approved?: string): Promise<StudentJsonValue>;
 export {};
 //# sourceMappingURL=courses.d.ts.map
