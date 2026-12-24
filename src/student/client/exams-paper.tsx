@@ -34,21 +34,35 @@ function collectHostMathStyles(): string {
   return rules.join('\n')
 }
 
+/** Render a question's reading/recitation passage box when it starts a passage group. */
+export function QuestionPassage({ version, question, prevQuestion, t, showContinued = false, labeled = false }: {
+  version: ExamVersion; question: ExamQuestion; prevQuestion?: ExamQuestion | undefined; t: ExamTranslate; showContinued?: boolean; labeled?: boolean
+}) {
+  const passage = question.passageId ? version.passages?.find(item => item.id === question.passageId) : undefined
+  if (!passage) return null
+  if (prevQuestion?.passageId === passage.id) return showContinued ? <small>{t('sheetPassageContinued')}</small> : null
+  return <section className={css.passageBox} data-exam-passage={passage.id} {...(labeled ? { 'aria-label': passage.title } : {})}>
+    <strong>{t('sheetPassageTitle')}：{passage.title}</strong>
+    <ExamMathText text={passage.content} t={t} />
+  </section>
+}
+
+function LineGrid({ count, containerClass, lineClass, dataAttr }: { count: number; containerClass: string; lineClass: string; dataAttr: Record<string, string> }) {
+  return <div className={containerClass} {...dataAttr}>{Array.from({ length: count }, (_, idx) => <div key={idx} className={lineClass} />)}</div>
+}
+
 /** Render one question's student answer area (tianzi grids, recitation lines, math grids, or standard lines). */
 export function QuestionAnswerArea({ question, t }: { question: ExamQuestion; t: ExamTranslate }) {
   const sheet = question.chineseSheet
   if (sheet) {
     if (sheet.style === 'recitation-lines') {
-      const lineCount = Math.max(2, Math.min(4, Math.ceil((sheet.gridCount ?? 10) / 10)))
-      return <div className={css.recitationLines} data-chinese-sheet="recitation-lines">
-        {Array.from({ length: lineCount }, (_, idx) => <div key={idx} className={css.recitationLine} />)}
-      </div>
+      return <LineGrid count={Math.max(2, Math.min(4, Math.ceil((sheet.gridCount ?? 10) / 10)))} containerClass={css.recitationLines} lineClass={css.recitationLine} dataAttr={{ 'data-chinese-sheet': 'recitation-lines' }} />
     }
     const count = Math.max(1, Math.min(24, sheet.gridCount ?? 4))
     const syllables = sheet.style === 'pinyin-tianzi' ? splitPinyinTokens(sheet.pinyin, count) : []
     return <div className={css.tianziRow} data-chinese-sheet={sheet.style}>
       {Array.from({ length: count }, (_, idx) => <div key={idx} className={css.tianziCell}>
-        {sheet.style === 'pinyin-tianzi' && <span className={css.pinyinLine}>{syllables[idx] || ' '}</span>}
+        {sheet.style === 'pinyin-tianzi' && <span className={css.pinyinLine}>{syllables[idx] || '\u00a0'}</span>}
         <span className={css.tianziBox} aria-hidden="true" />
       </div>)}
     </div>
@@ -56,14 +70,8 @@ export function QuestionAnswerArea({ question, t }: { question: ExamQuestion; t:
   const englishSheet = question.englishSheet
   if (englishSheet) {
     const lineCount = Math.max(1, Math.min(6, englishSheet.lineCount ?? 1))
-    if (englishSheet.style === 'four-line') {
-      return <div className={css.englishFourLines} data-english-sheet="four-line">
-        {Array.from({ length: lineCount }, (_, idx) => <div key={idx} className={css.englishFourLine} />)}
-      </div>
-    }
-    return <div className={css.englishLines} data-english-sheet="lined">
-      {Array.from({ length: lineCount }, (_, idx) => <div key={idx} className={css.englishLine} />)}
-    </div>
+    const isFour = englishSheet.style === 'four-line'
+    return <LineGrid count={lineCount} containerClass={isFour ? css.englishFourLines : css.englishLines} lineClass={isFour ? css.englishFourLine : css.englishLine} dataAttr={{ 'data-english-sheet': isFour ? 'four-line' : 'lined' }} />
   }
   if (question.subItems?.length) {
     return <div className={css.printMentalGrid} data-exam-subgrid="mental">
@@ -88,10 +96,6 @@ export function ExamPaper({ version, attempt, workspaceId, t }: { version: ExamV
       <header><h2>{version.title}</h2><p>{version.scopeTitle} · {version.totalPoints} {t('points')}</p><p>{t('paperName')}</p></header>
       <div className={gridClass} data-exam-layout={layoutAttr}>{slice.map((question, index) => {
         const num = range.start + index + 1
-        const passage = question.passageId ? version.passages?.find(item => item.id === question.passageId) : undefined
-        const prevQuestion = index > 0 ? slice[index - 1] : undefined
-        const showPassage = !!passage && prevQuestion?.passageId !== passage.id
-        const continuedPassage = !!passage && prevQuestion?.passageId === passage.id
         if (isMental) {
           return <section key={question.id} className={css.printMentalItem} data-exam-print-question>
             <strong>{num}.</strong>
@@ -99,8 +103,7 @@ export function ExamPaper({ version, attempt, workspaceId, t }: { version: ExamV
           </section>
         }
         return <section key={question.id} className={css.printQuestion} data-exam-print-question>
-          {showPassage && <div className={css.passageBox} data-exam-passage={passage.id}><strong>{t('sheetPassageTitle')}：{passage.title}</strong><ExamMathText text={passage.content} t={t} /></div>}
-          {continuedPassage && <small>{t('sheetPassageContinued')}</small>}
+          <QuestionPassage version={version} question={question} prevQuestion={index > 0 ? slice[index - 1] : undefined} showContinued t={t} />
           <div><strong>{num}. </strong><ExamMathText text={question.prompt} t={t} /></div>
           {question.mathDiagram && <MathDiagramSvg diagram={question.mathDiagram} />}
           {(question.audio || question.audioPrompt) && <p>{t('listeningMarker')}</p>}

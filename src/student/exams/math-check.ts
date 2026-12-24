@@ -1,6 +1,6 @@
 /** Deterministic pure-arithmetic evaluator for flagging suspicious math exam drafts before sealing. */
-import type { ExamQuestion } from './schema.ts'
-import { normalizedAnswer } from './scoring.ts'
+import { makeAnswerRules, type ExamQuestion } from './schema.ts'
+import { bigintGcd, normalizedAnswer, type AnswerNormalizationTarget } from './scoring.ts'
 
 /** One arithmetic self-check warning surfaced during parent draft review. */
 export interface MathDraftWarning {
@@ -16,17 +16,10 @@ interface Rational {
   den: bigint
 }
 
-function gcd(a: bigint, b: bigint): bigint {
-  let x = a < 0n ? -a : a
-  let y = b < 0n ? -b : b
-  while (y !== 0n) { const t = x % y; x = y; y = t }
-  return x || 1n
-}
-
 function makeRational(num: bigint, den: bigint): Rational | undefined {
   if (den === 0n) return undefined
   if (den < 0n) { num = -num; den = -den }
-  const d = gcd(num, den)
+  const d = bigintGcd(num, den)
   return { num: num / d, den: den / d }
 }
 
@@ -131,6 +124,12 @@ function extractPureExpression(prompt: string): string | undefined {
   return evaluatePureArithmetic(stripped) !== undefined ? stripped : undefined
 }
 
+const ARITHMETIC_CHECK_TARGET: AnswerNormalizationTarget = {
+  caseSensitive: false,
+  normalizeSpaces: true,
+  answerRules: makeAnswerRules({ normalizeMathOperators: true, normalizeTrailingZeros: true, equivalentFractionDecimal: true }),
+}
+
 /** Check pure arithmetic questions in a math draft and return mismatch warnings for parent inspection. */
 export function verifyMathDraftQuestions(questions: readonly ExamQuestion[]): MathDraftWarning[] {
   const warnings: MathDraftWarning[] = []
@@ -140,24 +139,8 @@ export function verifyMathDraftQuestions(questions: readonly ExamQuestion[]): Ma
     if (!expression) continue
     const computed = evaluatePureArithmetic(expression)
     if (!computed) continue
-    const ruleCheck: ExamQuestion = {
-      ...question,
-      answerRules: {
-        caseSensitive: false,
-        ignoreSpaces: true,
-        ignorePunctuation: false,
-        ignoreHyphen: false,
-        contractionInsensitive: false,
-        normalizeMathOperators: true,
-        normalizeTrailingZeros: true,
-        normalizeRemainder: false,
-        equivalentFractionDecimal: true,
-        normalizeUnitAlias: false,
-      },
-    }
-    const expectedNorm = normalizedAnswer(ruleCheck, computed)
-    const matches = question.acceptedAnswers.some(answer => normalizedAnswer(ruleCheck, answer) === expectedNorm)
-    if (!matches) {
+    const expectedNorm = normalizedAnswer(ARITHMETIC_CHECK_TARGET, computed)
+    if (!question.acceptedAnswers.some(answer => normalizedAnswer(ARITHMETIC_CHECK_TARGET, answer) === expectedNorm)) {
       warnings.push({
         questionId: question.id,
         expression,

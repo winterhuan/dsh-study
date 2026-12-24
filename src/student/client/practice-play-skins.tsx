@@ -12,82 +12,31 @@ interface RadicalParts {
 }
 
 /** High-frequency primary-school compound characters with deterministic radical decompositions. */
-const RADICAL_PARTS: Record<string, RadicalParts> = {
-  清: { left: '氵', right: '青', clue: '三点水，和水有关，清澈见底' },
-  晴: { left: '日', right: '青', clue: '有太阳，天气晴朗' },
-  请: { left: '讠', right: '青', clue: '用语言请人帮忙' },
-  情: { left: '忄', right: '青', clue: '心里的感受' },
-  河: { left: '氵', right: '可', clue: '水流成河' },
-  海: { left: '氵', right: '每', clue: '很大的一片水' },
-  江: { left: '氵', right: '工', clue: '长长的大河' },
-  湖: { left: '氵', right: '胡', clue: '一大片安静的水' },
-  明: { left: '日', right: '月', clue: '太阳和月亮都很亮' },
-  早: { left: '日', right: '十', clue: '太阳刚从地平线升起' },
-  时: { left: '日', right: '寸', clue: '时间一天天走过' },
-  星: { left: '日', right: '生', clue: '夜里天上发光的小点' },
-  休: { left: '亻', right: '木', clue: '人靠着树休息' },
-  林: { left: '木', right: '木', clue: '两棵树在一起' },
-  森: { left: '木', right: '林', clue: '三棵树聚在一起' },
-  树: { left: '木', right: '对', clue: '高高的树木' },
-  桥: { left: '木', right: '乔', clue: '架在水上的木桥' },
-  花: { left: '艹', right: '化', clue: '草地上开放的花朵' },
-  草: { left: '艹', right: '早', clue: '绿绿的小草' },
-  蓝: { left: '艹', right: '监', clue: '天空和大海的颜色' },
-  语: { left: '讠', right: '吾', clue: '说出来的话' },
-  说: { left: '讠', right: '兑', clue: '用嘴表达' },
-  读: { left: '讠', right: '卖', clue: '看着字念出来' },
-  话: { left: '讠', right: '舌', clue: '嘴巴里说出的话' },
-  字: { left: '宀', right: '子', clue: '屋檐下认字' },
-  家: { left: '宀', right: '豕', clue: '温暖的屋子' },
-  安: { left: '宀', right: '女', clue: '平平安安' },
-  写: { left: '冖', right: '与', clue: '拿起笔写字' },
-  想: { left: '相', right: '心', clue: '心里在思考' },
-  思: { left: '田', right: '心', clue: '用心想事情' },
-  忘: { left: '亡', right: '心', clue: '不小心忘记了' },
-  听: { left: '口', right: '斤', clue: '用耳朵听声音' },
-  唱: { left: '口', right: '昌', clue: '开口唱歌' },
-  吃: { left: '口', right: '乞', clue: '嘴巴吃东西' },
-  喝: { left: '口', right: '曷', clue: '嘴巴喝水' },
-  跑: { left: '⻊', right: '包', clue: '迈开腿跑步' },
-  跳: { left: '⻊', right: '兆', clue: '双脚蹦起来' },
-  路: { left: '⻊', right: '各', clue: '脚下走的路' },
-  打: { left: '扌', right: '丁', clue: '用手敲打' },
-  拍: { left: '扌', right: '白', clue: '用手轻轻拍' },
-  拉: { left: '扌', right: '立', clue: '用手拉一拉' },
-  找: { left: '扌', right: '戈', clue: '用手寻找' },
-  抱: { left: '扌', right: '包', clue: '用手抱住' },
-  把: { left: '扌', right: '巴', clue: '用手握住' },
-  眼: { left: '目', right: '艮', clue: '用眼睛看世界' },
-  睛: { left: '目', right: '青', clue: '眼睛亮晶晶' },
-  红: { left: '纟', right: '工', clue: '像红领巾一样的颜色' },
-  绿: { left: '纟', right: '录', clue: '小草和树叶的颜色' },
-  纸: { left: '纟', right: '氏', clue: '薄薄的一张纸' },
-  给: { left: '纟', right: '合', clue: '把东西交给别人' },
-  练: { left: '纟', right: '东', clue: '认真练习' },
-  级: { left: '纟', right: '及', clue: '一步一步升级' },
-  地: { left: '土', right: '也', clue: '脚下的大地' },
-  城: { left: '土', right: '成', clue: '高高的城墙' },
-  块: { left: '土', right: '夬', clue: '一小块泥土' },
-  园: { left: '囗', right: '元', clue: '围起来的花园' },
-  国: { left: '囗', right: '玉', clue: '我们的国家' },
-  回: { left: '囗', right: '口', clue: '绕一圈回来' },
-  妈: { left: '女', right: '马', clue: '亲爱的妈妈' },
-  姐: { left: '女', right: '且', clue: '姐姐' },
-  妹: { left: '女', right: '未', clue: '妹妹' },
-  他: { left: '亻', right: '也', clue: '男孩子的他' },
-  们: { left: '亻', right: '门', clue: '我们大家一起' },
-  你: { left: '亻', right: '尔', clue: '对面的你' },
-  做: { left: '亻', right: '故', clue: '动手做事情' },
-  作: { left: '亻', right: '乍', clue: '认真做作业' },
-  住: { left: '亻', right: '主', clue: '住在房子里' },
-  体: { left: '亻', right: '本', clue: '锻炼身体' },
-  雪: { left: '雨', right: '彐', clue: '天上飘下的雪花' },
-  雷: { left: '雨', right: '田', clue: '轰隆隆的雷声' },
-  空: { left: '穴', right: '工', clue: '蓝蓝的天空' },
-  笔: { left: '⺮', right: '毛', clue: '竹竿和毛笔' },
-  笑: { left: '⺮', right: '夭', clue: '开心地笑' },
-  答: { left: '⺮', right: '合', clue: '回答问题' },
-}
+const RADICAL_ROWS = [
+  '清|氵|青|三点水，和水有关，清澈见底', '晴|日|青|有太阳，天气晴朗', '请|讠|青|用语言请人帮忙', '情|忄|青|心里的感受',
+  '河|氵|可|水流成河', '海|氵|每|很大的一片水', '江|氵|工|长长的大河', '湖|氵|胡|一大片安静的水',
+  '明|日|月|太阳和月亮都很亮', '早|日|十|太阳刚从地平线升起', '时|日|寸|时间一天天走过', '星|日|生|夜里天上发光的小点',
+  '休|亻|木|人靠着树休息', '林|木|木|两棵树在一起', '森|木|林|三棵树聚在一起', '树|木|对|高高的树木',
+  '桥|木|乔|架在水上的木桥', '花|艹|化|草地上开放的花朵', '草|艹|早|绿绿的小草', '蓝|艹|监|天空和大海的颜色',
+  '语|讠|吾|说出来的话', '说|讠|兑|用嘴表达', '读|讠|卖|看着字念出来', '话|讠|舌|嘴巴里说出的话',
+  '字|宀|子|屋檐下认字', '家|宀|豕|温暖的屋子', '安|宀|女|平平安安', '写|冖|与|拿起笔写字',
+  '想|相|心|心里在思考', '思|田|心|用心想事情', '忘|亡|心|不小心忘记了', '听|口|斤|用耳朵听声音',
+  '唱|口|昌|开口唱歌', '吃|口|乞|嘴巴吃东西', '喝|口|曷|嘴巴喝水', '跑|⻊|包|迈开腿跑步',
+  '跳|⻊|兆|双脚蹦起来', '路|⻊|各|脚下走的路', '打|扌|丁|用手敲打', '拍|扌|白|用手轻轻拍',
+  '拉|扌|立|用手拉一拉', '找|扌|戈|用手寻找', '抱|扌|包|用手抱住', '把|扌|巴|用手握住',
+  '眼|目|艮|用眼睛看世界', '睛|目|青|眼睛亮晶晶', '红|纟|工|像红领巾一样的颜色', '绿|纟|录|小草和树叶的颜色',
+  '纸|纟|氏|薄薄的一张纸', '给|纟|合|把东西交给别人', '练|纟|东|认真练习', '级|纟|及|一步一步升级',
+  '地|土|也|脚下的大地', '城|土|成|高高的城墙', '块|土|夬|一小块泥土', '园|囗|元|围起来的花园',
+  '国|囗|玉|我们的国家', '回|囗|口|绕一圈回来', '妈|女|马|亲爱的妈妈', '姐|女|且|姐姐',
+  '妹|女|未|妹妹', '他|亻|也|男孩子的他', '们|亻|门|我们大家一起', '你|亻|尔|对面的你',
+  '做|亻|故|动手做事情', '作|亻|乍|认真做作业', '住|亻|主|住在房子里', '体|亻|本|锻炼身体',
+  '雪|雨|彐|天上飘下的雪花', '雷|雨|田|轰隆隆的雷声', '空|穴|工|蓝蓝的天空', '笔|⺮|毛|竹竿和毛笔',
+  '笑|⺮|夭|开心地笑', '答|⺮|合|回答问题',
+] as const
+const RADICAL_PARTS: Record<string, RadicalParts> = Object.fromEntries(RADICAL_ROWS.map(row => {
+  const [char, left, right, clue] = row.split('|')
+  return [char!, { left: left!, right: right!, clue: clue! }]
+}))
 
 const PHONICS_DISTRACTORS = ['ee', 'ea', 'oo', 'ai', 'oa', 'ar', 'or', 'sh', 'th', 'ch', 'igh', 'ay'] as const
 const RADICAL_DISTRACTOR_POOL = ['氵', '讠', '忄', '日', '目', '亻', '扌', '木', '口', '女', '纟', '土', '⻊', '宀', '艹', '雨', '心', '火', '王', '石'] as const
@@ -108,25 +57,26 @@ function stableShuffle<T>(items: readonly T[], seedOf: (item: T, index: number) 
     .map(entry => entry.item)
 }
 
-/** One draggable phonics syllable block shown in the train-track builder. */
-interface PhonicsTile {
-  id: string
-  text: string
+function pickDistractors(candidates: readonly string[], used: Set<string>, seed: string, limit = 2): string[] {
+  const pool = candidates.filter(item => !used.has(item))
+  const offset = pool.length > 0 ? stableHash(seed) % pool.length : 0
+  const picked: string[] = []
+  for (let step = 0; picked.length < limit && step < pool.length; step += 1) {
+    const item = pool[(offset + step) % pool.length]!
+    if (used.has(item)) continue
+    used.add(item)
+    picked.push(item)
+  }
+  return picked
 }
 
+/** One draggable phonics syllable block shown in the train-track builder. */
+interface PhonicsTile { id: string; text: string }
+
 function buildPhonicsTiles(term: string, itemId: string): PhonicsTile[] {
-  const chunks = splitEnglishPhonics(term.trim())
-  const target = chunks.map((chunk, index) => ({ id: `target-${index}`, text: chunk.text }))
+  const target = splitEnglishPhonics(term.trim()).map((chunk, index) => ({ id: `target-${index}`, text: chunk.text }))
   const used = new Set(target.map(tile => tile.text.toLowerCase()))
-  const pool = PHONICS_DISTRACTORS.filter(text => !used.has(text))
-  const offset = pool.length > 0 ? stableHash(`${itemId}:distractor`) % pool.length : 0
-  const distractors: PhonicsTile[] = []
-  for (let step = 0; distractors.length < 2 && step < pool.length; step += 1) {
-    const text = pool[(offset + step) % pool.length]!
-    if (used.has(text)) continue
-    used.add(text)
-    distractors.push({ id: `distractor-${distractors.length}`, text })
-  }
+  const distractors = pickDistractors(PHONICS_DISTRACTORS, used, `${itemId}:distractor`).map((text, index) => ({ id: `distractor-${index}`, text }))
   return stableShuffle([...target, ...distractors], tile => `${itemId}:${tile.id}:${tile.text}`)
 }
 
@@ -241,20 +191,8 @@ interface RadicalCharState {
 }
 
 function buildRadicalTiles(char: string, parts: RadicalParts, itemId: string): RadicalTile[] {
-  const base: RadicalTile[] = [
-    { id: 'left', part: parts.left },
-    { id: 'right', part: parts.right },
-  ]
-  const used = new Set([parts.left, parts.right])
-  const pool = RADICAL_DISTRACTOR_POOL.filter(part => !used.has(part))
-  const offset = pool.length > 0 ? stableHash(`${itemId}:${char}:distractor`) % pool.length : 0
-  const distractors: RadicalTile[] = []
-  for (let step = 0; distractors.length < 2 && step < pool.length; step += 1) {
-    const part = pool[(offset + step) % pool.length]!
-    if (used.has(part)) continue
-    used.add(part)
-    distractors.push({ id: `distractor-${distractors.length}`, part })
-  }
+  const base: RadicalTile[] = [{ id: 'left', part: parts.left }, { id: 'right', part: parts.right }]
+  const distractors = pickDistractors(RADICAL_DISTRACTOR_POOL, new Set([parts.left, parts.right]), `${itemId}:${char}:distractor`).map((part, index) => ({ id: `distractor-${index}`, part }))
   return stableShuffle([...base, ...distractors], tile => `${itemId}:${char}:${tile.id}:${tile.part}`)
 }
 

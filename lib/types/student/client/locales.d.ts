@@ -1,11 +1,6 @@
 export declare const NS = "studentDesk";
 export declare const zh: {
-    recentTitle: string;
-    recentFailed: string;
     recentPartial: string;
-    recentEmpty: string;
-    recentLegacy: string;
-    recentOpen: string;
     recentRecording: string;
     recentFeedback: string;
     listeningDraftFailed: string;
@@ -15,18 +10,12 @@ export declare const zh: {
     listeningChooseAgain: string;
     learningFilter: string;
     learningNoMatch: string;
-    learningLoading: string;
-    learningTutoring: string;
-    learningStart: string;
-    learningStarting: string;
     learningPassage: string;
     learningAudio: string;
     learningMistake: string;
     learningChoose: string;
     learningEmpty: string;
-    learningRefresh: string;
     listeningPractice: string;
-    listeningHelp: string;
     listeningWhole: string;
     listeningSpeed: string;
     listeningLoop: string;
@@ -58,7 +47,6 @@ export declare const zh: {
     listeningAutoCheck: string;
     listeningResume: string;
     listeningStart: string;
-    listeningWholeStart: string;
     listeningReviewSentences: string;
     listeningBackLesson: string;
     listeningTranscriptMissing: string;
@@ -146,7 +134,6 @@ export declare const zh: {
     mathWorkPhotoUpload: string;
     mathWorkPhotoDiscard: string;
     mathWorkPhotoPreview: string;
-    wbWords: string;
     wordsTitle: string;
     wordsEmpty: string;
     wordsHint: string;
@@ -165,7 +152,6 @@ export declare const zh: {
     wordsRemove: string;
     wordsCancel: string;
     wordsClearSelection: string;
-    wordsHomeHelp: string;
     wordsSameLessonOnly: string;
     wordsStale: string;
     wordsSource: string;
@@ -245,7 +231,6 @@ export declare const zh: {
     explainerExportMp4Done: string;
     explainerExportMp4Again: string;
     explainerExportMp4Failed: string;
-    contentTitle: string;
     contentPending: string;
     teachingRequest: string;
     contentCached: string;
@@ -253,7 +238,6 @@ export declare const zh: {
     contentAnswers: string;
     contentAnswer: string;
     contentScore: string;
-    contentChoose: string;
     tutorCourseAction: string;
     tutorQuestionAction: string;
     tutorCoursePrompt: string;
@@ -304,7 +288,6 @@ export declare const zh: {
     tbRestore: string;
     tbShowExcluded: string;
     tbSavedVersion: string;
-    taskReadOnly: string;
     tbOpenSession: string;
     tbKnowledgeSession: string;
     tbStarted: string;
@@ -319,7 +302,6 @@ export declare const zh: {
     tbPages: string;
     tbDevices: string;
     tbNoDevices: string;
-    tbTitle: string;
     tbHelp: string;
     tbRefresh: string;
     tbRevoke: string;
@@ -430,7 +412,6 @@ export declare const zh: {
     lab3dAddedWeights: string;
     lab3dAddWeight: string;
     lab3dRemoveWeight: string;
-    lab3dMass: string;
     lab3dBalanced: string;
     lab3dLeftHeavy: string;
     lab3dRightHeavy: string;
@@ -577,7 +558,6 @@ export declare const zh: {
     rwToday: string;
     rwRestDone: string;
     rwEvidence: string;
-    rwSource: string;
     rwMissing: string;
     rwFamily: string;
     rwFamilyIntro: string;
@@ -703,7 +683,6 @@ export declare const zh: {
     wordbookTabChinese: string;
     wordbookTabMath: string;
     mathNoteTitle: string;
-    mathNoteCount: string;
     mathNoteEmpty: string;
     mathNoteSearch: string;
     mathNotePracticeHelp: string;
@@ -822,8 +801,6 @@ export declare const zh: {
     wbMode: string;
     wbGenerate: string;
     wbInteractive: string;
-    wbGenerateHelp: string;
-    wbInteractiveHelp: string;
     wbExisting: string;
     wbSubmitCourse: string;
     wbSent: string;
@@ -854,7 +831,6 @@ export declare const zh: {
     wbNoEvidence: string;
     wbCorrect: string;
     wbIncorrect: string;
-    wbUnassessed: string;
     wbIndependent: string;
     wbHelped: string;
     wbHintUnknown: string;
@@ -876,8 +852,6 @@ export declare const zh: {
     practiceReferenceLabel: string;
     practiceSelfCorrect: string;
     practiceSelfIncorrect: string;
-    practiceSelfCorrectSaved: string;
-    practiceSelfIncorrectSaved: string;
     practiceSelfCheckHint: string;
     practiceChallengeVariant: string;
     practiceVariantTitle: string;
@@ -910,10 +884,8 @@ export declare const zh: {
     wbReasonUncertain: string;
     wbReasonReview: string;
     wbSourceChanged: string;
-    wbAllRecords: string;
     wbLoaded: string;
     wbParentNotice: string;
-    wbExploreSection: string;
     wbStatFocus: string;
     wbStatStable: string;
     wbStatTotal: string;
@@ -927,7 +899,6 @@ export declare const zh: {
     wbFilterContext: string;
     wbShowAllRecords: string;
     wbDiscardChanges: string;
-    wbUnsavedDraft: string;
     wbNotePlaceholder: string;
     wbNotesCount: string;
     wbLatestAt: string;
@@ -947,7 +918,6 @@ export declare const zh: {
     compCharFox: string;
     compCharAstronaut: string;
     compPersonaGroup: string;
-    compSwitchPersona: string;
     compSpeak: string;
     compStop: string;
     compAutoSpeak: string;
@@ -1117,8 +1087,6 @@ export declare const zh: {
     cadChineseReadingRemoved: string;
     cadChineseDiscuss: string;
     cadChineseDiscussPrompt: string;
-    cadChineseGenerateReading: string;
-    cadChineseGeneratePrompt: string;
     cadChineseAddSummary: string;
     cadChineseAddTitle: string;
     cadChineseAddTitlePh: string;

@@ -12,9 +12,6 @@ export declare const cubeNetCellSchema: z.ZodObject<{
 }, z.core.$strict>;
 /** Cube-net reference shape and optional challenge definition. */
 export declare const cubeNetSpecSchema: z.ZodObject<{
-    engine: z.ZodLiteral<"cube-net">;
-    targetId: z.ZodOptional<z.ZodString>;
-    conceptId: z.ZodOptional<z.ZodString>;
     cells: z.ZodArray<z.ZodObject<{
         id: z.ZodString;
         row: z.ZodNumber;
@@ -29,6 +26,9 @@ export declare const cubeNetSpecSchema: z.ZodObject<{
     }, z.core.$strict>, z.ZodObject<{
         kind: z.ZodLiteral<"complete-net">;
     }, z.core.$strict>], "kind">>;
+    targetId: z.ZodOptional<z.ZodString>;
+    conceptId: z.ZodOptional<z.ZodString>;
+    engine: z.ZodLiteral<"cube-net">;
 }, z.core.$strict>;
 /** Voxel challenge constraints and generated target projections. */
 export declare const voxelViewsChallengeSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
@@ -46,9 +46,6 @@ export declare const voxelViewsChallengeSchema: z.ZodDiscriminatedUnion<[z.ZodOb
 }, z.core.$strict>], "kind">;
 /** Voxel reference shape and optional challenge definition. */
 export declare const voxelViewsSpecSchema: z.ZodObject<{
-    engine: z.ZodLiteral<"voxel-views">;
-    targetId: z.ZodOptional<z.ZodString>;
-    conceptId: z.ZodOptional<z.ZodString>;
     gridSize: z.ZodNumber;
     voxels: z.ZodArray<z.ZodTuple<[z.ZodNumber, z.ZodNumber, z.ZodNumber], null>>;
     requireGravity: z.ZodDefault<z.ZodBoolean>;
@@ -65,6 +62,9 @@ export declare const voxelViewsSpecSchema: z.ZodObject<{
             front: "front";
         }>;
     }, z.core.$strict>], "kind">>;
+    targetId: z.ZodOptional<z.ZodString>;
+    conceptId: z.ZodOptional<z.ZodString>;
+    engine: z.ZodLiteral<"voxel-views">;
 }, z.core.$strict>;
 /** Authored balance exercise; the Host validates its reference equation before publication. */
 export declare const balanceScaleSpecSchema: z.ZodObject<{
@@ -180,9 +180,6 @@ export declare const sceneDioramaSpecSchema: z.ZodObject<{
 }, z.core.$strict>;
 /** Complete model-authored 3D lab specification. */
 export declare const study3dLabSpecSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
-    engine: z.ZodLiteral<"cube-net">;
-    targetId: z.ZodOptional<z.ZodString>;
-    conceptId: z.ZodOptional<z.ZodString>;
     cells: z.ZodArray<z.ZodObject<{
         id: z.ZodString;
         row: z.ZodNumber;
@@ -197,10 +194,10 @@ export declare const study3dLabSpecSchema: z.ZodDiscriminatedUnion<[z.ZodObject<
     }, z.core.$strict>, z.ZodObject<{
         kind: z.ZodLiteral<"complete-net">;
     }, z.core.$strict>], "kind">>;
-}, z.core.$strict>, z.ZodObject<{
-    engine: z.ZodLiteral<"voxel-views">;
     targetId: z.ZodOptional<z.ZodString>;
     conceptId: z.ZodOptional<z.ZodString>;
+    engine: z.ZodLiteral<"cube-net">;
+}, z.core.$strict>, z.ZodObject<{
     gridSize: z.ZodNumber;
     voxels: z.ZodArray<z.ZodTuple<[z.ZodNumber, z.ZodNumber, z.ZodNumber], null>>;
     requireGravity: z.ZodDefault<z.ZodBoolean>;
@@ -217,6 +214,9 @@ export declare const study3dLabSpecSchema: z.ZodDiscriminatedUnion<[z.ZodObject<
             front: "front";
         }>;
     }, z.core.$strict>], "kind">>;
+    targetId: z.ZodOptional<z.ZodString>;
+    conceptId: z.ZodOptional<z.ZodString>;
+    engine: z.ZodLiteral<"voxel-views">;
 }, z.core.$strict>, z.ZodObject<{
     unknown: z.ZodOptional<z.ZodObject<{
         value: z.ZodNumber;
@@ -363,9 +363,6 @@ export declare const study3dLabMetaSchema: z.ZodObject<{
         demo: "demo";
     }>;
     spec: z.ZodDiscriminatedUnion<[z.ZodObject<{
-        engine: z.ZodLiteral<"cube-net">;
-        targetId: z.ZodOptional<z.ZodString>;
-        conceptId: z.ZodOptional<z.ZodString>;
         cells: z.ZodArray<z.ZodObject<{
             id: z.ZodString;
             row: z.ZodNumber;
@@ -380,10 +377,10 @@ export declare const study3dLabMetaSchema: z.ZodObject<{
         }, z.core.$strict>, z.ZodObject<{
             kind: z.ZodLiteral<"complete-net">;
         }, z.core.$strict>], "kind">>;
-    }, z.core.$strict>, z.ZodObject<{
-        engine: z.ZodLiteral<"voxel-views">;
         targetId: z.ZodOptional<z.ZodString>;
         conceptId: z.ZodOptional<z.ZodString>;
+        engine: z.ZodLiteral<"cube-net">;
+    }, z.core.$strict>, z.ZodObject<{
         gridSize: z.ZodNumber;
         voxels: z.ZodOptional<z.ZodArray<z.ZodTuple<[z.ZodNumber, z.ZodNumber, z.ZodNumber], null>>>;
         requireGravity: z.ZodBoolean;
@@ -406,6 +403,9 @@ export declare const study3dLabMetaSchema: z.ZodObject<{
             }>;
             target: z.ZodArray<z.ZodArray<z.ZodBoolean>>;
         }, z.core.$strict>], "kind">>;
+        targetId: z.ZodOptional<z.ZodString>;
+        conceptId: z.ZodOptional<z.ZodString>;
+        engine: z.ZodLiteral<"voxel-views">;
     }, z.core.$strict>, z.ZodObject<{
         unknown: z.ZodOptional<z.ZodObject<{
             value: z.ZodOptional<z.ZodNumber>;
@@ -516,11 +516,6 @@ export declare const study3dLabMetaSchema: z.ZodObject<{
 export type Study3dLabMeta = z.infer<typeof study3dLabMetaSchema>;
 /** Extract validated 3D lab metadata from a persisted tool result. */
 export declare function study3dLabMetaFrom(meta: unknown): Study3dLabMeta | undefined;
-/**
- * Build public challenge data without hidden scene solutions, reference voxels or equation values.
- * @param input - Validated model-authored exercise.
- * @param mode - Demonstration or challenge presentation.
- * @returns Public metadata suitable for persistence and client rendering.
- */
+/** Build public challenge data without hidden scene solutions, reference voxels or equation values. */
 export declare function publicLab3dSpec(input: z.input<typeof study3dLabSpecSchema>, mode: 'demo' | 'challenge'): Study3dLabMeta['spec'];
 //# sourceMappingURL=lab3d-meta.d.ts.map

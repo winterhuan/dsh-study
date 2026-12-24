@@ -1,13 +1,6 @@
 /**
- * The `openmaic_render` toolview: renders the persisted fragment from the
- * call's durable meta inside `<iframe sandbox="allow-scripts">` with the
- * frame's own CSP. Replay-stable by construction: everything drawn derives
- * from the logged call slice, never from a fragment file.
- *
- * Theme bridge and height sizing mirror dsh-visualize: the card resolves the
- * host `--dsw-alias-*` tokens at render time, and the frame posts its scroll
- * height back so the card sizes the iframe to its content.
- *
+ * Keyed toolview for `openmaic_render`: renders the persisted inline fragment
+ * inside `<iframe sandbox="allow-scripts">` with host theme bridging and auto-sizing.
  * @module @openmaic/dsh-openmaic/client/OpenmaicCard
  */
 
@@ -16,15 +9,13 @@ import type { ToolCallViewProps } from '@deepseek-ai/dsh-client-ui-tool/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import type { NS, Translate } from '../student/client/locales.ts'
 import { openmaicMetaFrom, type OpenmaicMeta } from '../fragment.ts'
-import { cardFrameStyle, cardHeaderStyle, firstResultLine, useFrameHeight } from './card-frame.ts'
+import { cardFrameStyle, cardHeaderStyle, resolveToolCard, useFrameHeight } from './card-frame.ts'
 import { buildFrameDoc } from './shell.ts'
 import { resolveTheme } from './theme.ts'
 
-/** Iframe height bounds; content beyond the cap scrolls inside the frame. */
 const MIN_HEIGHT = 48
 const HEIGHT_CAP = 800
 
-/** The settled, well-formed card: header line plus the sandboxed frame. */
 function Frame({ meta, callId, t }: { t: Translate; meta: OpenmaicMeta; callId: string }) {
   const [theme, setTheme] = useState(() => resolveTheme())
   const height = useFrameHeight(callId, MIN_HEIGHT, HEIGHT_CAP)
@@ -40,10 +31,7 @@ function Frame({ meta, callId, t }: { t: Translate; meta: OpenmaicMeta; callId: 
     observer.observe(document.body, { attributes: true, attributeFilter: filter })
     const media = matchMedia('(prefers-color-scheme: dark)')
     media.addEventListener('change', sync)
-    return () => {
-      observer.disconnect()
-      media.removeEventListener('change', sync)
-    }
+    return () => { observer.disconnect(); media.removeEventListener('change', sync) }
   }, [])
 
   const doc = useMemo(() => buildFrameDoc({
@@ -73,20 +61,15 @@ function Frame({ meta, callId, t }: { t: Translate; meta: OpenmaicMeta; callId: 
 }
 
 /**
- * Keyed toolview for the `openmaic_render` tool. Running calls and malformed
- * or failed results stay quiet single lines; only a well-formed persisted meta
- * mounts the frame.
+ * Keyed toolview for the `openmaic_render` tool.
+ * @param props - Tool call identity, block state, and locale translator.
+ * @returns The sandboxed teaching card or a single-line status/error header.
  */
 export function OpenmaicCard({ callId, block, t }: Pick<ToolCallViewProps, 'callId' | 'block'> & PropsLocale<typeof NS>) {
-  if (!('kind' in block)) {
-    return <div style={cardHeaderStyle}>{t('openmaicRendering')}</div>
-  }
-  if (block.isError) {
-    return <div style={cardHeaderStyle}>{t('openmaicBrand')} · {firstResultLine(block.content, t('openmaicRenderFailed'))}</div>
-  }
-  const meta = openmaicMetaFrom(block.meta)
-  if (meta === undefined) {
-    return <div style={cardHeaderStyle}>{firstResultLine(block.content, t('openmaicRenderFailed'))}</div>
-  }
-  return <Frame meta={meta} callId={callId} t={t} />
+  const resolved = resolveToolCard(block, openmaicMetaFrom, {
+    loading: t('openmaicRendering'),
+    failed: t('openmaicRenderFailed'),
+    brand: t('openmaicBrand'),
+  })
+  return resolved.ok ? <Frame meta={resolved.meta} callId={callId} t={t} /> : <div style={cardHeaderStyle}>{resolved.text}</div>
 }

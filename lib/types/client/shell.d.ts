@@ -1,12 +1,6 @@
 /**
- * Assembly of the sandboxed frame documents used by teaching cards.
- *
- * Security model: the card mounts `<iframe sandbox="allow-scripts">`, an
- * opaque origin with no access to the host page, and this document's own CSP
- * meta tag confines what runs inside: inline script/style plus a fixed CDN
- * allowlist, no fetch/XHR/WebSocket (`connect-src` covers only blob/data), no
- * nested frames, no form posts.
- *
+ * Assembly of sandboxed frame documents used by teaching cards (`<iframe sandbox="allow-scripts">`
+ * with an opaque origin and a strict inline CSP meta tag).
  * @module @openmaic/dsh-openmaic/shell
  */
 /** CDN origins a fragment may load static resources from. */
@@ -45,17 +39,27 @@ export declare function fragmentHasMath(fragment: string): boolean;
  * @returns the HTML document string for the iframe's `srcDoc`.
  */
 export declare function buildFrameDoc(options: FrameDocOptions): string;
+/**
+ * Mount a complete widget document for the sandbox. The CSP precedes supplied
+ * document content so it applies before any widget script executes.
+ * @param html - the complete HTML document produced by @openmaic/generation.
+ * @param answerToken - correlation token echoed in answer bridge messages.
+ * @param heightToken - optional separate token for height reports (prevents modal/inline crosstalk).
+ * @returns the document string for the iframe's `srcDoc`.
+ */
 export declare function buildWidgetDoc(html: string, answerToken: string, heightToken?: string): string;
 /**
  * Assemble a sandboxed HyperFrames-compatible explainer document for an iframe's `srcDoc`.
- * Applies the strict sandbox CSP, centers and scales the fixed design canvas to the viewport,
- * bridges `window.openmaicSubmitAnswer`, and wires deterministic timeline seeking.
+ * @param html - Complete HyperFrames composition HTML.
+ * @param answerToken - Correlation token echoed in answer bridge messages.
+ * @param stageToken - Optional separate token for seek/ready messages.
+ * @param width - Design canvas width in pixels.
+ * @param height - Design canvas height in pixels.
+ * @returns The document string for the iframe's `srcDoc`.
  */
 export declare function buildExplainerDoc(html: string, answerToken: string, stageToken?: string, width?: number, height?: number): string;
 /**
- * Keep one bridged palette value inert inside a style block: resolved
- * computed-style colors never contain declaration or block delimiters, so any
- * occurrence marks a malformed value, dropped rather than repaired.
+ * Keep one bridged palette value inert inside a style block.
  * @param value - the raw computed-style value.
  * @returns the trimmed value, or empty when it must be dropped.
  */

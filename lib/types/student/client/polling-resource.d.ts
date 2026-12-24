@@ -2,6 +2,7 @@
 import { type RemoteResult } from '@deepseek-ai/dsh-typert-protocol';
 export interface PollWhileVisibleOptions<T> {
     intervalMs: number;
+    retryBaseMs?: number;
     signal: AbortSignal;
     poll: () => Promise<RemoteResult<T>>;
     fingerprint?: (value: T) => string;

@@ -313,8 +313,8 @@ export declare const workbookJobSchema: z.ZodObject<{
             failed: "failed";
             queued: "queued";
             checking: "checking";
-            done: "done";
             blocked: "blocked";
+            done: "done";
         }>;
         message: z.ZodString;
     }, z.core.$strict>>;

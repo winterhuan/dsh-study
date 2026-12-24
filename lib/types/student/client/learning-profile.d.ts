@@ -11,6 +11,7 @@ export interface ProfileActions {
 export declare function statusLabel(status: LearningStatus, t: Translate): string;
 /** Map a specialized activity stream kind to its localized badge label. */
 export declare function activityLabel(kind: LearningActivityKind, t: Translate): string;
+/** Parent-facing learning profile dossier showing knowledge mastery, evidence records, weekly review, and basic info. */
 export declare function LearningProfile({ sessionId, data, available, actions, topicId, courseId, evidenceId, selectTopic, page, setPage, setFilters, recordsEntry, practice, openCourse, openExamAttempt, openExams, openMistakes, openManageBooks, openKnowledgeLesson, openRewards, synthesizeSpeech, exportExplainerMp4, notify, t }: {
     recordsEntry?: number;
     setFilters?(filters: Pick<import('../profile/service.ts').ProfileQuery, 'source' | 'outcome' | 'unassessedOnly'>): void;

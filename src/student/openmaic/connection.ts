@@ -2,6 +2,7 @@
 import { constants, publicEncrypt } from 'node:crypto';
 import { z } from 'zod';
 import { normalizeOpenmaicBase } from '../openmaic.ts';
+import { readBoundedResponse, waitForWithAbort } from '../shared-io.ts';
 
 /** Host configuration carries credential references rather than secret values. */
 export interface OpenmaicConnectionConfig { baseUrl: string; accountBaseUrl: string; accountRef: string; passwordRef: string; accessCodeRef: string; tokenRef: string; accountId: string; requestTimeoutMs?: number; operationTimeoutMs?: number }
@@ -35,6 +36,35 @@ export async function boundedOpenmaicOperation<T>(signal: AbortSignal, timeoutMs
   } catch (error) { if (bounded.aborted) throw failure(); throw error }
   finally { clearTimeout(timer); bounded.removeEventListener('abort', onAbort) }
 }
+/**
+ * Parse a URL relative to `base` and reject cross-origin, credentialed, hashed, or mismatched paths.
+ * @param raw - Relative or absolute URL string to validate.
+ * @param base - Trusted origin base URL.
+ * @param options - Optional path and query-string constraints.
+ * @returns The validated same-origin URL.
+ */
+export function assertSameOriginUrl(
+  raw: string,
+  base: string,
+  options?: { exactPathname?: string; pathnamePrefix?: string; forbidSearch?: boolean },
+): URL {
+  let url: URL
+  try { url = new URL(raw, base) } catch { throw new OpenmaicError('unsafe-origin') }
+  if (
+    !['http:', 'https:'].includes(url.protocol)
+    || url.origin !== new URL(base).origin
+    || url.username
+    || url.password
+    || url.hash
+    || (options?.forbidSearch && url.search)
+    || (options?.exactPathname !== undefined && url.pathname !== options.exactPathname)
+    || (options?.pathnamePrefix !== undefined && !url.pathname.startsWith(options.pathnamePrefix))
+  ) {
+    throw new OpenmaicError('unsafe-origin')
+  }
+  return url
+}
+
 /** Safe public account identity; no access code, password or token crosses this view. */
 export interface OpenmaicIdentity { baseUrl: string; accountId: string; learnerKey: string; expiresAt: number }
 
@@ -65,15 +95,13 @@ export class OpenmaicConnection {
   private async wire<T>(url: string, init: RequestInit, signal: AbortSignal, consume: (response: Response) => Promise<T>): Promise<T> {
     return boundedOpenmaicOperation(signal, this.config.requestTimeoutMs ?? 30000, async signal => {
       try {
-        const origin = new URL(url).origin
         for (let redirects = 0; redirects <= 5; redirects++) {
           const response = await this.external(url, { ...init, signal, redirect: 'manual' })
           if (![301, 302, 303, 307, 308].includes(response.status)) return await consume(response)
           const location = response.headers.get('location')
           await response.body?.cancel()
-          let target: URL
-          try { if (!location) throw new Error(); target = new URL(location, url) } catch { throw new OpenmaicError('unsafe-origin') }
-          if (!['http:', 'https:'].includes(target.protocol) || target.origin !== origin || target.username || target.password || target.hash) throw new OpenmaicError('unsafe-origin')
+          if (!location) throw new OpenmaicError('unsafe-origin')
+          const target = assertSameOriginUrl(location, url)
           // A redirect does not establish that a submission was unaccepted.
           if (!['GET', 'HEAD'].includes((init.method ?? 'GET').toUpperCase()) || redirects === 5) throw new OpenmaicError('service-unavailable')
           url = target.href
@@ -86,20 +114,10 @@ export class OpenmaicConnection {
   private async body(response: Response): Promise<unknown> {
     if (!response.ok) { await response.body?.cancel(); throw new OpenmaicError(response.status === 401 ? 'login-required' : response.status === 403 ? 'permission-denied' : response.status === 404 ? 'not-found' : 'service-unavailable', response.status) }
     if (!response.body) throw new OpenmaicError('invalid-response')
-    const reader = response.body.getReader()
-    const chunks: Uint8Array[] = []
-    let bytes = 0
     try {
-      for (;;) {
-        const part = await reader.read()
-        if (part.done) break
-        bytes += part.value.byteLength
-        if (bytes > 8 * 1024 * 1024) { await reader.cancel(); throw new OpenmaicError('response-too-large') }
-        chunks.push(part.value)
-      }
-      return JSON.parse(Buffer.concat(chunks, bytes).toString('utf8'))
+      const buffer = await readBoundedResponse(response, 8 * 1024 * 1024, () => new OpenmaicError('response-too-large'))
+      return JSON.parse(buffer.toString('utf8'))
     } catch (error) { if (error instanceof OpenmaicError) throw error; throw new OpenmaicError('invalid-response') }
-    finally { reader.releaseLock() }
   }
   private async account(path: string, input: unknown, signal: AbortSignal): Promise<unknown> {
     const reply = jsonObject.safeParse(await this.wire(`${this.accountBaseUrl}/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) }, signal, response => this.body(response)))
@@ -146,15 +164,7 @@ export class OpenmaicConnection {
   }
   private loading: Promise<void> | undefined
   private waitFor<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
-    if (signal.aborted) return Promise.reject(new OpenmaicError('operation-canceled'))
-    return new Promise<T>((resolve, reject) => {
-      const onAbort = () => reject(new OpenmaicError('operation-canceled'))
-      signal.addEventListener('abort', onAbort, { once: true })
-      promise.then(
-        value => { signal.removeEventListener('abort', onAbort); resolve(value) },
-        error => { signal.removeEventListener('abort', onAbort); reject(error) },
-      )
-    })
+    return waitForWithAbort(promise, signal, { onAbort: () => new OpenmaicError('operation-canceled') })
   }
   private backgroundSignal(): AbortSignal {
     const timeout = AbortSignal.timeout(this.operationTimeoutMs)
@@ -210,9 +220,8 @@ export class OpenmaicConnection {
    * @returns Original official source JSON without evaluating learning results.
    */
   async read(path: string, signal: AbortSignal): Promise<unknown> {
-    let url: URL
-    try { url = new URL(path, this.baseUrl) } catch { throw new OpenmaicError('unsafe-origin') }
-    if (!path.startsWith('/api/persistence/') || !url.pathname.startsWith('/api/persistence/') || url.origin !== new URL(this.baseUrl).origin || url.search || url.hash) throw new OpenmaicError('unsafe-origin')
+    if (!path.startsWith('/api/persistence/')) throw new OpenmaicError('unsafe-origin')
+    assertSameOriginUrl(path, this.baseUrl, { pathnamePrefix: '/api/persistence/', forbidSearch: true })
     return this.request(path, {}, signal)
   }
   /**
@@ -233,9 +242,7 @@ export class OpenmaicConnection {
     return this.wire(`${this.baseUrl}/api/generate-classroom/capabilities`, {}, signal, response => this.body(response))
   }
   private async performRequest(path: string, init: RequestInit, signal: AbortSignal): Promise<unknown> {
-    let url: URL
-    try { url = new URL(path, `${this.baseUrl}/`) } catch { throw new OpenmaicError('unsafe-origin') }
-    if (!['http:', 'https:'].includes(url.protocol) || url.origin !== new URL(this.baseUrl).origin || url.username || url.password || url.hash) throw new OpenmaicError('unsafe-origin')
+    const url = assertSameOriginUrl(path, `${this.baseUrl}/`)
     let auth = await this.auth(signal)
     const send = () => this.wire(url.href, { ...init, headers: { ...Object.fromEntries(new Headers(init.headers)), cookie: `auth_token=${auth.token}${this.accessCookie ? `; openmaic_access=${this.accessCookie}` : ''}` } }, signal, response => this.body(response))
     try { return await send() }

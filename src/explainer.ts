@@ -1,11 +1,8 @@
 /** HyperFrames-compatible animated micro-lesson & step-by-step slideshow tool (`study_explainer`). */
 import { defineTool, type ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { z } from 'zod'
-import {
-  STUDY_EXPLAINER_TOOL_NAME,
-  explainerMetaFrom,
-  validateExplainerDocument,
-} from './explainer-meta.ts'
+import { STUDY_EXPLAINER_TOOL_NAME, explainerMetaFrom, validateExplainerDocument } from './explainer-meta.ts'
+import { toolPresentation } from './tool-present.ts'
 
 export {
   EXPLAINER_ISLAND_TYPE,
@@ -35,7 +32,8 @@ const DESCRIPTION =
   'hotspots, and per-step narration. The client plays smooth animations between steps, reads narration aloud via ' +
   'Student TTS, supports timeline scrubbing and fullscreen cinema mode, and exports standalone HyperFrames HTML.'
 
-/** Build the `study_explainer` tool definition.
+/**
+ * Build the `study_explainer` tool definition.
  * @returns The tool definition to register on `ctx.tools`.
  */
 export function studyExplainerTool(): ToolDefinition {
@@ -43,20 +41,9 @@ export function studyExplainerTool(): ToolDefinition {
     name: STUDY_EXPLAINER_TOOL_NAME,
     description: DESCRIPTION,
     parameters: {
-      title: {
-        type: 'string',
-        required: true,
-        description: 'Concise explainer title (e.g. "平行四边形面积 · 剪拼推导").',
-      },
-      html: {
-        type: 'string',
-        required: true,
-        description: 'Complete HyperFrames-compatible HTML document following the study-explainer skill contract.',
-      },
-      slidesJson: {
-        type: 'string',
-        description: 'Optional JSON string overriding or supplying the application/hyperframes-slideshow+json manifest.',
-      },
+      title: { type: 'string', required: true, description: 'Concise explainer title (e.g. "平行四边形面积 · 剪拼推导").' },
+      html: { type: 'string', required: true, description: 'Complete HyperFrames-compatible HTML document following the study-explainer skill contract.' },
+      slidesJson: { type: 'string', description: 'Optional JSON string overriding or supplying the application/hyperframes-slideshow+json manifest.' },
     },
     output: {
       schema: {
@@ -90,30 +77,19 @@ export function studyExplainerTool(): ToolDefinition {
         manifest: value.manifest,
       }),
     },
-    isConcurrencySafe: () => true,
     async execute(args) {
       const title = typeof args.title === 'string' && args.title.trim() ? args.title.trim() : '动画微课'
       const html = typeof args.html === 'string' ? args.html.trim() : ''
       if (!html) throw new Error('study_explainer: html is required')
-      if (Buffer.byteLength(html, 'utf8') > MAX_EXPLAINER_BYTES) {
-        throw new Error(`study_explainer: html exceeds ${MAX_EXPLAINER_BYTES} bytes`)
-      }
+      if (Buffer.byteLength(html, 'utf8') > MAX_EXPLAINER_BYTES) throw new Error(`study_explainer: html exceeds ${MAX_EXPLAINER_BYTES} bytes`)
       let manifestOverride: unknown
       if (typeof args.slidesJson === 'string' && args.slidesJson.trim()) {
-        try {
-          manifestOverride = JSON.parse(args.slidesJson)
-        } catch (err) {
-          throw new Error(`study_explainer: slidesJson is not valid JSON (${err instanceof Error ? err.message : String(err)})`)
-        }
+        try { manifestOverride = JSON.parse(args.slidesJson) }
+        catch (err) { throw new Error(`study_explainer: slidesJson is not valid JSON (${err instanceof Error ? err.message : String(err)})`) }
       }
       const validated = validateExplainerDocument(html, manifestOverride)
-      if (Buffer.byteLength(validated.html, 'utf8') > MAX_EXPLAINER_BYTES) {
-        throw new Error(`study_explainer: assembled html exceeds ${MAX_EXPLAINER_BYTES} bytes`)
-      }
-      const stepCount = validated.manifest.slides.reduce(
-        (sum, slide) => sum + (slide.fragments && slide.fragments.length > 0 ? slide.fragments.length : 1),
-        0,
-      )
+      if (Buffer.byteLength(validated.html, 'utf8') > MAX_EXPLAINER_BYTES) throw new Error(`study_explainer: assembled html exceeds ${MAX_EXPLAINER_BYTES} bytes`)
+      const stepCount = validated.manifest.slides.reduce((sum, slide) => sum + (slide.fragments?.length || 1), 0)
       return {
         title,
         html: validated.html,
@@ -127,16 +103,6 @@ export function studyExplainerTool(): ToolDefinition {
         branchCount: validated.manifest.slideSequences.length,
       }
     },
-    presentCall: () => ({
-      card: 'generic',
-      title: '动画微课',
-      kind: 'other',
-    }),
-    presentResult(_args, result) {
-      if (result.isError) return undefined
-      const meta = explainerMetaFrom(result.meta)
-      if (!meta) return undefined
-      return { card: 'generic', title: `动画微课 · ${meta.title}` }
-    },
+    ...toolPresentation('动画微课', '动画微课', explainerMetaFrom),
   })
 }

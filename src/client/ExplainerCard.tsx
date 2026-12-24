@@ -1,8 +1,7 @@
 /**
  * Keyed toolview for `study_explainer`: renders a HyperFrames-compatible animated
- * micro-lesson / step-by-step slideshow inside `<iframe sandbox="allow-scripts">`
- * with fragment stepping, branching hotspots, timeline scrubbing, synchronized
- * Student TTS narration, fullscreen cinema modal, and standalone HTML export.
+ * micro-lesson inside `<iframe sandbox="allow-scripts">` with fragment stepping,
+ * branching hotspots, timeline scrubbing, TTS narration, cinema modal, and HTML/MP4 export.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -19,14 +18,10 @@ import type { NS, Translate } from '../student/client/locales.ts'
 import type { TtsReply, TtsRequest } from '../student/tts/config.ts'
 import type { RenderExplainerMp4Reply, RenderExplainerMp4Request } from '../student/video/schema.ts'
 import { useTextSpeaker } from '../student/client/english-speech.ts'
-import {
-  buildExplainerDoc,
-  EXPLAINER_READY_EVENT_TYPE,
-  EXPLAINER_SEEK_EVENT_TYPE,
-} from './shell.ts'
+import { buildExplainerDoc, EXPLAINER_READY_EVENT_TYPE, EXPLAINER_SEEK_EVENT_TYPE } from './shell.ts'
 import cardCss from './teaching-card.module.css'
 import css from './explainer-card.module.css'
-import { firstResultLine } from './card-frame.ts'
+import { resolveToolCard } from './card-frame.ts'
 
 /** Optional host-backed speech and local MP4 export callbacks wired in Student sessions. */
 export interface ExplainerHandlers {
@@ -36,12 +31,9 @@ export interface ExplainerHandlers {
 
 const SPEEDS = [0.75, 1, 1.25] as const
 
-
 function formatClock(seconds: number): string {
   const safe = Math.max(0, Number.isFinite(seconds) ? seconds : 0)
-  const mins = Math.floor(safe / 60)
-  const secs = Math.floor(safe % 60)
-  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
+  return `${String(Math.floor(safe / 60)).padStart(2, '0')}:${String(Math.floor(safe % 60)).padStart(2, '0')}`
 }
 
 function downloadBlob(blob: Blob, filename: string): void {
@@ -67,15 +59,7 @@ function base64ToBlob(base64: string, mediaType: string): Blob {
   return new Blob([bytes], { type: mediaType })
 }
 
-function StageFrame({
-  meta,
-  callId,
-  stageToken,
-  time,
-  activeSceneId,
-  hotspots,
-  onHotspot,
-}: {
+function StageFrame({ meta, callId, stageToken, time, activeSceneId, hotspots, onHotspot }: {
   meta: ExplainerMeta
   callId: string
   stageToken: string
@@ -94,19 +78,12 @@ function StageFrame({
 
   const postSeek = useCallback((nextTime: number, nextSceneId: string | undefined) => {
     frameRef.current?.contentWindow?.postMessage(
-      {
-        type: EXPLAINER_SEEK_EVENT_TYPE,
-        token: stageToken,
-        time: nextTime,
-        activeSceneId: nextSceneId,
-      },
+      { type: EXPLAINER_SEEK_EVENT_TYPE, token: stageToken, time: nextTime, activeSceneId: nextSceneId },
       '*',
     )
   }, [stageToken])
 
-  useEffect(() => {
-    postSeek(time, activeSceneId)
-  }, [time, activeSceneId, postSeek])
+  useEffect(() => { postSeek(time, activeSceneId) }, [time, activeSceneId, postSeek])
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
@@ -140,12 +117,7 @@ function StageFrame({
           key={hotspot.id}
           type="button"
           className={css.hotspotRegion}
-          style={{
-            left: `${hotspot.region!.x}%`,
-            top: `${hotspot.region!.y}%`,
-            width: `${hotspot.region!.w}%`,
-            height: `${hotspot.region!.h}%`,
-          }}
+          style={{ left: `${hotspot.region!.x}%`, top: `${hotspot.region!.y}%`, width: `${hotspot.region!.w}%`, height: `${hotspot.region!.h}%` }}
           onClick={() => onHotspot(hotspot)}
         >
           {hotspot.label}
@@ -154,12 +126,7 @@ function StageFrame({
       {trayHotspots.length > 0 && (
         <div className={css.hotspotTray}>
           {trayHotspots.map(hotspot => (
-            <button
-              key={hotspot.id}
-              type="button"
-              className={css.hotspotPill}
-              onClick={() => onHotspot(hotspot)}
-            >
+            <button key={hotspot.id} type="button" className={css.hotspotPill} onClick={() => onHotspot(hotspot)}>
               {hotspot.label}
             </button>
           ))}
@@ -169,15 +136,12 @@ function StageFrame({
   )
 }
 
-/** Reusable animated explainer player accepting a validated ExplainerMeta. */
-export function ExplainerPlayer({
-  meta,
-  callId,
-  t,
-  synthesizeSpeech,
-  exportMp4,
-  hideExpand = false,
-}: {
+/**
+ * Reusable animated explainer player accepting a validated ExplainerMeta.
+ * @param props - Explainer metadata, tool call identity, translator, and optional speech/export callbacks.
+ * @returns The interactive explainer player card.
+ */
+export function ExplainerPlayer({ meta, callId, t, synthesizeSpeech, exportMp4, hideExpand = false }: {
   meta: ExplainerMeta
   callId: string
   t: Translate
@@ -194,10 +158,7 @@ export function ExplainerPlayer({
   const [expanded, setExpanded] = useState(false)
   const [exporting, setExporting] = useState(false)
   const [exportError, setExportError] = useState('')
-  const [exportedVideo, setExportedVideo] = useState<{
-    reply: RenderExplainerMp4Reply
-    objectUrl?: string | undefined
-  } | null>(null)
+  const [exportedVideo, setExportedVideo] = useState<{ reply: RenderExplainerMp4Reply; objectUrl?: string | undefined } | null>(null)
   const exportControllerRef = useRef<AbortController | null>(null)
 
   const speed = SPEEDS[speedIndex] ?? 1
@@ -253,13 +214,7 @@ export function ExplainerPlayer({
     setExporting(true)
     setExportError('')
     try {
-      const reply = await exportMp4({
-        title: meta.title,
-        html: meta.html,
-        fps: 24,
-        includeAudio: voiceEnabled,
-        saveToWorkspace: true,
-      }, ctrl.signal)
+      const reply = await exportMp4({ title: meta.title, html: meta.html, fps: 24, includeAudio: voiceEnabled, saveToWorkspace: true }, ctrl.signal)
       if (ctrl.signal.aborted) return
       let objectUrl: string | undefined
       if (reply.data) {
@@ -269,9 +224,7 @@ export function ExplainerPlayer({
       }
       setExportedVideo({ reply, objectUrl })
     } catch (reason) {
-      if (!ctrl.signal.aborted) {
-        setExportError(reason instanceof Error ? reason.message : t('explainerExportMp4Failed'))
-      }
+      if (!ctrl.signal.aborted) setExportError(reason instanceof Error ? reason.message : t('explainerExportMp4Failed'))
     } finally {
       if (exportControllerRef.current === ctrl) {
         exportControllerRef.current = null
@@ -291,51 +244,40 @@ export function ExplainerPlayer({
     const startWall = performance.now()
     return new Promise(resolve => {
       const tick = (now: number) => {
-        if (playTokenRef.current !== token) {
-          rafRef.current = null
-          resolve(false)
-          return
-        }
+        if (playTokenRef.current !== token) { rafRef.current = null; resolve(false); return }
         const progress = Math.min(1, (now - startWall) / durationMs)
         setCurrentTime(from + delta * progress)
-        if (progress < 1) {
-          rafRef.current = requestAnimationFrame(tick)
-        } else {
-          rafRef.current = null
-          resolve(true)
-        }
+        if (progress < 1) rafRef.current = requestAnimationFrame(tick)
+        else { rafRef.current = null; resolve(true) }
       }
       rafRef.current = requestAnimationFrame(tick)
     })
   }, [cancelAnimation])
 
-  const goToStep = useCallback((nextIndex: number, opts?: { animate?: boolean; speak?: boolean }) => {
-    const clamped = Math.max(0, Math.min(steps.length - 1, nextIndex))
-    const target = steps[clamped]
-    if (!target) return
-    playTokenRef.current += 1
-    const token = playTokenRef.current
-    cancelAnimation()
-    setPlaying(false)
-    speakerRef.current.stop()
-    setStepIndex(clamped)
+  const activateStep = useCallback((target: ExplainerStep, speechKey: string, opts?: { animate?: boolean; speak?: boolean }) => {
+    const token = ++playTokenRef.current
     if (opts?.animate !== false && target.time > target.fromTime + 0.02) {
       void animateRange(target.fromTime, target.time, speed, token)
     } else {
       setCurrentTime(target.time)
     }
     if (opts?.speak && voiceEnabled && target.narration) {
-      void speakerRef.current.speak(`${callId}:step:${branchId ?? 'main'}:${clamped}`, target.narration, {
-        language: target.speakLanguage,
-        slow: speed < 0.9,
-      })
+      void speakerRef.current.speak(speechKey, target.narration, { language: target.speakLanguage, slow: speed < 0.9 })
     }
-  }, [steps, cancelAnimation, animateRange, speed, voiceEnabled, callId, branchId])
+  }, [animateRange, speed, voiceEnabled])
+
+  const goToStep = useCallback((nextIndex: number, opts?: { animate?: boolean; speak?: boolean }) => {
+    const clamped = Math.max(0, Math.min(steps.length - 1, nextIndex))
+    const target = steps[clamped]
+    if (!target) return
+    stopPlayback()
+    setStepIndex(clamped)
+    activateStep(target, `${callId}:step:${branchId ?? 'main'}:${clamped}`, opts)
+  }, [steps, stopPlayback, activateStep, callId, branchId])
 
   const startContinuousPlay = useCallback(async () => {
     if (steps.length === 0) return
-    playTokenRef.current += 1
-    const token = playTokenRef.current
+    const token = ++playTokenRef.current
     cancelAnimation()
     speakerRef.current.stop()
     setPlaying(true)
@@ -349,25 +291,16 @@ export function ExplainerPlayer({
       if (!finished || playTokenRef.current !== token) return
       if (voiceEnabled && step.narration) {
         await speakerRef.current.speak(`${callId}:play:${branchId ?? 'main'}:${idx}`, step.narration, {
-          language: step.speakLanguage,
-          slow: speed < 0.9,
-          waitForEnd: true,
+          language: step.speakLanguage, slow: speed < 0.9, waitForEnd: true,
         })
-        if (playTokenRef.current !== token) return
       } else if (idx < steps.length - 1) {
         await new Promise<void>(resolve => {
-          const timer = setTimeout(resolve, Math.round(900 / speed))
-          const check = setInterval(() => {
-            if (playTokenRef.current !== token) {
-              clearTimeout(timer)
-              clearInterval(check)
-              resolve()
-            }
-          }, 80)
-          setTimeout(() => clearInterval(check), Math.round(950 / speed))
+          const done = () => { clearTimeout(timer); clearInterval(check); resolve() }
+          const timer = setTimeout(done, Math.round(900 / speed))
+          const check = setInterval(() => { if (playTokenRef.current !== token) done() }, 80)
         })
-        if (playTokenRef.current !== token) return
       }
+      if (playTokenRef.current !== token) return
     }
     if (playTokenRef.current === token) setPlaying(false)
   }, [steps, stepIndex, cancelAnimation, animateRange, speed, voiceEnabled, callId, branchId])
@@ -377,25 +310,11 @@ export function ExplainerPlayer({
     if (!seq) return
     stopPlayback()
     if (!branchId) setReturnStepIndex(stepIndex)
-    const branchSteps = buildExplainerSteps(meta.scenes, seq.slides)
+    const first = buildExplainerSteps(meta.scenes, seq.slides)[0]
     setBranchId(seq.id)
     setStepIndex(0)
-    const first = branchSteps[0]
-    if (first) {
-      const token = ++playTokenRef.current
-      if (first.time > first.fromTime + 0.02) {
-        void animateRange(first.fromTime, first.time, speed, token)
-      } else {
-        setCurrentTime(first.time)
-      }
-      if (voiceEnabled && first.narration) {
-        void speakerRef.current.speak(`${callId}:branch:${seq.id}:0`, first.narration, {
-          language: first.speakLanguage,
-          slow: speed < 0.9,
-        })
-      }
-    }
-  }, [meta.manifest.slideSequences, meta.scenes, stopPlayback, branchId, stepIndex, animateRange, speed, voiceEnabled, callId])
+    if (first) activateStep(first, `${callId}:branch:${seq.id}:0`, { speak: true })
+  }, [meta.manifest.slideSequences, meta.scenes, stopPlayback, branchId, stepIndex, activateStep, callId])
 
   const exitBranch = useCallback(() => {
     stopPlayback()
@@ -409,14 +328,15 @@ export function ExplainerPlayer({
   const handleScrub = useCallback((nextTime: number) => {
     stopPlayback()
     setCurrentTime(nextTime)
-    const matching = steps.findIndex(step => nextTime >= step.fromTime - 0.02 && nextTime <= step.time + 0.02)
-    if (matching !== -1) {
-      setStepIndex(matching)
-      return
-    }
-    const byScene = steps.findIndex(step => nextTime >= step.sceneStart - 0.02 && nextTime <= step.sceneEnd + 0.02)
-    if (byScene !== -1) setStepIndex(byScene)
+    const idx = steps.findIndex(step => nextTime >= step.fromTime - 0.02 && nextTime <= step.time + 0.02)
+    const matched = idx !== -1 ? idx : steps.findIndex(step => nextTime >= step.sceneStart - 0.02 && nextTime <= step.sceneEnd + 0.02)
+    if (matched !== -1) setStepIndex(matched)
   }, [stopPlayback, steps])
+
+  const togglePlay = useCallback(() => {
+    if (playing) stopPlayback()
+    else void startContinuousPlay()
+  }, [playing, stopPlayback, startContinuousPlay])
 
   const handleKeyDown = useCallback((event: KeyboardEvent<HTMLDivElement>) => {
     const target = event.target as HTMLElement | null
@@ -429,13 +349,12 @@ export function ExplainerPlayer({
       if (stepIndex > 0) goToStep(stepIndex - 1, { speak: true })
     } else if (event.key === ' ') {
       event.preventDefault()
-      if (playing) stopPlayback()
-      else void startContinuousPlay()
+      togglePlay()
     } else if (event.key === 'Backspace' && branchId) {
       event.preventDefault()
       exitBranch()
     }
-  }, [stepIndex, steps.length, goToStep, playing, stopPlayback, startContinuousPlay, branchId, exitBranch])
+  }, [stepIndex, steps.length, goToStep, togglePlay, branchId, exitBranch])
 
   const stepLabel = t('explainerStepProgress')
     .replace('{n}', String(Math.min(stepIndex + 1, Math.max(1, steps.length))))
@@ -453,88 +372,32 @@ export function ExplainerPlayer({
           </>
         )}
         <div className={css.actions}>
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            onClick={() => setSpeedIndex(i => (i + 1) % SPEEDS.length)}
-            aria-label={t('explainerSpeed')}
-          >
+          <Button type="button" size="sm" variant="ghost" onClick={() => setSpeedIndex(i => (i + 1) % SPEEDS.length)} aria-label={t('explainerSpeed')}>
             {`${speed}×`}
           </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant={voiceEnabled ? 'outline' : 'ghost'}
-            onClick={() => {
-              if (voiceEnabled) speaker.stop()
-              setVoiceEnabled(prev => !prev)
-            }}
-          >
+          <Button type="button" size="sm" variant={voiceEnabled ? 'outline' : 'ghost'} onClick={() => { if (voiceEnabled) speaker.stop(); setVoiceEnabled(prev => !prev) }}>
             {t(voiceEnabled ? 'explainerVoiceOn' : 'explainerVoiceOff')}
           </Button>
           <Button type="button" size="sm" variant="ghost" onClick={() => downloadExplainerHtml(meta.title, meta.html)}>
             {t('explainerExportHtml')}
           </Button>
           {exportMp4 && (
-            exporting ? (
-              <Button type="button" size="sm" variant="outline" onClick={() => exportControllerRef.current?.abort()}>
-                {t('explainerExportMp4Cancel')}
-              </Button>
-            ) : (
-              <Button type="button" size="sm" variant="outline" onClick={() => void handleExportMp4()}>
-                {t('explainerExportMp4')}
-              </Button>
-            )
+            <Button type="button" size="sm" variant="outline" onClick={exporting ? () => exportControllerRef.current?.abort() : () => void handleExportMp4()}>
+              {t(exporting ? 'explainerExportMp4Cancel' : 'explainerExportMp4')}
+            </Button>
           )}
           {!hideExpand && stageToken === callId && (
-            <Button type="button" size="sm" variant="outline" onClick={() => setExpanded(true)}>
-              {t('openmaicExpand')}
-            </Button>
+            <Button type="button" size="sm" variant="outline" onClick={() => setExpanded(true)}>{t('openmaicExpand')}</Button>
           )}
         </div>
       </div>
 
-      <StageFrame
-        meta={meta}
-        callId={callId}
-        stageToken={stageToken}
-        time={currentTime}
-        activeSceneId={activeStep?.sceneId}
-        hotspots={activeStep?.hotspots ?? []}
-        onHotspot={enterHotspot}
-      />
+      <StageFrame meta={meta} callId={callId} stageToken={stageToken} time={currentTime} activeSceneId={activeStep?.sceneId} hotspots={activeStep?.hotspots ?? []} onHotspot={enterHotspot} />
 
       <div className={css.controls}>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={stepIndex <= 0}
-          onClick={() => goToStep(stepIndex - 1, { speak: true })}
-        >
-          {t('explainerPrevStep')}
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="primary"
-          onClick={() => {
-            if (playing) stopPlayback()
-            else void startContinuousPlay()
-          }}
-        >
-          {t(playing ? 'explainerPause' : 'explainerPlay')}
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={stepIndex >= steps.length - 1}
-          onClick={() => goToStep(stepIndex + 1, { speak: true })}
-        >
-          {t('explainerNextStep')}
-        </Button>
+        <Button type="button" size="sm" variant="outline" disabled={stepIndex <= 0} onClick={() => goToStep(stepIndex - 1, { speak: true })}>{t('explainerPrevStep')}</Button>
+        <Button type="button" size="sm" variant="primary" onClick={togglePlay}>{t(playing ? 'explainerPause' : 'explainerPlay')}</Button>
+        <Button type="button" size="sm" variant="outline" disabled={stepIndex >= steps.length - 1} onClick={() => goToStep(stepIndex + 1, { speak: true })}>{t('explainerNextStep')}</Button>
         <div className={css.scrubberWrap}>
           <input
             type="range"
@@ -546,38 +409,20 @@ export function ExplainerPlayer({
             value={Math.max(trackMin, Math.min(trackMax, currentTime))}
             onChange={event => handleScrub(Number(event.target.value))}
           />
-          <span className={css.clock}>
-            {formatClock(currentTime - trackMin)} / {formatClock(trackMax - trackMin)}
-          </span>
+          <span className={css.clock}>{formatClock(currentTime - trackMin)} / {formatClock(trackMax - trackMin)}</span>
         </div>
       </div>
 
       {activeStep?.narration && (
         <div className={css.subtitleBar} role="status" aria-live="polite">
           <p className={css.subtitleText}>{activeStep.narration}</p>
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            onClick={() => {
-              void speaker.speak(`${callId}:manual:${branchId ?? 'main'}:${stepIndex}`, activeStep.narration, {
-                language: activeStep.speakLanguage,
-                slow: speed < 0.9,
-              })
-            }}
-          >
+          <Button type="button" size="sm" variant="ghost" onClick={() => void speaker.speak(`${callId}:manual:${branchId ?? 'main'}:${stepIndex}`, activeStep.narration, { language: activeStep.speakLanguage, slow: speed < 0.9 })}>
             {speaker.playingKey ? t('speechStop') : t('explainerReadStep')}
           </Button>
         </div>
       )}
-      {exporting && (
-        <div className={css.exportNotice} role="status">{t('explainerExportMp4Working')}</div>
-      )}
-
-      {exportError && (
-        <div className={css.exportError} role="alert">{exportError}</div>
-      )}
-
+      {exporting && <div className={css.exportNotice} role="status">{t('explainerExportMp4Working')}</div>}
+      {exportError && <div className={css.exportError} role="alert">{exportError}</div>}
       {exportedVideo && (
         <div className={css.exportNotice}>
           <div className={css.exportRow}>
@@ -588,19 +433,12 @@ export function ExplainerPlayer({
               {exportedVideo.reply.savedPath ? ` · ${exportedVideo.reply.savedPath}` : ''}
             </span>
             {exportedVideo.reply.data && (
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                onClick={() => downloadBlob(base64ToBlob(exportedVideo.reply.data!, exportedVideo.reply.mediaType), exportedVideo.reply.filename)}
-              >
+              <Button type="button" size="sm" variant="ghost" onClick={() => downloadBlob(base64ToBlob(exportedVideo.reply.data!, exportedVideo.reply.mediaType), exportedVideo.reply.filename)}>
                 {t('explainerExportMp4Again')}
               </Button>
             )}
           </div>
-          {exportedVideo.objectUrl && (
-            <video className={css.exportVideo} controls src={exportedVideo.objectUrl} />
-          )}
+          {exportedVideo.objectUrl && <video className={css.exportVideo} controls src={exportedVideo.objectUrl} />}
         </div>
       )}
     </>
@@ -610,13 +448,7 @@ export function ExplainerPlayer({
     <div className={css.card} tabIndex={0} onKeyDown={handleKeyDown} aria-label={meta.title}>
       {renderControls(callId)}
       {!hideExpand && (
-        <Modal
-          open={expanded}
-          onClose={() => setExpanded(false)}
-          title={meta.title}
-          closeLabel={t('openmaicClose')}
-          className={cardCss.modal}
-        >
+        <Modal open={expanded} onClose={() => setExpanded(false)} title={meta.title} closeLabel={t('openmaicClose')} className={cardCss.modal}>
           <div className={css.modalBody}>{renderControls(`${callId}:modal`)}</div>
         </Modal>
       )}
@@ -624,23 +456,18 @@ export function ExplainerPlayer({
   )
 }
 
-/** Keyed toolview for `study_explainer`. */
-export function ExplainerCard({
-  callId,
-  block,
-  t,
-  synthesizeSpeech,
-  exportMp4,
-}: Pick<ToolCallViewProps, 'callId' | 'block'> & PropsLocale<typeof NS> & ExplainerHandlers) {
-  if (!('kind' in block)) {
-    return <div className={css.header}>{t('explainerGenerating')}</div>
-  }
-  if (block.isError) {
-    return <div className={css.header}>{t('explainerBrand')} · {firstResultLine(block.content, t('explainerFailed'))}</div>
-  }
-  const meta = explainerMetaFrom(block.meta)
-  if (!meta) {
-    return <div className={css.header}>{firstResultLine(block.content, t('explainerFailed'))}</div>
-  }
-  return <ExplainerPlayer meta={meta} callId={callId} t={t} synthesizeSpeech={synthesizeSpeech} exportMp4={exportMp4} />
+/**
+ * Keyed toolview for `study_explainer`.
+ * @param props - Tool call identity, block state, translator, and optional speech/export callbacks.
+ * @returns The explainer player or a single-line status/error header.
+ */
+export function ExplainerCard({ callId, block, t, synthesizeSpeech, exportMp4 }: Pick<ToolCallViewProps, 'callId' | 'block'> & PropsLocale<typeof NS> & ExplainerHandlers) {
+  const resolved = resolveToolCard(block, explainerMetaFrom, {
+    loading: t('explainerGenerating'),
+    failed: t('explainerFailed'),
+    brand: t('explainerBrand'),
+  })
+  return resolved.ok
+    ? <ExplainerPlayer meta={resolved.meta} callId={callId} t={t} synthesizeSpeech={synthesizeSpeech} exportMp4={exportMp4} />
+    : <div className={css.header}>{resolved.text}</div>
 }

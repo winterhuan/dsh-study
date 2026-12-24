@@ -41,9 +41,11 @@ export async function processWorkbook(deps: WorkbookProcessing): Promise<void> {
     return saved
   }
   const update = async (patch: Partial<WorkbookJob>) => deps.commit(() => { job = store.intake.saveJob({ ...active(), ...patch }); return job })
-  const itemUpdate = async (pageId: string, patch: Partial<WorkbookJob['items'][number]>) => {
-    await deps.commit(() => { const saved = active(); job = store.intake.saveJob({ ...saved, items: saved.items.map(item => item.pageId === pageId ? { ...item, ...patch } : item) }) })
+  const saveJobItem = (pageId: string, patch: Partial<WorkbookJob['items'][number]>) => {
+    const saved = active()
+    job = store.intake.saveJob({ ...saved, items: saved.items.map(row => row.pageId === pageId ? { ...row, ...patch } : row) })
   }
+  const itemUpdate = async (pageId: string, patch: Partial<WorkbookJob['items'][number]>) => deps.commit(() => saveJobItem(pageId, patch))
   const loadBook = async () => {
     active()
     const book = await deps.book()
@@ -129,8 +131,7 @@ export async function processWorkbook(deps: WorkbookProcessing): Promise<void> {
             const clean = passed(receipt) && !issues.length && !entry.preflight?.warnings.length && !entry.preflight?.duplicateOf && !org.duplicateOf && org.role !== 'spread' && (!['practice', 'test'].includes(org.role) || (org.lessons.length > 0 || isUnassignedAssessment(org)) && !!org.printedPage)
             const revised = clean && ['practice', 'test'].includes(org.role) ? store.organize(job.owner, page.id, latest.revision, org.lessons, job.indexHash, org.title) : latest
             store.intake.put(revised, { ...entry, organizationReview: receipt, approval: clean ? 'jev' : 'pending', message: passed(receipt) ? '' : 'Jev 与独立复核仍有未通过项，请核对原图' }, entry.revision)
-            const saved = active()
-            job = store.intake.saveJob({ ...saved, items: saved.items.map(row => row.pageId === page.id ? { ...row, revision: revised.revision, phase: 'done', message: '' } : row) })
+            saveJobItem(page.id, { revision: revised.revision, phase: 'done', message: '' })
           })
         } catch (error) { await fail(item.pageId, error) }
         if (current().state === 'paused') return
@@ -153,8 +154,7 @@ export async function processWorkbook(deps: WorkbookProcessing): Promise<void> {
               const saved = store.candidate(job.owner, page.id, page.revision, { ...patch, lessons: page.lessons, indexHash: job.indexHash }).page
               const entry = store.intake.get(saved)
               store.intake.put(saved, { ...entry, transcriptionReview: null, transcriptionHash: digest(JSON.stringify(saved.questions)), repairs: 0 }, entry.revision)
-              const old = active()
-              job = store.intake.saveJob({ ...old, items: old.items.map(row => row.pageId === saved.id ? { ...row, phase: 'checking', revision: saved.revision } : row) })
+              saveJobItem(saved.id, { phase: 'checking', revision: saved.revision })
               return saved
             })
           }
@@ -166,13 +166,13 @@ export async function processWorkbook(deps: WorkbookProcessing): Promise<void> {
             const receipt = record.transcriptionReview ?? await review(request)
             const accepted = passed(receipt)
             if (!accepted && record.repairs < 2) {
-              await deps.commit(() => { const latest = exact(page.id); const entry = store.intake.get(latest); store.intake.put(latest, { ...entry, repairs: entry.repairs + 1, transcriptionReview: receipt }, entry.revision) })
+              await deps.commit(() => { const latest = exact(page.id), entry = store.intake.get(latest); store.intake.put(latest, { ...entry, repairs: entry.repairs + 1, transcriptionReview: receipt }, entry.revision) })
               const patch = await deps.transcribe(page, [], book, JSON.stringify(receipt.adjudication), signal)
               await deps.commit(() => {
                 const latest = exact(page.id), entry = store.intake.get(latest)
                 const saved = store.repair(job.owner, latest.id, latest.revision, patch)
                 store.intake.put(saved, { ...entry, transcriptionReview: null, transcriptionHash: digest(JSON.stringify(saved.questions)) }, entry.revision)
-                const old = active(); job = store.intake.saveJob({ ...old, items: old.items.map(row => row.pageId === saved.id ? { ...row, revision: saved.revision } : row) })
+                saveJobItem(saved.id, { revision: saved.revision })
               })
               continue
             }
@@ -183,7 +183,7 @@ export async function processWorkbook(deps: WorkbookProcessing): Promise<void> {
               store.intake.put(latest, { ...entry, transcriptionReview: receipt, message: accepted ? '' : '转写核验未通过，请核对原图' }, entry.revision)
               const clean = accepted && !entry.preflight?.duplicateOf && entry.organization?.handwriting === 'none' && entry.organization.marks === 'none' && !store.intake.problems(pages(), job.indexHash).some(problem => problem.pageIds.includes(page.id) && problem.kind !== 'handwriting') && latest.questions.every(q => !q.response.trim() && q.teacher === 'none' && q.status === 'blank')
               const released = clean ? store.release(job.owner, page.id, page.revision, book) : latest
-              const old = active(); job = store.intake.saveJob({ ...old, items: old.items.map(row => row.pageId === page.id ? { ...row, revision: released.revision, phase: 'done', message: '' } : row) })
+              saveJobItem(page.id, { revision: released.revision, phase: 'done', message: '' })
             })
             break
           }

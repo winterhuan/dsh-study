@@ -66,6 +66,7 @@ export declare class WorkbookIntakeStore {
     };
     private raw;
     private fresh;
+    private currentRecord;
     /** A changed source invalidates all automatic approvals without removing its old assets. */
     get(page: WorkbookPage): WorkbookIntake;
     /** Caller holds StudentRecords.run; unrelated pages do not participate in this CAS. */

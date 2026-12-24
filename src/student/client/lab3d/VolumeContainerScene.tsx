@@ -1,11 +1,12 @@
 /** Unit-block filling and equal-base/equal-height vessel exploration. */
 import { useEffect, useRef, useState } from 'react'
-import { BoxGeometry, ConeGeometry, CylinderGeometry, DoubleSide, EdgesGeometry, Group, LineBasicMaterial, LineSegments, Mesh, PerspectiveCamera, Scene, TorusGeometry } from 'three'
+import { BoxGeometry, DoubleSide, EdgesGeometry, Group, LineBasicMaterial, LineSegments, Mesh } from 'three'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { Study3dLabMeta } from '../../../lab3d-meta.ts'
 import type { Translate } from '../locales.ts'
-import { addToyLighting, createResourceCollector, makeToyMaterial, SCENE3D_PALETTE as palette } from '../scene3d/materials.ts'
-import { attachOrbitPointer, mountSceneStage, probeWebGLSupport } from '../scene3d/stage.ts'
+import { makeToyMaterial, SCENE3D_PALETTE as palette } from '../scene3d/materials.ts'
+import { makeGroup, makeMats, placeParts, type PartSpec } from '../scene3d/primitives.ts'
+import { positionOrbitCamera, useLab3dStage } from './use-lab3d-stage.ts'
 import css from './lab3d.module.css'
 
 type Spec = Extract<Study3dLabMeta['spec'], { engine: 'volume-container' }>
@@ -66,84 +67,68 @@ export function VolumeContainerScene(props: Props) {
     return () => window.clearInterval(timer)
   }, [correct, box, total, length])
 
-  useEffect(() => {
-    if (!active3d || !container.current) return
-    if (!probeWebGLSupport()) { live.current.props.onContextLost(); return }
-    const resources = createResourceCollector()
-    const scene = new Scene()
-    addToyLighting(scene)
-    const camera = new PerspectiveCamera(38, 1, 0.1, 150)
-    const root = new Group()
-    scene.add(root)
-    const blocks: Mesh[] = []
-    let water: Mesh | undefined
-    let cone: Group | undefined
-    let coneWater: Mesh | undefined
-    let stream: Mesh | undefined
-    let radius = 1
-    let vesselHeight = 1
-    let span: number
-    let centerY: number
-    if (box) {
-      const boxGeometry = resources.geo(new BoxGeometry(length, height, width))
-      const glass = new Mesh(boxGeometry, resources.mat(makeToyMaterial(palette.sky, { transparent: true, opacity: 0.06, side: DoubleSide })))
-      glass.position.y = height / 2
-      const edges = new LineSegments(resources.geo(new EdgesGeometry(boxGeometry)), resources.mat(new LineBasicMaterial({ color: palette.deepSea })))
-      glass.add(edges)
-      root.add(glass)
-      const unitGeometry = resources.geo(new BoxGeometry(0.94, 0.94, 0.94))
-      for (let index = 0; index < total; index++) {
-        const x = index % length, z = Math.floor(index / length) % width, y = Math.floor(index / (length * width))
-        const unit = new Mesh(unitGeometry, resources.mat(makeToyMaterial(blockColors[y % blockColors.length]!, { transparent: true })))
-        unit.position.set(x - length / 2 + 0.5, y + 0.5, z - width / 2 + 0.5)
-        root.add(unit)
-        blocks.push(unit)
+  useLab3dStage({
+    container,
+    active3d,
+    far: 150,
+    onContextLost: () => live.current.props.onContextLost(),
+    onCaptureSnapshot: capture => live.current.props.onCaptureSnapshot(capture),
+    build: ({ scene, camera, resources }) => {
+      const root = makeGroup(scene)
+      const blocks: Mesh[] = []
+      let water: Mesh | undefined
+      let cone: Group | undefined
+      let coneWater: Mesh | undefined
+      let stream: Mesh | undefined
+      const radius = spec.radius ?? 1
+      const vesselHeight = spec.height ?? 1
+      let span: number
+      let centerY: number
+      if (box) {
+        const boxGeometry = resources.geo(new BoxGeometry(length, height, width))
+        const [glass] = placeParts(root, resources, [{ geo: boxGeometry, mat: resources.mat(makeToyMaterial(palette.sky, { transparent: true, opacity: 0.06, side: DoubleSide })), pos: [0, height / 2, 0] }])
+        glass!.add(new LineSegments(resources.geo(new EdgesGeometry(boxGeometry)), resources.mat(new LineBasicMaterial({ color: palette.deepSea }))))
+        const unitGeometry = resources.geo(new BoxGeometry(0.94, 0.94, 0.94))
+        blocks.push(...placeParts(root, resources, Array.from({ length: total }, (_, index): PartSpec => {
+          const x = index % length, z = Math.floor(index / length) % width, y = Math.floor(index / (length * width))
+          return {
+            geo: unitGeometry,
+            mat: resources.mat(makeToyMaterial(blockColors[y % blockColors.length]!, { transparent: true })),
+            pos: [x - length / 2 + 0.5, y + 0.5, z - width / 2 + 0.5],
+          }
+        })))
+        span = Math.max(length, width, height) + 2
+        centerY = height / 2
+      } else {
+        const m = makeMats(resources, {
+          glass: [palette.sky, { transparent: true, opacity: 0.23, side: DoubleSide }],
+          liquid: [palette.water, { transparent: true, opacity: 0.85 }],
+          tick: palette.deepSea,
+        })
+        const [, , w, , , , s] = placeParts(root, resources, [
+          { geo: ['cyl', radius, radius, vesselHeight, 48, 1, true], mat: m.glass, pos: [radius * 1.7, vesselHeight / 2, 0] },
+          { geo: ['cyl', radius, radius, 0.035, 48], mat: m.glass, pos: [radius * 1.7, 0, 0] },
+          { geo: ['cyl', radius * 0.97, radius * 0.97, 1, 48], mat: m.liquid, pos: [radius * 1.7, 0, 0] },
+          ...([1 / 3, 2 / 3, 1] as const).map((fraction): PartSpec => ({
+            geo: ['tor', radius, radius * 0.018, 8, 48], mat: m.tick, pos: [radius * 1.7, vesselHeight * fraction, 0], rot: [Math.PI / 2, 0, 0],
+          })),
+          { geo: ['cyl', radius * 0.055, radius * 0.055, vesselHeight, 12], mat: m.liquid, pos: [radius * 1.7, vesselHeight * 1.45, 0] },
+        ])
+        water = w
+        stream = s
+        cone = makeGroup(root, [-radius * 1.7, vesselHeight / 2, 0])
+        const [, cw] = placeParts(cone, resources, [
+          { geo: ['cone', radius, vesselHeight, 48, 1, true], mat: m.glass, rot: [0, 0, Math.PI] },
+          { geo: ['cone', radius * 0.96, vesselHeight * 0.96, 48], mat: m.liquid, rot: [0, 0, Math.PI] },
+        ])
+        coneWater = cw
+        span = Math.max(radius * 6, vesselHeight * 2.3)
+        centerY = vesselHeight * 0.6
       }
-      span = Math.max(length, width, height) + 2
-      centerY = height / 2
-    } else {
-      radius = spec.radius ?? 1
-      vesselHeight = spec.height ?? 1
-      const glass = resources.mat(makeToyMaterial(palette.sky, { transparent: true, opacity: 0.23, side: DoubleSide }))
-      const liquid = resources.mat(makeToyMaterial(palette.water, { transparent: true, opacity: 0.85 }))
-      const cylinder = new Mesh(resources.geo(new CylinderGeometry(radius, radius, vesselHeight, 48, 1, true)), glass)
-      cylinder.position.set(radius * 1.7, vesselHeight / 2, 0)
-      root.add(cylinder)
-      const floor = new Mesh(resources.geo(new CylinderGeometry(radius, radius, 0.035, 48)), glass)
-      floor.position.set(radius * 1.7, 0, 0)
-      root.add(floor)
-      water = new Mesh(resources.geo(new CylinderGeometry(radius * 0.97, radius * 0.97, 1, 48)), liquid)
-      water.position.x = radius * 1.7
-      root.add(water)
-      for (const fraction of [1 / 3, 2 / 3, 1]) {
-        const ring = new Mesh(resources.geo(new TorusGeometry(radius, radius * 0.018, 8, 48)), resources.mat(makeToyMaterial(palette.deepSea)))
-        ring.rotation.x = Math.PI / 2
-        ring.position.set(radius * 1.7, vesselHeight * fraction, 0)
-        root.add(ring)
-      }
-      cone = new Group()
-      cone.position.set(-radius * 1.7, vesselHeight / 2, 0)
-      root.add(cone)
-      const shell = new Mesh(resources.geo(new ConeGeometry(radius, vesselHeight, 48, 1, true)), glass)
-      shell.rotation.z = Math.PI
-      cone.add(shell)
-      coneWater = new Mesh(resources.geo(new ConeGeometry(radius * 0.96, vesselHeight * 0.96, 48)), liquid)
-      coneWater.rotation.z = Math.PI
-      cone.add(coneWater)
-      stream = new Mesh(resources.geo(new CylinderGeometry(radius * 0.055, radius * 0.055, vesselHeight, 12)), liquid)
-      stream.position.set(radius * 1.7, vesselHeight * 1.45, 0)
-      root.add(stream)
-      span = Math.max(radius * 6, vesselHeight * 2.3)
-      centerY = vesselHeight * 0.6
-    }
-    let detach = () => {}
-    let stage: ReturnType<typeof mountSceneStage> | undefined
-    let level = spec.initialPours ?? 0
-    let previousPours = level
-    let pourAnimation = 1
-    try {
-      stage = mountSceneStage(container.current, {
-        scene, camera,
+      let level = spec.initialPours ?? 0
+      let previousPours = level
+      let pourAnimation = 1
+      return {
         onFrame: ({ dt, orbit, width: stageWidth, height: stageHeight, reducedMotion }) => {
           const current = live.current
           const explore = current.props.mode === 'demo' || current.props.correct
@@ -173,20 +158,14 @@ export function VolumeContainerScene(props: Props) {
           }
           if (coneWater) coneWater.visible = targetPours < 3 || pouring
           if (stream) stream.visible = pouring && tilt > 0.8
-          const distance = span * 2.2 * Math.max(1, stageHeight / stageWidth)
-          const polar = Math.min(1.12, orbit.polar + 0.35)
-          camera.position.set(Math.sin(orbit.azimuth + 0.3) * Math.sin(polar) * distance, centerY + Math.cos(polar) * distance, Math.cos(orbit.azimuth + 0.3) * Math.sin(polar) * distance)
-          camera.lookAt(0, centerY, 0)
+          positionOrbitCamera(camera, orbit, span * 2.2 * Math.max(1, stageHeight / stageWidth), centerY, {
+            azimuthOffset: 0.3,
+            polar: Math.min(1.12, orbit.polar + 0.35),
+          })
         },
-        onContextLost: () => live.current.props.onContextLost(),
-        dispose: () => { detach(); resources.dispose() },
-      })
-      detach = attachOrbitPointer(container.current, stage.orbit)
-      const mounted = stage
-      live.current.props.onCaptureSnapshot(() => { const png = mounted.captureSnapshot(); mounted.dispose(); return png })
-    } catch { stage?.dispose(); resources.dispose(); live.current.props.onContextLost() }
-    return () => { live.current.props.onCaptureSnapshot(undefined); stage?.dispose() }
-  }, [active3d, spec, box, length, width, height, total])
+      }
+    },
+  }, [spec, box, length, width, height, total])
 
   function flatBox() {
     const scale = Math.min(330 / (length + width), 175 / (height + (length + width) * 0.4))

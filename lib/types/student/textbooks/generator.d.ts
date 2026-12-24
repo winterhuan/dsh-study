@@ -2,6 +2,7 @@
 import type { Context } from '@deepseek-ai/cordis';
 import { z } from 'zod';
 import type { TextbookModel } from './schema.ts';
+/** Validated lesson and concept candidate extracted from one textbook page. */
 export declare const candidateSchema: z.ZodObject<{
     unit: z.ZodString;
     title: z.ZodString;
@@ -14,7 +15,9 @@ export declare const candidateSchema: z.ZodObject<{
         relatedNames: z.ZodArray<z.ZodString>;
     }, z.core.$strict>>;
 }, z.core.$strict>;
+/** Inferred single-page knowledge candidate type. */
 export type PageCandidate = z.infer<typeof candidateSchema>;
+/** Input payload passed to single-page knowledge candidate generation. */
 export interface CandidateInput {
     textbook: string;
     subject?: string;

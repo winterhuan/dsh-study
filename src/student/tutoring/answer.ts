@@ -4,6 +4,9 @@ import type { AttachmentAdmissionPart, AttachmentStore } from '@deepseek-ai/dsh-
 import type { StudentRecordStore } from '../records/store.ts'
 import { tutoringSelectionSchema } from './schema.ts'
 
+const MAX_ATTACHMENT_BYTES = 6 * 1024 * 1024
+const base64Payload = z.string().min(4).max(8 * 1024 * 1024).regex(/^[A-Za-z0-9+/]+={0,2}$/u)
+
 /** Bounded learner input; the source is resolved from the authorized session. */
 export const tutoringAnswerSchema = z.object({
   source: z.discriminatedUnion('kind', [
@@ -15,11 +18,23 @@ export const tutoringAnswerSchema = z.object({
   targetId: z.string().min(1).max(160).optional(),
   answer: z.string().trim().max(8000),
   readingReview: z.object({ recognized: z.string().trim().min(1).max(2000), text: z.string().trim().min(1).max(2000) }).strict().optional(),
-  recording: z.object({ mediaType: z.enum(['audio/webm', 'audio/ogg', 'audio/mp4', 'audio/wav', 'audio/mpeg']), data: z.string().min(4).max(8 * 1024 * 1024).regex(/^[A-Za-z0-9+/]+={0,2}$/u) }).strict().optional(),
-  workImage: z.object({ mediaType: z.enum(['image/png', 'image/jpeg', 'image/webp']), data: z.string().min(4).max(8 * 1024 * 1024).regex(/^[A-Za-z0-9+/]+={0,2}$/u), label: z.string().trim().max(120).optional() }).strict().optional(),
+  recording: z.object({ mediaType: z.enum(['audio/webm', 'audio/ogg', 'audio/mp4', 'audio/wav', 'audio/mpeg']), data: base64Payload }).strict().optional(),
+  workImage: z.object({ mediaType: z.enum(['image/png', 'image/jpeg', 'image/webp']), data: base64Payload, label: z.string().trim().max(120).optional() }).strict().optional(),
 }).strict().refine(value => value.answer.length > 0 || !!value.recording || !!value.workImage, '请填写答案、添加跟读录音或附带演算过程图').refine(value => !value.readingReview || (value.source.kind === 'listening' || value.source.kind === 'recitation') && !!value.recording, '跟读核对须附带本次录音')
 /** One actual attempt submitted from a teaching aid or listening message. */
 export type TutoringAnswer = z.infer<typeof tutoringAnswerSchema>
+
+function findInboxMessageByRpcId(agent: Agent, rpcId: string) {
+  return agent.session.snapshotEvents()
+    .flatMap(event => event.type === 'agent/inbox/spliced' ? event.data.inserted : [])
+    .find(item => item.source.kind === 'user' && 'rpcId' in item.source && item.source.rpcId === rpcId)
+}
+
+function decodeBoundedAttachment(base64: string, errorMessage: string): Buffer {
+  const data = Buffer.from(base64, 'base64')
+  if (data.length === 0 || data.length > MAX_ATTACHMENT_BYTES) throw new Error(errorMessage)
+  return data
+}
 
 /** Resolve reviewed listening material from the original authorized message; stale revisions reject.
  * @param agent - Authorized session containing the listening request.
@@ -28,8 +43,7 @@ export type TutoringAnswer = z.infer<typeof tutoringAnswerSchema>
  * @returns Original recording and the reviewed segment, when selected.
  */
 export function listeningSource(agent: Agent, store: StudentRecordStore, source: Extract<TutoringAnswer['source'], { kind: 'listening' }>) {
-  const events = agent.session.snapshotEvents()
-  const message = events.flatMap(event => event.type === 'agent/inbox/spliced' ? event.data.inserted : []).find(item => item.source.kind === 'user' && 'rpcId' in item.source && item.source.rpcId === source.requestId)
+  const message = findInboxMessageByRpcId(agent, source.requestId)
   const selection = tutoringSelectionSchema.safeParse(message && 'studentAudio' in message.source ? message.source.studentAudio : undefined).data
   if (selection?.kind !== 'audio') throw new Error('找不到本会话中的听读材料，请重新开始听读')
   const audio = store.audio.list(selection.bookId).find(item => item.id === selection.audioId && item.sha256 === selection.sha256)
@@ -46,8 +60,7 @@ export function listeningSource(agent: Agent, store: StudentRecordStore, source:
  * @returns Recitation metadata and matching segment; rejects missing or stale content digests.
  */
 export function recitationSource(agent: Agent, source: Extract<TutoringAnswer['source'], { kind: 'recitation' }>) {
-  const events = agent.session.snapshotEvents()
-  const message = events.flatMap(event => event.type === 'agent/inbox/spliced' ? event.data.inserted : []).find(item => item.source.kind === 'user' && 'rpcId' in item.source && item.source.rpcId === source.requestId)
+  const message = findInboxMessageByRpcId(agent, source.requestId)
   const payload = message && 'studentRecitation' in message.source ? message.source.studentRecitation : undefined
   if (!payload || payload.contentSha256 !== source.contentSha256) throw new Error('朗读背诵材料已更新或不存在，请重新开始')
   if (source.segmentId === '__whole__') {
@@ -94,14 +107,12 @@ export async function tutoringAnswerContent(agent: Agent, store: StudentRecordSt
   if (input.readingReview) parts.push({ type: 'text', text: '以下是学习者提交并确认的跟读自查说明，不是听辨答案、自动评分或发音判断。识别可能有误，核对文字不证明原音读法。\n' + JSON.stringify({ recognitionDraft: input.readingReview.recognized, reviewedText: input.readingReview.text }) })
   if (input.recording) {
     const extensions = { 'audio/webm': 'webm', 'audio/ogg': 'ogg', 'audio/mp4': 'm4a', 'audio/wav': 'wav', 'audio/mpeg': 'mp3' }
-    const data = Buffer.from(input.recording.data, 'base64')
-    if (data.length === 0 || data.length > 6 * 1024 * 1024) throw new Error('跟读录音须小于 6 MB')
+    const data = decodeBoundedAttachment(input.recording.data, '跟读录音须小于 6 MB')
     parts.push({ type: 'file', attachment: await attachments.saveFile({ data, name: `reading.${extensions[input.recording.mediaType]}` }) })
   }
   if (input.workImage) {
     const extensions = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' }
-    const data = Buffer.from(input.workImage.data, 'base64')
-    if (data.length === 0 || data.length > 6 * 1024 * 1024) throw new Error('演算过程图须小于 6 MB')
+    decodeBoundedAttachment(input.workImage.data, '演算过程图须小于 6 MB')
     parts.push({ type: 'image', mediaType: input.workImage.mediaType, data: input.workImage.data, name: `${input.workImage.label?.replace(/[^a-zA-Z0-9_-]/gu, '') || 'math-work'}.${extensions[input.workImage.mediaType]}` })
   }
   return { context, question, parts }

@@ -12,74 +12,52 @@ export type CompanionPlacement = 'auto' | 'bottom-right' | 'bottom-left' | 'side
 /** Persisted user preferences shared between the floating overlay and sidebar stage. */
 export interface CompanionPrefs {
   character?: CompanionCharacter | undefined
-  collapsed: boolean
-  autoSpeak: boolean
-  rate: number
-  renderMode: '3d' | '2d'
-  placement: CompanionPlacement
-  offsetX: number
-  offsetY: number
+  collapsed: boolean; autoSpeak: boolean; rate: number
+  renderMode: '3d' | '2d'; placement: CompanionPlacement; offsetX: number; offsetY: number
 }
 
-export interface CompanionReply {
-  turn: number
-  text: string
-  at: number
-}
+/** Latest settled assistant reply cached for companion speech playback. */
+export interface CompanionReply { turn: number; text: string; at: number }
 
-export interface CompanionSignal {
-  at: number
-  mood: Extract<CompanionMood, 'encouraging' | 'celebrating'>
-  sequence: number
-}
+/** Brief encouragement or celebration mood pulse triggered by a learning milestone. */
+export interface CompanionSignal { at: number; mood: Extract<CompanionMood, 'encouraging' | 'celebrating'>; sequence: number }
 
+/** Per-session reactive companion state stored on the bus. */
 export interface CompanionBusState {
   exercise?: { owner: object; hint?: string; ask?: () => void } | undefined
-  reply?: CompanionReply
-  listening: boolean
-  signal?: CompanionSignal
+  reply?: CompanionReply; listening: boolean; signal?: CompanionSignal
 }
 
 /** Live learning session context published by the active Student workbench for the global floating companion. */
 export interface CompanionLiveContext {
-  embedded?: boolean | undefined
-  busy?: boolean | undefined
-  resumeTitle?: string | undefined
-  targetKey?: string | undefined
-  sessionId: string
-  visible: boolean
-  working: boolean
-  rewardTheme?: RewardTheme | null | undefined
-  pendingRewards: number
-  showOnboarding: boolean
-  inProgressExamTitle?: string | undefined
-  resumeListeningSentence?: number | undefined
-  resumeRecitationSentence?: number | undefined
-  recommendedTopicTitle?: string | undefined
-  readyCourseTitle?: string | undefined
+  embedded?: boolean | undefined; busy?: boolean | undefined; resumeTitle?: string | undefined; targetKey?: string | undefined
+  sessionId: string; visible: boolean; working: boolean; rewardTheme?: RewardTheme | null | undefined
+  pendingRewards: number; showOnboarding: boolean; inProgressExamTitle?: string | undefined
+  resumeListeningSentence?: number | undefined; resumeRecitationSentence?: number | undefined
+  recommendedTopicTitle?: string | undefined; readyCourseTitle?: string | undefined
   synthesize?: ((request: TtsRequest, signal: AbortSignal) => Promise<TtsReply>) | undefined
   onAction(kind: CompanionActionKind, targetKey?: string): void
 }
 
-const DEFAULT_PREFS: CompanionPrefs = {
-  collapsed: false,
-  autoSpeak: false,
-  rate: 1,
-  renderMode: '3d',
-  placement: 'auto',
-  offsetX: 0,
-  offsetY: 0,
-}
+const DEFAULT_PREFS: CompanionPrefs = { collapsed: false, autoSpeak: false, rate: 1, renderMode: '3d', placement: 'auto', offsetX: 0, offsetY: 0 }
+const VALID_CHARACTERS: readonly CompanionCharacter[] = ['teacher', 'otter', 'fox', 'astronaut']
+const VALID_PLACEMENTS: readonly CompanionPlacement[] = ['bottom-right', 'bottom-left', 'sidebar']
+const IDLE_BUS: CompanionBusState = { listening: false }
 
 const stateBySession = new Map<string, CompanionBusState>()
+const spokenTurns = new Map<string, number>()
 const listeners = new Set<() => void>()
+const audioOwners = new Set<object>()
+const recordingOwners = new Set<object>()
+const interruptions = new Set<() => void>()
 let sequence = 0
 let cachedPrefs: CompanionPrefs | undefined
 let liveContext: CompanionLiveContext | undefined
 let examQuiet = false
-const audioOwners = new Set<object>()
-const recordingOwners = new Set<object>()
-const interruptions = new Set<() => void>()
+
+const emit = (): void => { for (const listener of listeners) listener() }
+const interruptAll = (): void => { for (const stop of interruptions) stop() }
+const finiteOrZero = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) ? value : 0)
 
 /** Stop pending synthesis synchronously before a recorder or another voice takes over. */
 export function onCompanionInterrupt(stop: () => void): () => void {
@@ -90,14 +68,8 @@ export function onCompanionInterrupt(stop: () => void): () => void {
 /** A release affects only its owner, even when playback overlaps a recording. */
 export function setStudyAudio(owner: object, active: boolean, recording = false): void {
   if (active === audioOwners.has(owner)) return
-  if (active) {
-    audioOwners.add(owner)
-    if (recording) recordingOwners.add(owner)
-    for (const stop of interruptions) stop()
-  } else {
-    audioOwners.delete(owner)
-    recordingOwners.delete(owner)
-  }
+  if (active) { audioOwners.add(owner); if (recording) recordingOwners.add(owner); interruptAll() }
+  else { audioOwners.delete(owner); recordingOwners.delete(owner) }
   emit()
 }
 
@@ -114,54 +86,43 @@ export function setCompanionExercise(sessionId: string, owner: object, exercise?
   emit()
 }
 
-function emit(): void {
-  for (const listener of listeners) listener()
-}
-
 function loadPrefsFromStorage(): CompanionPrefs {
   if (typeof window === 'undefined') return { ...DEFAULT_PREFS }
   try {
     const raw = window.localStorage.getItem(PREFS_STORAGE_KEY)
-    if (!raw) return { ...DEFAULT_PREFS }
-    const parsed: unknown = JSON.parse(raw)
+    const parsed: unknown = raw ? JSON.parse(raw) : undefined
     if (!parsed || typeof parsed !== 'object') return { ...DEFAULT_PREFS }
-    const entries = Object.fromEntries(Object.entries(parsed))
-    const character = entries.character === 'teacher' || entries.character === 'otter' || entries.character === 'fox' || entries.character === 'astronaut' ? entries.character : undefined
-    const collapsed = typeof entries.collapsed === 'boolean' ? entries.collapsed : DEFAULT_PREFS.collapsed
-    const autoSpeak = typeof entries.autoSpeak === 'boolean' ? entries.autoSpeak : DEFAULT_PREFS.autoSpeak
-    const rate = typeof entries.rate === 'number' && entries.rate >= 0.5 && entries.rate <= 2 ? entries.rate : DEFAULT_PREFS.rate
-    const renderMode = entries.renderMode === '2d' || entries.renderMode === '3d' ? entries.renderMode : DEFAULT_PREFS.renderMode
-    const placement = entries.placement === 'bottom-right' || entries.placement === 'bottom-left' || entries.placement === 'sidebar' ? entries.placement : DEFAULT_PREFS.placement
-    const offsetX = typeof entries.offsetX === 'number' && Number.isFinite(entries.offsetX) ? entries.offsetX : 0
-    const offsetY = typeof entries.offsetY === 'number' && Number.isFinite(entries.offsetY) ? entries.offsetY : 0
-    return { ...(character ? { character } : {}), collapsed, autoSpeak, rate, renderMode, placement, offsetX, offsetY }
+    const e = Object.fromEntries(Object.entries(parsed))
+    const character = VALID_CHARACTERS.find(item => item === e.character)
+    return {
+      ...(character ? { character } : {}),
+      collapsed: typeof e.collapsed === 'boolean' ? e.collapsed : DEFAULT_PREFS.collapsed,
+      autoSpeak: typeof e.autoSpeak === 'boolean' ? e.autoSpeak : DEFAULT_PREFS.autoSpeak,
+      rate: typeof e.rate === 'number' && e.rate >= 0.5 && e.rate <= 2 ? e.rate : DEFAULT_PREFS.rate,
+      renderMode: e.renderMode === '2d' || e.renderMode === '3d' ? e.renderMode : DEFAULT_PREFS.renderMode,
+      placement: VALID_PLACEMENTS.find(item => item === e.placement) ?? DEFAULT_PREFS.placement,
+      offsetX: finiteOrZero(e.offsetX),
+      offsetY: finiteOrZero(e.offsetY),
+    }
   } catch {
     return { ...DEFAULT_PREFS }
   }
 }
 
 /** Read current companion preferences, preserving existing manual placement. */
-export function readCompanionPrefs(): CompanionPrefs {
-  cachedPrefs ??= loadPrefsFromStorage()
-  return cachedPrefs
-}
+export function readCompanionPrefs(): CompanionPrefs { return (cachedPrefs ??= loadPrefsFromStorage()) }
 
 /** Update and persist companion preferences, notifying both sidebar and floating overlay surfaces. */
 export function updateCompanionPrefs(patch: Partial<CompanionPrefs>): CompanionPrefs {
   const next: CompanionPrefs = { ...readCompanionPrefs(), ...patch }
   cachedPrefs = next
-  try {
-    if (typeof window !== 'undefined') window.localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(next))
-  } catch {}
+  try { if (typeof window !== 'undefined') window.localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(next)) } catch {}
   emit()
   return next
 }
 
 /** Publish the active Student workbench context so the floating overlay stays synchronized. */
-export function publishCompanionContext(next: CompanionLiveContext): void {
-  liveContext = next
-  emit()
-}
+export function publishCompanionContext(next: CompanionLiveContext): void { liveContext = next; emit() }
 
 /** Clear published context when a Student session unmounts. */
 export function clearCompanionContext(sessionId: string): void {
@@ -177,7 +138,7 @@ export function readCompanionContext(): CompanionLiveContext | undefined { retur
 export function setCompanionExamQuiet(quiet: boolean): void {
   if (examQuiet === quiet) return
   examQuiet = quiet
-  if (quiet) for (const stop of interruptions) stop()
+  if (quiet) interruptAll()
   emit()
 }
 
@@ -185,18 +146,14 @@ export function setCompanionExamQuiet(quiet: boolean): void {
 export function isCompanionExamQuiet(): boolean { return examQuiet }
 
 /** Read current companion signals for one session. */
-export function readCompanionBus(sessionId: string): CompanionBusState {
-  return stateBySession.get(sessionId) ?? idle
-}
-const idle: CompanionBusState = { listening: false }
+export function readCompanionBus(sessionId: string): CompanionBusState { return stateBySession.get(sessionId) ?? IDLE_BUS }
 
 /** Record the latest settled assistant reply text for a session so the companion can summarize or speak it. */
 export function reportAssistantReply(sessionId: string, turn: number, text: string, completedAt = Date.now()): void {
   const trimmed = text.trim()
   if (!trimmed) return
   const current = readCompanionBus(sessionId)
-  if (current.reply && current.reply.turn > turn) return
-  if (current.reply && current.reply.turn === turn && current.reply.text === trimmed) return
+  if (current.reply && (current.reply.turn > turn || (current.reply.turn === turn && current.reply.text === trimmed))) return
   stateBySession.set(sessionId, { ...current, reply: { turn, text: trimmed, at: completedAt } })
   emit()
 }
@@ -205,15 +162,14 @@ export function reportAssistantReply(sessionId: string, turn: number, text: stri
 export function reportCompanionListening(sessionId: string, listening: boolean): void {
   const current = readCompanionBus(sessionId)
   if (current.listening === listening) return
-  if (listening) for (const stop of interruptions) stop()
+  if (listening) interruptAll()
   stateBySession.set(sessionId, { ...current, listening })
   emit()
 }
 
 /** Trigger a brief encouragement or celebration pulse after a real submission or reward claim. */
 export function reportCompanionSignal(sessionId: string, mood: CompanionSignal['mood']): void {
-  const current = readCompanionBus(sessionId)
-  stateBySession.set(sessionId, { ...current, signal: { mood, at: Date.now(), sequence: ++sequence } })
+  stateBySession.set(sessionId, { ...readCompanionBus(sessionId), signal: { mood, at: Date.now(), sequence: ++sequence } })
   emit()
 }
 
@@ -224,24 +180,13 @@ export function subscribeCompanionBus(listener: () => void): () => void {
 }
 
 /** Read the last assistant turn automatically spoken for this session across dock switches. */
-export function getCompanionLastSpokenTurn(sessionId: string): number {
-  return spokenTurns.get(sessionId) ?? -1
-}
+export function getCompanionLastSpokenTurn(sessionId: string): number { return spokenTurns.get(sessionId) ?? -1 }
 
 /** Record the last assistant turn automatically spoken for this session. */
-export function setCompanionLastSpokenTurn(sessionId: string, turn: number): void {
-  spokenTurns.set(sessionId, turn)
-}
-
-const spokenTurns = new Map<string, number>()
+export function setCompanionLastSpokenTurn(sessionId: string, turn: number): void { spokenTurns.set(sessionId, turn) }
 
 /** Clear all stored companion signals, context and cached preferences (used by tests). */
 export function clearCompanionBus(): void {
-  stateBySession.clear()
-  spokenTurns.clear()
-  audioOwners.clear()
-  recordingOwners.clear()
-  cachedPrefs = undefined
-  liveContext = undefined
-  examQuiet = false
+  stateBySession.clear(); spokenTurns.clear(); audioOwners.clear(); recordingOwners.clear()
+  cachedPrefs = undefined; liveContext = undefined; examQuiet = false
 }

@@ -9,6 +9,7 @@ export type SpeechEngineKind = 'host' | 'browser';
 export declare function cleanForCompanionSpeech(raw: string): string;
 /** Detect Chinese vs English dominant script for automatic voice selection. */
 export declare function detectCompanionLanguage(text: string): 'zh' | 'en';
+/** Callbacks and optional host TTS synthesizer for {@link createCompanionSpeechPlayer}. */
 export interface CompanionSpeechOptions {
     synthesize?: (request: TtsRequest, signal: AbortSignal) => Promise<TtsReply>;
     onMouth(open: number): void;
@@ -16,6 +17,7 @@ export interface CompanionSpeechOptions {
     onEngine?(engine: SpeechEngineKind): void;
     onError?(message: string): void;
 }
+/** Cancellable speech playback controller returned by {@link createCompanionSpeechPlayer}. */
 export interface CompanionSpeechPlayer {
     play(text: string, rate: number): Promise<void>;
     stop(): void;

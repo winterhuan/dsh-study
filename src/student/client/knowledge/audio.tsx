@@ -8,6 +8,7 @@ import type { KnowledgeBook, KnowledgeLesson, TranscriptSummary } from '../../kn
 import type { AudioTranscript, TranscriptCommand } from '../../knowledge/transcript.ts'
 import type { TutoringSelection } from '../../tutoring/schema.ts'
 import { audioBelongsToLesson, MAX_AUDIO_BYTES, type AudioUpload, type LessonAudio } from '../../knowledge/audio-schema.ts'
+import { readFileAsBase64 } from '../client-utils.tsx'
 import { knowledgeAddress, type KnowledgeResource } from '../resource.ts'
 import type { Translate } from './copy.ts'
 import css from './library.module.css'
@@ -110,12 +111,7 @@ export function LessonAudioPanel(props: Props) {
     if (file.size > MAX_AUDIO_BYTES || !file.size) { setError(t('audioSize')); return }
     setPending(true); setError('')
     try {
-      const data = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader()
-        reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result.split(',')[1]!) : reject(new Error(t('audioFailed')))
-        reader.onerror = () => reject(new Error(t('audioFailed')))
-        reader.readAsDataURL(file)
-      })
+      const data = await readFileAsBase64(file)
       await actions.upload(sessionId, { bookId: book.book.id, lessonId: lesson.id, indexSha256: book.index.review.candidateSha256, filename: file.name, title: title.trim(), description: description.trim(), data })
       actions.notify(t('audioSaved'), true); setEditing(false); setFile(undefined); setTitle(''); setDescription(''); props.retry()
     } catch (reason) { setError(reason instanceof Error ? reason.message : t('audioFailed')) }

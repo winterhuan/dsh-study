@@ -3,13 +3,13 @@ import type { AvailableStudyModel, ResolvedFastModel } from './config.ts';
 export declare const PASEO_POOL_PROVIDER = "paseo-pool";
 /** Prefix identifying a direct Paseo provider route (`paseo:<provider>`). */
 export declare const PASEO_PROVIDER_PREFIX = "paseo:";
+/** Short-term circuit breaker cooldown (10 minutes) for a failing Paseo provider/model target. */
+export declare const PASEO_CIRCUIT_BREAKER_COOLDOWN_MS: number;
 /** One concrete Paseo execution target `{ provider, model }`. */
 export interface PaseoTarget {
     provider: string;
     model: string;
 }
-/** Short-term circuit breaker cooldown (10 minutes) for a failing Paseo provider/model target. */
-export declare const PASEO_CIRCUIT_BREAKER_COOLDOWN_MS: number;
 /** True when a Paseo provider/model target is currently in short-term circuit-breaker cooldown. */
 export declare function isPaseoTargetCoolingDown(target: PaseoTarget, now?: number): boolean;
 /** Record a failed Paseo target attempt and open its short-term circuit breaker. */
@@ -28,7 +28,7 @@ export declare function isPaseoRoute(route?: {
     provider?: string;
     model?: string;
 } | null): boolean;
-/** Heuristic capability check matching verified Paseo models (e.g. gpt-6.3-astra and gpt-6.2-sol do not read images while gpt-6.1-sol / gpt-6.1-terra / gemini / deepseek-v4.1-flash do). */
+/** Heuristic capability check matching verified Paseo models. */
 export declare function paseoModelSupportsImage(modelId: string): boolean;
 /** Resolve the Paseo CLI executable path, checking `PASEO_BIN` and `~/.local/bin/paseo` for launchd environments. */
 export declare function resolvePaseoBin(): string;
@@ -63,9 +63,6 @@ export interface PaseoStructuredTaskResult<T> {
     rawText: string;
     actualRoute: ResolvedFastModel;
 }
-/**
- * Execute one read-only structured JSON task through Paseo CLI with automatic failover across pool candidates.
- * Cleans up temporary image files and the ephemeral Paseo agent in `finally`.
- */
+/** Execute one read-only structured JSON task through Paseo CLI with automatic failover across pool candidates. */
 export declare function runPaseoStructuredTask<T>(options: PaseoStructuredTaskOptions<T>): Promise<PaseoStructuredTaskResult<T>>;
 //# sourceMappingURL=paseo.d.ts.map

@@ -41,7 +41,6 @@ export declare const rewardZh: {
     rwToday: string;
     rwRestDone: string;
     rwEvidence: string;
-    rwSource: string;
     rwMissing: string;
     rwFamily: string;
     rwFamilyIntro: string;

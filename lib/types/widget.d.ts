@@ -1,10 +1,6 @@
 /**
- * `openmaic_widget` tool: render a complete OpenMAIC widget document the model
- * wrote (following the bundled `openmaic-widget` skill) as a sandboxed card.
- * The model streams the HTML in its own output, so there is no tool-side LLM
- * call and no timeout; the tool just post-processes (LaTeX to KaTeX) and
- * projects the document into persisted meta for the browser half to render.
- *
+ * `openmaic_widget` tool: post-processes a complete widget HTML document
+ * (LaTeX to KaTeX) and persists it in meta for sandboxed rendering.
  * @module @openmaic/dsh-openmaic/widget
  */
 import { type ToolDefinition } from '@deepseek-ai/dsh-tools';

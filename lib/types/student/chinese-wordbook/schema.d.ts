@@ -21,19 +21,17 @@ export declare const chineseWordReviewModeSchema: z.ZodEnum<{
 export type ChineseWordReviewMode = z.infer<typeof chineseWordReviewModeSchema>;
 /** A confirmed Chinese textbook page and source sentence where an entry originated. */
 export declare const chineseWordSourceSchema: z.ZodObject<{
+    sentence: z.ZodOptional<z.ZodString>;
     bookId: z.ZodString;
     pageId: z.ZodString;
     lessonId: z.ZodString;
     indexSha256: z.ZodOptional<z.ZodString>;
     contentSha256: z.ZodString;
-    sentence: z.ZodOptional<z.ZodString>;
 }, z.core.$strict>;
 /** Saved source metadata; does not guarantee the textbook page stayed unchanged. */
 export type ChineseWordSource = z.infer<typeof chineseWordSourceSchema>;
 /** One current Chinese wordbook entry; repeated capture merges sources without duplicating. */
 export declare const chineseWordEntrySchema: z.ZodObject<{
-    id: z.ZodString;
-    revision: z.ZodNumber;
     term: z.ZodString;
     normalized: z.ZodString;
     category: z.ZodEnum<{
@@ -47,13 +45,15 @@ export declare const chineseWordEntrySchema: z.ZodObject<{
     meaning: z.ZodDefault<z.ZodString>;
     note: z.ZodDefault<z.ZodString>;
     sources: z.ZodArray<z.ZodObject<{
+        sentence: z.ZodOptional<z.ZodString>;
         bookId: z.ZodString;
         pageId: z.ZodString;
         lessonId: z.ZodString;
         indexSha256: z.ZodOptional<z.ZodString>;
         contentSha256: z.ZodString;
-        sentence: z.ZodOptional<z.ZodString>;
     }, z.core.$strict>>;
+    id: z.ZodString;
+    revision: z.ZodNumber;
     createdAt: z.ZodNumber;
     updatedAt: z.ZodNumber;
 }, z.core.$strict>;
@@ -76,6 +76,19 @@ export declare const chineseWordCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObj
         sentence: "sentence";
     }>>;
 }, z.core.$strict>, z.ZodObject<{
+    action: z.ZodLiteral<"add">;
+    requestId: z.ZodString;
+    source: z.ZodObject<{
+        sentence: z.ZodOptional<z.ZodString>;
+        bookId: z.ZodString;
+        pageId: z.ZodString;
+        lessonId: z.ZodString;
+        indexSha256: z.ZodOptional<z.ZodString>;
+        contentSha256: z.ZodString;
+    }, z.core.$strict>;
+    pinyin: z.ZodOptional<z.ZodString>;
+    meaning: z.ZodOptional<z.ZodString>;
+    note: z.ZodOptional<z.ZodString>;
     term: z.ZodString;
     category: z.ZodEnum<{
         "char-read": "char-read";
@@ -84,23 +97,21 @@ export declare const chineseWordCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObj
         polyphone: "polyphone";
         sentence: "sentence";
     }>;
-    pinyin: z.ZodOptional<z.ZodString>;
-    meaning: z.ZodOptional<z.ZodString>;
-    note: z.ZodOptional<z.ZodString>;
-    source: z.ZodObject<{
-        bookId: z.ZodString;
-        pageId: z.ZodString;
-        lessonId: z.ZodString;
-        indexSha256: z.ZodOptional<z.ZodString>;
-        contentSha256: z.ZodString;
-        sentence: z.ZodOptional<z.ZodString>;
-    }, z.core.$strict>;
-    action: z.ZodLiteral<"add">;
-    requestId: z.ZodString;
 }, z.core.$strict>, z.ZodObject<{
     action: z.ZodLiteral<"add-batch">;
     requestId: z.ZodString;
     items: z.ZodArray<z.ZodObject<{
+        source: z.ZodObject<{
+            sentence: z.ZodOptional<z.ZodString>;
+            bookId: z.ZodString;
+            pageId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodOptional<z.ZodString>;
+            contentSha256: z.ZodString;
+        }, z.core.$strict>;
+        pinyin: z.ZodOptional<z.ZodString>;
+        meaning: z.ZodOptional<z.ZodString>;
+        note: z.ZodOptional<z.ZodString>;
         term: z.ZodString;
         category: z.ZodEnum<{
             "char-read": "char-read";
@@ -109,23 +120,15 @@ export declare const chineseWordCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObj
             polyphone: "polyphone";
             sentence: "sentence";
         }>;
-        pinyin: z.ZodOptional<z.ZodString>;
-        meaning: z.ZodOptional<z.ZodString>;
-        note: z.ZodOptional<z.ZodString>;
-        source: z.ZodObject<{
-            bookId: z.ZodString;
-            pageId: z.ZodString;
-            lessonId: z.ZodString;
-            indexSha256: z.ZodOptional<z.ZodString>;
-            contentSha256: z.ZodString;
-            sentence: z.ZodOptional<z.ZodString>;
-        }, z.core.$strict>;
     }, z.core.$strict>>;
 }, z.core.$strict>, z.ZodObject<{
     action: z.ZodLiteral<"update">;
     requestId: z.ZodString;
     id: z.ZodString;
     revision: z.ZodNumber;
+    pinyin: z.ZodOptional<z.ZodString>;
+    meaning: z.ZodOptional<z.ZodString>;
+    note: z.ZodOptional<z.ZodString>;
     category: z.ZodOptional<z.ZodEnum<{
         "char-read": "char-read";
         "char-write": "char-write";
@@ -133,9 +136,6 @@ export declare const chineseWordCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObj
         polyphone: "polyphone";
         sentence: "sentence";
     }>>;
-    pinyin: z.ZodOptional<z.ZodString>;
-    meaning: z.ZodOptional<z.ZodString>;
-    note: z.ZodOptional<z.ZodString>;
 }, z.core.$strict>, z.ZodObject<{
     action: z.ZodLiteral<"remove">;
     requestId: z.ZodString;

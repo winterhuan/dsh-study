@@ -2,6 +2,7 @@ import type { Translate } from '../locales.ts';
 import type { AvatarRenderer } from './avatar-renderer.ts';
 import { type CompanionLiveContext } from './companion-bus.ts';
 import { type CompanionActionKind } from './companion-guide.ts';
+/** Props accepted by {@link CompanionStage}. */
 export interface CompanionStageProps extends CompanionLiveContext {
     onInlineAction?: (kind: CompanionActionKind | undefined) => void;
     floating?: boolean;

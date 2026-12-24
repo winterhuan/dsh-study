@@ -8,35 +8,37 @@ export type DioramaTheme = RewardTheme;
 export type DioramaItemId = 'shell' | 'otter' | 'turtle' | 'whale' | 'sprout' | 'fox' | 'pond' | 'newSprout' | 'planet' | 'rocket' | 'saturn' | 'probe';
 /** Position of one editable placement slot on a diorama base. */
 export interface DioramaSlotPosition {
-    /** Zero-based slot index within the theme, from 0 to 7. */
     slot: number;
-    /** World X coordinate. */
     x: number;
-    /** World Y coordinate where an item's origin rests. */
     y: number;
-    /** World Z coordinate. */
     z: number;
 }
 /** Animated collectible model rig returned by {@link buildDioramaItem}. */
 export interface DioramaItemRig {
-    /** Root group to place at a slot; the caller owns its world position. */
     group: Group;
-    /**
-     * Advance the item's gentle idle animation.
-     * @param time - Elapsed seconds used to drive periodic motion.
-     * @param highlighted - True when the item is selected or hovered for extra emphasis.
-     */
     update(time: number, highlighted: boolean): void;
 }
 /** Animated remember-starlight decoration returned by {@link buildRememberStarlight}. */
 export interface DioramaStarlightRig {
-    /** Root group containing the soft starlight points. */
     group: Group;
-    /**
-     * Advance or freeze the starlight twinkle.
-     * @param time - Elapsed seconds used to drive periodic motion.
-     * @param reducedMotion - When true, freeze the stars in a calm resting pose.
-     */
+    update(time: number, reducedMotion: boolean): void;
+}
+/** Identifier for one of the three mini subject landmarks around the diorama rim. */
+export type DioramaLandmarkId = 'math' | 'chinese' | 'english';
+/** Animated rig for the three mini subject landmarks. */
+export interface DioramaLandmarksRig {
+    group: Group;
+    update(time: number, reducedMotion: boolean): void;
+}
+/** Animated rig for the parent-child agreement memorial banner. */
+export interface DioramaAgreementRig {
+    group: Group;
+    update(time: number, reducedMotion: boolean): void;
+}
+/** Animated rig for the 5-minute micro adventure vehicle assembly stage. */
+export interface AdventureVehicleRig {
+    group: Group;
+    setCompleted(count: number): void;
     update(time: number, reducedMotion: boolean): void;
 }
 /** Eight evenly spaced placement anchors for each theme, all on the diorama's walkable surface. */
@@ -66,46 +68,6 @@ export declare function buildDioramaItem(itemId: DioramaItemId, collector: ToyRe
  * @returns A starlight rig whose updater freezes the points when reduced motion is requested.
  */
 export declare function buildRememberStarlight(theme: DioramaTheme, collector: ToyResourceCollector): DioramaStarlightRig;
-/** Identifier for one of the three mini subject landmarks around the diorama rim. */
-export type DioramaLandmarkId = 'math' | 'chinese' | 'english';
-/** Animated rig for the three mini subject landmarks. */
-export interface DioramaLandmarksRig {
-    /** Root group containing all three landmark clusters. */
-    group: Group;
-    /**
-     * Advance gentle landmark animation.
-     * @param time - Elapsed seconds driving periodic motion.
-     * @param reducedMotion - When true, hold a calm static pose.
-     */
-    update(time: number, reducedMotion: boolean): void;
-}
-/** Animated rig for the parent-child agreement memorial banner. */
-export interface DioramaAgreementRig {
-    /** Root group containing the flagpole, progress beads and flag. */
-    group: Group;
-    /**
-     * Advance flag sway and progress light pulse.
-     * @param time - Elapsed seconds driving periodic motion.
-     * @param reducedMotion - When true, hold a calm static pose.
-     */
-    update(time: number, reducedMotion: boolean): void;
-}
-/** Animated rig for the 5-minute micro adventure vehicle assembly stage. */
-export interface AdventureVehicleRig {
-    /** Root group containing the vehicle and its step pieces. */
-    group: Group;
-    /**
-     * Show the first `count` pieces as solid and the rest as translucent ghosts.
-     * @param count - Number of completed steps.
-     */
-    setCompleted(count: number): void;
-    /**
-     * Advance pop-in, propeller, lantern, flame and float animation.
-     * @param time - Elapsed seconds driving periodic motion.
-     * @param reducedMotion - When true, hold a calm static pose.
-     */
-    update(time: number, reducedMotion: boolean): void;
-}
 /**
  * Build the three mini subject landmarks placed around the outer rim of a diorama.
  * Every mesh carries `userData.dioramaLandmark` with `math`, `chinese` or `english` for raycast taps.

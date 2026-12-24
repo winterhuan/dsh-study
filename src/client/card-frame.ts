@@ -1,5 +1,6 @@
-/** Shared card header/iframe styles, error-line extraction, and postMessage height sizing for teaching cards. */
+/** Shared card header/iframe styles, tool-block narrowing, error-line extraction, and postMessage height sizing. */
 import { useEffect, useState, type CSSProperties } from 'react'
+import type { ToolCallViewProps } from '@deepseek-ai/dsh-client-ui-tool/client'
 import { HEIGHT_EVENT_TYPE } from './shell.ts'
 
 /** Shared compact metadata header style for embedded OpenMAIC teaching cards. */
@@ -32,6 +33,24 @@ export function firstResultLine(content: readonly { type: string; text?: string 
     }
   }
   return fallback
+}
+
+/** Narrow a tool-call block into either validated persisted meta or a single-line status/error message. */
+export function resolveToolCard<T>(
+  block: ToolCallViewProps['block'],
+  parseMeta: (meta: unknown) => T | undefined,
+  messages: { loading: string; failed: string; brand?: string; rawFallback?: boolean },
+): { ok: true; meta: T } | { ok: false; text: string } {
+  if (!('kind' in block)) return { ok: false, text: messages.loading }
+  if (block.isError) {
+    const detail = messages.rawFallback ? messages.failed : firstResultLine(block.content, messages.failed)
+    return { ok: false, text: messages.brand ? `${messages.brand} · ${detail}` : detail }
+  }
+  const meta = parseMeta(block.meta)
+  if (meta === undefined) {
+    return { ok: false, text: messages.rawFallback ? messages.failed : firstResultLine(block.content, messages.failed) }
+  }
+  return { ok: true, meta }
 }
 
 /** Subscribe to sandboxed frame scroll-height postMessages bounded between `minHeight` and `maxHeight`. */

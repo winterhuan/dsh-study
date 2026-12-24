@@ -2,6 +2,7 @@
 import { Group, PerspectiveCamera, Scene } from 'three';
 import type { CompanionCharacter, CompanionMood } from './avatar-renderer.ts';
 import { type ToyResourceCollector } from '../scene3d/materials.ts';
+/** Live animation inputs fed into a 3D companion rig each frame. */
 export interface RigState {
     mood: CompanionMood;
     mouthOpen: number;
@@ -10,6 +11,7 @@ export interface RigState {
     pointerY: number;
     reducedMotion: boolean;
 }
+/** Handle owning a standalone 3D companion scene, camera, updater and disposer. */
 export interface CompanionRigHandle {
     scene: Scene;
     camera: PerspectiveCamera;
@@ -24,23 +26,13 @@ export interface CompanionRigHandle {
 export declare function createCompanionRig(character: CompanionCharacter): CompanionRigHandle;
 /** Compact animation state accepted by a diorama-embedded companion character. */
 export interface CompanionCharacterState {
-    /** Optional companion mood; `'celebrating'` triggers the happy jump and wave. */
     mood?: CompanionMood | undefined;
-    /** Explicit celebration flag, independent of mood. */
     celebrating?: boolean | undefined;
-    /** When true, freeze idle breathing, blinking and celebration motion. */
     reducedMotion?: boolean | undefined;
 }
 /** Handle for a companion character group embedded in another 3D scene. */
 export interface CompanionCharacterGroupHandle {
-    /** Root group whose origin rests at the character's feet. */
     group: Group;
-    /**
-     * Advance idle breathing, slow blinking and optional celebration motion.
-     * @param timeSeconds - Elapsed seconds used to drive periodic motion.
-     * @param dt - Delta seconds since the previous frame.
-     * @param state - Optional celebration and reduced-motion flags.
-     */
     update(timeSeconds: number, dt: number, state?: CompanionCharacterState): void;
 }
 /**

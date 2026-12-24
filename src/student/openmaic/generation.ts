@@ -4,7 +4,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { COURSE_REQUIREMENT_LIMIT } from '../openmaic.ts'
 export { COURSE_REQUIREMENT_LIMIT } from '../openmaic.ts'
-import { boundedOpenmaicOperation, OpenmaicConnection, OpenmaicError } from './connection.ts'
+import { assertSameOriginUrl, boundedOpenmaicOperation, OpenmaicConnection, OpenmaicError } from './connection.ts'
 const id = z.string().min(1).max(200)
 /** Generation and continuation input with stable Student activity ownership. */
 export const generationRequestSchema = z.object({ learnerId: id, termId: id, blockId: id, material: z.object({ filename: z.string().min(1).max(200), text: z.string().min(1), images: z.array(z.object({ filename: z.string().min(1).max(200), data: z.string().min(1) })).max(20).optional(), audio: z.array(z.object({ filename: z.string().min(1).max(200), mediaType: z.enum(['audio/mp4', 'audio/mpeg', 'audio/wav']), data: z.string().min(1) })).max(3).optional() }).optional(), jobId: id.optional(), requirement: z.string().trim().min(1).max(COURSE_REQUIREMENT_LIMIT).optional(), retry: z.object({ elementId: id.optional() }).strict().optional() }).strict()
@@ -16,12 +16,8 @@ export interface OpenmaicJobStore { load(owner: OpenmaicGenerationRequest): Prom
 /** Safe generation metadata ready for native tool logging and agent-authored lesson files. */
 export interface OpenmaicGenerationResult { status: 'generating' | 'ready' | 'failed'; jobId: string; pollUrl: string; base: string; learnerId: string; termId: string; blockId: string; learnerKey: string; classroomId?: string; url?: string; warning?: string; error?: string; retryable: boolean }
 function object(value: unknown): Record<string, unknown> { const parsed = z.record(z.string(), z.unknown()).safeParse(value); if (!parsed.success) throw new OpenmaicError('invalid-response'); return parsed.data }
-function pollingUrl(value: string, jobId: string, base: string): string {
-  let poll: URL
-  try { poll = new URL(value, base) } catch { throw new OpenmaicError('unsafe-origin') }
-  if (!['http:', 'https:'].includes(poll.protocol) || poll.origin !== new URL(base).origin || poll.pathname !== `/api/generate-classroom/${encodeURIComponent(jobId)}` || poll.search || poll.hash || poll.username || poll.password) throw new OpenmaicError('unsafe-origin')
-  return poll.href
-}
+const pollingUrl = (value: string, jobId: string, base: string) =>
+  assertSameOriginUrl(value, base, { exactPathname: `/api/generate-classroom/${encodeURIComponent(jobId)}`, forbidSearch: true }).href
 /** Submit once per activity; subsequent calls poll the durably retained official job. */
 export class OpenmaicGeneration {
   private readonly running = new Map<string, Promise<OpenmaicGenerationResult>>()
@@ -66,6 +62,13 @@ export class OpenmaicGeneration {
     const job = jobSchema.safeParse(await this.jobs.load(owner))
     return job.success && job.data.status === 'ready' && job.data.classroomId === classroomId && job.data.baseUrl === identity.baseUrl && job.data.learnerKey === identity.learnerKey && job.data.learnerId === owner.learnerId && job.data.termId === owner.termId && job.data.blockId === owner.blockId
   }
+  private async uploadMaterial(contentType: string, filename: string, body: string | Buffer<ArrayBuffer>, requestId: string, signal: AbortSignal): Promise<string> {
+    return z.object({ materialId: id }).parse(await this.connection.request('/api/materials', {
+      method: 'POST',
+      headers: { 'content-type': contentType, 'x-material-filename': encodeURIComponent(filename), 'x-request-id': requestId },
+      body,
+    }, signal)).materialId
+  }
   private async perform(request: OpenmaicGenerationRequest, signal: AbortSignal): Promise<OpenmaicGenerationResult> {
     const identity = await this.connection.identity(signal)
     const saved = await this.jobs.load(request)
@@ -86,12 +89,9 @@ export class OpenmaicGeneration {
       job = { learnerId: request.learnerId, termId: request.termId, blockId: request.blockId, learnerKey: identity.learnerKey, baseUrl: identity.baseUrl, requirementHash: createHash('sha256').update(request.requirement).digest('hex'), status: 'starting' }
       await this.connection.prepareGeneration(signal)
       const material = request.material
-      const attachment = material && z.object({ materialId: id }).parse(await this.connection.request('/api/materials', { method: 'POST', headers: { 'content-type': 'text/markdown', 'x-material-filename': encodeURIComponent(material.filename), 'x-request-id': request.blockId }, body: material.text }, signal))
-      const materialIds = attachment ? [attachment.materialId] : []
-      const audio = material?.audio ?? []
-      for (const recording of audio) {
-        const uploaded = z.object({ materialId: id }).parse(await this.connection.request('/api/materials', { method: 'POST', headers: { 'content-type': recording.mediaType, 'x-material-filename': encodeURIComponent(recording.filename), 'x-request-id': request.blockId }, body: Buffer.from(recording.data, 'base64') }, signal))
-        materialIds.push(uploaded.materialId)
+      const materialIds = material ? [await this.uploadMaterial('text/markdown', material.filename, material.text, request.blockId, signal)] : []
+      for (const recording of material?.audio ?? []) {
+        materialIds.push(await this.uploadMaterial(recording.mediaType, recording.filename, Buffer.from(recording.data, 'base64'), request.blockId, signal))
       }
       const images = material?.images ?? []
       // The provider accepts five materials, including the text and original recordings.
@@ -123,8 +123,7 @@ export class OpenmaicGeneration {
             : upright.map(item => item.data)
           bytes = Buffer.from(await sharp(joined, { join: { across: 1, background: 'white' } }).webp({ quality: 90 }).toBuffer())
         }
-        const uploaded = z.object({ materialId: id }).parse(await this.connection.request('/api/materials', { method: 'POST', headers: { 'content-type': 'image/webp', 'x-material-filename': encodeURIComponent(filename), 'x-request-id': request.blockId }, body: bytes }, signal))
-        materialIds.push(uploaded.materialId)
+        materialIds.push(await this.uploadMaterial('image/webp', filename, bytes, request.blockId, signal))
       }
       await this.jobs.save(request, job)
       const submitted = object(await this.connection.request('/api/generate-classroom', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ requirement: request.requirement, ...(materialIds.length ? { materialIds } : {}) }) }, signal).catch(async error => {
@@ -171,9 +170,8 @@ export class OpenmaicGeneration {
     if (response.status === 'succeeded') {
       const result = object(response.result)
       if (typeof result.classroomId !== 'string' || !result.classroomId) throw new OpenmaicError('invalid-response')
-      const expected = new URL(`/classroom/${encodeURIComponent(result.classroomId)}`, identity.baseUrl)
-      const url = typeof result.url === 'string' ? new URL(result.url, identity.baseUrl) : expected
-      if (url.origin !== expected.origin || url.pathname !== expected.pathname || url.username || url.password || url.search || url.hash) throw new OpenmaicError('unsafe-origin')
+      const expectedPath = `/classroom/${encodeURIComponent(result.classroomId)}`
+      const url = assertSameOriginUrl(typeof result.url === 'string' ? result.url : expectedPath, identity.baseUrl, { exactPathname: expectedPath, forbidSearch: true })
       job = { ...job, status: 'ready', classroomId: result.classroomId, url: url.href, warning: typeof result.warning === 'string' ? result.warning : undefined, error: undefined, retryable: false }
     } else if (response.status === 'failed') {
       job = { ...job, status: 'failed', error: typeof response.error === 'string' ? response.error : 'OpenMAIC generation failed.', retryable: response.runState === 'paused' && response.retryable === true }

@@ -1,4 +1,5 @@
 /** Curated grade-aligned primary Chinese reading catalog including Happy Reading Bar classics. */
+import { parseChineseGrade } from '../chinese-wordbook/grade-band.ts'
 import type { RecommendedBook } from './schema.ts'
 
 /** Built-in curated reading list spanning grades 1–6 across all five balanced genres. */
@@ -28,25 +29,10 @@ export const RECOMMENDED_READING_CATALOG: readonly RecommendedBook[] = [
   { catalogId: 'kl-g6a-1', title: '童年', author: '高尔基', genre: 'story', gradeMin: 5, gradeMax: 6, estimatedPages: 240, blurb: '六年级上册《快乐读书吧》必读：经典成长小说。', series: '快乐读书吧 · 六上' },
 ]
 
-function parseGradeNumber(gradeText?: string): number {
-  if (!gradeText) return 2
-  const map: Record<string, number> = { '一': 1, '二': 2, '三': 3, '四': 4, '五': 5, '六': 6 }
-  const han = /([一二三四五六])年级/u.exec(gradeText)?.[1]
-  if (han && map[han]) return map[han]!
-  const digit = /([1-6])\s*(?:年级|grade)/iu.exec(gradeText)?.[1]
-  if (digit) return Number(digit)
-  return 2
-}
-
 /** Return curated book recommendations prioritized for the learner's current grade. */
 export function recommendBooksForGrade(gradeText?: string): RecommendedBook[] {
-  const grade = parseGradeNumber(gradeText)
-  return [...RECOMMENDED_READING_CATALOG].sort((a, b) => {
-    const aMatch = grade >= a.gradeMin && grade <= a.gradeMax ? 0 : 1
-    const bMatch = grade >= b.gradeMin && grade <= b.gradeMax ? 0 : 1
-    if (aMatch !== bMatch) return aMatch - bMatch
-    const aDist = Math.min(Math.abs(grade - a.gradeMin), Math.abs(grade - a.gradeMax))
-    const bDist = Math.min(Math.abs(grade - b.gradeMin), Math.abs(grade - b.gradeMax))
-    return aDist - bDist
-  })
+  const parsed = parseChineseGrade(gradeText).grade
+  const grade = parsed && parsed >= 1 && parsed <= 6 ? parsed : 2
+  const rank = (b: RecommendedBook) => (grade >= b.gradeMin && grade <= b.gradeMax ? 0 : 100) + Math.min(Math.abs(grade - b.gradeMin), Math.abs(grade - b.gradeMax))
+  return [...RECOMMENDED_READING_CATALOG].sort((a, b) => rank(a) - rank(b))
 }

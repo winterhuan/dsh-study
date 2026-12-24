@@ -3,6 +3,7 @@ import { RemoteError, type RemoteResult } from '@deepseek-ai/dsh-typert-protocol
 
 export interface PollWhileVisibleOptions<T> {
   intervalMs: number
+  retryBaseMs?: number
   signal: AbortSignal
   poll: () => Promise<RemoteResult<T>>
   fingerprint?: (value: T) => string
@@ -33,7 +34,7 @@ export function sleepWhileVisible(delayMs: number, allowImmediateOnVisible: bool
  * Exponentially backs off after failures without bypassing the backoff window on rapid tab switches.
  */
 export async function* pollWhileVisible<T>(options: PollWhileVisibleOptions<T>): AsyncGenerator<RemoteResult<T>> {
-  const { intervalMs, signal, poll, unavailableMessage = 'Resource unavailable' } = options
+  const { intervalMs, retryBaseMs = intervalMs, signal, poll, unavailableMessage = 'Resource unavailable' } = options
   const fingerprint = options.fingerprint ?? (value => JSON.stringify(value))
   let failures = 0
   let lastFingerprint: string | undefined
@@ -64,7 +65,7 @@ export async function* pollWhileVisible<T>(options: PollWhileVisibleOptions<T>):
       yield { ok: false, error: new RemoteError('student/unavailable', error instanceof Error ? error.message : unavailableMessage, {}) }
     }
 
-    const delay = failed ? Math.min(30000, intervalMs * 2 ** (failures - 1)) : intervalMs
+    const delay = failed ? Math.min(30000, retryBaseMs * 2 ** (failures - 1)) : intervalMs
     await sleepWhileVisible(delay, !failed, signal)
   }
 }

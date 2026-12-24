@@ -1,10 +1,6 @@
 /**
- * The `openmaic_slide` toolview: renders one OpenMAIC slide with
- * `@openmaic/renderer`'s SlideCanvas (charts, formulas, code, images, shapes,
- * tables, and video all supported). The slide JSON comes from the persisted
- * meta; the canvas auto-fits a fixed-height container, and an expand button
- * opens a large overlay.
- *
+ * Keyed toolview for `openmaic_slide`: renders one OpenMAIC slide with
+ * `@openmaic/renderer`'s SlideCanvas and an expandable modal view.
  * @module @openmaic/dsh-openmaic/client/SlideCard
  */
 
@@ -16,7 +12,7 @@ import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import type { NS, Translate } from '../student/client/locales.ts'
 import type { Slide } from '@openmaic/dsl'
 import { slideMetaFrom } from '../slide-meta.ts'
-import { cardHeaderStyle, firstResultLine } from './card-frame.ts'
+import { cardHeaderStyle, resolveToolCard } from './card-frame.ts'
 
 const LazySlideCanvas = lazy(() => import('./SafeSlideCanvas.tsx'))
 
@@ -26,11 +22,9 @@ class SlideChunkBoundary extends Component<{ fallback: ReactNode; children: Reac
   override render(): ReactNode { return this.state.failed ? this.props.fallback : this.props.children }
 }
 
-const SLIDE_HEIGHT = 480
-
 const canvasWrapStyle: CSSProperties = {
   width: '100%',
-  height: SLIDE_HEIGHT,
+  height: 480,
   overflow: 'hidden',
   borderRadius: 8,
   border: '1px solid var(--dsw-alias-border-l2, rgba(0 0 0 / 10%))',
@@ -39,6 +33,13 @@ const canvasWrapStyle: CSSProperties = {
 
 function Frame({ slide, title, t }: { t: Translate; slide: Slide; title: string }) {
   const [expanded, setExpanded] = useState(false)
+  const renderCanvas = () => (
+    <SlideChunkBoundary fallback={<div style={cardHeaderStyle}>{t('openmaicSlideFailed')}</div>}>
+      <Suspense fallback={<div style={cardHeaderStyle}>{t('openmaicRenderingSlide')}</div>}>
+        <LazySlideCanvas slide={slide} />
+      </Suspense>
+    </SlideChunkBoundary>
+  )
   return (
     <div>
       <div style={cardHeaderStyle}>
@@ -46,41 +47,24 @@ function Frame({ slide, title, t }: { t: Translate; slide: Slide; title: string 
         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{t('openmaicSlideLabel')}</span>
         <Button type="button" size="sm" variant="outline" style={{ marginLeft: 'auto' }} onClick={() => setExpanded(true)}>{t('openmaicExpand')}</Button>
       </div>
-      <div style={canvasWrapStyle}>
-        <SlideChunkBoundary fallback={<div style={cardHeaderStyle}>{t('openmaicSlideFailed')}</div>}>
-          <Suspense fallback={<div style={cardHeaderStyle}>{t('openmaicRenderingSlide')}</div>}>
-            <LazySlideCanvas slide={slide} />
-          </Suspense>
-        </SlideChunkBoundary>
-      </div>
+      <div style={canvasWrapStyle}>{renderCanvas()}</div>
       <Modal open={expanded} onClose={() => setExpanded(false)} title={title} closeLabel={t('openmaicClose')} className={css.modal}>
-        <div className={css.content}>
-          <SlideChunkBoundary fallback={<div style={cardHeaderStyle}>{t('openmaicSlideFailed')}</div>}>
-            <Suspense fallback={<div style={cardHeaderStyle}>{t('openmaicRenderingSlide')}</div>}>
-              <LazySlideCanvas slide={slide} />
-            </Suspense>
-          </SlideChunkBoundary>
-        </div>
+        <div className={css.content}>{renderCanvas()}</div>
       </Modal>
     </div>
   )
 }
 
 /**
- * Keyed toolview for the `openmaic_slide` tool. Running calls and malformed
- * or failed results stay quiet single lines; only a well-formed persisted meta
- * mounts the canvas.
+ * Keyed toolview for the `openmaic_slide` tool.
+ * @param props - Tool block state and locale translator.
+ * @returns The slide canvas card or a single-line status/error header.
  */
 export function SlideCard({ block, t }: Pick<ToolCallViewProps, 'block'> & PropsLocale<typeof NS>) {
-  if (!('kind' in block)) {
-    return <div style={cardHeaderStyle}>{t('openmaicRenderingSlide')}</div>
-  }
-  if (block.isError) {
-    return <div style={cardHeaderStyle}>{t('openmaicBrand')} · {firstResultLine(block.content, t('openmaicSlideFailed'))}</div>
-  }
-  const meta = slideMetaFrom(block.meta)
-  if (meta === undefined) {
-    return <div style={cardHeaderStyle}>{firstResultLine(block.content, t('openmaicSlideFailed'))}</div>
-  }
-  return <Frame slide={meta.slide as Slide} title={meta.title} t={t} />
+  const resolved = resolveToolCard(block, slideMetaFrom, {
+    loading: t('openmaicRenderingSlide'),
+    failed: t('openmaicSlideFailed'),
+    brand: t('openmaicBrand'),
+  })
+  return resolved.ok ? <Frame slide={resolved.meta.slide as Slide} title={resolved.meta.title} t={t} /> : <div style={cardHeaderStyle}>{resolved.text}</div>
 }

@@ -11,7 +11,9 @@ declare const conceptSchema: z.ZodObject<{
     pageId: z.ZodOptional<z.ZodString>;
     contentSha256: z.ZodOptional<z.ZodString>;
 }, z.core.$strict>;
+/** Verified textbook concept bound to an exam question. */
 export type ExamConcept = z.infer<typeof conceptSchema>;
+/** Normalization rules schema for objective exam and practice answers. */
 export declare const answerRulesSchema: z.ZodObject<{
     caseSensitive: z.ZodDefault<z.ZodBoolean>;
     ignoreSpaces: z.ZodDefault<z.ZodBoolean>;
@@ -24,7 +26,54 @@ export declare const answerRulesSchema: z.ZodObject<{
     equivalentFractionDecimal: z.ZodOptional<z.ZodBoolean>;
     normalizeUnitAlias: z.ZodOptional<z.ZodBoolean>;
 }, z.core.$strict>;
+/** Normalization rules sealed onto an exam or practice question. */
 export type AnswerRules = z.infer<typeof answerRulesSchema>;
+/** Baseline answer-matching rules with all optional normalizations disabled. */
+export declare const DEFAULT_ANSWER_RULES: Readonly<Required<AnswerRules>>;
+/** Build a complete `AnswerRules` object from `DEFAULT_ANSWER_RULES` plus explicit overrides. */
+export declare function makeAnswerRules(overrides?: Partial<AnswerRules>): Required<AnswerRules>;
+/** Subject-tuned `AnswerRules` presets shared by exams, dictation sheets, cadence papers, and practice. */
+export declare const SUBJECT_ANSWER_RULES: {
+    readonly chinese: Required<{
+        caseSensitive: boolean;
+        ignoreSpaces: boolean;
+        ignorePunctuation: boolean;
+        ignoreHyphen: boolean;
+        contractionInsensitive: boolean;
+        normalizeMathOperators?: boolean | undefined;
+        normalizeTrailingZeros?: boolean | undefined;
+        normalizeRemainder?: boolean | undefined;
+        equivalentFractionDecimal?: boolean | undefined;
+        normalizeUnitAlias?: boolean | undefined;
+    }>;
+    readonly english: Required<{
+        caseSensitive: boolean;
+        ignoreSpaces: boolean;
+        ignorePunctuation: boolean;
+        ignoreHyphen: boolean;
+        contractionInsensitive: boolean;
+        normalizeMathOperators?: boolean | undefined;
+        normalizeTrailingZeros?: boolean | undefined;
+        normalizeRemainder?: boolean | undefined;
+        equivalentFractionDecimal?: boolean | undefined;
+        normalizeUnitAlias?: boolean | undefined;
+    }>;
+    readonly math: Required<{
+        caseSensitive: boolean;
+        ignoreSpaces: boolean;
+        ignorePunctuation: boolean;
+        ignoreHyphen: boolean;
+        contractionInsensitive: boolean;
+        normalizeMathOperators?: boolean | undefined;
+        normalizeTrailingZeros?: boolean | undefined;
+        normalizeRemainder?: boolean | undefined;
+        equivalentFractionDecimal?: boolean | undefined;
+        normalizeUnitAlias?: boolean | undefined;
+    }>;
+};
+/** Deterministically infer an exam question kind from subject, prompt text, and reference answer. */
+export declare function inferExamQuestionKind(subject: 'math' | 'chinese' | 'english', prompt: string, reference?: string): ExamQuestion['kind'];
+/** Optional recording or TTS audio prompt attached to an exam question. */
 export declare const examAudioPromptSchema: z.ZodObject<{
     kind: z.ZodEnum<{
         recording: "recording";
@@ -37,6 +86,7 @@ export declare const examAudioPromptSchema: z.ZodObject<{
     text: z.ZodOptional<z.ZodString>;
     showText: z.ZodDefault<z.ZodBoolean>;
 }, z.core.$strict>;
+/** Textbook audio recording segment bound to an exam listening question. */
 export declare const examQuestionAudioSchema: z.ZodObject<{
     bookId: z.ZodString;
     audioId: z.ZodString;
@@ -141,6 +191,30 @@ export declare const examTextbookAssetSchema: z.ZodObject<{
 }, z.core.$strict>;
 /** Verified textbook illustration reference attached to an exam question. */
 export type ExamTextbookAsset = z.infer<typeof examTextbookAssetSchema>;
+/** Practice mode a workbook question was classified into when bridged into an exam paper. */
+export declare const examWorkbookModeSchema: z.ZodEnum<{
+    written: "written";
+    oral: "oral";
+    visual: "visual";
+}>;
+/** Practice mode type for a workbook-bridged exam question. */
+export type ExamWorkbookMode = z.infer<typeof examWorkbookModeSchema>;
+/** Optional workbook page source reference attached to an exam question bridged from a workbook page. */
+export declare const examWorkbookRefSchema: z.ZodObject<{
+    workbookId: z.ZodString;
+    pageId: z.ZodString;
+    photoId: z.ZodString;
+    pageNumber: z.ZodNumber;
+    printedPage: z.ZodOptional<z.ZodString>;
+    mode: z.ZodEnum<{
+        written: "written";
+        oral: "oral";
+        visual: "visual";
+    }>;
+}, z.core.$strict>;
+/** Source reference of a question bridged from a workbook page, including its oral/visual mode. */
+export type ExamWorkbookRef = z.infer<typeof examWorkbookRefSchema>;
+/** Validated exam question schema with cross-field invariants. */
 export declare const examQuestionSchema: z.ZodObject<{
     id: z.ZodString;
     kind: z.ZodEnum<{
@@ -290,6 +364,18 @@ export declare const examQuestionSchema: z.ZodObject<{
         assetPath: z.ZodString;
         caption: z.ZodOptional<z.ZodString>;
     }, z.core.$strict>>;
+    workbookRef: z.ZodOptional<z.ZodObject<{
+        workbookId: z.ZodString;
+        pageId: z.ZodString;
+        photoId: z.ZodString;
+        pageNumber: z.ZodNumber;
+        printedPage: z.ZodOptional<z.ZodString>;
+        mode: z.ZodEnum<{
+            written: "written";
+            oral: "oral";
+            visual: "visual";
+        }>;
+    }, z.core.$strict>>;
     subItems: z.ZodOptional<z.ZodArray<z.ZodObject<{
         id: z.ZodString;
         prompt: z.ZodString;
@@ -312,6 +398,7 @@ export declare const examQuestionSchema: z.ZodObject<{
 }, z.core.$strict>;
 /** One paper question with scoring rules and references to reviewed textbook concepts. */
 export type ExamQuestion = z.infer<typeof examQuestionSchema>;
+/** Quiz or exam feedback, timing, and hint rules schema. */
 export declare const examRulesSchema: z.ZodObject<{
     kind: z.ZodEnum<{
         exam: "exam";
@@ -324,7 +411,9 @@ export declare const examRulesSchema: z.ZodObject<{
     timeLimitMinutes: z.ZodNullable<z.ZodNumber>;
     hintsAllowed: z.ZodBoolean;
 }, z.core.$strict>;
+/** Sealed quiz or exam rules configuration. */
 export type ExamRules = z.infer<typeof examRulesSchema>;
+/** Delivery mode for an exam attempt (`online` or printable `paper`). */
 export declare const attemptModeSchema: z.ZodEnum<{
     online: "online";
     paper: "paper";
@@ -334,6 +423,7 @@ export declare const examPageRangeSchema: z.ZodObject<{
     start: z.ZodNumber;
     end: z.ZodNumber;
 }, z.core.$strict>;
+/** Complete paper version schema validated before saving or sealing. */
 export declare const examVersionSchema: z.ZodObject<{
     paperId: z.ZodString;
     title: z.ZodString;
@@ -516,6 +606,18 @@ export declare const examVersionSchema: z.ZodObject<{
             assetPath: z.ZodString;
             caption: z.ZodOptional<z.ZodString>;
         }, z.core.$strict>>;
+        workbookRef: z.ZodOptional<z.ZodObject<{
+            workbookId: z.ZodString;
+            pageId: z.ZodString;
+            photoId: z.ZodString;
+            pageNumber: z.ZodNumber;
+            printedPage: z.ZodOptional<z.ZodString>;
+            mode: z.ZodEnum<{
+                written: "written";
+                oral: "oral";
+                visual: "visual";
+            }>;
+        }, z.core.$strict>>;
         subItems: z.ZodOptional<z.ZodArray<z.ZodObject<{
             id: z.ZodString;
             prompt: z.ZodString;
@@ -544,13 +646,16 @@ export declare const examVersionSchema: z.ZodObject<{
 }, z.core.$strict>;
 /** Complete content snapshot saved as a draft or sealed Study paper version. */
 export type ExamVersion = z.infer<typeof examVersionSchema>;
+/** Online answer submission schema for one question. */
 export declare const answerInputSchema: z.ZodObject<{
     questionId: z.ZodString;
     response: z.ZodString;
     hintCount: z.ZodDefault<z.ZodNumber>;
     updatedAt: z.ZodNumber;
 }, z.core.$strict>;
+/** One online learner answer entry. */
 export type ExamAnswerInput = z.infer<typeof answerInputSchema>;
+/** Review status enum for one exam answer. */
 export declare const answerStatusSchema: z.ZodEnum<{
     blank: "blank";
     pending: "pending";
@@ -559,6 +664,7 @@ export declare const answerStatusSchema: z.ZodEnum<{
     partial: "partial";
     unreadable: "unreadable";
 }>;
+/** Reviewed answer entry schema with score and reason. */
 export declare const reviewedAnswerSchema: z.ZodObject<{
     questionId: z.ZodString;
     response: z.ZodString;
@@ -575,6 +681,7 @@ export declare const reviewedAnswerSchema: z.ZodObject<{
 }, z.core.$strict>;
 /** One transcribed or online response with its current review status and score. */
 export type ReviewedAnswer = z.infer<typeof reviewedAnswerSchema>;
+/** Retained source photo metadata schema for one page of a paper attempt. */
 export declare const examPhotoSchema: z.ZodObject<{
     id: z.ZodString;
     attemptId: z.ZodString;
@@ -640,6 +747,7 @@ export interface ExamAttemptView {
     feedback?: ReviewedAnswer[];
     rowRevision: number;
 }
+/** Discriminated command schema accepted by `ExamStore.command`. */
 export declare const examCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
     action: z.ZodLiteral<"list">;
 }, z.core.$strict>, z.ZodObject<{
@@ -833,6 +941,18 @@ export declare const examCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
                 assetPath: z.ZodString;
                 caption: z.ZodOptional<z.ZodString>;
             }, z.core.$strict>>;
+            workbookRef: z.ZodOptional<z.ZodObject<{
+                workbookId: z.ZodString;
+                pageId: z.ZodString;
+                photoId: z.ZodString;
+                pageNumber: z.ZodNumber;
+                printedPage: z.ZodOptional<z.ZodString>;
+                mode: z.ZodEnum<{
+                    written: "written";
+                    oral: "oral";
+                    visual: "visual";
+                }>;
+            }, z.core.$strict>>;
             subItems: z.ZodOptional<z.ZodArray<z.ZodObject<{
                 id: z.ZodString;
                 prompt: z.ZodString;
@@ -959,6 +1079,7 @@ export declare const examCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
 }, z.core.$strict>], "action">;
 /** Validated read or mutation request for a paper or attempt in one workspace. */
 export type ExamCommand = z.infer<typeof examCommandSchema>;
+/** Model-backed exam generation request schema. */
 export declare const examGenerationSchema: z.ZodObject<{
     requestId: z.ZodString;
     paperId: z.ZodString;
@@ -1102,6 +1223,30 @@ export declare const mistakeExamRequestSchema: z.ZodObject<{
 }, z.core.$strict>;
 /** Validated request to create a math mistake redo or variant paper draft. */
 export type MistakeExamRequest = z.infer<typeof mistakeExamRequestSchema>;
+/** Deterministic request to bridge workbook practice pages into the structured Exams paper engine. */
+export declare const workbookPaperRequestSchema: z.ZodObject<{
+    requestId: z.ZodString;
+    paperId: z.ZodString;
+    bookId: z.ZodString;
+    workbookId: z.ZodString;
+    lessonId: z.ZodOptional<z.ZodString>;
+    pageIds: z.ZodArray<z.ZodString>;
+    firstMode: z.ZodDefault<z.ZodEnum<{
+        online: "online";
+        paper: "paper";
+    }>>;
+    startNow: z.ZodDefault<z.ZodBoolean>;
+    onlyUnfinished: z.ZodDefault<z.ZodBoolean>;
+    title: z.ZodOptional<z.ZodString>;
+}, z.core.$strict>;
+/** Validated request to bridge workbook practice pages into the structured Exams paper engine. */
+export type WorkbookPaperRequest = z.infer<typeof workbookPaperRequestSchema>;
+/** Reply after creating and optionally starting a workbook practice paper. */
+export interface WorkbookPaperReply {
+    versionId: string;
+    attemptId?: string;
+    receipt: ExamVersionReceipt;
+}
 /** Generation constraints tied to a confirmed textbook index and selected concepts. */
 export type ExamGenerationRequest = z.infer<typeof examGenerationSchema>;
 /** Persisted version identity and revision returned after saving or sealing a paper. */
@@ -1113,6 +1258,7 @@ export interface ExamVersionReceipt {
     version: ExamVersion;
     revision: number;
 }
+/** Persisted hint acknowledgement returned when a learner requests a hint during an online quiz. */
 export interface ExamHintReceipt {
     attemptId: string;
     questionId: string;

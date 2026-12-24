@@ -1,5 +1,5 @@
 /** Deterministic pure-arithmetic evaluator for flagging suspicious math exam drafts before sealing. */
-import type { ExamQuestion } from './schema.ts';
+import { type ExamQuestion } from './schema.ts';
 /** One arithmetic self-check warning surfaced during parent draft review. */
 export interface MathDraftWarning {
     questionId: string;

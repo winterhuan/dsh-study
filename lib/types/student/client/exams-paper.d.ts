@@ -5,6 +5,15 @@ export declare function ExamMathText({ text, t }: {
     text: string;
     t: ExamTranslate;
 }): import("react").JSX.Element;
+/** Render a question's reading/recitation passage box when it starts a passage group. */
+export declare function QuestionPassage({ version, question, prevQuestion, t, showContinued, labeled }: {
+    version: ExamVersion;
+    question: ExamQuestion;
+    prevQuestion?: ExamQuestion | undefined;
+    t: ExamTranslate;
+    showContinued?: boolean;
+    labeled?: boolean;
+}): import("react").JSX.Element | null;
 /** Render one question's student answer area (tianzi grids, recitation lines, math grids, or standard lines). */
 export declare function QuestionAnswerArea({ question, t }: {
     question: ExamQuestion;

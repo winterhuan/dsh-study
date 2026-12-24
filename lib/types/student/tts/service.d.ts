@@ -11,22 +11,13 @@ export declare class StudentTts extends Service {
     readonly config: TtsConfig;
     constructor(ctx: Context, config: TtsConfig);
 }
-/** Strip markdown, code blocks and URLs so spoken guidance stays concise and natural.
- * @param raw - Assistant or prompt text that may contain markdown formatting.
- * @returns Plain spoken text bounded to MAX_SPEECH_CHARS.
- */
+/** Strip markdown, code blocks and URLs so spoken guidance stays concise and natural. */
 export declare function normalizeSpeechText(raw: string): string;
-/** Infer primary spoken language from character script when language is auto.
- * @param text - Normalized spoken text.
- * @returns 'zh' when CJK characters are present in substantial proportion, else 'en'.
- */
+/** Infer primary spoken language from character script when language is auto. */
 export declare function detectSpeechLanguage(text: string): 'zh' | 'en';
 /** Clear the in-memory TTS cache (used by tests and disposal). */
 export declare function clearTtsCache(): void;
-/** Synthesize companion guidance audio according to configured local/browser/external policy.
- * @param options - Validated TTS config, credential resolver, ffmpeg path, request payload and cancellation signal.
- * @returns Either synthesized audio data or explicit delegation to browser speechSynthesis.
- */
+/** Synthesize companion guidance audio according to configured local/browser/external policy. */
 export declare function synthesizeCompanionSpeech(options: {
     config?: TtsConfig;
     request: TtsRequest;

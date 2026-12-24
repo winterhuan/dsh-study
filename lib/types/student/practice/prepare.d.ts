@@ -1,3 +1,4 @@
+/** Zero-LLM deterministic preparation of local practice items, listening audio and recitation segments. */
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import type { KnowledgeBook } from '../knowledge/schema.ts';
 import type { StudentRecordStore } from '../records/store.ts';

@@ -11,11 +11,18 @@ import type { LearningEvidence } from '../profile/schema.ts'
 import { workbookSchema, commandSchema, pageSchema, settled, type WorkbookPage, type WorkbookCommand, type WorkbookReply, type Workbook, type WorkbookSummary } from './schema.ts'
 import { WorkbookIntakeStore } from './intake-store.ts'
 import { workbookPreflight } from './preflight.ts'
-import { type WorkbookPreflight } from './intake-schema.ts'
+import { type WorkbookIntake, type WorkbookPreflight } from './intake-schema.ts'
+import { runImmediateTransaction } from '../shared-io.ts'
 
 const hash = (v: Buffer | string) => createHash('sha256').update(v).digest('hex')
 const stale = () => new Error('练习页已更新，请刷新后重试')
 const changed = () => new Error('教材目录已变化，请重新核对课本关联')
+const intakeSummary = (pageId: string, record: WorkbookIntake) => ({
+  pageId, revision: record.revision, pageRevision: record.pageRevision, indexHash: record.indexHash,
+  preflight: record.preflight, organization: record.organization, approval: record.approval,
+  transcriptionHash: record.transcriptionHash, transcriptionReviewed: !!record.transcriptionReview,
+  repairs: record.repairs, acceptedIssues: record.acceptedIssues, message: record.message,
+})
 function pageLinks(book: KnowledgeBook, page: WorkbookPage): MistakeLink[] {
   if (!book.index || page.indexHash !== book.index.review.candidateSha256 || !page.lessons.length || new Set(page.lessons).size !== page.lessons.length) throw changed()
   return page.lessons.map(id => {
@@ -86,38 +93,40 @@ export class WorkbookStore {
     else if (!this.db.prepare('UPDATE workbook_pages SET num=?,rev=?,body=? WHERE id=? AND rev=?').run(next.number,next.revision,JSON.stringify(next),next.id,revision).changes) throw stale()
     return { page: next }
   }
-  /** Recheck one unreviewed transcription without replacing its source-bound image. */
-  repair(owner: string, id: string, revision: number, patch: Pick<WorkbookPage,'questions'|'title'|'lessons'|'indexHash'>) {
+  private editablePage(owner: string, id: string, revision: number): WorkbookPage {
     const page = this.page(owner, id)
-    if (page.revision !== revision || page.state !== 'edit' || page.results.length || this.book(owner, page.workbookId).archived) throw stale()
-    if (page.questions.length && (page.questions.length !== patch.questions.length || page.questions.some((q,i) => q.number !== patch.questions[i]!.number))) throw new Error('自动修正不能改变题目数量或顺序')
+    if (page.revision !== revision || this.book(owner, page.workbookId).archived) throw stale()
+    return page
+  }
+  /** Recheck one unreviewed transcription without replacing its source-bound image. */
+  repair(owner: string, id: string, revision: number, patch: Pick<WorkbookPage, 'questions' | 'title' | 'lessons' | 'indexHash'>) {
+    const page = this.editablePage(owner, id, revision)
+    if (page.state !== 'edit' || page.results.length) throw stale()
+    if (page.questions.length && (page.questions.length !== patch.questions.length || page.questions.some((q, i) => q.number !== patch.questions[i]!.number))) throw new Error('自动修正不能改变题目数量或顺序')
     return this.save({ ...page, ...patch, questions: patch.questions.map((question, i) => ({ ...question, response: page.questions[i]?.response ?? question.response, teacher: page.questions[i]?.teacher ?? question.teacher })), state: 'edit' }, revision).page
   }
   /** Late model output must still name the exact unedited source revision. */
-  candidate(owner: string, id: string, revision: number, patch: Pick<WorkbookPage,'questions'|'title'|'lessons'|'indexHash'>) {
-    const page = this.page(owner,id)
-    if (page.revision !== revision || page.state !== 'photo' || this.book(owner,page.workbookId).archived) throw stale()
+  candidate(owner: string, id: string, revision: number, patch: Pick<WorkbookPage, 'questions' | 'title' | 'lessons' | 'indexHash'>) {
+    const page = this.editablePage(owner, id, revision)
+    if (page.state !== 'photo') throw stale()
     const done = settled(page)
     if (page.questions.length) {
-      if (page.questions.length !== patch.questions.length || page.questions.some((q,i) => q.number !== patch.questions[i]!.number)) throw new Error('题号与原页不符，请核对照片或手动录入')
-      patch.questions = page.questions.map((q,i) => done.has(i) ? q : { ...patch.questions[i]!, prompt:q.prompt, reference:q.reference || patch.questions[i]!.reference })
-      patch.lessons = page.lessons
-      patch.indexHash = page.indexHash
-      patch.title = page.title
+      if (page.questions.length !== patch.questions.length || page.questions.some((q, i) => q.number !== patch.questions[i]!.number)) throw new Error('题号与原页不符，请核对照片或手动录入')
+      patch.questions = page.questions.map((q, i) => done.has(i) ? q : { ...patch.questions[i]!, prompt: q.prompt, reference: q.reference || patch.questions[i]!.reference })
+      patch.lessons = page.lessons; patch.indexHash = page.indexHash; patch.title = page.title
     }
-    return this.save({ ...page, ...patch, state:'edit' }, revision)
+    return this.save({ ...page, ...patch, state: 'edit' }, revision)
   }
   /** Organization changes navigation only; existing questions and attempts remain untouched. */
   organize(owner: string, id: string, revision: number, lessons: string[], indexHash: string, title: string): WorkbookPage {
-    const page = this.page(owner, id)
-    if (page.revision !== revision || this.book(owner, page.workbookId).archived) throw stale()
+    const page = this.editablePage(owner, id, revision)
     if (page.state !== 'photo' || page.questions.length || page.results.length) return page
     return this.save({ ...page, lessons, indexHash, title }, revision).page
   }
   /** Only reviewed, untouched, entirely blank drafts may be released automatically. */
   release(owner: string, id: string, revision: number, book: KnowledgeBook): WorkbookPage {
-    const page = this.page(owner, id), record = this.intake.get(page)
-    if (page.revision !== revision || page.state !== 'edit' || !page.questions.length || page.results.length || this.book(owner, page.workbookId).archived || record.approval === 'pending' || !record.transcriptionReview || record.transcriptionHash !== hash(JSON.stringify(page.questions)) || record.pageRevision !== page.revision || page.questions.some(q => q.response.trim() || q.teacher !== 'none' || q.status !== 'blank')) throw stale()
+    const page = this.editablePage(owner, id, revision), record = this.intake.get(page)
+    if (page.state !== 'edit' || !page.questions.length || page.results.length || record.approval === 'pending' || !record.transcriptionReview || record.transcriptionHash !== hash(JSON.stringify(page.questions)) || record.pageRevision !== page.revision || page.questions.some(q => q.response.trim() || q.teacher !== 'none' || q.status !== 'blank')) throw stale()
     pageLinks(book, page)
     return this.save({ ...page, state: 'ready' }, revision).page
   }
@@ -125,13 +134,11 @@ export class WorkbookStore {
   async command(owner: string, session: string, input: WorkbookCommand, books: KnowledgeBook[]): Promise<WorkbookReply> {
     const c = commandSchema.parse(input)
     if (c.action === 'list') {
-      const collections = this.db.prepare('SELECT body FROM workbooks WHERE owner=? ORDER BY rowid').all(owner).map(r => workbookSchema.parse(JSON.parse(String(r.body))))
-      const pages = this.pages(owner)
+      const { books: collections, pages } = this.snapshot(owner)
       const pagesByWorkbook = new Map<string, WorkbookPage[]>()
       for (const page of pages) {
         const list = pagesByWorkbook.get(page.workbookId)
-        if (list) list.push(page)
-        else pagesByWorkbook.set(page.workbookId, [page])
+        if (list) list.push(page); else pagesByWorkbook.set(page.workbookId, [page])
       }
       for (const workbook of collections) this.intake.migrate(owner, workbook.id, pagesByWorkbook.get(workbook.id) ?? [])
       const intakes = this.intake.getAll(pages)
@@ -139,10 +146,7 @@ export class WorkbookStore {
       return {
         books: collections,
         pages: pages.map(summary),
-        intake: pages.map(page => {
-          const record = intakes.get(page.id) ?? this.intake.get(page)
-          return { pageId: page.id, revision: record.revision, pageRevision: record.pageRevision, indexHash: record.indexHash, preflight: record.preflight, organization: record.organization, approval: record.approval, transcriptionHash: record.transcriptionHash, transcriptionReviewed: !!record.transcriptionReview, repairs: record.repairs, acceptedIssues: record.acceptedIssues, message: record.message }
-        }),
+        intake: pages.map(page => intakeSummary(page.id, intakes.get(page.id) ?? this.intake.get(page))),
         jobs: this.intake.jobs(owner),
         recaptures: this.intake.recaptures(owner),
         problems: Object.fromEntries(collections.map(workbook => [workbook.id, this.intake.problems(pagesByWorkbook.get(workbook.id) ?? [], indexHashByBookId.get(workbook.bookId) ?? '', intakes)])),
@@ -192,26 +196,24 @@ export class WorkbookStore {
         const photo = await this.mistakes.retainPhoto(randomUUID(), bytes)
         return pageSchema.parse({ id:randomUUID(), workbookId:page.workbookId, number:max + index + 1, revision:1, photos:[photo], sourceId:photo.id, lessons:[], indexHash:'', title:`${organization.title || `第 ${page.number} 页`} · ${crop.side === 'left' || crop.side === 'top' ? '1' : '2'}`, state:'photo', questions:[], results:[], round:0, date:'', submitted:null, archived:false })
       }))
-      this.db.exec('BEGIN IMMEDIATE')
-      try {
+      runImmediateTransaction(this.db, () => {
         for (let index = 0; index < children.length; index++) {
           const child = this.save(children[index]!, 0).page
           this.intake.captureDerived(owner, child, page.id, crops[index]!.side)
         }
         this.intake.saveSplit(page.id, page.revision, children[0]!.id, children[1]!.id, c.axis)
-        this.db.exec('COMMIT')
-      } catch (error) { this.db.exec('ROLLBACK'); throw error }
-      return { splitPages:children.map(summary) }
+      })
+      return { splitPages: children.map(summary) }
     }
     if (c.action === 'preflight') {
-      const pages = this.intake.migrate(owner, w.id), canonical = new Map<string,string>(), prior: { page: WorkbookPage; result: WorkbookPreflight }[] = []
+      const pages = this.intake.migrate(owner, w.id), canonical = new Map<string, string>(), prior: { page: WorkbookPage; result: WorkbookPreflight }[] = []
       const complete = (result: WorkbookPreflight | null) => !!result && !result.warnings.includes('unreadable')
       for (const page of pages) {
         const record = this.intake.get(page)
         if (record.preflight) {
           if (record.preflight.duplicateOf) canonical.set(record.sha256, record.preflight.duplicateOf)
           else if (!canonical.has(record.sha256)) canonical.set(record.sha256, page.id)
-          if (complete(record.preflight)) prior.push({ page, result:record.preflight })
+          if (complete(record.preflight)) prior.push({ page, result: record.preflight })
         }
       }
       for (const page of pages) {
@@ -219,20 +221,17 @@ export class WorkbookStore {
         if (complete(record.preflight)) continue
         try {
           const result = await workbookPreflight(this, page, prior, canonical)
-          this.intake.put(page, { ...record, preflight:result, message:record.message.startsWith('本地预检无法读取') ? '' : record.message }, record.revision)
+          this.intake.put(page, { ...record, preflight: result, message: record.message.startsWith('本地预检无法读取') ? '' : record.message }, record.revision)
           prior.push({ page, result })
         } catch (error) {
           const photo = page.photos.find(item => item.id === page.sourceId)!
           const duplicateOf = canonical.get(photo.sha256) ?? null
           if (!duplicateOf) canonical.set(photo.sha256, page.id)
-          const result: WorkbookPreflight = { sha256:photo.sha256, width:photo.width, height:photo.height, signature:'0'.repeat(64), mean:0, deviation:0, edge:0, warnings:['unreadable'], similarTo:null, duplicateOf }
-          this.intake.put(page, { ...record, preflight:result, message:`本地预检无法读取原图：${error instanceof Error ? error.message.slice(0, 500) : '请重新拍摄'}` }, record.revision)
+          const result: WorkbookPreflight = { sha256: photo.sha256, width: photo.width, height: photo.height, signature: '0'.repeat(64), mean: 0, deviation: 0, edge: 0, warnings: ['unreadable'], similarTo: null, duplicateOf }
+          this.intake.put(page, { ...record, preflight: result, message: `本地预检无法读取原图：${error instanceof Error ? error.message.slice(0, 500) : '请重新拍摄'}` }, record.revision)
         }
       }
-      return { intake:pages.map(page => {
-        const record = this.intake.get(page)
-        return { pageId:page.id, revision:record.revision, pageRevision:record.pageRevision, indexHash:record.indexHash, preflight:record.preflight, organization:record.organization, approval:record.approval, transcriptionHash:record.transcriptionHash, transcriptionReviewed:!!record.transcriptionReview, repairs:record.repairs, acceptedIssues:record.acceptedIssues, message:record.message }
-      }) }
+      return { intake: pages.map(page => intakeSummary(page.id, this.intake.get(page))) }
     }
     if (c.action === 'intake-save') {
       const page = this.page(owner, c.pageId), record = this.intake.get(page)
@@ -244,50 +243,47 @@ export class WorkbookStore {
       const book = books.find(item => item.book.id === w.bookId)
       if (!book?.index || book.indexState !== 'current' || !book.index.lessons.length) throw changed()
       if (c.organization.lessons.some(id => !book.index!.lessons.some(lesson => lesson.id === id && !lesson.supplemental))) throw new Error('课文关联已变化')
-      const revised = ['practice','test'].includes(c.organization.role) && c.organization.lessons.length && !c.organization.duplicateOf && c.organization.printedPage
+      const revised = ['practice', 'test'].includes(c.organization.role) && c.organization.lessons.length && !c.organization.duplicateOf && c.organization.printedPage
         ? this.organize(owner, page.id, page.revision, c.organization.lessons, book.index.review.candidateSha256, c.organization.title || `第 ${page.number} 页`)
         : page
-      const updated = this.intake.put(revised, { ...record, organization:c.organization, indexHash:book.index.review.candidateSha256, approval:'manual', organizationReview:null, acceptedIssues, message:'' }, record.revision)
-      return { intake:[{ pageId:page.id, revision:updated.revision, pageRevision:updated.pageRevision, indexHash:updated.indexHash, preflight:updated.preflight, organization:updated.organization, approval:updated.approval, transcriptionHash:updated.transcriptionHash, transcriptionReviewed:!!updated.transcriptionReview, repairs:updated.repairs, acceptedIssues:updated.acceptedIssues, message:updated.message }] }
+      const updated = this.intake.put(revised, { ...record, organization: c.organization, indexHash: book.index.review.candidateSha256, approval: 'manual', organizationReview: null, acceptedIssues, message: '' }, record.revision)
+      return { intake: [intakeSummary(page.id, updated)] }
     }
     if (c.action === 'image') {
-      const img = await this.image(p!,c.photoId)
-      return { image:{data:img.bytes.toString('base64'),mediaType:img.mediaType} }
+      const img = await this.image(p!, c.photoId)
+      return { image: { data: img.bytes.toString('base64'), mediaType: img.mediaType } }
     }
-    if (c.action === 'page') return {page:p!}
+    if (c.action === 'page') return { page: p! }
     const book = current(w.bookId)
     if (w.archived || book.book.subject !== w.subject) throw changed()
+    const retryUpload = (requestId: string | undefined, data: string, recaptureId: string | undefined) => {
+      const prior = requestId ? this.intake.requested(owner, w.id, requestId) : undefined
+      if (!prior) return undefined
+      if (prior.sha256 !== hash(Buffer.from(data, 'base64')) || prior.recaptureId !== recaptureId) throw stale()
+      if (recaptureId) this.intake.resolveRecapture(owner, w.id, recaptureId)
+      return { page: this.page(owner, prior.pageId) }
+    }
     if (c.action === 'upload') {
-      if (c.requestId) {
-        const prior = this.intake.requested(owner, w.id, c.requestId)
-        if (prior) {
-          if (prior.sha256 !== hash(Buffer.from(c.data, 'base64')) || prior.recaptureId !== c.recaptureId) throw stale()
-          if (c.recaptureId) this.intake.resolveRecapture(owner, w.id, c.recaptureId)
-          return { page: this.page(owner, prior.pageId) }
-        }
-      }
+      const retried = retryUpload(c.requestId, c.data, c.recaptureId)
+      if (retried) return retried
       const recapture = c.recaptureId ? this.intake.recapture(owner, w.id, c.recaptureId) : undefined
       if (recapture && (recapture.kind !== 'missing' || recapture.number !== c.number)) throw new Error('补拍任务与上传页码不匹配')
-      const existing = this.db.prepare('SELECT id FROM workbook_pages WHERE workbook=? AND num=?').get(w.id,c.number)
-      const bytes = Buffer.from(c.data,'base64')
+      const existing = this.db.prepare('SELECT id FROM workbook_pages WHERE workbook=? AND num=?').get(w.id, c.number)
+      const bytes = Buffer.from(c.data, 'base64')
       if (existing) {
-        const prior = this.page(owner,String(existing.id))
-        if (prior.photos[0]?.sha256 === hash(bytes)) return {page:prior}
+        const prior = this.page(owner, String(existing.id))
+        if (prior.photos[0]?.sha256 === hash(bytes)) return { page: prior }
         throw new Error('页码已存在，请在原页补拍或更换页码')
       }
-      const photo = await this.mistakes.retainPhoto(randomUUID(),bytes)
-      const reply = this.save({id:randomUUID(),workbookId:w.id,number:c.number,revision:1,photos:[photo],sourceId:photo.id,lessons:[],indexHash:'',title:'',state:'photo',questions:[],results:[],round:0,date:'',submitted:null,archived:false},0)
+      const photo = await this.mistakes.retainPhoto(randomUUID(), bytes)
+      const reply = this.save({ id: randomUUID(), workbookId: w.id, number: c.number, revision: 1, photos: [photo], sourceId: photo.id, lessons: [], indexHash: '', title: '', state: 'photo', questions: [], results: [], round: 0, date: '', submitted: null, archived: false }, 0)
       this.intake.capture(owner, reply.page, c)
       if (recapture) this.intake.resolveRecapture(owner, w.id, recapture.id)
       return reply
     }
-    if (c.action === 'append' && p && c.requestId) {
-      const prior = this.intake.requested(owner, w.id, c.requestId)
-      if (prior) {
-        if (prior.sha256 !== hash(Buffer.from(c.data, 'base64')) || prior.recaptureId !== c.recaptureId) throw stale()
-        if (c.recaptureId) this.intake.resolveRecapture(owner, w.id, c.recaptureId)
-        return { page:this.page(owner, prior.pageId) }
-      }
+    if (c.action === 'append' && p) {
+      const retried = retryUpload(c.requestId, c.data, c.recaptureId)
+      if (retried) return retried
     }
     if (!p || !('revision' in c) || c.revision !== p.revision) throw stale()
     const done = settled(p)
@@ -353,17 +349,15 @@ export class WorkbookStore {
       const body=JSON.stringify(record)
       this.db.prepare('INSERT INTO mistake_current SELECT ?,value,?,?,? FROM mistake_clock WHERE id=1').run(key,'workbook-'+id,hash(body),body)
     }
-    this.db.exec('BEGIN IMMEDIATE')
-    try{
-      const saved=this.save(p,p.revision)
-      put('batch/'+id,batch)
-      for(const row of wrong){
-        const q=row.question
-        const m=mistakeSchema.parse({id:randomUUID(),batchId:id,number:q.number,stem:q.prompt,answer:q.response,reference:q.reference,note:batch.title,judgment:'wrong',grading:q.teacher==='wrong'?'teacher':'parent',confirmed:true,regions:[{pageId:photo.id,x:0,y:0,width:1,height:1}],links:row.links})
-        put('question/'+m.id,m)
+    return runImmediateTransaction(this.db, () => {
+      const saved = this.save(p, p.revision)
+      put('batch/' + id, batch)
+      for (const row of wrong) {
+        const q = row.question
+        const m = mistakeSchema.parse({ id: randomUUID(), batchId: id, number: q.number, stem: q.prompt, answer: q.response, reference: q.reference, note: batch.title, judgment: 'wrong', grading: q.teacher === 'wrong' ? 'teacher' : 'parent', confirmed: true, regions: [{ pageId: photo.id, x: 0, y: 0, width: 1, height: 1 }], links: row.links })
+        put('question/' + m.id, m)
       }
-      this.db.exec('COMMIT')
       return saved
-    }catch(error){this.db.exec('ROLLBACK');throw error}
+    })
   }
 }

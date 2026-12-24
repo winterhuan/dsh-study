@@ -33,28 +33,21 @@ class AvatarChunkBoundary extends Component<{ fallback: ReactNode; onError: () =
   override render(): ReactNode { return this.state.failed ? this.props.fallback : this.props.children }
 }
 
-const CHARACTERS: readonly CompanionCharacter[] = ['teacher', 'otter', 'fox', 'astronaut']
-const PLACEMENTS: readonly CompanionPlacement[] = ['auto', 'bottom-right', 'bottom-left', 'sidebar']
-const CHARACTER_LABELS = {
+const CHARACTER_LABELS: Record<CompanionCharacter, Parameters<Translate>[0]> = {
   teacher: 'compCharTeacher',
   otter: 'compCharOtter',
   fox: 'compCharFox',
   astronaut: 'compCharAstronaut',
-} as const
-const PLACEMENT_LABELS = {
+}
+const PLACEMENT_LABELS: Record<CompanionPlacement, Parameters<Translate>[0]> = {
   auto: 'compAuto',
   'bottom-right': 'compPlaceRight',
   'bottom-left': 'compPlaceLeft',
   sidebar: 'compPlaceSidebar',
-} as const
-
-function defaultCharacterForTheme(theme: RewardTheme | null | undefined): CompanionCharacter {
-  if (theme === 'ocean') return 'otter'
-  if (theme === 'forest') return 'fox'
-  if (theme === 'space') return 'astronaut'
-  return 'teacher'
 }
+const THEME_CHARACTER: Record<RewardTheme, CompanionCharacter> = { ocean: 'otter', forest: 'fox', space: 'astronaut' }
 
+/** Props accepted by {@link CompanionStage}. */
 export interface CompanionStageProps extends CompanionLiveContext {
   onInlineAction?: (kind: CompanionActionKind | undefined) => void
   floating?: boolean
@@ -67,26 +60,9 @@ export interface CompanionStageProps extends CompanionLiveContext {
  * @returns Companion stage or compact collapsed bar.
  */
 export function CompanionStage({
-  sessionId,
-  visible,
-  working,
-  floating = false,
-  rewardTheme,
-  pendingRewards,
-  showOnboarding,
-  inProgressExamTitle,
-  resumeListeningSentence,
-  resumeRecitationSentence,
-  recommendedTopicTitle,
-  readyCourseTitle,
-  synthesize,
-  renderer,
-  onAction,
-  busy,
-  targetKey,
-  resumeTitle,
-  onInlineAction,
-  t,
+  sessionId, visible, working, floating = false, rewardTheme, pendingRewards, showOnboarding,
+  inProgressExamTitle, resumeListeningSentence, resumeRecitationSentence, recommendedTopicTitle,
+  readyCourseTitle, synthesize, renderer, onAction, busy, targetKey, resumeTitle, onInlineAction, t,
 }: CompanionStageProps) {
   const prefs = useSyncExternalStore(subscribeCompanionBus, readCompanionPrefs)
   const bus = useSyncExternalStore(subscribeCompanionBus, () => readCompanionBus(sessionId))
@@ -115,13 +91,12 @@ export function CompanionStage({
   const synthesizeRef = useRef(synthesize)
   synthesizeRef.current = synthesize
 
-  const character = prefs.character ?? defaultCharacterForTheme(rewardTheme)
+  const character = prefs.character ?? (rewardTheme ? THEME_CHARACTER[rewardTheme] : 'teacher')
   const { autoSpeak, rate, renderMode, placement } = prefs
   const compact = prefs.collapsed || narrow || (floating && (typing || placement === 'auto'))
   const { blocked, slot } = useCompanionDock(stageRef, floating, placement === 'bottom-left', compact, dragOffset ?? { x: prefs.offsetX, y: prefs.offsetY })
   const collapsed = !dialog && (compact || (floating && blocked))
   const muted = quiet || !visible || collapsed || bus.listening || audio !== 'free'
-  const mood = speaking ? 'speaking' : undefined
   const direct3dMouthRef = useRef(false)
   direct3dMouthRef.current = !renderer && !collapsed && renderMode === '3d' && avatar3dReady && !avatar3dFallback
 
@@ -171,7 +146,7 @@ export function CompanionStage({
       },
       onPlaying: setSpeaking,
       onEngine: setEngine,
-      onError: message => setSpeechError(message),
+      onError: setSpeechError,
     })
     playerRef.current = player
     const unsubscribe = onCompanionInterrupt(stop)
@@ -189,28 +164,15 @@ export function CompanionStage({
     setSpeechError('')
     const id = ++playbackId.current
     setPlayback(source)
-    void playerRef.current.play(text, rate).finally(() => {
-      if (id === playbackId.current) setPlayback(undefined)
-    })
+    void playerRef.current.play(text, rate).finally(() => { if (id === playbackId.current) setPlayback(undefined) })
   }
 
   useLayoutEffect(() => { if (muted) stop() }, [muted])
 
   const guide = deriveCompanionGuide({
-    working,
-    listening: bus.listening || audio === 'recording',
-    playingMaterial: audio === 'playback',
-    character,
-    exercise: bus.exercise,
-    speaking,
-    signalMood: pulseMood,
-    pendingRewards,
-    showOnboarding,
-    inProgressExamTitle,
-    resumeListeningSentence,
-    resumeRecitationSentence,
-    recommendedTopicTitle,
-    readyCourseTitle,
+    working, listening: bus.listening || audio === 'recording', playingMaterial: audio === 'playback',
+    character, exercise: bus.exercise, speaking, signalMood: pulseMood, pendingRewards, showOnboarding,
+    inProgressExamTitle, resumeListeningSentence, resumeRecitationSentence, recommendedTopicTitle, readyCourseTitle,
   }, t)
 
   const enabledAt = useRef(Date.now())
@@ -229,34 +191,19 @@ export function CompanionStage({
     play('reply', reply.text)
   }, [sessionId, muted, autoSpeak, working, bus.reply])
 
-  useEffect(() => {
-    if (playback === 'guide') stop()
-  }, [guide.message, targetKey])
-
-  function choosePlacement(next: CompanionPlacement) {
-    setDragOffset(undefined)
-    setDialog(false)
-    setSettings(false)
-    updateCompanionPrefs({ placement: next, offsetX: 0, offsetY: 0 })
-  }
+  useEffect(() => { if (playback === 'guide') stop() }, [guide.message, targetKey])
 
   function clampOffset(x: number, y: number): { x: number; y: number } {
     if (typeof window === 'undefined') return { x, y }
     const rect = stageRef.current?.getBoundingClientRect()
-    const w = rect?.width ?? 320
-    const h = rect?.height ?? 220
-    const maxShiftX = Math.max(0, window.innerWidth - w - 32)
-    const maxShiftY = Math.max(0, window.innerHeight - h - 48)
-    const clampedX = placement === 'bottom-right'
-      ? Math.max(-maxShiftX, Math.min(0, x))
-      : Math.max(0, Math.min(maxShiftX, x))
-    const clampedY = Math.max(-maxShiftY, Math.min(0, y))
-    return { x: Math.round(clampedX), y: Math.round(clampedY) }
+    const maxShiftX = Math.max(0, window.innerWidth - (rect?.width ?? 320) - 32)
+    const maxShiftY = Math.max(0, window.innerHeight - (rect?.height ?? 220) - 48)
+    const clampedX = placement === 'bottom-right' ? Math.max(-maxShiftX, Math.min(0, x)) : Math.max(0, Math.min(maxShiftX, x))
+    return { x: Math.round(clampedX), y: Math.round(Math.max(-maxShiftY, Math.min(0, y))) }
   }
 
   function onDragStart(event: PointerEvent<HTMLDivElement>): void {
-    if (!floating) return
-    if ((event.target as HTMLElement | null)?.closest('button, select, input, label')) return
+    if (!floating || (event.target as HTMLElement | null)?.closest('button, select, input, label')) return
     dragAnchor.current = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, baseX: prefs.offsetX, baseY: prefs.offsetY }
     event.currentTarget.setPointerCapture?.(event.pointerId)
   }
@@ -264,31 +211,29 @@ export function CompanionStage({
   function onDragMove(event: PointerEvent<HTMLDivElement>): void {
     const anchor = dragAnchor.current
     if (!anchor || anchor.pointerId !== event.pointerId) return
-    const next = clampOffset(anchor.baseX + (event.clientX - anchor.startX), anchor.baseY + (event.clientY - anchor.startY))
-    setDragOffset(next)
+    setDragOffset(clampOffset(anchor.baseX + (event.clientX - anchor.startX), anchor.baseY + (event.clientY - anchor.startY)))
   }
 
   function onDragEnd(event: PointerEvent<HTMLDivElement>): void {
     const anchor = dragAnchor.current
     if (!anchor || anchor.pointerId !== event.pointerId) return
     dragAnchor.current = undefined
-    if (dragOffset) {
-      updateCompanionPrefs({ offsetX: dragOffset.x, offsetY: dragOffset.y })
-      setDragOffset(undefined)
-    }
+    if (dragOffset) { updateCompanionPrefs({ offsetX: dragOffset.x, offsetY: dragOffset.y }); setDragOffset(undefined) }
   }
 
   const personaLabel = t(CHARACTER_LABELS[character])
+  const activeMood = speaking ? 'speaking' : guide.mood
+  const markFallback = () => { setAvatar3dReady(false); setAvatar3dFallback(true) }
   const avatarProps = {
-    character, mood: mood ?? guide.mood, mouthOpen, mouthOpenRef, speaking, label: personaLabel,
+    character, mood: activeMood, mouthOpen, mouthOpenRef, speaking, label: personaLabel,
     onReady: () => { setAvatar3dReady(true); setAvatar3dFallback(false) },
-    onFallback: () => { setAvatar3dReady(false); setAvatar3dFallback(true) },
+    onFallback: markFallback,
   }
-  const svgFallback = <SvgCompanionAvatar character={character} mood={mood ?? guide.mood} mouthOpen={mouthOpen} speaking={speaking} label={personaLabel} />
+  const svgFallback = <SvgCompanionAvatar character={character} mood={activeMood} mouthOpen={mouthOpen} speaking={speaking} label={personaLabel} />
   const avatarNode = renderer
     ? renderer(avatarProps)
     : renderMode === '3d' && !avatar3dFallback
-      ? <AvatarChunkBoundary fallback={svgFallback} onError={() => { setAvatar3dReady(false); setAvatar3dFallback(true) }}>
+      ? <AvatarChunkBoundary fallback={svgFallback} onError={markFallback}>
           <Suspense fallback={svgFallback}><LazyThreeCompanionAvatar {...avatarProps} /></Suspense>
         </AvatarChunkBoundary>
       : svgFallback
@@ -298,11 +243,8 @@ export function CompanionStage({
     return () => onInlineAction?.(undefined)
   }, [onInlineAction, inlineAction])
   if (quiet || !visible) return null
-  const collapse = () => {
-    stop()
-    setDialog(false)
-    updateCompanionPrefs({ collapsed: true })
-  }
+
+  const collapse = () => { stop(); setDialog(false); updateCompanionPrefs({ collapsed: true }) }
   const open = () => {
     if (narrow || (floating && (placement === 'auto' || blocked || typing || slot))) setDialog(true)
     updateCompanionPrefs({ collapsed: false })
@@ -311,6 +253,9 @@ export function CompanionStage({
   const action = guide.action
   const exercise = !action && !muted && !working && !pulseMood ? bus.exercise : undefined
   const resume = action?.kind === 'listening' || action?.kind === 'recitation'
+  const characters = Object.entries(CHARACTER_LABELS) as [CompanionCharacter, Parameters<Translate>[0]][]
+  const placements = Object.entries(PLACEMENT_LABELS) as [CompanionPlacement, Parameters<Translate>[0]][]
+
   const content = <div data-companion-stage="" className={css.stage}>
     <div className={css.avatarWrap}>{avatarNode}</div>
     <div className={css.body}>
@@ -355,17 +300,17 @@ export function CompanionStage({
     {settings && <Modal open title={t('compMore')} closeLabel={t('compDone')} onClose={() => setSettings(false)}>
       <div className={css.preferences}>
         <div className={css.personaRow} role="group" aria-label={t('compPersonaGroup')}>
-          {CHARACTERS.map(item => <button type="button" key={item} aria-label={t(CHARACTER_LABELS[item])} aria-pressed={character === item}
+          {characters.map(([item, labelKey]) => <button type="button" key={item} aria-label={t(labelKey)} aria-pressed={character === item}
             onClick={() => updateCompanionPrefs({ character: item })}>
-            <SvgCompanionAvatar character={item} mood="idle" mouthOpen={0} speaking={false} label={t(CHARACTER_LABELS[item])} />
-            {t(CHARACTER_LABELS[item])}
+            <SvgCompanionAvatar character={item} mood="idle" mouthOpen={0} speaking={false} label={t(labelKey)} />
+            {t(labelKey)}
           </button>)}
         </div>
         <label>{t('compTheme')}<input type="checkbox" checked={!prefs.character} onChange={event => updateCompanionPrefs({ character: event.target.checked ? undefined : character })} /></label>
         <label>{t('compSwitchPlacement')}<select value={placement} onChange={event => {
-          const next = PLACEMENTS.find(item => item === event.target.value)
-          if (next) choosePlacement(next)
-        }}>{PLACEMENTS.map(item => <option key={item} value={item}>{t(PLACEMENT_LABELS[item])}</option>)}</select></label>
+          const next = placements.find(([item]) => item === event.target.value)?.[0]
+          if (next) { setDragOffset(undefined); setDialog(false); setSettings(false); updateCompanionPrefs({ placement: next, offsetX: 0, offsetY: 0 }) }
+        }}>{placements.map(([item, labelKey]) => <option key={item} value={item}>{t(labelKey)}</option>)}</select></label>
         {!renderer && <label>{t('compToggle3d')}<select value={renderMode} onChange={event => updateCompanionPrefs({ renderMode: event.target.value === '3d' ? '3d' : '2d' })}>
           <option value="3d">{t('compRender3d')}</option><option value="2d">{t('compRender2d')}</option>
         </select></label>}

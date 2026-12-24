@@ -3,32 +3,32 @@ import { z } from 'zod';
 import type { ExtractedVocabularyCandidate } from './extract.ts';
 /** A textbook page and the sentence a captured term came from. */
 export declare const vocabularySourceSchema: z.ZodObject<{
+    sentence: z.ZodOptional<z.ZodString>;
     bookId: z.ZodString;
     pageId: z.ZodString;
     lessonId: z.ZodString;
     indexSha256: z.ZodOptional<z.ZodString>;
     contentSha256: z.ZodString;
-    sentence: z.ZodOptional<z.ZodString>;
 }, z.core.$strict>;
 /** Saved source metadata; it does not prove the term is still part of the page. */
 export type VocabularySource = z.infer<typeof vocabularySourceSchema>;
 /** One current term; repeated capture appends a source rather than creating another entry. */
 export declare const vocabularyEntrySchema: z.ZodObject<{
-    id: z.ZodString;
-    revision: z.ZodNumber;
     term: z.ZodString;
     normalized: z.ZodString;
     reading: z.ZodDefault<z.ZodString>;
     meaning: z.ZodDefault<z.ZodString>;
     note: z.ZodDefault<z.ZodString>;
     sources: z.ZodArray<z.ZodObject<{
+        sentence: z.ZodOptional<z.ZodString>;
         bookId: z.ZodString;
         pageId: z.ZodString;
         lessonId: z.ZodString;
         indexSha256: z.ZodOptional<z.ZodString>;
         contentSha256: z.ZodString;
-        sentence: z.ZodOptional<z.ZodString>;
     }, z.core.$strict>>;
+    id: z.ZodString;
+    revision: z.ZodNumber;
     createdAt: z.ZodNumber;
     updatedAt: z.ZodNumber;
 }, z.core.$strict>;
@@ -40,41 +40,41 @@ export declare const vocabularyCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObje
     bookId: z.ZodString;
     lessonId: z.ZodOptional<z.ZodString>;
 }, z.core.$strict>, z.ZodObject<{
-    action: z.ZodLiteral<"add-batch">;
-    requestId: z.ZodString;
-    items: z.ZodArray<z.ZodObject<{
-        term: z.ZodString;
-        reading: z.ZodOptional<z.ZodString>;
-        meaning: z.ZodOptional<z.ZodString>;
-        note: z.ZodOptional<z.ZodString>;
-        source: z.ZodObject<{
-            bookId: z.ZodString;
-            pageId: z.ZodString;
-            lessonId: z.ZodString;
-            indexSha256: z.ZodOptional<z.ZodString>;
-            contentSha256: z.ZodString;
-            sentence: z.ZodOptional<z.ZodString>;
-        }, z.core.$strict>;
-    }, z.core.$strict>>;
-}, z.core.$strict>, z.ZodObject<{
     action: z.ZodLiteral<"list">;
     bookId: z.ZodOptional<z.ZodString>;
     lessonId: z.ZodOptional<z.ZodString>;
 }, z.core.$strict>, z.ZodObject<{
     action: z.ZodLiteral<"add">;
     requestId: z.ZodString;
-    term: z.ZodString;
-    reading: z.ZodOptional<z.ZodString>;
-    meaning: z.ZodOptional<z.ZodString>;
-    note: z.ZodOptional<z.ZodString>;
     source: z.ZodObject<{
+        sentence: z.ZodOptional<z.ZodString>;
         bookId: z.ZodString;
         pageId: z.ZodString;
         lessonId: z.ZodString;
         indexSha256: z.ZodOptional<z.ZodString>;
         contentSha256: z.ZodString;
-        sentence: z.ZodOptional<z.ZodString>;
     }, z.core.$strict>;
+    reading: z.ZodOptional<z.ZodString>;
+    meaning: z.ZodOptional<z.ZodString>;
+    note: z.ZodOptional<z.ZodString>;
+    term: z.ZodString;
+}, z.core.$strict>, z.ZodObject<{
+    action: z.ZodLiteral<"add-batch">;
+    requestId: z.ZodString;
+    items: z.ZodArray<z.ZodObject<{
+        source: z.ZodObject<{
+            sentence: z.ZodOptional<z.ZodString>;
+            bookId: z.ZodString;
+            pageId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodOptional<z.ZodString>;
+            contentSha256: z.ZodString;
+        }, z.core.$strict>;
+        reading: z.ZodOptional<z.ZodString>;
+        meaning: z.ZodOptional<z.ZodString>;
+        note: z.ZodOptional<z.ZodString>;
+        term: z.ZodString;
+    }, z.core.$strict>>;
 }, z.core.$strict>, z.ZodObject<{
     action: z.ZodLiteral<"update">;
     requestId: z.ZodString;

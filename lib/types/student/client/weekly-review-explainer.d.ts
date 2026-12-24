@@ -21,6 +21,21 @@ export interface WeeklyDioramaHighlight {
     /** Whether the recorded agreement has been marked fulfilled. */
     agreementFulfilled?: boolean | undefined;
 }
+/** Shared reward copy key pairs `[nameKey, factKey]` for every diorama collectible id. */
+export declare const REWARD_ITEM_COPY_KEYS: {
+    readonly shell: readonly ["rwShell", "rwShellFact"];
+    readonly otter: readonly ["rwOtter", "rwOtterFact"];
+    readonly turtle: readonly ["rwTurtle", "rwTurtleFact"];
+    readonly whale: readonly ["rwWhale", "rwWhaleFact"];
+    readonly sprout: readonly ["rwSprout", "rwSproutFact"];
+    readonly fox: readonly ["rwFox", "rwFoxFact"];
+    readonly pond: readonly ["rwPond", "rwPondFact"];
+    readonly newSprout: readonly ["rwNewSprout", "rwNewSproutFact"];
+    readonly planet: readonly ["rwPlanet", "rwPlanetFact"];
+    readonly rocket: readonly ["rwRocket", "rwRocketFact"];
+    readonly saturn: readonly ["rwSaturn", "rwSaturnFact"];
+    readonly probe: readonly ["rwProbe", "rwProbeFact"];
+};
 /**
  * Derive zero-fabrication diorama highlights strictly from the real rewards ledger and a locally saved snapshot.
  * @param rewards - Reward ledger view supplied by the learning profile.

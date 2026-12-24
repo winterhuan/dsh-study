@@ -27,7 +27,7 @@ export declare const NOTEBOOK_STATUS_BADGES: {
 };
 /** CSS tone class for a notebook entry's descriptive learning status badge. */
 export declare function notebookBadgeTone(status: string): string;
-/** Manage list loading, catalog source matching, selection grouping, CAS mutations, and practice dispatch for one notebook panel. */
+/** Manage list loading, catalog source matching, filtering, selection grouping, CAS mutations, and practice dispatch for one notebook panel. */
 export declare function useNotebookPanel<Source extends PanelSourceRef, Entry extends PanelNotebookEntry<Source>>(options: {
     subject: 'english' | 'chinese' | 'math';
     useResource: PropsRuntime<'student.desk'>['useResource'];
@@ -35,6 +35,8 @@ export declare function useNotebookPanel<Source extends PanelSourceRef, Entry ex
     visible: boolean;
     active: boolean;
     emptyFallbackKey: 'wordsEmpty' | 'zhWordsEmpty' | 'mathNoteEmpty';
+    searchText?: (entry: Entry) => string;
+    extraFilter?: (entry: Entry) => boolean;
     listEntries: () => Promise<Entry[]>;
     updateEntry: (entry: Entry, requestId: string) => Promise<Entry | undefined>;
     removeEntry: (entry: Entry, requestId: string) => Promise<void>;
@@ -43,6 +45,7 @@ export declare function useNotebookPanel<Source extends PanelSourceRef, Entry ex
     t: Translate;
 }): {
     entries: Entry[];
+    shown: Entry[];
     setEntries: import("react").Dispatch<import("react").SetStateAction<Entry[]>>;
     refresh: number;
     setRefresh: import("react").Dispatch<import("react").SetStateAction<number>>;
@@ -54,6 +57,13 @@ export declare function useNotebookPanel<Source extends PanelSourceRef, Entry ex
     setLessonFilter: import("react").Dispatch<import("react").SetStateAction<string>>;
     selected: string[];
     setSelected: import("react").Dispatch<import("react").SetStateAction<string[]>>;
+    toggleSelected: (id: string, checked: boolean) => void;
+    canCheck: (entry: Entry, info?: {
+        source: Source;
+        book: import("../types.ts").KnowledgeBook | undefined;
+        current: boolean;
+        label: string;
+    }, requireIndexSha?: boolean) => boolean;
     editing: string | undefined;
     setEditing: import("react").Dispatch<import("react").SetStateAction<string | undefined>>;
     removing: string | undefined;
@@ -63,6 +73,7 @@ export declare function useNotebookPanel<Source extends PanelSourceRef, Entry ex
     error: string;
     setError: import("react").Dispatch<import("react").SetStateAction<string>>;
     books: import("../types.ts").KnowledgeBook[] | undefined;
+    sourceIndexSha: (source: Source) => string | false;
     isCurrentSource: (source: Source) => boolean;
     sourceOf: (entry: Entry) => {
         source: Source;

@@ -7,6 +7,7 @@ import type { LearningEvidence } from '../profile/schema.ts'
 import type { StudentSessionId } from '../types.ts'
 import { rewardCommandSchema, rewardSettingsSchema, REWARD_THEME_ITEM_IDS, type RewardSettings, type RewardCommand, type RewardReceipt, type RewardView } from './schema.ts'
 import { rewardKind, rewardQuestion } from './derive.ts'
+import { runImmediateTransaction } from '../shared-io.ts'
 
 const receiptSchema = z.object({ evidenceId: z.string(), sessionId: z.string(), kind: z.enum(['try', 'progress', 'remember']), at: z.number(), step: z.number().int().positive() })
 /** SQLite-backed reward preferences, evidence receipts, and diorama placements. */
@@ -46,8 +47,7 @@ export class LearningRewardStore {
   /** Re-read settings and deduplication keys under one write lock; failure leaves both tables unchanged. */
   command(owner: string, command: RewardCommand, evidence: LearningEvidence[], allows: (id: StudentSessionId) => boolean, now: number): { receipt: RewardReceipt | null; added: boolean } {
     command = rewardCommandSchema.parse(command)
-    this.db.exec('BEGIN IMMEDIATE')
-    try {
+    return runImmediateTransaction(this.db, () => {
       const settings = this.settings(owner), ledger = this.ledger(owner)
       let receipt: RewardReceipt | null = null, added = false
       if (command.action === 'claim') {
@@ -56,8 +56,7 @@ export class LearningRewardStore {
         else {
           const row = evidence.find(item => item.id === command.evidenceId && allows(item.sessionId))
           if (!row || !this.eligible(settings, row, now)) throw new Error('这次作答暂不能记录成长，请先完成新题并查看反馈')
-          const question = this.hash(row)!
-          const duplicate = ledger.find(item => item.question === question)
+          const question = this.hash(row)!, duplicate = ledger.find(item => item.question === question)
           if (duplicate) {
             if (!allows(duplicate.receipt.sessionId)) throw new Error('这道题已经记录过成长印记')
             receipt = duplicate.receipt
@@ -71,9 +70,7 @@ export class LearningRewardStore {
         if (command.revision !== settings.revision) throw new Error('成长探险册已更新，请刷新后核对再保存')
         if (command.action === 'diorama') {
           if (!settings.theme || settings.theme !== command.theme) throw new Error('只能摆放当前已选主题的收藏品')
-          const ids = REWARD_THEME_ITEM_IDS[command.theme]
-          const unlocked = Math.min(ids.length, Math.floor(ledger.length / 5) + 1)
-          const slots = new Set<number>()
+          const ids = REWARD_THEME_ITEM_IDS[command.theme], unlocked = Math.min(ids.length, Math.floor(ledger.length / 5) + 1), slots = new Set<number>()
           for (const [itemId, placement] of Object.entries(command.placements)) {
             const itemIndex = ids.indexOf(itemId)
             if (itemIndex < 0) throw new Error('收藏品不属于当前主题')
@@ -94,11 +91,8 @@ export class LearningRewardStore {
         settings.revision++
         this.db.prepare('INSERT INTO learning_rewards VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET body=excluded.body').run(owner, JSON.stringify(settings))
       }
-      if (receipt) {
-        const ordinal = this.ledger(owner).filter(row => row.receipt.step <= receipt!.step && allows(row.receipt.sessionId)).length
-        receipt = { ...receipt, step: ordinal }
-      }
-      this.db.exec('COMMIT'); return { receipt, added }
-    } catch (error) { this.db.exec('ROLLBACK'); throw error }
+      if (receipt) receipt = { ...receipt, step: this.ledger(owner).filter(row => row.receipt.step <= receipt!.step && allows(row.receipt.sessionId)).length }
+      return { receipt, added }
+    })
   }
 }

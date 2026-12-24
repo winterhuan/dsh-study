@@ -44,6 +44,7 @@ export declare class StudentRecordStore {
     readonly cadence: CadenceStore;
     readonly reading: ReadingStore;
     constructor(path: string, workspace?: string);
+    private runMigrationOnce;
     /** Merge legacy term-settings profile fields into learning_profiles once and drop the duplicate copy. */
     private unifyProfile;
     /** Remove only the superseded learning data on first use by the new Host. */
@@ -59,6 +60,7 @@ export declare class StudentRecordStore {
         termId: string;
     };
     interactive(id: string): Record<string, import("node:sqlite").SQLOutputValue> | undefined;
+    private interactiveOwned;
     interactiveCards(): Record<string, import("node:sqlite").SQLOutputValue>[];
     /** All cached classroom evidence for the active learner; sidebar card limits do not discard history. */
     interactiveEvidence(): Record<string, import("node:sqlite").SQLOutputValue>[];
@@ -79,7 +81,6 @@ export declare class StudentRecordStore {
     read(path: string): Row | undefined;
     private listRevisionPaths;
     rows(prefix?: string): Row[];
-    private transaction;
     commit(changes: readonly RecordChange[], snapshot?: readonly {
         path: string;
         revision: number;

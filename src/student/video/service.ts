@@ -1,106 +1,56 @@
 /** Local cross-platform Chrome CDP + FFmpeg MP4 renderer for HyperFrames-compatible study explainers. */
-import { execFile, spawn, type ChildProcess } from 'node:child_process'
+import { spawn, type ChildProcess } from 'node:child_process'
 import { access, constants, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parseBuffer } from 'music-metadata'
 import { buildExplainerSteps, validateExplainerDocument, type ExplainerStep } from '../../explainer-meta.ts'
+import { execFileWithAbort } from '../shared-io.ts'
 import type { TtsReply, TtsRequest } from '../tts/config.ts'
-import {
-  renderExplainerMp4RequestSchema,
-  type RenderExplainerMp4Reply,
-  type RenderExplainerMp4Request,
-  type VideoDependencyStatus,
-  type VideoDoctorReport,
-} from './schema.ts'
+import { renderExplainerMp4RequestSchema, type RenderExplainerMp4Reply, type RenderExplainerMp4Request, type VideoDependencyStatus, type VideoDoctorReport } from './schema.ts'
 
-const MAX_VIDEO_SECONDS = 90
-const MAX_INLINE_MP4_BYTES = 12 * 1024 * 1024
-const PROBE_TIMEOUT_MS = 4000
-const RENDER_TIMEOUT_MS = 180_000
-const STAGE_MAX_W = 1280
-const STAGE_MAX_H = 720
+const MAX_VIDEO_SECONDS = 90, MAX_INLINE_MP4_BYTES = 12 * 1024 * 1024
+const PROBE_TIMEOUT_MS = 4000, RENDER_TIMEOUT_MS = 180_000, STAGE_MAX_W = 1280, STAGE_MAX_H = 720
 
-const MAC_BROWSERS: ReadonlyArray<{ name: string; path: string }> = [
+const MAC_BROWSERS = [
   { name: 'Google Chrome', path: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' },
   { name: 'Chromium', path: '/Applications/Chromium.app/Contents/MacOS/Chromium' },
   { name: 'Microsoft Edge', path: '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge' },
   { name: 'Brave Browser', path: '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser' },
-]
-
-const WIN_BROWSERS: ReadonlyArray<{ name: string; path: string }> = [
+] as const
+const WIN_BROWSERS = [
   { name: 'Google Chrome', path: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe' },
   { name: 'Google Chrome', path: 'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe' },
   { name: 'Microsoft Edge', path: 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe' },
   { name: 'Microsoft Edge', path: 'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe' },
-]
-
+] as const
 const LINUX_BROWSER_BINS = ['google-chrome', 'chromium', 'chromium-browser', 'microsoft-edge'] as const
 
-async function isExecutable(filePath: string): Promise<boolean> {
-  try {
-    await access(filePath, process.platform === 'win32' ? constants.F_OK : constants.X_OK)
-    return true
-  } catch {
-    return false
-  }
-}
-
-function execText(command: string, args: string[], signal: AbortSignal, timeout = PROBE_TIMEOUT_MS): Promise<string> {
-  return new Promise((resolve, reject) => {
-    if (signal.aborted) { reject(new Error('Aborted')); return }
-    let settled = false
-    const finish = (err?: Error, stdout = '') => {
-      if (settled) return
-      settled = true
-      signal.removeEventListener('abort', onAbort)
-      if (err) reject(err)
-      else resolve(stdout)
-    }
-    const child = execFile(command, args, { timeout, maxBuffer: 512 * 1024 }, (err, stdout) => {
-      if (signal.aborted) finish(new Error('Aborted'))
-      else if (err) finish(err)
-      else finish(undefined, String(stdout))
-    })
-    const onAbort = () => {
-      try { child.kill('SIGTERM') } catch { /* exited */ }
-      finish(new Error('Aborted'))
-    }
-    signal.addEventListener('abort', onAbort, { once: true })
-  })
-}
+const isExecutable = (filePath: string) => access(filePath, process.platform === 'win32' ? constants.F_OK : constants.X_OK).then(() => true, () => false)
+const execText = async (command: string, args: string[], signal: AbortSignal) => (await execFileWithAbort(command, args, { signal, timeoutMs: PROBE_TIMEOUT_MS, maxBuffer: 512 * 1024 })).stdout
+const stopChild = (child?: ChildProcess) => { if (child && child.exitCode === null) { try { child.kill('SIGTERM') } catch { /* already exited */ } } }
 
 async function whichBinary(name: string, signal: AbortSignal): Promise<string | undefined> {
-  const cmd = process.platform === 'win32' ? 'where' : 'which'
-  try {
-    const out = await execText(cmd, [name], signal, PROBE_TIMEOUT_MS)
-    const first = out.split(/\r?\n/u).map(line => line.trim()).find(Boolean)
-    return first || undefined
-  } catch {
-    return undefined
-  }
+  try { return (await execText(process.platform === 'win32' ? 'where' : 'which', [name], signal)).split(/\r?\n/u).map(l => l.trim()).find(Boolean) }
+  catch { return undefined }
 }
 
 async function detectBrowser(signal: AbortSignal, explicitPath?: string): Promise<VideoDependencyStatus> {
   const envPath = explicitPath?.trim() || process.env['CHROME_PATH']?.trim() || process.env['CHROMIUM_PATH']?.trim()
-  if (envPath && await isExecutable(envPath)) {
-    return { available: true, path: envPath, detail: 'Configured browser' }
+  if (envPath && await isExecutable(envPath)) return { available: true, path: envPath, detail: 'Configured browser' }
+  const localAppData = process.platform === 'win32' ? process.env['LOCALAPPDATA']?.trim() : undefined
+  const candidates = process.platform === 'darwin'
+    ? MAC_BROWSERS
+    : process.platform === 'win32'
+      ? [...(localAppData ? [{ name: 'Google Chrome', path: join(localAppData, 'Google', 'Chrome', 'Application', 'chrome.exe') }] : []), ...WIN_BROWSERS]
+      : undefined
+  if (candidates) {
+    for (const candidate of candidates) if (await isExecutable(candidate.path)) return { available: true, path: candidate.path, detail: candidate.name }
+    return { available: false }
   }
-  if (process.platform === 'darwin') {
-    for (const candidate of MAC_BROWSERS) {
-      if (await isExecutable(candidate.path)) return { available: true, path: candidate.path, detail: candidate.name }
-    }
-  } else if (process.platform === 'win32') {
-    const localAppData = process.env['LOCALAPPDATA']?.trim()
-    const extras = localAppData ? [{ name: 'Google Chrome', path: join(localAppData, 'Google', 'Chrome', 'Application', 'chrome.exe') }] : []
-    for (const candidate of [...extras, ...WIN_BROWSERS]) {
-      if (await isExecutable(candidate.path)) return { available: true, path: candidate.path, detail: candidate.name }
-    }
-  } else {
-    for (const bin of LINUX_BROWSER_BINS) {
-      const found = await whichBinary(bin, signal)
-      if (found) return { available: true, path: found, detail: bin }
-    }
+  for (const bin of LINUX_BROWSER_BINS) {
+    const found = await whichBinary(bin, signal)
+    if (found) return { available: true, path: found, detail: bin }
   }
   return { available: false }
 }
@@ -108,60 +58,28 @@ async function detectBrowser(signal: AbortSignal, explicitPath?: string): Promis
 async function detectFfmpeg(signal: AbortSignal, ffmpegPath = 'ffmpeg'): Promise<VideoDependencyStatus> {
   const candidate = ffmpegPath.trim() || 'ffmpeg'
   try {
-    const out = await execText(candidate, ['-version'], signal, PROBE_TIMEOUT_MS)
-    const firstLine = out.split(/\r?\n/u)[0]?.trim()
+    const firstLine = (await execText(candidate, ['-version'], signal)).split(/\r?\n/u)[0]?.trim()
     const resolved = candidate.includes('/') || candidate.includes('\\') ? candidate : (await whichBinary(candidate, signal)) ?? candidate
     return { available: true, path: resolved, ...(firstLine ? { detail: firstLine.slice(0, 80) } : {}) }
-  } catch {
-    return { available: false, path: candidate }
-  }
+  } catch { return { available: false, path: candidate } }
 }
 
-async function detectHyperframesCli(signal: AbortSignal): Promise<VideoDependencyStatus> {
-  const found = await whichBinary('hyperframes', signal)
-  if (!found) return { available: false }
-  return { available: true, path: found, detail: 'hyperframes CLI' }
-}
-
-/** Probe local host environment for browser, FFmpeg, and optional HyperFrames CLI availability.
- * @param options - Optional explicit FFmpeg/browser paths and cancellation signal.
- * @returns Structured capability report for UI settings and render preconditions.
- */
-export async function probeVideoEnvironment(options: {
-  ffmpegPath?: string | undefined
-  browserPath?: string | undefined
-  signal: AbortSignal
-}): Promise<VideoDoctorReport> {
-  const [browser, ffmpeg, hyperframesCli] = await Promise.all([
+/** Probe local host environment for browser, FFmpeg, and optional HyperFrames CLI availability. */
+export async function probeVideoEnvironment(options: { ffmpegPath?: string | undefined; browserPath?: string | undefined; signal: AbortSignal }): Promise<VideoDoctorReport> {
+  const [browser, ffmpeg, hyperframesPath] = await Promise.all([
     detectBrowser(options.signal, options.browserPath),
     detectFfmpeg(options.signal, options.ffmpegPath),
-    detectHyperframesCli(options.signal),
+    whichBinary('hyperframes', options.signal),
   ])
-  return {
-    browser,
-    ffmpeg,
-    hyperframesCli,
-    mp4Ready: browser.available && ffmpeg.available,
-  }
+  const hyperframesCli: VideoDependencyStatus = hyperframesPath ? { available: true, path: hyperframesPath, detail: 'hyperframes CLI' } : { available: false }
+  return { browser, ffmpeg, hyperframesCli, mp4Ready: browser.available && ffmpeg.available }
 }
 
-interface ScheduledSegment {
-  step: ExplainerStep
-  videoStart: number
-  videoDuration: number
-  animDuration: number
-  audioPath?: string | undefined
-  audioDelayMs: number
-}
-
-interface CdpPending {
-  resolve: (value: Record<string, unknown>) => void
-  reject: (err: Error) => void
-}
+interface ScheduledSegment { step: ExplainerStep; videoStart: number; videoDuration: number; animDuration: number; audioPath?: string | undefined; audioDelayMs: number }
 
 class MinimalCdpClient {
   private nextId = 1
-  private pending = new Map<number, CdpPending>()
+  private pending = new Map<number, { resolve: (v: Record<string, unknown>) => void; reject: (e: Error) => void }>()
   private closed = false
 
   private constructor(private readonly ws: WebSocket) {
@@ -174,9 +92,7 @@ class MinimalCdpClient {
         this.pending.delete(msg.id)
         if (msg.error) entry.reject(new Error(msg.error.message || 'CDP error'))
         else entry.resolve(msg.result ?? {})
-      } catch {
-        /* ignore malformed event frames */
-      }
+      } catch { /* ignore malformed event frames */ }
     })
     ws.addEventListener('close', () => {
       this.closed = true
@@ -191,14 +107,8 @@ class MinimalCdpClient {
       const ws = new WebSocket(url)
       const onAbort = () => { try { ws.close() } catch { /* noop */ } reject(new Error('Aborted')) }
       signal.addEventListener('abort', onAbort, { once: true })
-      ws.addEventListener('open', () => {
-        signal.removeEventListener('abort', onAbort)
-        resolve(new MinimalCdpClient(ws))
-      }, { once: true })
-      ws.addEventListener('error', () => {
-        signal.removeEventListener('abort', onAbort)
-        reject(new Error('Could not connect to local browser DevTools websocket'))
-      }, { once: true })
+      ws.addEventListener('open', () => { signal.removeEventListener('abort', onAbort); resolve(new MinimalCdpClient(ws)) }, { once: true })
+      ws.addEventListener('error', () => { signal.removeEventListener('abort', onAbort); reject(new Error('Could not connect to local browser DevTools websocket')) }, { once: true })
     })
   }
 
@@ -207,10 +117,7 @@ class MinimalCdpClient {
     if (signal?.aborted) return Promise.reject(new Error('Aborted'))
     const id = this.nextId++
     return new Promise((resolve, reject) => {
-      const onAbort = () => {
-        this.pending.delete(id)
-        reject(new Error('Aborted'))
-      }
+      const onAbort = () => { this.pending.delete(id); reject(new Error('Aborted')) }
       signal?.addEventListener('abort', onAbort, { once: true })
       this.pending.set(id, {
         resolve: val => { signal?.removeEventListener('abort', onAbort); resolve(val) },
@@ -220,47 +127,25 @@ class MinimalCdpClient {
     })
   }
 
-  close(): void {
-    this.closed = true
-    try { this.ws.close() } catch { /* already closed */ }
-  }
+  close(): void { this.closed = true; try { this.ws.close() } catch { /* already closed */ } }
 }
 
 async function launchHeadlessChrome(browserPath: string, userDataDir: string, signal: AbortSignal): Promise<{ child: ChildProcess; wsUrl: string }> {
   const args = [
-    '--headless=new',
-    '--disable-gpu',
-    '--no-first-run',
-    '--no-default-browser-check',
-    '--disable-background-networking',
-    '--disable-sync',
-    '--metrics-recording-only',
-    '--mute-audio',
-    '--hide-scrollbars',
-    '--use-mock-keychain',
-    '--password-store=basic',
-    '--remote-debugging-port=0',
-    `--user-data-dir=${userDataDir}`,
-    'about:blank',
+    '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--disable-background-networking',
+    '--disable-sync', '--metrics-recording-only', '--mute-audio', '--hide-scrollbars', '--use-mock-keychain',
+    '--password-store=basic', '--remote-debugging-port=0', `--user-data-dir=${userDataDir}`, 'about:blank',
   ]
   const child = spawn(browserPath, args, { stdio: ['ignore', 'pipe', 'pipe'] })
-
   const wsBrowserUrl = await new Promise<string>((resolve, reject) => {
-    let stderr = ''
-    let settled = false
+    let stderr = '', settled = false
     const timer = setTimeout(() => finish(new Error('Timed out waiting for local headless Chrome to start')), 12_000)
     const finish = (err?: Error, url?: string) => {
       if (settled) return
-      settled = true
-      clearTimeout(timer)
-      signal.removeEventListener('abort', onAbort)
-      if (err) reject(err)
-      else resolve(url!)
+      settled = true; clearTimeout(timer); signal.removeEventListener('abort', onAbort)
+      if (err) reject(err); else resolve(url!)
     }
-    const onAbort = () => {
-      try { child.kill('SIGTERM') } catch { /* exited */ }
-      finish(new Error('Aborted'))
-    }
+    const onAbort = () => { stopChild(child); finish(new Error('Aborted')) }
     signal.addEventListener('abort', onAbort, { once: true })
     child.stderr?.on('data', chunk => {
       stderr += String(chunk)
@@ -270,12 +155,9 @@ async function launchHeadlessChrome(browserPath: string, userDataDir: string, si
     child.once('error', err => finish(err))
     child.once('exit', code => finish(new Error(`Headless browser exited early (code ${code ?? 'unknown'})`)))
   })
-
-  const parsed = new URL(wsBrowserUrl)
-  const listRes = await fetch(`http://${parsed.host}/json/list`, { signal })
+  const listRes = await fetch(`http://${new URL(wsBrowserUrl).host}/json/list`, { signal })
   if (!listRes.ok) throw new Error('Could not query local browser page targets')
-  const targets = await listRes.json() as Array<{ type?: string; webSocketDebuggerUrl?: string }>
-  const pageTarget = targets.find(t => t.type === 'page' && t.webSocketDebuggerUrl)
+  const pageTarget = (await listRes.json() as Array<{ type?: string; webSocketDebuggerUrl?: string }>).find(t => t.type === 'page' && t.webSocketDebuggerUrl)
   if (!pageTarget?.webSocketDebuggerUrl) throw new Error('No headless browser page target available')
   return { child, wsUrl: pageTarget.webSocketDebuggerUrl }
 }
@@ -289,7 +171,6 @@ body { position: relative !important; }
 [data-composition-id][data-start][data-duration][data-hf-active="true"] { opacity: 1 !important; visibility: visible !important; pointer-events: auto !important; z-index: 2 !important; }
 #__dsh_subtitle__ { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); max-width: 88%; padding: 10px 24px; border-radius: 14px; background: rgba(15, 23, 42, 0.84); color: #f8fafc; font: 600 24px/1.4 "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif; text-align: center; z-index: 99999; pointer-events: none; box-shadow: 0 8px 24px rgba(0,0,0,0.28); display: none; }
 </style>`
-
   const harnessScript = `<script id="__dsh_render_harness__">
 (function () {
   window.openmaicSubmitAnswer = function () {};
@@ -298,15 +179,10 @@ body { position: relative !important; }
   document.body.appendChild(subEl);
   window.__dshSeek = function (time, activeSceneId, subtitle) {
     document.documentElement.style.setProperty('--hf-t', String(time));
-    var scenes = document.querySelectorAll('[data-composition-id][data-start][data-duration]');
-    scenes.forEach(function (el) {
-      var id = el.getAttribute('data-composition-id') || '';
-      var active = activeSceneId ? id === activeSceneId : false;
-      el.setAttribute('data-hf-active', active ? 'true' : 'false');
+    document.querySelectorAll('[data-composition-id][data-start][data-duration]').forEach(function (el) {
+      el.setAttribute('data-hf-active', activeSceneId && el.getAttribute('data-composition-id') === activeSceneId ? 'true' : 'false');
     });
-    if (typeof window.__hfSeek === 'function') {
-      try { window.__hfSeek(time, activeSceneId); } catch (_e) {}
-    }
+    if (typeof window.__hfSeek === 'function') { try { window.__hfSeek(time, activeSceneId); } catch (_e) {} }
     if (window.__timelines && typeof window.__timelines === 'object') {
       Object.keys(window.__timelines).forEach(function (k) {
         var tl = window.__timelines[k];
@@ -319,288 +195,139 @@ body { position: relative !important; }
       });
     }
     try { window.dispatchEvent(new CustomEvent('hf-seek', { detail: { time: time, activeSceneId: activeSceneId } })); } catch (_e) {}
-    if (subtitle && String(subtitle).trim()) {
-      subEl.textContent = String(subtitle).trim();
-      subEl.style.display = 'block';
-    } else {
-      subEl.style.display = 'none';
-    }
+    var text = subtitle ? String(subtitle).trim() : '';
+    subEl.textContent = text;
+    subEl.style.display = text ? 'block' : 'none';
   };
 })();
 </script>`
-
-  let doc = rawHtml
-  if (/<\/head>/iu.test(doc)) doc = doc.replace(/<\/head>/iu, `${stageCss}\n</head>`)
-  else doc = `${stageCss}\n${doc}`
-
-  if (/<\/body>/iu.test(doc)) doc = doc.replace(/<\/body>/iu, `${harnessScript}\n</body>`)
-  else doc = `${doc}\n${harnessScript}`
-
-  return doc
+  let doc = /<\/head>/iu.test(rawHtml) ? rawHtml.replace(/<\/head>/iu, `${stageCss}\n</head>`) : `${stageCss}\n${rawHtml}`
+  return /<\/body>/iu.test(doc) ? doc.replace(/<\/body>/iu, `${harnessScript}\n</body>`) : `${doc}\n${harnessScript}`
 }
 
 async function measureAudioDurationSec(buffer: Buffer, mimeType: string): Promise<number> {
   try {
-    const metadata = await parseBuffer(buffer, { mimeType })
-    if (metadata.format.duration && Number.isFinite(metadata.format.duration) && metadata.format.duration > 0) {
-      return metadata.format.duration
-    }
-  } catch {
-    /* fallback to conservative estimate */
-  }
+    const duration = (await parseBuffer(buffer, { mimeType })).format.duration
+    if (duration && Number.isFinite(duration) && duration > 0) return duration
+  } catch { /* fallback to conservative estimate */ }
   return 2.5
 }
 
-function sanitizeFilename(title: string): string {
-  const cleaned = title
-    .replace(/[\\/:*?"<>|\s]+/gu, '-')
-    .replace(/^-+|-+$/gu, '')
-    .slice(0, 48)
-  return cleaned || 'study-explainer'
-}
+const sanitizeFilename = (title: string) => title.replace(/[\\/:*?"<>|\s]+/gu, '-').replace(/^-+|-+$/gu, '').slice(0, 48) || 'study-explainer'
 
-/** Render a validated HyperFrames-compatible explainer document into a local H.264/AAC MP4 video.
- * Synthesizes per-step narration via Student TTS when available (voice drives step hold durations),
- * captures deterministic frames from local headless Chrome via CDP, and muxes with FFmpeg.
- */
+/** Render a validated HyperFrames-compatible explainer document into a local H.264/AAC MP4 video. */
 export async function renderExplainerMp4(options: {
-  request: RenderExplainerMp4Request
-  workspaceDir?: string | undefined
-  ffmpegPath?: string | undefined
-  browserPath?: string | undefined
-  synthesizeSpeech?: ((req: TtsRequest, signal: AbortSignal) => Promise<TtsReply>) | undefined
-  signal: AbortSignal
+  request: RenderExplainerMp4Request; workspaceDir?: string | undefined; ffmpegPath?: string | undefined
+  browserPath?: string | undefined; synthesizeSpeech?: ((req: TtsRequest, signal: AbortSignal) => Promise<TtsReply>) | undefined; signal: AbortSignal
 }): Promise<RenderExplainerMp4Reply> {
   const parsedReq = renderExplainerMp4RequestSchema.parse(options.request)
   const lifetime = AbortSignal.any([options.signal, AbortSignal.timeout(RENDER_TIMEOUT_MS)])
-  const doctor = await probeVideoEnvironment({
-    ffmpegPath: options.ffmpegPath,
-    browserPath: options.browserPath,
-    signal: lifetime,
-  })
-  if (!doctor.browser.available || !doctor.browser.path) {
-    throw new Error('未检测到本机 Chrome / Chromium / Edge 浏览器，无法在本地导出 MP4 视频')
-  }
-  if (!doctor.ffmpeg.available || !doctor.ffmpeg.path) {
-    throw new Error('未检测到本机 FFmpeg，请先安装 FFmpeg 或在配置中指定路径后再导出 MP4')
-  }
+  const doctor = await probeVideoEnvironment({ ffmpegPath: options.ffmpegPath, browserPath: options.browserPath, signal: lifetime })
+  if (!doctor.browser.available || !doctor.browser.path) throw new Error('未检测到本机 Chrome / Chromium / Edge 浏览器，无法在本地导出 MP4 视频')
+  if (!doctor.ffmpeg.available || !doctor.ffmpeg.path) throw new Error('未检测到本机 FFmpeg，请先安装 FFmpeg 或在配置中指定路径后再导出 MP4')
 
   const validated = validateExplainerDocument(parsedReq.html)
   const steps = buildExplainerSteps(validated.scenes, validated.manifest.slides)
-  if (steps.length === 0) throw new Error('动画微课没有可渲染的主线步骤')
+  if (!steps.length) throw new Error('动画微课没有可渲染的主线步骤')
 
   const scale = Math.min(1, STAGE_MAX_W / validated.width, STAGE_MAX_H / validated.height)
   const outWidth = Math.max(320, Math.round((validated.width * scale) / 2) * 2)
   const outHeight = Math.max(240, Math.round((validated.height * scale) / 2) * 2)
   const fps = parsedReq.fps
-
-  const workDir = await mkdtemp(join(tmpdir(), 'dsh-study-video-'))
-  const userDataDir = join(workDir, 'chrome-profile')
+  const workDir = await mkdtemp(join(tmpdir(), 'dsh-study-video-')), userDataDir = join(workDir, 'chrome-profile')
   await mkdir(userDataDir, { recursive: true })
 
-  let chromeChild: ChildProcess | undefined
-  let cdp: MinimalCdpClient | undefined
-  let ffmpegChild: ChildProcess | undefined
-
+  let chromeChild: ChildProcess | undefined, cdp: MinimalCdpClient | undefined, ffmpegChild: ChildProcess | undefined
   try {
-    // 1. Audio-first step timing: synthesize each step's narration and measure exact duration.
     const segments: ScheduledSegment[] = []
     let cursor = 0
     for (let i = 0; i < steps.length; i++) {
       lifetime.throwIfAborted()
-      const step = steps[i]!
-      const rawAnim = Math.max(0.35, Math.min(3.5, Math.max(0, step.time - step.fromTime)))
-      let audioPath: string | undefined
-      let audioDuration = 0
-
+      const step = steps[i]!, rawAnim = Math.max(0.35, Math.min(3.5, Math.max(0, step.time - step.fromTime)))
+      let audioPath: string | undefined, audioDuration = 0
       if (parsedReq.includeAudio && options.synthesizeSpeech && step.narration.trim()) {
         try {
-          const reply = await options.synthesizeSpeech(
-            { text: step.narration, language: step.speakLanguage, rate: 1 },
-            lifetime,
-          )
+          const reply = await options.synthesizeSpeech({ text: step.narration, language: step.speakLanguage, rate: 1 }, lifetime)
           if (reply.mode === 'audio' && reply.data) {
             const buf = Buffer.from(reply.data, 'base64')
             if (buf.length > 0) {
-              const ext = reply.mediaType.includes('mpeg') ? 'mp3' : 'wav'
-              audioPath = join(workDir, `step-${i}.${ext}`)
+              audioPath = join(workDir, `step-${i}.${reply.mediaType.includes('mpeg') ? 'mp3' : 'wav'}`)
               await writeFile(audioPath, buf)
               audioDuration = await measureAudioDurationSec(buf, reply.mediaType)
             }
           }
-        } catch (err) {
-          if (lifetime.aborted) throw err
-          // Fall back cleanly to silent timing for this step if TTS fails.
-        }
+        } catch (err) { if (lifetime.aborted) throw err }
       }
-
-      const holdDuration = audioDuration > 0
-        ? Math.max(rawAnim + 0.35, audioDuration + 0.55)
-        : Math.max(rawAnim + 0.9, 2.2)
-
-      segments.push({
-        step,
-        videoStart: cursor,
-        videoDuration: holdDuration,
-        animDuration: rawAnim,
-        audioPath,
-        audioDelayMs: Math.round(cursor * 1000),
-      })
+      const holdDuration = audioDuration > 0 ? Math.max(rawAnim + 0.35, audioDuration + 0.55) : Math.max(rawAnim + 0.9, 2.2)
+      segments.push({ step, videoStart: cursor, videoDuration: holdDuration, animDuration: rawAnim, audioPath, audioDelayMs: Math.round(cursor * 1000) })
       cursor += holdDuration
       if (cursor > MAX_VIDEO_SECONDS) break
     }
 
-    const totalDuration = Math.min(MAX_VIDEO_SECONDS, Math.max(1, cursor))
-    const totalFrames = Math.max(1, Math.ceil(totalDuration * fps))
+    const totalDuration = Math.min(MAX_VIDEO_SECONDS, Math.max(1, cursor)), totalFrames = Math.max(1, Math.ceil(totalDuration * fps))
     const audioSegments = segments.filter((seg): seg is ScheduledSegment & { audioPath: string } => Boolean(seg.audioPath))
 
-    // 2. Write harness HTML to temp file and boot headless Chrome.
     const htmlFile = join(workDir, 'composition.html')
     await writeFile(htmlFile, buildRenderHarnessHtml(validated.html, validated.width, validated.height), 'utf8')
-
     const launched = await launchHeadlessChrome(doctor.browser.path, userDataDir, lifetime)
     chromeChild = launched.child
     cdp = await MinimalCdpClient.connect(launched.wsUrl, lifetime)
-
     await cdp.send('Page.enable', {}, lifetime)
-    await cdp.send('Emulation.setDeviceMetricsOverride', {
-      width: outWidth,
-      height: outHeight,
-      deviceScaleFactor: 1,
-      mobile: false,
-      scale: outWidth / validated.width,
-    }, lifetime)
-
-    const pageUrl = new URL(`file://${htmlFile.replace(/\\/gu, '/')}`).href
-    await cdp.send('Page.navigate', { url: pageUrl }, lifetime)
-    // Wait for document readyState === complete and fonts settled.
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: outWidth, height: outHeight, deviceScaleFactor: 1, mobile: false, scale: outWidth / validated.width }, lifetime)
+    await cdp.send('Page.navigate', { url: new URL(`file://${htmlFile.replace(/\\/gu, '/')}`).href }, lifetime)
     await cdp.send('Runtime.evaluate', {
       awaitPromise: true,
-      expression: `new Promise(resolve => {
-        const done = () => (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(() => resolve(true));
-        if (document.readyState === 'complete') done();
-        else window.addEventListener('load', done, { once: true });
-      })`,
+      expression: `new Promise(r=>{const d=()=>(document.fonts&&document.fonts.ready?document.fonts.ready:Promise.resolve()).then(()=>r(true));if(document.readyState==='complete')d();else window.addEventListener('load',d,{once:true})})`,
     }, lifetime)
 
-    // 3. Spawn FFmpeg accepting piped PNG frames + optional mixed TTS audio tracks.
     const outMp4 = join(workDir, 'output.mp4')
-    const ffmpegArgs: string[] = [
-      '-y',
-      '-f', 'image2pipe',
-      '-vcodec', 'png',
-      '-r', String(fps),
-      '-i', 'pipe:0',
-    ]
-
-    for (const seg of audioSegments) {
-      ffmpegArgs.push('-i', seg.audioPath)
-    }
-
+    const ffmpegArgs = ['-y', '-f', 'image2pipe', '-vcodec', 'png', '-r', String(fps), '-i', 'pipe:0', ...audioSegments.flatMap(s => ['-i', s.audioPath])]
     if (audioSegments.length > 0) {
-      const filters: string[] = []
-      const labels: string[] = []
-      audioSegments.forEach((seg, idx) => {
-        const inputIndex = idx + 1
-        const label = `a${idx}`
-        filters.push(`[${inputIndex}:a]aresample=24000,adelay=${seg.audioDelayMs}|${seg.audioDelayMs}[${label}]`)
-        labels.push(`[${label}]`)
-      })
-      filters.push(`${labels.join('')}amix=inputs=${audioSegments.length}:duration=longest:normalize=0,apad=whole_dur=${totalDuration.toFixed(3)}[aout]`)
-      ffmpegArgs.push(
-        '-filter_complex', filters.join(';'),
-        '-map', '0:v:0',
-        '-map', '[aout]',
-        '-c:a', 'aac',
-        '-b:a', '128k',
-      )
-    } else {
-      ffmpegArgs.push('-an')
-    }
-
-    ffmpegArgs.push(
-      '-c:v', 'libx264',
-      '-pix_fmt', 'yuv420p',
-      '-preset', 'veryfast',
-      '-crf', '23',
-      '-movflags', '+faststart',
-      '-t', totalDuration.toFixed(3),
-      outMp4,
-    )
+      const filters = audioSegments.map((seg, idx) => `[${idx + 1}:a]aresample=24000,adelay=${seg.audioDelayMs}|${seg.audioDelayMs}[a${idx}]`)
+      filters.push(`${audioSegments.map((_, idx) => `[a${idx}]`).join('')}amix=inputs=${audioSegments.length}:duration=longest:normalize=0,apad=whole_dur=${totalDuration.toFixed(3)}[aout]`)
+      ffmpegArgs.push('-filter_complex', filters.join(';'), '-map', '0:v:0', '-map', '[aout]', '-c:a', 'aac', '-b:a', '128k')
+    } else ffmpegArgs.push('-an')
+    ffmpegArgs.push('-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'veryfast', '-crf', '23', '-movflags', '+faststart', '-t', totalDuration.toFixed(3), outMp4)
 
     ffmpegChild = spawn(doctor.ffmpeg.path, ffmpegArgs, { stdio: ['pipe', 'ignore', 'pipe'] })
     let ffmpegErr = ''
-    ffmpegChild.stderr?.on('data', chunk => {
-      if (ffmpegErr.length < 4096) ffmpegErr += String(chunk)
-    })
-
+    ffmpegChild.stderr?.on('data', chunk => { if (ffmpegErr.length < 4096) ffmpegErr += String(chunk) })
     const ffmpegDone = new Promise<void>((resolve, reject) => {
       ffmpegChild!.once('error', reject)
-      ffmpegChild!.once('close', code => {
-        if (code === 0) resolve()
-        else reject(new Error(`FFmpeg 编码失败（退出码 ${code ?? 'unknown'}）：${ffmpegErr.slice(-300)}`))
-      })
+      ffmpegChild!.once('close', code => code === 0 ? resolve() : reject(new Error(`FFmpeg 编码失败（退出码 ${code ?? 'unknown'}）：${ffmpegErr.slice(-300)}`)))
     })
 
-    // 4. Deterministic frame-by-frame capture loop.
     for (let frame = 0; frame < totalFrames; frame++) {
       lifetime.throwIfAborted()
       const videoT = frame / fps
-      const seg = segments.find(s => videoT >= s.videoStart && videoT < s.videoStart + s.videoDuration) ?? segments[segments.length - 1]!
-      const localT = Math.max(0, videoT - seg.videoStart)
-      const animProgress = seg.animDuration > 0 ? Math.min(1, localT / seg.animDuration) : 1
+      const seg = segments.find(s => videoT >= s.videoStart && videoT < s.videoStart + s.videoDuration) ?? segments.at(-1)!
+      const animProgress = seg.animDuration > 0 ? Math.min(1, Math.max(0, videoT - seg.videoStart) / seg.animDuration) : 1
       const timelineT = seg.step.fromTime + (seg.step.time - seg.step.fromTime) * animProgress
-
-      await cdp.send('Runtime.evaluate', {
-        expression: `window.__dshSeek(${timelineT.toFixed(4)}, ${JSON.stringify(seg.step.sceneId)}, ${JSON.stringify(seg.step.narration)})`,
-      }, lifetime)
-
+      await cdp.send('Runtime.evaluate', { expression: `window.__dshSeek(${timelineT.toFixed(4)}, ${JSON.stringify(seg.step.sceneId)}, ${JSON.stringify(seg.step.narration)})` }, lifetime)
       const shot = await cdp.send('Page.captureScreenshot', { format: 'png' }, lifetime)
       const b64 = typeof shot['data'] === 'string' ? shot['data'] : ''
       if (!b64) throw new Error('无法从本机浏览器截取画面帧')
-      const png = Buffer.from(b64, 'base64')
-
-      if (!ffmpegChild.stdin!.write(png)) {
-        await new Promise<void>(resolve => ffmpegChild!.stdin!.once('drain', resolve))
-      }
+      if (!ffmpegChild.stdin!.write(Buffer.from(b64, 'base64'))) await new Promise<void>(resolve => ffmpegChild!.stdin!.once('drain', resolve))
     }
-
     ffmpegChild.stdin!.end()
     await ffmpegDone
 
     const mp4Bytes = await readFile(outMp4)
-    const stamp = new Date().toISOString().replace(/[:.]/gu, '-').slice(0, 19)
-    const filename = `${sanitizeFilename(parsedReq.title)}-${stamp}.mp4`
-
+    const filename = `${sanitizeFilename(parsedReq.title)}-${new Date().toISOString().replace(/[:.]/gu, '-').slice(0, 19)}.mp4`
     let savedPath: string | undefined
     if (parsedReq.saveToWorkspace && options.workspaceDir) {
       const targetDir = join(options.workspaceDir, '.study', 'videos')
       await mkdir(targetDir, { recursive: true })
-      const fullPath = join(targetDir, filename)
-      await writeFile(fullPath, mp4Bytes)
+      await writeFile(join(targetDir, filename), mp4Bytes)
       savedPath = `.study/videos/${filename}`
     }
-
     return {
-      filename,
-      mediaType: 'video/mp4',
-      bytes: mp4Bytes.length,
-      durationSec: Number(totalDuration.toFixed(2)),
-      width: outWidth,
-      height: outHeight,
-      fps,
-      hasAudio: audioSegments.length > 0,
-      ...(savedPath ? { savedPath } : {}),
-      ...(mp4Bytes.length <= MAX_INLINE_MP4_BYTES ? { data: mp4Bytes.toString('base64') } : {}),
+      filename, mediaType: 'video/mp4', bytes: mp4Bytes.length, durationSec: Number(totalDuration.toFixed(2)),
+      width: outWidth, height: outHeight, fps, hasAudio: audioSegments.length > 0,
+      ...(savedPath ? { savedPath } : {}), ...(mp4Bytes.length <= MAX_INLINE_MP4_BYTES ? { data: mp4Bytes.toString('base64') } : {}),
     }
   } finally {
-    cdp?.close()
-    if (chromeChild && chromeChild.exitCode === null) {
-      try { chromeChild.kill('SIGTERM') } catch { /* exited */ }
-    }
-    if (ffmpegChild && ffmpegChild.exitCode === null) {
-      try { ffmpegChild.kill('SIGTERM') } catch { /* exited */ }
-    }
+    cdp?.close(); stopChild(chromeChild); stopChild(ffmpegChild)
     await rm(workDir, { recursive: true, force: true }).catch(() => {})
   }
 }

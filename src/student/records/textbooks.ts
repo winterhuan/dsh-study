@@ -11,16 +11,22 @@ import { knowledgeIndexSchema } from '../knowledge/schema.ts'
 const json = JSON.stringify
 const hash = (value: string | Uint8Array) => createHash('sha256').update(value).digest('hex')
 const object = (value: unknown) => z.record(z.string(), z.json()).parse(JSON.parse(String(value ?? '{}')))
+const splitMaterialPath = (path: string): string[] => {
+  const parts = path.split('/')
+  if (isAbsolute(path) || parts.some(part => !part || part === '..' || part === '.') || path.includes('\\')) throw new Error('Invalid material path.')
+  return parts
+}
+const assertContainedFile = (root: string, realTarget: string, stat: { isFile(): boolean; size: number }) => {
+  const local = relative(root, realTarget)
+  if (local.startsWith('..') || isAbsolute(local)) throw new Error('Material is outside the workspace.')
+  if (!stat.isFile() || stat.size > 20 * 1024 * 1024) throw new Error('Invalid or oversized material file.')
+}
 /** Read a registered file without following symlinks outside the owning workspace. */
 export function materialBytes(workspace: string, path: string): Buffer {
-  if (isAbsolute(path) || path.split('/').some(part => !part || part === '..' || part === '.') || path.includes('\\')) throw new Error('Invalid material path.')
-  const root = realpathSync(workspace)
+  const parts = splitMaterialPath(path), root = realpathSync(workspace)
   let target = root
-  for (const part of path.split('/')) { target = join(target, part); if (lstatSync(target).isSymbolicLink()) throw new Error('Material paths cannot contain symbolic links.') }
-  const local = relative(root, realpathSync(target))
-  if (local.startsWith('..') || isAbsolute(local)) throw new Error('Material is outside the workspace.')
-  const stat = lstatSync(target)
-  if (!stat.isFile() || stat.size > 20 * 1024 * 1024) throw new Error('Invalid or oversized material file.')
+  for (const part of parts) { target = join(target, part); if (lstatSync(target).isSymbolicLink()) throw new Error('Material paths cannot contain symbolic links.') }
+  assertContainedFile(root, realpathSync(target), lstatSync(target))
   return readFileSync(target)
 }
 /** Asynchronously read a registered file without blocking the event loop or following symlinks.
@@ -29,14 +35,10 @@ export function materialBytes(workspace: string, path: string): Buffer {
  * @returns Contained file bytes up to 20 MB.
  */
 export async function materialBytesAsync(workspace: string, path: string): Promise<Buffer> {
-  if (isAbsolute(path) || path.split('/').some(part => !part || part === '..' || part === '.') || path.includes('\\')) throw new Error('Invalid material path.')
-  const root = await realpath(workspace)
+  const parts = splitMaterialPath(path), root = await realpath(workspace)
   let target = root
-  for (const part of path.split('/')) { target = join(target, part); if ((await lstat(target)).isSymbolicLink()) throw new Error('Material paths cannot contain symbolic links.') }
-  const local = relative(root, await realpath(target))
-  if (local.startsWith('..') || isAbsolute(local)) throw new Error('Material is outside the workspace.')
-  const stat = await lstat(target)
-  if (!stat.isFile() || stat.size > 20 * 1024 * 1024) throw new Error('Invalid or oversized material file.')
+  for (const part of parts) { target = join(target, part); if ((await lstat(target)).isSymbolicLink()) throw new Error('Material paths cannot contain symbolic links.') }
+  assertContainedFile(root, await realpath(target), await lstat(target))
   return readFile(target)
 }
 /** Project existing textbook transport shapes from their entity tables. */

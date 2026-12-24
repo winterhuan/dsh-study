@@ -79,7 +79,6 @@ export declare const readingZh: {
     readonly readerSelectHint: "在下方正文用鼠标选中喜欢的词语或句子，即可一键收进语文字词本";
     readonly readerSaveSelection: "收录「{term}」到字词本";
     readonly readerSavedWord: "已收录「{term}」到语文字词本";
-    readonly readerNoWordbook: "当前会话暂不可写入字词本";
     readonly loading: "正在加载课外阅读库…";
     readonly failed: "加载课外阅读库失败";
     readonly retry: "重试";

@@ -4,7 +4,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import { z } from 'zod'
 import { assist } from '../tutoring/assist.ts'
 import { resolveStudyModel } from '../fast-model/service.ts'
-import { examPassageSchema, examQuestionKindSchema, examQuestionSchema, mathDiagramSchema, rubricStepSchema, type ExamGenerationRequest, type ExamPassage, type ExamQuestion, type ExamConcept } from './schema.ts'
+import { examPassageSchema, examQuestionKindSchema, examQuestionSchema, makeAnswerRules, mathDiagramSchema, rubricStepSchema, type ExamGenerationRequest, type ExamPassage, type ExamQuestion, type ExamConcept } from './schema.ts'
 import { chineseGradeDefaults } from '../chinese-wordbook/grade-band.ts'
 import { englishGradeDefaults } from '../vocabulary/grade-band.ts'
 
@@ -46,14 +46,20 @@ export function parseExamDraftContent(value: unknown, input: ExamGenerationReque
       ...(normalizedSteps ? { rubricSteps: normalizedSteps } : {}),
       maxPoints,
       normalizeSpaces: true, caseSensitive: false,
-      answerRules: {
-        caseSensitive: false,
-        ignoreSpaces: true,
-        ignorePunctuation: input.subject === 'english' || input.subject === 'chinese',
-        ignoreHyphen: input.subject === 'english',
-        contractionInsensitive: input.subject === 'english',
-        ...(mathCalcKind ? { normalizeMathOperators: true, normalizeTrailingZeros: true, normalizeRemainder: true, equivalentFractionDecimal: false, normalizeUnitAlias: false } : {}),
-      },
+      answerRules: mathCalcKind
+        ? makeAnswerRules({
+            ignorePunctuation: false,
+            normalizeMathOperators: true,
+            normalizeTrailingZeros: true,
+            normalizeRemainder: true,
+          })
+        : {
+            caseSensitive: false,
+            ignoreSpaces: true,
+            ignorePunctuation: input.subject === 'english' || input.subject === 'chinese',
+            ignoreHyphen: input.subject === 'english',
+            contractionInsensitive: input.subject === 'english',
+          },
       concepts: [concepts.get(conceptId)!.reference],
     })
   })

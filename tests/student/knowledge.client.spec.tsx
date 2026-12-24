@@ -357,3 +357,24 @@ it('places mistake notebooks in a peer tab and preserves drafts across tabs, sco
   fireEvent.click(screen.getByRole('tab', { name:deskEn.menuMistakeShelf }))
   expect(screen.getByRole<HTMLInputElement>('textbox', { name:'Question draft' }).value).toBe('')
 })
+
+it('deduplicates linked lesson cards when a concept cites two pages of the same lesson', () => {
+  const dedupeBook = structuredClone(books)
+  dedupeBook[0]!.index!.concepts[0]!.sources = [{ lessonId: 'first', pageId: 'page1' }, { lessonId: 'first', pageId: 'page2' }]
+  const useResource = vi.fn((address: string): ResourceSnapshot<KnowledgeResource> => {
+    const request = JSON.parse(new URL(address).searchParams.get('query')!)
+    if (request.kind === 'image') return { status: 'live', value: { kind: 'image', data: 'AA==', mediaType: 'image/png' }, failure: undefined }
+    return { status: 'live', value: { kind: 'page', markdown: `# Page\n\nText from ${request.bookId} ${request.pageId}`, page: { id: request.pageId } as never }, failure: undefined }
+  })
+  render(<KnowledgeContent sessionId={SessionId('dedupe-test')} books={dedupeBook} useResource={useResource} t={(key: keyof typeof en) => en[key]} refresh={0} retry={vi.fn()} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Chinese' }))
+  const inspector = within(screen.getAllByRole('complementary').at(-1)!)
+  expect(inspector.getAllByRole('button', { name: en.viewSource })).toHaveLength(1)
+  expect(inspector.getByRole('button', { name: `${en.original} · 1` })).toBeTruthy()
+  expect(inspector.getByRole('button', { name: `${en.original} · 2` })).toBeTruthy()
+  fireEvent.click(screen.getByRole('tab', { name: en.knowledgeMap }))
+  const map = within(screen.getByRole('region', { name: en.knowledgeMap }))
+  expect(map.getAllByText(en.linkedLessons)).toHaveLength(1)
+  expect(map.getAllByText('Chinese first lesson').length).toBeGreaterThan(0)
+  expect(map.getByText(new RegExp(`${en.page} 1、2`))).toBeTruthy()
+})

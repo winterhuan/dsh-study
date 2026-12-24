@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
-import { BoxGeometry, Group, Mesh, OrthographicCamera, PerspectiveCamera, Raycaster, Scene, Vector2 } from 'three'
+import { useRef, useState } from 'react'
+import { BoxGeometry, OrthographicCamera, Raycaster, Vector2 } from 'three'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { Study3dLabMeta } from '../../../lab3d-meta.ts'
 import { computeVoxelViews, type VoxelViews } from '../../../lab3d-math.ts'
 import type { Translate } from '../locales.ts'
-import { addToyLighting, createResourceCollector, makeToyMaterial, SCENE3D_PALETTE } from '../scene3d/materials.ts'
-import { attachOrbitPointer, mountSceneStage, probeWebGLSupport } from '../scene3d/stage.ts'
+import { SCENE3D_PALETTE } from '../scene3d/materials.ts'
+import { makeGroup, placeParts, type PartSpec } from '../scene3d/primitives.ts'
+import { positionOrbitCamera, useLab3dStage } from './use-lab3d-stage.ts'
 import css from './lab3d.module.css'
 
 type Spec = Extract<Study3dLabMeta['spec'], { engine: 'voxel-views' }>
@@ -27,6 +28,7 @@ interface Props {
 }
 
 const viewKeys = { iso: 'lab3dIso', front: 'lab3dFront', left: 'lab3dLeft', top: 'lab3dTop' } as const
+const BLOCK_COLORS = [SCENE3D_PALETTE.coral, SCENE3D_PALETTE.mint, SCENE3D_PALETTE.amber, SCENE3D_PALETTE.sky, SCENE3D_PALETTE.lavender]
 
 function Projection({ grid, difference, view, t }: { grid: boolean[][]; difference?: boolean[][] | undefined; view: keyof VoxelViews; t: Translate }) {
   return <div className={css.view}>
@@ -81,44 +83,35 @@ export function VoxelViewsScene(props: Props) {
   const edit = useRef(editVoxel)
   edit.current = editVoxel
 
-  useEffect(() => {
-    if (!active3d || !container.current) return
-    if (!probeWebGLSupport()) { latest.current.onContextLost(); return }
-    const resources = createResourceCollector()
-    const scene = new Scene()
-    addToyLighting(scene)
-    const root = new Group()
-    scene.add(root)
-    const camera = new PerspectiveCamera(38, 1, 0.1, 200)
-    const ortho = new OrthographicCamera(-3, 3, 3, -3, 0.1, 200)
-    const raycaster = new Raycaster()
-    const n = spec.gridSize
-    for (let z = 0; z < n; z++) for (let x = 0; x < n; x++) {
-      const mesh = new Mesh(resources.geo(new BoxGeometry(0.98, 0.06, 0.98)), resources.mat(makeToyMaterial((x + z) % 2 ? SCENE3D_PALETTE.sky : SCENE3D_PALETTE.cream)))
-      mesh.position.set(x - (n - 1) / 2, -0.08, z - (n - 1) / 2)
-      mesh.userData = { x, y: -1, z }
-      root.add(mesh)
-    }
-    const blockColors = [SCENE3D_PALETTE.coral, SCENE3D_PALETTE.mint, SCENE3D_PALETTE.amber, SCENE3D_PALETTE.sky, SCENE3D_PALETTE.lavender]
-    for (const [x, y, z] of voxels) {
-      const mesh = new Mesh(resources.geo(new BoxGeometry(0.94, 0.94, 0.94)), resources.mat(makeToyMaterial(blockColors[y % blockColors.length]!)))
-      mesh.position.set(x - (n - 1) / 2, y + 0.5, z - (n - 1) / 2)
-      mesh.userData = { x, y, z }
-      root.add(mesh)
-    }
-    let detach = () => {}
-    let stage: ReturnType<typeof mountSceneStage> | undefined
-    try {
-      stage = mountSceneStage(container.current, {
-        scene, camera,
+  useLab3dStage({
+    container,
+    active3d,
+    far: 200,
+    onContextLost: () => latest.current.onContextLost(),
+    onCaptureSnapshot: capture => latest.current.onCaptureSnapshot?.(capture),
+    build: ({ scene, camera, resources }) => {
+      const root = makeGroup(scene)
+      const ortho = new OrthographicCamera(-3, 3, 3, -3, 0.1, 200)
+      const raycaster = new Raycaster()
+      const n = spec.gridSize
+      const halfOffset = (n - 1) / 2
+      const tileGeo = resources.geo(new BoxGeometry(0.98, 0.06, 0.98))
+      const cubeGeo = resources.geo(new BoxGeometry(0.94, 0.94, 0.94))
+      const parts: PartSpec[] = []
+      for (let z = 0; z < n; z++) for (let x = 0; x < n; x++) {
+        parts.push({ geo: tileGeo, mat: (x + z) % 2 ? SCENE3D_PALETTE.sky : SCENE3D_PALETTE.cream, pos: [x - halfOffset, -0.08, z - halfOffset], userData: { x, y: -1, z } })
+      }
+      for (const [x, y, z] of voxels) {
+        parts.push({ geo: cubeGeo, mat: BLOCK_COLORS[y % BLOCK_COLORS.length]!, pos: [x - halfOffset, y + 0.5, z - halfOffset], userData: { x, y, z } })
+      }
+      placeParts(root, resources, parts)
+      return {
         onFrame: ({ orbit, width, height }) => {
           const direction = stageState.current.view
           const targetY = n / 2 - 0.25
           if (direction === 'iso') {
-            const distance = n * 3 * Math.max(1, height / width)
             camera.up.set(0, 1, 0)
-            camera.position.set(Math.sin(orbit.azimuth + 0.6) * Math.sin(orbit.polar) * distance, targetY + Math.cos(orbit.polar) * distance, Math.cos(orbit.azimuth + 0.6) * Math.sin(orbit.polar) * distance)
-            camera.lookAt(0, targetY, 0)
+            positionOrbitCamera(camera, orbit, n * 3 * Math.max(1, height / width), targetY, { azimuthOffset: 0.6 })
             camera.updateProjectionMatrix()
           } else {
             const half = (n + 1) / 2
@@ -139,28 +132,19 @@ export function VoxelViewsScene(props: Props) {
             camera.projectionMatrixInverse.copy(ortho.projectionMatrixInverse)
           }
         },
-        onContextLost: () => latest.current.onContextLost(),
-        dispose: () => { detach(); resources.dispose() },
-      })
-      const mounted = stage
-      detach = attachOrbitPointer(container.current, stage.orbit, { onTap: (x, y) => {
-        if (!stageState.current.building) return
-        raycaster.setFromCamera(new Vector2(x, y), stageState.current.view === 'iso' ? camera : ortho)
-        const hit = raycaster.intersectObjects(root.children)[0]
-        if (!hit) return
-        const { x: vx, y: vy, z: vz } = hit.object.userData
-        if (typeof vx !== 'number' || typeof vy !== 'number' || typeof vz !== 'number') return
-        if (stageState.current.remove && vy >= 0) edit.current(vx, vy, vz, true)
-        else if (!stageState.current.remove && (vy === -1 || hit.face?.normal.y === 1)) edit.current(vx, vy + 1, vz, false)
-      } })
-      latest.current.onCaptureSnapshot?.(() => { const png = mounted.captureSnapshot(); mounted.dispose(); return png })
-    } catch {
-      stage?.dispose()
-      resources.dispose()
-      latest.current.onContextLost()
-    }
-    return () => { latest.current.onCaptureSnapshot?.(undefined); stage?.dispose() }
-  }, [active3d, spec, voxels])
+        onTap: (x, y) => {
+          if (!stageState.current.building) return
+          raycaster.setFromCamera(new Vector2(x, y), stageState.current.view === 'iso' ? camera : ortho)
+          const hit = raycaster.intersectObjects(root.children)[0]
+          if (!hit) return
+          const { x: vx, y: vy, z: vz } = hit.object.userData
+          if (typeof vx !== 'number' || typeof vy !== 'number' || typeof vz !== 'number') return
+          if (stageState.current.remove && vy >= 0) edit.current(vx, vy, vz, true)
+          else if (!stageState.current.remove && (vy === -1 || hit.face?.normal.y === 1)) edit.current(vx, vy + 1, vz, false)
+        },
+      }
+    },
+  }, [spec, voxels])
 
   return <div className={css.scene}>
     {building && spec.challenge?.kind === 'build-from-views' && <>

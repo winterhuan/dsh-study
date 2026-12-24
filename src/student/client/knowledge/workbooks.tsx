@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { StudentSessionId, WorkbookCommand, WorkbookPage, WorkbookQuestion, WorkbookReply, WorkbookSummary } from '../../types.ts'
+import type { StudentSessionId, WorkbookCommand, WorkbookPage, WorkbookQuestion, WorkbookReply, WorkbookSummary, WorkbookPaperReply, WorkbookPaperRequest } from '../../types.ts'
 import type { KnowledgeBook } from '../../knowledge/schema.ts'
 import type { WorkbookIssue, WorkbookJob, WorkbookOrganization, WorkbookPlan } from '../../workbooks/intake-schema.ts'
 import { useProgressiveList } from '../use-progressive-list.ts'
+import { readFileAsBase64 } from '../client-utils.tsx'
 import type { Translate } from './copy.ts'
 import css from './workbooks.module.css'
 
@@ -14,6 +15,7 @@ interface Props {
   sessionId: StudentSessionId
   t: Translate
   workbook: WorkbookAction
+  openWorkbookPaper?: ((sessionId: StudentSessionId, request: WorkbookPaperRequest) => Promise<WorkbookPaperReply>) | undefined
   lessonId?: string
   audio?: ReactNode
   mistakes?: ReactNode
@@ -25,17 +27,12 @@ interface Props {
 const labels = {correct:'wbCorrect', wrong:'wbWrong', pending:'wbPending', unclear:'wbUnclear', blank:'wbBlank', none:'wbNone'} as const
 type CopyKey=Parameters<Translate>[0]
 const progress = (t:Translate,d:number,n:number,w:number) => t('wbProgress').replace('{d}',String(d)).replace('{n}',String(n)).replace('{w}',String(w))
-const states = { photo:'wbPhotoOnly', edit:'wbNext', review:'wbNext', draft:'wbContinuing', ready:'wbOpen', complete:'wbDone' } as const
+const states = { photo:'wbPhotoOnly', edit:'wbNext', review:'wbNext', draft:'wbContinuing', ready:'wbStateReady', complete:'wbDone' } as const
 const maxSize = 20 * 1024 * 1024
 const types = 'image/jpeg,image/png,image/webp'
-function image(file: File,t:Translate):Promise<string>{
-  if(file.size>maxSize||!file.size||!types.split(',').includes(file.type))throw new Error(t('wbSize'))
-  return new Promise((resolve,reject)=>{
-    const reader=new FileReader()
-    reader.onload=()=>resolve(String(reader.result).split(',')[1]!)
-    reader.onerror=()=>reject(reader.error)
-    reader.readAsDataURL(file)
-  })
+function image(file: File, t: Translate): Promise<string> {
+  if (file.size > maxSize || !file.size || !types.split(',').includes(file.type)) throw new Error(t('wbSize'))
+  return readFileAsBase64(file)
 }
 function blank(i:number):WorkbookQuestion{
   return {number:String(i+1),prompt:'',reference:'',response:'',status:'blank',teacher:'none'}
@@ -51,7 +48,7 @@ function prepare(p:WorkbookPage){
 }
 
 /** Keep each directory and draft bound to the workspace and selected lesson. */
-export function Workbooks({books,sessionId,t,workbook,lessonId,audio,mistakes,manage,notify,onRefresh}:Props){
+export function Workbooks({books,sessionId,t,workbook,openWorkbookPaper,lessonId,audio,mistakes,manage,notify,onRefresh}:Props){
   const eligible=books.filter(b=>b.book.enabled!==false&&b.book.subject!=='other'&&b.indexState==='current'&&b.index)
   const [catalog,setCatalog]=useState<WorkbookReply>({})
   const [selectedBookId,setBookId]=useState(eligible[0]?.book.id??'')
@@ -132,6 +129,23 @@ export function Workbooks({books,sessionId,t,workbook,lessonId,audio,mistakes,ma
     run(async signal=>{
       const data=await call({action:'page',pageId:id},signal)
       if(data.page)display(data.page)
+    })
+  }
+  function launchPaper(pageIds:string[],firstMode:'online'|'paper'){
+    if(!openWorkbookPaper||!book||!current||!pageIds.length)return
+    run(async signal=>{
+      signal.throwIfAborted()
+      await openWorkbookPaper(sessionId,{
+        requestId:crypto.randomUUID(),
+        paperId:crypto.randomUUID(),
+        bookId:book.book.id,
+        workbookId:current.id,
+        ...(lessonId?{lessonId}:{}),
+        pageIds:pageIds.slice(0,20),
+        firstMode,
+        startNow:true,
+        onlyUnfinished:true,
+      })
     })
   }
   function mutate(c:WorkbookCommand,next?:typeof mode){
@@ -264,6 +278,12 @@ export function Workbooks({books,sessionId,t,workbook,lessonId,audio,mistakes,ma
     return [r.title,names,current?.title,String(r.number)].join(' ').toLowerCase().includes(filter.toLowerCase())
   })
   const pagedRows=useProgressiveList(visibleRows,[bookId,workbookId,stateFilter,filter,lessonId],30)
+  const practicePages=rows.filter(r=>r.total>0&&(r.state==='ready'||r.state==='draft'||r.state==='complete'))
+  const unfinishedPages=practicePages.filter(r=>r.done<r.total)
+  const paperPages=(unfinishedPages.length?unfinishedPages:practicePages).slice(0,20)
+  const paperCount=paperPages.reduce((sum,r)=>sum+Math.max(0,r.total-r.done),0)||paperPages.reduce((sum,r)=>sum+r.total,0)
+  const canStartPaper=!!openWorkbookPaper&&!!book&&!!current&&paperPages.length>0
+  const openPage=(r:WorkbookSummary)=>open(r.id)
   const listRow=(r:WorkbookSummary)=>{
     const names=lessons.filter(l=>r.lessons.includes(l.id)).map(l=>l.title).join(' · ')
     const intake=intakeById.get(r.id), org=intake?.organization
@@ -272,12 +292,12 @@ export function Workbooks({books,sessionId,t,workbook,lessonId,audio,mistakes,ma
       {!lessonId&&<label className={css.pageSelect}><input type="checkbox" checked={selectedPages.includes(r.id)} onChange={event=>setSelectedPages(ids=>event.target.checked?[...new Set([...ids,r.id])]:ids.filter(id=>id!==r.id))} aria-label={t('wbHeader').replace('{n}',String(r.number))}/></label>}
       <div className={css.pageInfo}>
         <div className={css.pageTitleLine}>
-          <strong>{t('wbHeader').replace('{n}',String(r.number))}{r.title||names?`　${r.title||names}`:''}</strong>
+          <strong>{t('wbHeader').replace('{n}',String(r.number))}{r.title?`　${r.title}`:names&&!lessonId?`　${names}`:''}</strong>
           <span className={css.statePill} data-tone={tone}>{t(states[r.state])}</span>
         </div>
         <div className={css.pageSubLine}>
           {org?.printedPage&&<span>{org.section} · {org.printedPage}</span>}
-          {r.title&&names&&<span>{names}</span>}
+          {r.title&&names&&!lessonId&&<span>{names}</span>}
           {r.total>0&&<span>{progress(t,r.done,r.total,r.wrong)}</span>}
           {!lessonId&&intake&&intake.approval==='pending'&&<span>{t(intake.preflight?'wbNeedsReview':'wbNoPreflight')}</span>}
           {r.written>r.done&&<span>{t('wbMixed').replace('{n}',String(r.written))}{r.marked?` · ${t('wbChecked')}`:''}</span>}
@@ -286,7 +306,9 @@ export function Workbooks({books,sessionId,t,workbook,lessonId,audio,mistakes,ma
         {!!intake?.message&&<p className={css.warnNote}>{intake.message}</p>}
       </div>
       <div className={css.pageActions}>
-        {cmd(r.state==='photo'&&intake?.preflight&&intake.approval==='pending'&&!lessonId?t('wbReviewIntake'):t(states[r.state]),()=>r.state==='photo'&&intake?.preflight&&!lessonId?openIntake(r.id):open(r.id),r.state==='ready'||r.state==='draft')}
+        {lessonId&&openWorkbookPaper&&r.total>0&&(r.state==='ready'||r.state==='draft'||r.state==='complete')
+          ? <>{cmd(t('wbStartPaper'),()=>launchPaper([r.id],'online'),true)}{cmd(t('wbPageManage'),()=>openPage(r))}</>
+          : cmd(r.state==='photo'&&intake?.preflight&&intake.approval==='pending'&&!lessonId?t('wbReviewIntake'):t(states[r.state]),()=>r.state==='photo'&&intake?.preflight&&!lessonId?openIntake(r.id):open(r.id),r.state==='ready'||r.state==='draft')}
         {lessonId&&canTranscribe(r)&&cmd(t('wbTranscribe'),()=>previewPlan('transcribe',[r.id]),true)}
       </div>
     </div>
@@ -316,11 +338,7 @@ export function Workbooks({books,sessionId,t,workbook,lessonId,audio,mistakes,ma
     {lessonId&&chosen}
     {!current&&<div className={css.emptyCard}>{t(lessonId?'wbNoBook':'wbNoWork')}{manage&&cmd(t('wbCreate'),manage)}</div>}
     {current&&!lessonId&&rows.length>0&&<div className={css.metrics}>
-      <div><span>{t('wbStatTotal')}</span><strong>{rows.length}</strong></div>
-      <div><span>{t('wbStatDone')}</span><strong>{doneCount}</strong></div>
-      <div><span>{t('wbStatReady')}</span><strong>{readyCount}</strong></div>
-      <div><span>{t('wbStatPending')}</span><strong>{editCount}</strong></div>
-      <div><span>{t('wbStatPhoto')}</span><strong>{photoCount}</strong></div>
+      {([['wbStatTotal', rows.length], ['wbStatDone', doneCount], ['wbStatReady', readyCount], ['wbStatPending', editCount], ['wbStatPhoto', photoCount]] as const).map(([key, count]) => <div key={key}><span>{t(key)}</span><strong>{count}</strong></div>)}
     </div>}
     {current&&!lessonId&&<>
       {jobs.map(job=><div className={css.noticeCard} key={job.id}><div><strong>{t(jobsByState[job.state])} · {job.items.filter(item=>item.phase==='done').length}/{job.items.length}</strong>{!!job.message&&<p>{job.message}</p>}</div>
@@ -361,6 +379,10 @@ export function Workbooks({books,sessionId,t,workbook,lessonId,audio,mistakes,ma
         </div>}
       </div>
       {lessonId&&!rows.length&&<div className={css.row}>{t('wbNoPages')}{manage&&cmd(t('wbNew'),manage)}</div>}
+      {lessonId&&canStartPaper&&<div className={css.noticeCard}>
+        <div><strong>{t('wbStartLessonPaper').replace('{n}',String(paperCount))}</strong><p>{t('wbPaperHint')}</p></div>
+        <div className={css.pageActions}>{cmd(t('wbStartLessonPaper').replace('{n}',String(paperCount)),()=>launchPaper(paperPages.map(r=>r.id),'online'),true)}{cmd(t('wbPrintLessonPaper'),()=>launchPaper(paperPages.map(r=>r.id),'paper'))}</div>
+      </div>}
       {!lessonId&&rows.length>0&&!visibleRows.length&&<p className={css.emptyInline}>{t('searchEmpty')}</p>}
       <div className={lessonId?css.lessonPageList:css.pageList}>{pagedRows.visible.map(listRow)}</div>
       {pagedRows.hasMore&&<div className={css.row}>{cmd(`${t('wbShowMore')} · ${pagedRows.visibleCount}/${pagedRows.total}`,pagedRows.showMore)}{cmd(t('wbShowAll'),pagedRows.showAll)}</div>}
@@ -407,7 +429,7 @@ export function Workbooks({books,sessionId,t,workbook,lessonId,audio,mistakes,ma
         <label>{t('wbRangeEnd')}<input type="number" min={1} value={range.to} onChange={event=>setIntakeDraft({...intakeDraft,answerFor:intakeDraft.answerFor.map((item,i)=>i===index?{...item,to:Math.max(1,Number(event.target.value))}:item)})}/></label>
         {cmd(t('wbRemoveRange'),()=>setIntakeDraft({...intakeDraft,answerFor:intakeDraft.answerFor.filter((_,i)=>i!==index)}))}
       </div>)}{cmd(t('wbAddRange'),()=>setIntakeDraft({...intakeDraft,answerFor:[...intakeDraft.answerFor,{section:intakeDraft.section||'main',from:1,to:1}]}))}</div>}
-      <div className={css.row}><label>{t('wbHandwriting')}<select value={intakeDraft.handwriting} onChange={event=>setIntakeDraft({...intakeDraft,handwriting:event.target.value as WorkbookOrganization['handwriting']})}>{(['none','present','unclear'] as const).map(value=><option key={value} value={value}>{t(value==='none'?'wbStateNone':value==='present'?'wbStatePresent':'wbStateUnclear')}</option>)}</select></label><label>{t('wbMarks')}<select value={intakeDraft.marks} onChange={event=>setIntakeDraft({...intakeDraft,marks:event.target.value as WorkbookOrganization['marks']})}>{(['none','present','unclear'] as const).map(value=><option key={value} value={value}>{t(value==='none'?'wbStateNone':value==='present'?'wbStatePresent':'wbStateUnclear')}</option>)}</select></label></div>
+      <div className={css.row}>{([['handwriting', 'wbHandwriting'], ['marks', 'wbMarks']] as const).map(([field, label]) => <label key={field}>{t(label)}<select value={intakeDraft[field]} onChange={event => setIntakeDraft({ ...intakeDraft, [field]: event.target.value as WorkbookOrganization['handwriting'] })}>{(['none', 'present', 'unclear'] as const).map(value => <option key={value} value={value}>{t(value === 'none' ? 'wbStateNone' : value === 'present' ? 'wbStatePresent' : 'wbStateUnclear')}</option>)}</select></label>)}</div>
       {intakeDraft.issues.length>0&&<fieldset className={css.issueList}><legend>{t('wbIssue')}</legend>{intakeDraft.issues.map(issue=><label key={issue}><input type="checkbox" checked={acceptedIssues.includes(issue)} onChange={event=>setAcceptedIssues(items=>event.target.checked?[...new Set([...items,issue])]:items.filter(value=>value!==issue))}/>{t(issueNames[issue])} · {t('wbAcceptIssue')}</label>)}</fieldset>}
       <label>{t('wbEvidence')}<textarea value={intakeDraft.evidence} maxLength={3000} onChange={event=>setIntakeDraft({...intakeDraft,evidence:event.target.value})}/></label>
       <div className={css.actions}>{cmd(t('wbSaveIntake'),saveIntake,true)}</div>
@@ -443,7 +465,12 @@ export function Workbooks({books,sessionId,t,workbook,lessonId,audio,mistakes,ma
       {[...p.results].sort((a,b)=>b.round-a.round||a.index-b.index).map(r=><div className={css.question} key={r.round+'-'+r.index}><small>{t('wbDates').replace('{n}',String(r.round+1))} · {r.at?new Date(r.at).toLocaleDateString():t('wbUnknown')}</small><h3>{r.question.number}　{r.question.prompt}</h3>
         <p>{t(labels[r.question.status])} · {r.question.response}</p>{r.question.reference&&<p>{t('wbReference')} · {r.question.reference}</p>}</div>)}
     </>:<>
-      {!answering&&<div className={css.row}>
+      {!answering&&openWorkbookPaper&&p.questions.length>0&&p.state!=='review'&&<div className={css.row}>
+        {cmd(t('wbStartPaper'),()=>launchPaper([p.id],'online'),true,stale)}
+        {cmd(t('wbPageManage'),()=>display(p,p.state==='photo'||p.state==='edit'||p.state==='review'?'edit':'view'))}
+        {!!p.results.length&&cmd(t('wbHistory'),()=>setMode('history'))}
+      </div>}
+      {!answering&&!(openWorkbookPaper&&p.questions.length>0&&p.state!=='review')&&<div className={css.row}>
         {p.state==='complete'?(confirm==='retake'?<>{t('wbConfirmRetake')}{cmd(t('wbCancel'),()=>setConfirm(undefined))}{cmd(t('wbRetake'),()=>mutate({action:'retake',...write},'answer'),true)}</>:cmd(t('wbRetake'),()=>setConfirm('retake'),true,stale)):
         cmd(p.state==='draft'?t('wbContinuing'):done.size?t('wbRemaining').replace('{n}',String(outstanding.length)):t('wbOpen'),()=>{setMode('answer');setPhoto('')},true,stale)}
         {!!p.results.length&&cmd(t('wbHistory'),()=>setMode('history'))}

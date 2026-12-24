@@ -29,7 +29,6 @@ export declare const workbenchZh: {
     wordbookTabChinese: string;
     wordbookTabMath: string;
     mathNoteTitle: string;
-    mathNoteCount: string;
     mathNoteEmpty: string;
     mathNoteSearch: string;
     mathNotePracticeHelp: string;
@@ -148,8 +147,6 @@ export declare const workbenchZh: {
     wbMode: string;
     wbGenerate: string;
     wbInteractive: string;
-    wbGenerateHelp: string;
-    wbInteractiveHelp: string;
     wbExisting: string;
     wbSubmitCourse: string;
     wbSent: string;
@@ -180,7 +177,6 @@ export declare const workbenchZh: {
     wbNoEvidence: string;
     wbCorrect: string;
     wbIncorrect: string;
-    wbUnassessed: string;
     wbIndependent: string;
     wbHelped: string;
     wbHintUnknown: string;
@@ -202,8 +198,6 @@ export declare const workbenchZh: {
     practiceReferenceLabel: string;
     practiceSelfCorrect: string;
     practiceSelfIncorrect: string;
-    practiceSelfCorrectSaved: string;
-    practiceSelfIncorrectSaved: string;
     practiceSelfCheckHint: string;
     practiceChallengeVariant: string;
     practiceVariantTitle: string;
@@ -236,10 +230,8 @@ export declare const workbenchZh: {
     wbReasonUncertain: string;
     wbReasonReview: string;
     wbSourceChanged: string;
-    wbAllRecords: string;
     wbLoaded: string;
     wbParentNotice: string;
-    wbExploreSection: string;
     wbStatFocus: string;
     wbStatStable: string;
     wbStatTotal: string;
@@ -253,7 +245,6 @@ export declare const workbenchZh: {
     wbFilterContext: string;
     wbShowAllRecords: string;
     wbDiscardChanges: string;
-    wbUnsavedDraft: string;
     wbNotePlaceholder: string;
     wbNotesCount: string;
     wbLatestAt: string;
@@ -273,7 +264,6 @@ export declare const workbenchZh: {
     compCharFox: string;
     compCharAstronaut: string;
     compPersonaGroup: string;
-    compSwitchPersona: string;
     compSpeak: string;
     compStop: string;
     compAutoSpeak: string;
@@ -443,8 +433,6 @@ export declare const workbenchZh: {
     cadChineseReadingRemoved: string;
     cadChineseDiscuss: string;
     cadChineseDiscussPrompt: string;
-    cadChineseGenerateReading: string;
-    cadChineseGeneratePrompt: string;
     cadChineseAddSummary: string;
     cadChineseAddTitle: string;
     cadChineseAddTitlePh: string;

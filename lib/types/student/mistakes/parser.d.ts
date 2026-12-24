@@ -2,6 +2,7 @@
 import type { Context } from '@deepseek-ai/cordis';
 import { z } from 'zod';
 import type { ConceptCatalogEntry } from './diagnosis.ts';
+/** Schema validating candidate mistakes recognized from paper photos. */
 export declare const recognitionSchema: z.ZodObject<{
     questions: z.ZodArray<z.ZodObject<{
         number: z.ZodString;

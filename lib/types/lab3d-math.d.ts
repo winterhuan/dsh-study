@@ -88,48 +88,20 @@ export interface VolumeContainerSpec {
         kind: 'box-total-volume' | 'box-remaining-blocks' | 'cone-pours-to-fill' | 'cone-volume';
     } | undefined;
 }
-/**
- * Compute signed left-minus-right mass, substituting an answer without needing a stored solution.
- * @param spec - Public or authored balance measurements.
- * @param addedWeights - Masses added to the challenge's target pan.
- * @param value - Optional learner substitution for every symbolic block.
- * @returns Positive for a heavier left pan, negative for a heavier right pan.
- */
+/** Compute signed left-minus-right mass, substituting an answer without needing a stored solution. */
 export declare function balanceScaleDifference(spec: BalanceScaleSpec, addedWeights?: readonly number[], value?: number): number;
-/**
- * Reject invalid masses and unsolvable authored balance challenges, including count-constrained pools.
- * @param spec - Model-authored balance, including the reference value of any unknown.
- * @returns Nothing; throws when the exercise cannot be played fairly.
- */
+/** Reject invalid masses and unsolvable authored balance challenges, including count-constrained pools. */
 export declare function validateBalanceScale(spec: BalanceScaleSpec): void;
-/**
- * Check a balance answer against the public equation and the pool's multiset, never a client verdict.
- * @param spec - Public equation; solving an unknown does not require its hidden reference value.
- * @param submission - Selected physical masses or a finite numeric substitution.
- * @returns Deterministic result with directional, non-combination feedback.
- */
+/** Check a balance answer against the public equation and the pool's multiset, never a client verdict. */
 export declare function evaluateBalanceScaleChallenge(spec: BalanceScaleSpec, submission: BalanceScaleSubmission): Lab3dEvaluation;
-/**
- * Validate bounded box geometry, pour counts and mode-specific volume challenges.
- * @param spec - Authored or public volume measurements.
- * @returns Nothing; throws for incompatible challenges or invalid measurements.
- */
+/** Validate bounded box geometry, pour counts and mode-specific volume challenges. */
 export declare function validateVolumeContainer(spec: VolumeContainerSpec): void;
-/**
- * Compare a numerical volume answer to exact block counts or the cone's one-third volume.
- * @param spec - Valid volume challenge measurements.
- * @param submission - Frontend-parsed integer, decimal or fraction answer.
- * @returns Deterministic verdict with an absolute tolerance of 1e-4.
- */
+/** Compare a numerical volume answer to exact block counts or the cone's one-third volume. */
 export declare function evaluateVolumeContainerChallenge(spec: VolumeContainerSpec, submission: {
     kind: 'volume-answer';
     value: number;
 }): Lab3dEvaluation;
-/**
- * Parse one integer, decimal or simple fraction without executing expressions.
- * @param text - Learner input; a fraction may use a slash or the fraction slash.
- * @returns Finite numeric value, or undefined for incomplete/invalid input and zero denominators.
- */
+/** Parse one integer, decimal or simple fraction without executing expressions. */
 export declare function parseLab3dNumber(text: string): number | undefined;
 /** Validate connectivity, fold a net from its base, and derive all opposite faces. */
 export declare function validateCubeNet(cells: readonly CubeNetCell[], baseCellId: string): CubeNetValidation;
@@ -150,7 +122,7 @@ export declare function evaluateCubeNetChallenge(spec: {
 export declare function normalizeVoxels(voxels: readonly Voxel[], gridSize: number): Voxel[];
 /** Return whether every voxel above the floor has a supporting voxel immediately below it. */
 export declare function hasValidSupport(voxels: readonly Voxel[]): boolean;
-/** Project voxels to front (+Z), left (-X), and top (+Y) views. Matrices are `[row][column]`: `front[gridSize - 1 - y][x]`, `left[gridSize - 1 - y][z]`, and `top[z][x]`. */
+/** Project voxels to front (+Z), left (-X), and top (+Y) views (`[row][column]`). */
 export declare function computeVoxelViews(voxels: readonly Voxel[], gridSize: number): VoxelViews;
 /** Evaluate a voxel build or a single orthographic projection against a validated target. */
 export declare function evaluateVoxelChallenge(spec: {
@@ -191,18 +163,9 @@ export interface SceneDioramaSpec {
         targetOrder: readonly string[];
     } | undefined;
 }
-/**
- * Validate scene placement and references without a rendering or schema dependency.
- * @param spec - Authored scene with two to eight objects and optional solution.
- * @returns Nothing; throws for duplicate slots, identifiers or invalid challenge references.
- */
+/** Validate scene placement and references without a rendering or schema dependency. */
 export declare function validateSceneDiorama(spec: SceneDioramaSpec): void;
-/**
- * Check a scene choice or ordered imagery sequence without disclosing its solution.
- * @param spec - Host-owned, fully authored scene.
- * @param submission - Learner-selected object or sequence.
- * @returns Deterministic feedback naming only the submitted choice or first incorrect step.
- */
+/** Check a scene choice or ordered imagery sequence without disclosing its solution. */
 export declare function evaluateSceneDioramaChallenge(spec: SceneDioramaSpec, submission: {
     kind: 'scene-pick';
     propId: string;

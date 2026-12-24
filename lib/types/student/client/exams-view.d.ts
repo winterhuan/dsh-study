@@ -23,6 +23,10 @@ export interface ExamActions {
         mediaType: string;
     }>;
     recognize(sessionId: StudentSessionId, attemptId: string, requestId: string, revision: number, allowRetry: boolean): Promise<ExamAttemptView>;
+    workbookImage?(sessionId: StudentSessionId, pageId: string, photoId: string): Promise<{
+        data: string;
+        mediaType: string;
+    }>;
 }
 type ExamNavigation = {
     sequence: number;

@@ -1,8 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis';
 import { TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol';
 import { z } from 'zod';
-import type { StudentSessionId } from '../types.ts';
-import type { StudentTransportConfig } from '../types.ts';
+import type { StudentSessionId, StudentTransportConfig } from '../types.ts';
 import { type ProfileCommand, type PersonalProfile, type LearningProfileView } from './schema.ts';
 import { type RewardCommand, type RewardResult } from '../rewards/schema.ts';
 import type { TutoringSelection } from '../tutoring/schema.ts';
@@ -40,6 +39,7 @@ export declare class StudentProfile extends TypertRemoteService {
     static inject: string[];
     private readonly sessionEventTicks;
     constructor(ctx: Context, config: StudentTransportConfig);
+    private readonly allowsSession;
     private agent;
     private evidence;
     /** Read evidence from individually authorized sessions, without running a model or fetching external grades.

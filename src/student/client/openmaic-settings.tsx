@@ -8,8 +8,10 @@ import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { Button, IconLoadingOutlineRegular, SettingsForm, SettingsSecretField, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
-import { lazy, Suspense, useRef, useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import type { OpenmaicCredentialField, OpenmaicCredentialSettings } from '../openmaic/settings.ts'
+import { unwrapRemote } from './client-utils.tsx'
+import { useSettingsSubmit } from './use-config-settings.ts'
 import { JevSettings } from './jev-settings.tsx'
 import type { VideoDoctorReport } from '../video/schema.ts'
 import type { AvailableStudyModel } from '../fast-model/config.ts'
@@ -59,28 +61,23 @@ export function OpenmaicSettingsCard(props: CardProps) {
 
 function CredentialForm({ settings, unavailable, save, notify, t }: Actions & Pick<CardProps, 't'> & { settings: OpenmaicCredentialSettings; unavailable: boolean }) {
   const [draft, setDraft] = useState(emptyDraft)
-  const [saving, setSaving] = useState(false)
-  const [failed, setFailed] = useState(false)
-  const inFlight = useRef(false)
-  async function commit() {
-    if (inFlight.current || unavailable) return
-    inFlight.current = true
-    setSaving(true)
-    setFailed(false)
-    let complete = true
-    try {
+  const { saving, failed, setFailed, run } = useSettingsSubmit(notify)
+  function commit() {
+    if (unavailable) return
+    void run(async () => {
+      let complete = true
       for (const field of fields) {
         const value = draft[field]
         if (!value) continue
         if (!settings[field].writable || !await save(field, settings[field].ref, value)) { complete = false; continue }
         setDraft(current => ({ ...current, [field]: '' }))
       }
-    } catch { complete = false }
-    finally { inFlight.current = false; setSaving(false); setFailed(!complete); notify(complete) }
+      return complete
+    })
   }
   return <SettingsForm labels={{ unavailable: t('loadFailed'), readOnly: t('readOnly'), saveFailed: t('saveFailed'), save: t('save'), saving: t('saving') }}
     state={{ available: true, writable: fields.some(field => settings[field].writable), dirty: fields.some(field => !!draft[field]), invalid: unavailable, saving, failed }}
-    onSave={() => void commit()} onDiscard={() => setDraft(emptyDraft)}>
+    onSave={commit} onDiscard={() => setDraft(emptyDraft)}>
     {fields.map(field => <SettingsSecretField key={field} id={`student-openmaic-${field}`} label={t(field)}
       hint={t(`${field}Hint`)} text={draft[field]} configured={settings[field].configured}
       stateLabel={t(settings[field].configured ? 'configured' : 'unconfigured')}
@@ -109,16 +106,8 @@ export function registerOpenmaicSettings(ctx: Context): void {
     const actions: Actions = {
       save: async (field, ref, value) => (await remote.set(field, ref, value)).ok,
       notify: saved => notice.set({ id: ++id, saved }),
-      videoDoctor: async signal => {
-        const result = await remote.videoDoctor(signal)
-        if (!result.ok) throw new Error(result.error.message)
-        return result.value
-      },
-      listModels: async signal => {
-        const result = await remote.listModels(signal)
-        if (!result.ok) throw new Error(result.error.message)
-        return result.value
-      },
+      videoDoctor: signal => unwrapRemote(remote.videoDoctor(signal)),
+      listModels: signal => unwrapRemote(remote.listModels(signal)),
     }
     scope.effect(() => scope.resources.register({
       protocol: 'student-openmaic-settings',

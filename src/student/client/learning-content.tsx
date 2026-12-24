@@ -14,7 +14,7 @@ import type { OpenmaicPlaybackResult } from '../openmaic/playback.ts'
 import type { Translate } from './locales.ts'
 import { profileAddress } from './profile-resource.ts'
 import { clearKnowledgeSectionIntent, readKnowledgeSectionIntent, subscribeKnowledgeIntent } from './knowledge-intent.ts'
-import { useLibraryWorkspace } from './library-workspace.ts'
+import { sameSessionList, selectStudentSessions, useLibraryWorkspace } from './library-workspace.ts'
 import css from './learning-content.module.css'
 import { tutoringPrompt } from './prompts.ts'
 import type { VocabularyActions } from './vocabulary-actions.ts'
@@ -22,6 +22,7 @@ import type { ChineseWordbookActions } from './chinese-wordbook-actions.ts'
 import type { MathNotebookActions } from './math-notebook-actions.ts'
 import type { PracticeActions } from './practice-runner.tsx'
 
+/** Classroom playback and sidebar tutoring actions wired by the host slot. */
 export type Playback = {
   profileActions: ProfileActions
   submitCourse: (sessionId: StudentSessionId, selection: KnowledgeGeneration, requestId: string) => Promise<void>
@@ -38,7 +39,31 @@ export type Playback = {
   mathNotebook?: MathNotebookActions
   draftTutoring: (sessionId: StudentSessionId, prompt: string) => void
 }
-const statusKeys = { planned: 'courseDraft', unknown: 'openmaicUnknown', generating: 'openmaicGenerating', ready: 'openmaicReady', failed: 'openmaicFailed' } as const
+
+/** Localized copy keys for OpenMAIC course generation statuses. */
+export const COURSE_STATUS_KEYS = { planned: 'courseDraft', unknown: 'openmaicUnknown', generating: 'openmaicGenerating', ready: 'openmaicReady', failed: 'openmaicFailed' } as const
+
+/** Validation schema for official classroom quiz answer snapshots returned by the host. */
+export const classroomAnswersSchema = z.object({ cached: z.boolean().optional(), answers: z.array(z.object({ id: z.string(), question: z.string(), answer: z.union([z.string(), z.array(z.string())]), grade: z.number().nullable(), feedback: z.string() })) })
+
+/** Parsed classroom quiz answer entries shared by the workbench and course catalog views. */
+export type ClassroomAnswers = z.infer<typeof classroomAnswersSchema>['answers']
+
+/** Open a ready course in the classroom viewer or trigger generation/retry; returns true when opened. */
+export async function openOrPrepareCourse(
+  course: { id: string; status: string; retryable?: boolean | undefined },
+  actions: Pick<Playback, 'openLesson' | 'prepareLesson' | 'notify'>,
+  sessionId: StudentSessionId,
+  t: Translate,
+): Promise<boolean> {
+  if (course.status !== 'ready') { await actions.prepareLesson(sessionId, course.id, course.status === 'failed' && course.retryable === true); return false }
+  const opened = await actions.openLesson(sessionId, course.id)
+  if (opened.status !== 'opened') throw new Error(t('classroomUnavailable'))
+  actions.notify(t('menuPlaying'), true)
+  return true
+}
+
+/** Interactive course catalog list with subject filtering, playback launch and answer inspection. */
 export function LearningContentView({ sessionId, data, available, working, t, openLesson, prepareLesson, readResult, draftTutoring, notify, showEvidence }: Playback & { sessionId: StudentSessionId; data: LearningContent | undefined; available: boolean; working: boolean; t: Translate; showEvidence?: (courseId: string) => void }) {
   const [busy, setBusy] = useState(false), [message, setMessage] = useState(''), [error, setError] = useState('')
   const [subject, setSubject] = useState<'all' | 'chinese' | 'math' | 'english'>('all')
@@ -55,7 +80,6 @@ export function LearningContentView({ sessionId, data, available, working, t, op
     finally { lock.current = false; setBusy(false) }
   }
   return <div className={css.menu}>
-
     {working && <p role="status">{t('contentPreparing')}</p>}
     {error && <p role="alert">{error}</p>}
     {message && <p role="status">{message}</p>}
@@ -64,18 +88,12 @@ export function LearningContentView({ sessionId, data, available, working, t, op
       const ready = lesson.status === 'ready'
       return <article key={lesson.id}>
         <h3>{lesson.title}</h3>
-        <p>{[t(statusKeys[lesson.status]), lesson.subject ? t(lesson.subject) : '', lesson.audioTitles?.length ? t('wbCourseAudio').replace('{n}', String(lesson.audioTitles.length)) : ''].filter(Boolean).join(' · ')}</p>
+        <p>{[t(COURSE_STATUS_KEYS[lesson.status]), lesson.subject ? t(lesson.subject) : '', lesson.audioTitles?.length ? t('wbCourseAudio').replace('{n}', String(lesson.audioTitles.length)) : ''].filter(Boolean).join(' · ')}</p>
         {lesson.warning && <p role="status">{lesson.warning}</p>}
         {lesson.error && <p role="alert">{lesson.error}</p>}
-        <div className={css.actions}><Button disabled={!available || busy || (lesson.status === 'failed' && lesson.retryable === false)} onClick={() => void run(async () => {
-          if (!ready) { await prepareLesson(sessionId, lesson.id, lesson.status === 'failed' && lesson.retryable === true); return }
-          const opened = await openLesson(sessionId, lesson.id)
-          if (opened.status !== 'opened') throw new Error(t('classroomUnavailable'))
-          notify(t('menuPlaying'), true)
-        })}>{t(ready ? 'contentOpenCourse' : lesson.retryable && lesson.status === 'failed' ? 'contentRetryStep' : lesson.status === 'generating' ? 'openmaicQuery' : 'contentPrepare')}</Button>
+        <div className={css.actions}><Button disabled={!available || busy || (lesson.status === 'failed' && lesson.retryable === false)} onClick={() => void run(async () => { await openOrPrepareCourse(lesson, { openLesson, prepareLesson, notify }, sessionId, t) })}>{t(ready ? 'contentOpenCourse' : lesson.retryable && lesson.status === 'failed' ? 'contentRetryStep' : lesson.status === 'generating' ? 'openmaicQuery' : 'contentPrepare')}</Button>
         {ready && readResult && <Button variant="outline" disabled={busy} onClick={() => void run(async () => {
-          const value = await readResult(sessionId, lesson.id)
-          const { answers, cached } = answersSchema.parse(value)
+          const { answers, cached } = classroomAnswersSchema.parse(await readResult(sessionId, lesson.id))
           setResults(previous => ({ ...previous, [lesson.id]: answers }))
           if (cached) setMessage(t('contentCached'))
         })}>{t('contentAnswers')}</Button>}
@@ -89,12 +107,9 @@ export function LearningContentView({ sessionId, data, available, working, t, op
   </div>
 }
 
-const answersSchema = z.object({ cached: z.boolean().optional(), answers: z.array(z.object({ id: z.string(), question: z.string(), answer: z.union([z.string(), z.array(z.string())]), grade: z.number().nullable(), feedback: z.string() })) })
-type ClassroomAnswers = z.infer<typeof answersSchema>['answers']
-
 /** Browse textbooks, subject notebooks, extracurricular reading and textbook management in the knowledge library. */
 export function KnowledgeHome({ t, useSessions, useResource, renderSlot }: { t: Translate } & PropsRuntime<'main'> & PropsRenderSlots<'student.knowledge.textbooks' | 'student.knowledge.mistakes' | 'student.knowledge.reading'>) {
-  const sessions = useSessions(state => state.ids.map(id => state.byId[id]!).filter(item => item.cwd && !item.parentId && item.origin !== 'subagent' && (!item.projectionValues?.agentPreset || item.projectionValues.agentPreset === 'student')), (a, b) => a.length === b.length && a.every((item, i) => item === b[i]))
+  const sessions = useSessions(selectStudentSessions, sameSessionList)
   const phase = useSessions(state => state.phase)
   const { session, workspaces, selectWorkspace } = useLibraryWorkspace(sessions)
   return <main className={css.root} data-learner-library aria-label={t('menuLibrary')}><div className={css.page}>
@@ -108,15 +123,19 @@ export function KnowledgeHome({ t, useSessions, useResource, renderSlot }: { t: 
 
 function LibrarySections({ sessionId, t, useResource, renderSlot }: { sessionId: StudentSessionId; t: Translate; useResource: (address: string) => ResourceSnapshot<LearningProfileView> } & PropsRenderSlots<'student.knowledge.textbooks' | 'student.knowledge.mistakes' | 'student.knowledge.reading'>) {
   const [section, setSection] = useState<'shelf' | 'mistakes' | 'manage' | 'reading'>(() => readKnowledgeSectionIntent()?.section ?? 'shelf')
-  const [mistakesOpened, setMistakesOpened] = useState(() => readKnowledgeSectionIntent()?.section === 'mistakes')
-  const [readingOpened, setReadingOpened] = useState(() => readKnowledgeSectionIntent()?.section === 'reading')
+  const [opened, setOpened] = useState<{ mistakes: boolean; reading: boolean }>(() => {
+    const initial = readKnowledgeSectionIntent()?.section
+    return { mistakes: initial === 'mistakes', reading: initial === 'reading' }
+  })
+  const selectSection = (next: 'shelf' | 'mistakes' | 'manage' | 'reading') => {
+    setSection(next)
+    if (next === 'mistakes' || next === 'reading') setOpened(prev => prev[next] ? prev : { ...prev, [next]: true })
+  }
   useEffect(() => {
     const sync = () => {
       const intent = readKnowledgeSectionIntent()
       if (!intent) return
-      setSection(intent.section)
-      if (intent.section === 'mistakes') setMistakesOpened(true)
-      if (intent.section === 'reading') setReadingOpened(true)
+      selectSection(intent.section)
       clearKnowledgeSectionIntent(intent)
     }
     sync()
@@ -127,11 +146,7 @@ function LibrarySections({ sessionId, t, useResource, renderSlot }: { sessionId:
   const summary = fields ? [fields.name, fields.grade].filter(Boolean).join(' · ') : ''
   return <>
     <div className={css.libraryNavigation}>
-      <SegmentedControl id="knowledge-sections" className={css.libraryMenu} label={t('menuLibrary')} value={section} onChange={next => {
-        setSection(next)
-        if (next === 'mistakes') setMistakesOpened(true)
-        if (next === 'reading') setReadingOpened(true)
-      }}
+      <SegmentedControl id="knowledge-sections" className={css.libraryMenu} label={t('menuLibrary')} value={section} onChange={selectSection}
         options={[{ value: 'shelf', label: t('menuShelf') }, { value: 'mistakes', label: t('menuMistakeShelf') }, { value: 'manage', label: t('menuManageBooks') }, { value: 'reading', label: t('menuReadingShelf') }]} />
       {summary && <p className={css.profile}>{summary}</p>}
     </div>
@@ -139,10 +154,10 @@ function LibrarySections({ sessionId, t, useResource, renderSlot }: { sessionId:
       {renderSlot('student.knowledge.textbooks', { maintenance: section === 'manage', workspaceSessionId: sessionId })}
     </div>
     <div hidden={section !== 'mistakes'} role="tabpanel" id="knowledge-sections-mistakes-panel" aria-labelledby="knowledge-sections-mistakes">
-      {mistakesOpened && renderSlot('student.knowledge.mistakes', { sessionId, active: section === 'mistakes', mistakeStates: view.value?.mistakeStates })}
+      {opened.mistakes && renderSlot('student.knowledge.mistakes', { sessionId, active: section === 'mistakes', mistakeStates: view.value?.mistakeStates })}
     </div>
     <div hidden={section !== 'reading'} role="tabpanel" id="knowledge-sections-reading-panel" aria-labelledby="knowledge-sections-reading">
-      {readingOpened && renderSlot('student.knowledge.reading', { sessionId, active: section === 'reading', learnerGrade: fields?.grade, chineseSummary: view.value?.cadence?.disciplines.chinese })}
+      {opened.reading && renderSlot('student.knowledge.reading', { sessionId, active: section === 'reading', learnerGrade: fields?.grade, chineseSummary: view.value?.cadence?.disciplines.chinese })}
     </div>
   </>
 }

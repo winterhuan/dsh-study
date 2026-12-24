@@ -1,6 +1,6 @@
-import type { Volatile } from '@deepseek-ai/cordis';
 import z from '@deepseek-ai/schemastery';
 import { z as zod } from 'zod';
+import { type MaybeVolatile } from '../shared-io.ts';
 /** TTS synthesis preferences; editable fields are volatile so Study settings saves take effect live. */
 export declare const ttsConfig: z<Schemastery.ObjectS<NoInfer<{
     mode: z<"auto" | "local" | "external" | "browser", "auto" | "local" | "external" | "browser", "volatile-defined">;
@@ -19,7 +19,6 @@ export declare const ttsConfig: z<Schemastery.ObjectS<NoInfer<{
     model: z<string, string, "volatile-defined">;
     rate: z<number, number, "volatile-defined">;
 }>>, "plain">;
-type MaybeVolatile<T> = T | Volatile<T>;
 /** Host configuration for learning-companion text-to-speech synthesis (accepts live Volatile wrappers). */
 export interface TtsConfig {
     mode?: MaybeVolatile<'auto' | 'browser' | 'local' | 'external'> | undefined;
@@ -67,5 +66,4 @@ export type TtsReply = {
     data: string;
     cached: boolean;
 };
-export {};
 //# sourceMappingURL=config.d.ts.map

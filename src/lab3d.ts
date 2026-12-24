@@ -3,13 +3,17 @@ import { defineTool, type ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { z } from 'zod'
 import { computeVoxelViews, hasValidSupport, normalizeVoxels, validateBalanceScale, validateCubeNet, validateVolumeContainer } from './lab3d-math.ts'
 import { LAB3D_TOOL_NAME, publicLab3dSpec, study3dLabMetaFrom, study3dLabSpecSchema } from './lab3d-meta.ts'
+import { toolPresentation } from './tool-present.ts'
 
 /** Public client metadata and submission schema for integrations and practice resolution. */
 export { LAB3D_TOOL_NAME, balanceScaleSpecSchema, volumeContainerSpecSchema, sceneDioramaSpecSchema, cubeNetSpecSchema, lab3dSubmissionSchema, study3dLabMetaFrom, study3dLabMetaSchema, study3dLabSpecSchema, voxelViewsSpecSchema, type Study3dLabMeta } from './lab3d-meta.ts'
 
 const DESCRIPTION = 'Create an interactive 3D activity: cube nets, voxel views, balance scales, volume, English treasure hunts or Chinese poem imagery scenes. Use challenge mode for learner work and demo mode for guided exploration.'
 
-/** Create the Host definition for `study_3d_lab`. */
+/**
+ * Create the Host definition for `study_3d_lab`.
+ * @returns The tool definition to register on `ctx.tools`.
+ */
 export function study3dLabTool(): ToolDefinition {
   return defineTool({
     name: LAB3D_TOOL_NAME,
@@ -35,7 +39,6 @@ export function study3dLabTool(): ToolDefinition {
       render: (_args, value) => [{ type: 'text', text: `Opened 3D lab: ${value.title} (${value.mode}).` }],
       presentationMeta: (_args, value) => ({ kind: 'study-3d-lab', title: value.title, mode: value.mode, spec: value.spec }),
     },
-    isConcurrencySafe: () => true,
     async execute(args) {
       let raw: unknown
       try { raw = JSON.parse(args.specJson) } catch { throw new Error('specJson 必须是合法的 JSON') }
@@ -71,11 +74,6 @@ export function study3dLabTool(): ToolDefinition {
       if (!meta) throw new Error('3D 实验规格无法生成客户端展示数据')
       return { title: meta.title, mode: meta.mode, spec: z.json().parse(JSON.parse(JSON.stringify(meta.spec))) }
     },
-    presentCall: () => ({ card: 'generic', title: '3D 空间实验', kind: 'other' }),
-    presentResult(_args, result) {
-      if (result.isError) return undefined
-      const meta = study3dLabMetaFrom(result.meta)
-      return meta ? { card: 'generic', title: `3D 空间实验 · ${meta.title}` } : undefined
-    },
+    ...toolPresentation('3D 空间实验', '3D 空间实验', study3dLabMetaFrom),
   })
 }

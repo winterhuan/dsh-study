@@ -69,6 +69,19 @@ export class OpenmaicFeedback {
     return attempts.sort((left, right) => left.id.localeCompare(right.id))
   }
   private readonly contentCache = new Map<string, { at: number; value: { contentHash: string; scenes: z.infer<typeof documentSchema>['scenes'] } }>()
+  private async readStableDocument(classroomId: string, signal: AbortSignal, retries: number, checkManifestScenes: boolean): Promise<{ before: z.infer<typeof manifestSchema> | undefined; document: z.infer<typeof documentSchema> }> {
+    for (let retry = 0; retry < retries; retry++) {
+      const before = await this.manifest(classroomId, signal)
+      const document = parseSource(documentSchema, await this.connection.read(`/api/persistence/documents/${part(classroomId)}`, signal))
+      const after = await this.manifest(classroomId, signal)
+      if (canonical(before) !== canonical(after)) { if (retry === retries - 1) throw new OpenmaicError('service-unavailable'); continue }
+      if (document.stage.id !== classroomId || document.scenes.some(scene => scene.stageId !== classroomId) || new Set(document.scenes.map(scene => scene.id)).size !== document.scenes.length || (checkManifestScenes && before && canonical(before.scenes.map(scene => scene.id).sort()) !== canonical(document.scenes.map(scene => scene.id).sort()))) {
+        throw new OpenmaicError('invalid-response')
+      }
+      return { before, document }
+    }
+    throw new OpenmaicError('service-unavailable')
+  }
   /** Read a stable classroom document for content review without changing learning records.
    * @param owner - Original authorized classroom.
    * @param signal - Cancels both revision reads and the bounded document fetch.
@@ -85,11 +98,7 @@ export class OpenmaicFeedback {
         this.contentCache.set(cacheKey, cached)
         return cached.value
       }
-      const before = await this.manifest(owner.classroomId, signal)
-      const document = parseSource(documentSchema, await this.connection.read(`/api/persistence/documents/${part(owner.classroomId)}`, signal))
-      const after = await this.manifest(owner.classroomId, signal)
-      if (canonical(before) !== canonical(after)) throw new OpenmaicError('service-unavailable')
-      if (document.stage.id !== owner.classroomId || document.scenes.some(scene => scene.stageId !== owner.classroomId) || new Set(document.scenes.map(scene => scene.id)).size !== document.scenes.length) throw new OpenmaicError('invalid-response')
+      const { document } = await this.readStableDocument(owner.classroomId, signal, 1, false)
       const value = { contentHash: digest(document), scenes: document.scenes }
       this.contentCache.delete(cacheKey)
       this.contentCache.set(cacheKey, { at: Date.now(), value })
@@ -113,23 +122,15 @@ export class OpenmaicFeedback {
       const key = this.key(owner)
       const existing = await this.captures.load(key)
       if (existing !== undefined) return this.preparation(this.capture(existing, owner), target)
-      let questions: z.infer<typeof openmaicQuestionSchema>[] = []
       const binding = feedbackBindingSchema.parse({ ...target, learnerId: owner.learnerId, termId: owner.termId, blockId: owner.blockId, bindingId: `maic-binding-${key.slice(0, 32)}` })
-      for (let retry = 0; retry < 3; retry++) {
-        const before = await this.manifest(owner.classroomId, signal)
-        const document = parseSource(documentSchema, await this.connection.read(`/api/persistence/documents/${part(owner.classroomId)}`, signal))
-        const after = await this.manifest(owner.classroomId, signal)
-        if (canonical(before) !== canonical(after)) { if (retry === 2) throw new OpenmaicError('service-unavailable'); continue }
-        if (document.stage.id !== owner.classroomId || document.scenes.some(scene => scene.stageId !== owner.classroomId) || new Set(document.scenes.map(scene => scene.id)).size !== document.scenes.length || before && canonical(before.scenes.map(scene => scene.id).sort()) !== canonical(document.scenes.map(scene => scene.id).sort())) throw new OpenmaicError('invalid-response')
-        questions = document.scenes.flatMap(scene => {
-          if (scene.type !== 'quiz') return []
-          const content = z.object({ type: z.literal('quiz'), questions: z.array(officialQuestionSchema).max(200) }).passthrough().parse(scene.content)
-          if (new Set(content.questions.map(question => question.id)).size !== content.questions.length) throw new OpenmaicError('invalid-response')
-          const rev = before?.scenes.find(item => item.id === scene.id)?.rev
-          return content.questions.map(question => openmaicQuestionSchema.parse({ bindingId: binding.bindingId, sceneId: scene.id, questionId: question.id, snapshot: question, snapshotHash: digest(question), revision: before && rev !== undefined ? { kind: 'manifest', stageRev: before.rev, sceneRev: rev } : { kind: 'unavailable' } }))
-        })
-        break
-      }
+      const { before, document } = await this.readStableDocument(owner.classroomId, signal, 3, true)
+      const questions = document.scenes.flatMap(scene => {
+        if (scene.type !== 'quiz') return []
+        const content = z.object({ type: z.literal('quiz'), questions: z.array(officialQuestionSchema).max(200) }).passthrough().parse(scene.content)
+        if (new Set(content.questions.map(question => question.id)).size !== content.questions.length) throw new OpenmaicError('invalid-response')
+        const rev = before?.scenes.find(item => item.id === scene.id)?.rev
+        return content.questions.map(question => openmaicQuestionSchema.parse({ bindingId: binding.bindingId, sceneId: scene.id, questionId: question.id, snapshot: question, snapshotHash: digest(question), revision: before && rev !== undefined ? { kind: 'manifest', stageRev: before.rev, sceneRev: rev } : { kind: 'unavailable' } }))
+      })
       if (questions.length > 200) throw new OpenmaicError('invalid-response')
       const attempts = await this.runtime(owner, signal)
       const capture = captureSchema.parse({ binding, stageId: owner.classroomId, base: owner.base, learnerKey: owner.learnerKey, questions, heads: attempts.map(attempt => ({ attemptId: attempt.id, seq: attempt.records.at(-1)?.seq ?? -1 })) })

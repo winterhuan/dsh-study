@@ -2,7 +2,7 @@ import { type ReactNode } from 'react';
 import type { PropsLocale, PropsRuntime, PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots';
 import type { ResourceSnapshot } from '@deepseek-ai/dsh-client-resources/client';
 import type { KnowledgeBook, KnowledgeGeneration, KnowledgeLessonSelection } from '../../knowledge/schema.ts';
-import type { StudentSessionId, TextbookPairing, Textbook } from '../../types.ts';
+import type { StudentSessionId, TextbookPairing, Textbook, WorkbookPaperReply, WorkbookPaperRequest } from '../../types.ts';
 import { type KnowledgeResource } from '../resource.ts';
 import { NS, type Translate } from './copy.ts';
 import { type AudioActions } from './audio.tsx';
@@ -10,8 +10,10 @@ import type { VocabularyActions } from '../vocabulary-actions.ts';
 import type { ChineseWordbookActions } from '../chinese-wordbook-actions.ts';
 import type { MathNotebookActions } from '../math-notebook-actions.ts';
 import { type SpeakEnglish } from '../english-speech.ts';
+import { useLibraryWorkspace } from '../library-workspace.ts';
 import type { TutoringSelection } from '../../tutoring/schema.ts';
 import { type WorkbookAction } from './workbooks.tsx';
+export { useLibraryWorkspace };
 type View = 'library' | 'catalog' | 'reading' | 'map' | 'workbook';
 type Mode = 'read' | 'original';
 type UseKnowledge = (address: string) => ResourceSnapshot<KnowledgeResource>;
@@ -22,6 +24,7 @@ interface GenerationActions {
 }
 interface ReadProps {
     workbook?: WorkbookAction | undefined;
+    openWorkbookPaper?: ((sessionId: StudentSessionId, request: WorkbookPaperRequest) => Promise<WorkbookPaperReply>) | undefined;
     startTutoring?: ((sessionId: StudentSessionId, selection: TutoringSelection, requestId: string) => Promise<void>) | undefined;
     synthesizeSpeech?: SpeakEnglish | undefined;
     vocabulary?: VocabularyActions | undefined;
@@ -72,14 +75,12 @@ type ShelfOptions = {
     toggle: (book: Textbook) => Promise<void>;
     pair: () => Promise<TextbookPairing>;
 };
-import { useLibraryWorkspace } from '../library-workspace.ts';
-export { useLibraryWorkspace };
-type Props = PropsRuntime<'main'> & PropsLocale<typeof NS> & PropsRenderSlots<'student.knowledge.tools' | 'student.mistakes'> & Pick<ReadProps, 'workbook' | 'startTutoring' | 'startLesson' | 'embedded' | 'generation' | 'audioActions' | 'vocabulary' | 'chineseWordbook' | 'mathNotebook' | 'synthesizeSpeech'> & {
+type Props = PropsRuntime<'main'> & PropsLocale<typeof NS> & PropsRenderSlots<'student.knowledge.tools' | 'student.mistakes'> & Pick<ReadProps, 'workbook' | 'openWorkbookPaper' | 'startTutoring' | 'startLesson' | 'embedded' | 'generation' | 'audioActions' | 'vocabulary' | 'chineseWordbook' | 'mathNotebook' | 'synthesizeSpeech'> & {
     shelf?: ShelfOptions;
     maintenance?: boolean;
     workspaceSessionId?: StudentSessionId;
 };
-export declare function KnowledgeLibrary({ t, workbook, useSessions, useResource, renderSlot, startTutoring, startLesson, generation, audioActions, vocabulary, chineseWordbook, mathNotebook, synthesizeSpeech, embedded, maintenance, workspaceSessionId, shelf }: Props): import("react").JSX.Element;
+export declare function KnowledgeLibrary({ t, workbook, openWorkbookPaper, useSessions, useResource, renderSlot, startTutoring, startLesson, generation, audioActions, vocabulary, chineseWordbook, mathNotebook, synthesizeSpeech, embedded, maintenance, workspaceSessionId, shelf }: Props): import("react").JSX.Element;
 /** Render the book shelf inside the knowledge main panel for the selected workspace. */
 export declare function KnowledgeShelf(props: Props & {
     pairPhone: (id: StudentSessionId) => Promise<TextbookPairing>;

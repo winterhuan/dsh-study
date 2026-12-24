@@ -9,6 +9,10 @@ export interface PracticePackHandlers {
     recordPractice?: (input: PracticeRecordInput) => Promise<PersistedPracticeAttempt>;
     onLocalCorrect?: () => void;
 }
-/** Keyed toolview for `study_practice_pack`. */
+/**
+ * Keyed toolview for `study_practice_pack`.
+ * @param props - Tool call identity, block state, translator, and optional practice/tutoring callbacks.
+ * @returns The interactive practice pack or a status/error message.
+ */
 export declare function PracticePackCard({ callId, block, t, submitToTutor, recordPractice, onLocalCorrect }: Pick<ToolCallViewProps, 'callId' | 'block'> & PropsLocale<typeof NS> & PracticePackHandlers): import("react").JSX.Element;
 //# sourceMappingURL=PracticePackCard.d.ts.map

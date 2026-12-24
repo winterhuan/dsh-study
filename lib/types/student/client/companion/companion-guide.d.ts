@@ -1,7 +1,6 @@
 /** Pure guidance state derivation for the learning companion; never fabricates scores or mastery. */
-import type { CompanionMood } from './avatar-renderer.ts';
+import type { CompanionCharacter, CompanionMood } from './avatar-renderer.ts';
 import type { Translate } from '../locales.ts';
-import type { CompanionCharacter } from './avatar-renderer.ts';
 import type { ListeningResume } from '../listening-resume.ts';
 import type { RecitationResume } from '../recitation-resume.ts';
 import type { CompanionBusState } from './companion-bus.ts';
@@ -13,7 +12,9 @@ export declare function nextResume(sessionId: string, audio?: ListeningResume, t
     kind: "recitation";
     value: RecitationResume;
 } | undefined;
+/** One-click workbench action suggested by the learning companion. */
 export type CompanionActionKind = 'onboarding' | 'exam' | 'listening' | 'recitation' | 'practice' | 'course' | 'rewards' | 'library';
+/** Signals consumed by {@link deriveCompanionGuide} to pick the next companion state. */
 export interface CompanionGuideInput {
     exercise?: CompanionBusState['exercise'];
     character?: CompanionCharacter;
@@ -30,6 +31,7 @@ export interface CompanionGuideInput {
     recommendedTopicTitle?: string | undefined;
     readyCourseTitle?: string | undefined;
 }
+/** Presentational companion mood, prompt copy, spoken text and optional primary action. */
 export interface CompanionGuide {
     mood: CompanionMood;
     message: string;

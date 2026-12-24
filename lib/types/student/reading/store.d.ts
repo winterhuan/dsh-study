@@ -6,6 +6,11 @@ import type { ParsedImportPassage } from './parse.ts';
 export declare class ReadingStore {
     private readonly db;
     constructor(db: DatabaseSync);
+    private listOwned;
+    private getOwned;
+    private insertOwned;
+    private updateOwned;
+    private removeOwned;
     /** List all books on the learner's extracurricular reading shelf, reading first then most recently updated. */
     listBooks(owner: string): ShelfBook[];
     /** Add a book to the reading shelf (deduplicating by catalogId or exact title). */

@@ -35,6 +35,7 @@ export function detectCompanionLanguage(text: string): 'zh' | 'en' {
   return cjk >= latin || cjk >= 4 ? 'zh' : 'en'
 }
 
+/** Callbacks and optional host TTS synthesizer for {@link createCompanionSpeechPlayer}. */
 export interface CompanionSpeechOptions {
   synthesize?: (request: TtsRequest, signal: AbortSignal) => Promise<TtsReply>
   onMouth(open: number): void
@@ -43,16 +44,11 @@ export interface CompanionSpeechOptions {
   onError?(message: string): void
 }
 
+/** Cancellable speech playback controller returned by {@link createCompanionSpeechPlayer}. */
 export interface CompanionSpeechPlayer {
   play(text: string, rate: number): Promise<void>
   stop(): void
   dispose(): void
-}
-
-function browserAudioContext(): (new () => AudioContext) | undefined {
-  if (typeof window === 'undefined') return undefined
-  if (typeof window.AudioContext === 'function') return window.AudioContext
-  return undefined
 }
 
 /** Create a cancellable speech player with real-time RMS lip-sync for Host audio and boundary beats for browser TTS.
@@ -69,10 +65,26 @@ export function createCompanionSpeechPlayer(options: CompanionSpeechOptions): Co
   let generation = 0
   let utteranceOwner: SpeechSynthesisUtterance | undefined
 
+  const isStale = (token: number, signal?: AbortSignal): boolean =>
+    disposed || token !== generation || Boolean(signal?.aborted)
+
+  const closeAudioCtx = (): void => {
+    if (!audioCtx) return
+    void audioCtx.close().catch(() => {})
+    audioCtx = undefined
+  }
+
   function stopAnim(): void {
     if (rafId) { cancelAnimationFrame(rafId); rafId = 0 }
     if (beatTimer !== undefined) { clearInterval(beatTimer); beatTimer = undefined }
     options.onMouth(0)
+  }
+
+  function finishPlayback(token: number, cleanup?: () => void): void {
+    if (token !== generation) return
+    stopAnim()
+    cleanup?.()
+    options.onPlaying(false)
   }
 
   function stopInternal(): void {
@@ -86,10 +98,7 @@ export function createCompanionSpeechPlayer(options: CompanionSpeechOptions): Co
       audio.src = ''
       audio = undefined
     }
-    if (audioCtx) {
-      void audioCtx.close().catch(() => {})
-      audioCtx = undefined
-    }
+    closeAudioCtx()
     if (utteranceOwner) {
       utteranceOwner = undefined
       try { window.speechSynthesis.cancel() } catch {}
@@ -101,7 +110,7 @@ export function createCompanionSpeechPlayer(options: CompanionSpeechOptions): Co
   function startFallbackBeat(token: number): void {
     let phase = 0
     beatTimer = setInterval(() => {
-      if (disposed || token !== generation) return
+      if (isStale(token)) return
       phase += 1
       options.onMouth(0.25 + 0.55 * Math.abs(Math.sin(phase * 0.9)))
     }, 95)
@@ -109,7 +118,7 @@ export function createCompanionSpeechPlayer(options: CompanionSpeechOptions): Co
 
   function playHostAudio(mediaType: string, base64: string, rate: number, token: number): Promise<void> {
     return new Promise((resolve, reject) => {
-      if (disposed || token !== generation) { resolve(); return }
+      if (isStale(token)) { resolve(); return }
       if (typeof Audio === 'undefined') { reject(new Error('Audio unavailable')); return }
       const element = new Audio(`data:${mediaType};base64,${base64}`)
       element.playbackRate = rate
@@ -117,7 +126,7 @@ export function createCompanionSpeechPlayer(options: CompanionSpeechOptions): Co
       options.onEngine?.('host')
       options.onPlaying(true)
 
-      const Ctx = browserAudioContext()
+      const Ctx = typeof window !== 'undefined' && typeof window.AudioContext === 'function' ? window.AudioContext : undefined
       if (Ctx) {
         try {
           const ctx = new Ctx()
@@ -130,7 +139,7 @@ export function createCompanionSpeechPlayer(options: CompanionSpeechOptions): Co
           const samples = new Uint8Array(analyser.fftSize)
           let smoothed = 0
           const step = () => {
-            if (disposed || token !== generation) return
+            if (isStale(token)) return
             analyser.getByteTimeDomainData(samples)
             let sum = 0
             for (let i = 0; i < samples.length; i++) {
@@ -138,8 +147,7 @@ export function createCompanionSpeechPlayer(options: CompanionSpeechOptions): Co
               sum += centered * centered
             }
             const rms = Math.sqrt(sum / samples.length)
-            const target = Math.min(1, Math.max(0, (rms - 0.015) * 6.5))
-            smoothed = smoothed * 0.45 + target * 0.55
+            smoothed = smoothed * 0.45 + Math.min(1, Math.max(0, (rms - 0.015) * 6.5)) * 0.55
             options.onMouth(smoothed)
             rafId = requestAnimationFrame(step)
           }
@@ -151,31 +159,20 @@ export function createCompanionSpeechPlayer(options: CompanionSpeechOptions): Co
         startFallbackBeat(token)
       }
 
-      const finishHostAudio = () => {
-        stopAnim()
+      const cleanupHost = () => {
         if (audio === element) audio = undefined
-        if (audioCtx) { void audioCtx.close().catch(() => {}); audioCtx = undefined }
-        options.onPlaying(false)
+        closeAudioCtx()
       }
-      element.onended = () => {
-        if (token === generation) finishHostAudio()
-        resolve()
-      }
+      element.onended = () => { finishPlayback(token, cleanupHost); resolve() }
+      element.onerror = () => { finishPlayback(token, cleanupHost); reject(new Error('Audio playback failed')) }
       controller?.signal.addEventListener('abort', () => resolve(), { once: true })
-      element.onerror = () => {
-        if (token === generation) finishHostAudio()
-        reject(new Error('Audio playback failed'))
-      }
-      void element.play().catch(error => {
-        if (token === generation) finishHostAudio()
-        reject(error)
-      })
+      void element.play().catch(error => { finishPlayback(token, cleanupHost); reject(error) })
     })
   }
 
   function playBrowserSpeech(text: string, language: 'zh' | 'en', rate: number, token: number): Promise<void> {
     return new Promise((resolve, reject) => {
-      if (disposed || token !== generation) { resolve(); return }
+      if (isStale(token)) { resolve(); return }
       if (typeof window === 'undefined' || !('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') {
         reject(new Error('Browser speech unavailable'))
         return
@@ -183,29 +180,18 @@ export function createCompanionSpeechPlayer(options: CompanionSpeechOptions): Co
       const utterance = new SpeechSynthesisUtterance(text)
       utterance.lang = language === 'en' ? 'en-US' : 'zh-CN'
       utterance.rate = rate
-      const voices = window.speechSynthesis.getVoices?.() ?? []
       const prefix = language === 'en' ? 'en' : 'zh'
-      const matched = voices.find(item => item.lang.toLowerCase().startsWith(prefix))
+      const matched = (window.speechSynthesis.getVoices?.() ?? []).find(item => item.lang.toLowerCase().startsWith(prefix))
       if (matched) utterance.voice = matched
 
       options.onEngine?.('browser')
       options.onPlaying(true)
       startFallbackBeat(token)
 
-      utterance.onboundary = () => {
-        if (disposed || token !== generation) return
-        options.onMouth(0.85)
-      }
-      utterance.onend = () => {
-        if (utteranceOwner === utterance) utteranceOwner = undefined
-        if (token === generation) { stopAnim(); options.onPlaying(false) }
-        resolve()
-      }
-      utterance.onerror = () => {
-        if (utteranceOwner === utterance) utteranceOwner = undefined
-        if (token === generation) { stopAnim(); options.onPlaying(false) }
-        reject(new Error('Browser speech failed'))
-      }
+      const releaseOwner = () => { if (utteranceOwner === utterance) utteranceOwner = undefined }
+      utterance.onboundary = () => { if (!isStale(token)) options.onMouth(0.85) }
+      utterance.onend = () => { releaseOwner(); finishPlayback(token); resolve() }
+      utterance.onerror = () => { releaseOwner(); finishPlayback(token); reject(new Error('Browser speech failed')) }
       controller?.signal.addEventListener('abort', () => resolve(), { once: true })
       utteranceOwner = utterance
       window.speechSynthesis.speak(utterance)
@@ -226,24 +212,22 @@ export function createCompanionSpeechPlayer(options: CompanionSpeechOptions): Co
       if (options.synthesize) {
         try {
           const reply = await options.synthesize({ text, language, rate }, task.signal)
-          if (disposed || token !== generation || task.signal.aborted) return
+          if (isStale(token, task.signal)) return
           if (reply.mode === 'audio') {
             await playHostAudio(reply.mediaType, reply.data, rate, token)
             return
           }
         } catch {
-          if (disposed || token !== generation || task.signal.aborted) return
-          // Fall back gracefully to browser speechSynthesis when host TTS is unavailable.
+          if (isStale(token, task.signal)) return
         }
       }
-      if (disposed || token !== generation || task.signal.aborted) return
+      if (isStale(token, task.signal)) return
       try {
         await playBrowserSpeech(text, language, rate, token)
       } catch (reason) {
-        if (disposed || token !== generation) return
+        if (isStale(token)) return
         utteranceOwner = undefined
-        stopAnim()
-        options.onPlaying(false)
+        finishPlayback(token)
         options.onError?.(reason instanceof Error ? reason.message : 'Speech unavailable')
       }
     },

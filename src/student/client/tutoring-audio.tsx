@@ -5,6 +5,7 @@ import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots
 import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import { z } from 'zod'
+import { unwrapRemote } from './client-utils.tsx'
 import { NS } from './locales.ts'
 import { knowledgeAddress } from './resource.ts'
 import type { CheckReading } from './reading-review.tsx'
@@ -53,17 +54,8 @@ function TutoringAudio({ source, sessionId, useSessions, useResource, t, readTra
   const addVocabularyWord = vocabularyCommand && book?.book.subject === 'english' && lesson && lessonPage?.contentSha256
     ? async (term: string, sentence: string) => {
       await vocabularyCommand(sessionId, {
-        action: 'add',
-        requestId: crypto.randomUUID(),
-        term,
-        source: {
-          bookId: book.book.id,
-          pageId: lessonPage.id,
-          lessonId: lesson.id,
-          ...(book.index?.review.candidateSha256 ? { indexSha256: book.index.review.candidateSha256 } : {}),
-          contentSha256: lessonPage.contentSha256!,
-          sentence: sentence.slice(0, 500),
-        },
+        action: 'add', requestId: crypto.randomUUID(), term,
+        source: { bookId: book.book.id, pageId: lessonPage.id, lessonId: lesson.id, ...(book.index?.review.candidateSha256 ? { indexSha256: book.index.review.candidateSha256 } : {}), contentSha256: lessonPage.contentSha256!, sentence: sentence.slice(0, 500) },
       })
     }
     : undefined
@@ -102,30 +94,11 @@ export function registerTutoringAudio(context: Context, synthesizeSpeech: SpeakE
     select: ({ source }) => audioSource.safeParse(source).success ? {} : null,
     inject: () => ({
       synthesizeSpeech,
-      checkReading: async (sessionId: Props['sessionId'], answer: Parameters<CheckReading>[0], signal: AbortSignal) => {
-        const result = await context.remote.student.checkReading(sessionId, answer, signal)
-        if (!result.ok) throw new Error(result.error.message)
-        return result.value
-      },
-      confirmReceipt: async (sessionId: Props['sessionId'], id: string) => {
-        const result = await context.remote.student.tutoringReceipt(sessionId, id, new AbortController().signal)
-        if (!result.ok) throw new Error(result.error.message)
-        return result.value
-      },
-      readTranscript: async (sessionId: Props['sessionId'], selection: z.infer<typeof audioSource>['studentAudio']) => {
-        const result = await context.remote.student.learningTranscript(sessionId, { action: 'read', ...selection }, new AbortController().signal)
-        if (!result.ok) throw new Error(result.error.message)
-        return result.value
-      },
-      submit: async (sessionId: Props['sessionId'], answer: Parameters<SubmitTutoringAnswer>[0], requestId: string) => {
-        const result = await context.remote.student.answerTutoring(sessionId, answer, requestId, new AbortController().signal)
-        if (!result.ok) throw new Error(result.error.message)
-      },
-      vocabularyCommand: async (sessionId: Props['sessionId'], request: VocabularyCommand) => {
-        const result = await context.remote.student.vocabulary(sessionId, request, new AbortController().signal)
-        if (!result.ok) throw new Error(result.error.message)
-        return result.value
-      },
+      checkReading: (sessionId: Props['sessionId'], answer: Parameters<CheckReading>[0], signal: AbortSignal) => unwrapRemote(context.remote.student.checkReading(sessionId, answer, signal)),
+      confirmReceipt: (sessionId: Props['sessionId'], id: string) => unwrapRemote(context.remote.student.tutoringReceipt(sessionId, id, new AbortController().signal)),
+      readTranscript: (sessionId: Props['sessionId'], selection: z.infer<typeof audioSource>['studentAudio']) => unwrapRemote(context.remote.student.learningTranscript(sessionId, { action: 'read', ...selection }, new AbortController().signal)),
+      submit: async (sessionId: Props['sessionId'], answer: Parameters<SubmitTutoringAnswer>[0], requestId: string) => { await unwrapRemote(context.remote.student.answerTutoring(sessionId, answer, requestId, new AbortController().signal)) },
+      vocabularyCommand: (sessionId: Props['sessionId'], request: VocabularyCommand) => unwrapRemote(context.remote.student.vocabulary(sessionId, request, new AbortController().signal)),
       openKnowledgeLesson: (sessionId: Props['sessionId'], bookId: string, lessonId: string) => {
         requestKnowledgeLesson(sessionId, bookId, lessonId)
         context.layout.selectPanel('student-knowledge' as MainPanelId)

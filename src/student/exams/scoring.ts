@@ -1,5 +1,5 @@
 /** Fixed-version answer matching shared by online submissions and transcribed paper answers. */
-import type { AnswerRules, ExamQuestion, ReviewedAnswer } from './schema.ts'
+import { makeAnswerRules, type AnswerRules, type ExamQuestion, type ReviewedAnswer } from './schema.ts'
 
 const UNIT_ALIASES: ReadonlyArray<readonly [RegExp, string]> = [
   [/平方千米/gu, 'km2'], [/平方米/gu, 'm2'], [/平方分米/gu, 'dm2'], [/平方厘米/gu, 'cm2'], [/平方毫米/gu, 'mm2'],
@@ -10,7 +10,8 @@ const UNIT_ALIASES: ReadonlyArray<readonly [RegExp, string]> = [
   [/小时/gu, 'h'], [/分钟/gu, 'min'], [/秒钟/gu, 's'],
 ]
 
-function gcd(a: bigint, b: bigint): bigint {
+/** Compute positive greatest common divisor for two bigints (returning `1n` when both are zero). */
+export function bigintGcd(a: bigint, b: bigint): bigint {
   let x = a < 0n ? -a : a
   let y = b < 0n ? -b : b
   while (y !== 0n) { const t = x % y; x = y; y = t }
@@ -22,83 +23,40 @@ function parseSimpleRational(text: string): string | undefined {
   const clean = text.trim()
   const frac = clean.match(/^([+-]?\d+)\s*\/\s*([+-]?\d+)$/u)
   if (frac) {
-    let num = BigInt(frac[1]!)
-    let den = BigInt(frac[2]!)
+    let num = BigInt(frac[1]!), den = BigInt(frac[2]!)
     if (den === 0n) return undefined
     if (den < 0n) { num = -num; den = -den }
-    const d = gcd(num, den)
+    const d = bigintGcd(num, den)
     return `${num / d}/${den / d}`
   }
   const dec = clean.match(/^([+-]?)(\d+)(?:\.(\d+))?$/u)
-  if (dec) {
-    const sign = dec[1] === '-' ? -1n : 1n
-    const whole = dec[2]!
-    const part = dec[3] ?? ''
-    const den = 10n ** BigInt(part.length)
-    const num = sign * BigInt(whole + part)
-    const d = gcd(num, den)
-    return `${num / d}/${den / d}`
-  }
-  return undefined
+  if (!dec) return undefined
+  const sign = dec[1] === '-' ? -1n : 1n
+  const part = dec[3] ?? ''
+  const den = 10n ** BigInt(part.length), num = sign * BigInt(dec[2]! + part), d = bigintGcd(num, den)
+  return `${num / d}/${den / d}`
 }
 
-function stripTrailingZeros(text: string): string {
-  return text.replace(/(\d+\.\d*?[1-9])0+(?!\d)/gu, '$1').replace(/(\d+)\.0+(?!\d)/gu, '$1')
-}
+const stripTrailingZeros = (text: string) =>
+  text.replace(/(\d+\.\d*?[1-9])0+(?!\d)/gu, '$1').replace(/(\d+)\.0+(?!\d)/gu, '$1')
 
-function resolvedRules(question: ExamQuestion): AnswerRules {
-  return {
+/** Minimal question slice needed for deterministic answer normalization. */
+export type AnswerNormalizationTarget = Pick<ExamQuestion, 'caseSensitive' | 'normalizeSpaces' | 'answerRules'>
+
+function resolvedRules(question: AnswerNormalizationTarget): Required<AnswerRules> {
+  return makeAnswerRules({
     caseSensitive: question.answerRules?.caseSensitive ?? question.caseSensitive,
     ignoreSpaces: question.answerRules?.ignoreSpaces ?? question.normalizeSpaces,
-    ignorePunctuation: question.answerRules?.ignorePunctuation ?? false,
-    ignoreHyphen: question.answerRules?.ignoreHyphen ?? false,
-    contractionInsensitive: question.answerRules?.contractionInsensitive ?? false,
-    normalizeMathOperators: question.answerRules?.normalizeMathOperators ?? false,
-    normalizeTrailingZeros: question.answerRules?.normalizeTrailingZeros ?? false,
-    normalizeRemainder: question.answerRules?.normalizeRemainder ?? false,
-    equivalentFractionDecimal: question.answerRules?.equivalentFractionDecimal ?? false,
-    normalizeUnitAlias: question.answerRules?.normalizeUnitAlias ?? false,
-  }
+    ...(question.answerRules ?? {}),
+  })
 }
 
 const UNAMBIGUOUS_ENGLISH_CONTRACTIONS: ReadonlyArray<readonly [RegExp, string]> = [
-  [/\bi['’]m\b/gu, 'i am'],
-  [/\byou['’]re\b/gu, 'you are'],
-  [/\bwe['’]re\b/gu, 'we are'],
-  [/\bthey['’]re\b/gu, 'they are'],
-  [/\bisn['’]t\b/gu, 'is not'],
-  [/\baren['’]t\b/gu, 'are not'],
-  [/\bwasn['’]t\b/gu, 'was not'],
-  [/\bweren['’]t\b/gu, 'were not'],
-  [/\bdon['’]t\b/gu, 'do not'],
-  [/\bdoesn['’]t\b/gu, 'does not'],
-  [/\bdidn['’]t\b/gu, 'did not'],
-  [/\bcan['’]t\b/gu, 'cannot'],
-  [/\bcan\s+not\b/gu, 'cannot'],
-  [/\bwon['’]t\b/gu, 'will not'],
-  [/\bhaven['’]t\b/gu, 'have not'],
-  [/\bhasn['’]t\b/gu, 'has not'],
-  [/\bhadn['’]t\b/gu, 'had not'],
-  [/\bwouldn['’]t\b/gu, 'would not'],
-  [/\bcouldn['’]t\b/gu, 'could not'],
-  [/\bshouldn['’]t\b/gu, 'should not'],
-  [/\blet['’]s\b/gu, 'let us'],
-  [/\bthat['’]s\b/gu, 'that is'],
-  [/\bwhat['’]s\b/gu, 'what is'],
-  [/\bwhere['’]s\b/gu, 'where is'],
-  [/\bwho['’]s\b/gu, 'who is'],
-  [/\bthere['’]s\b/gu, 'there is'],
-  [/\bi['’]ve\b/gu, 'i have'],
-  [/\byou['’]ve\b/gu, 'you have'],
-  [/\bwe['’]ve\b/gu, 'we have'],
-  [/\bthey['’]ve\b/gu, 'they have'],
-  [/\bi['’]ll\b/gu, 'i will'],
-  [/\byou['’]ll\b/gu, 'you will'],
-  [/\bhe['’]ll\b/gu, 'he will'],
-  [/\bshe['’]ll\b/gu, 'she will'],
-  [/\bit['’]ll\b/gu, 'it will'],
-  [/\bwe['’]ll\b/gu, 'we will'],
-  [/\bthey['’]ll\b/gu, 'they will'],
+  [/\bi['’]m\b/gu, 'i am'], [/\b(you|we|they)['’]re\b/gu, '$1 are'],
+  [/\b(is|are|was|were|do|does|did|have|has|had|would|could|should)n['’]t\b/gu, '$1 not'],
+  [/\b(?:can['’]t|can\s+not)\b/gu, 'cannot'], [/\bwon['’]t\b/gu, 'will not'], [/\blet['’]s\b/gu, 'let us'],
+  [/\b(that|what|where|who|there)['’]s\b/gu, '$1 is'],
+  [/\b(i|you|we|they)['’]ve\b/gu, '$1 have'], [/\b(i|you|he|she|it|we|they)['’]ll\b/gu, '$1 will'],
 ]
 
 function expandUnambiguousContractions(text: string): string {
@@ -108,7 +66,7 @@ function expandUnambiguousContractions(text: string): string {
 }
 
 /** Normalize one candidate or learner answer string strictly according to the sealed question rules. */
-export function normalizedAnswer(question: ExamQuestion, value: string): string {
+export function normalizedAnswer(question: AnswerNormalizationTarget, value: string): string {
   const rules = resolvedRules(question)
   let text = value.normalize('NFKC').trim()
   if (rules.normalizeMathOperators) {
@@ -130,9 +88,7 @@ export function normalizedAnswer(question: ExamQuestion, value: string): string 
     for (const [pattern, replacement] of UNIT_ALIASES) text = text.replace(pattern, replacement)
   }
   if (!rules.caseSensitive) text = text.toLowerCase()
-  if (rules.contractionInsensitive) {
-    text = expandUnambiguousContractions(text).replace(/['’]/gu, '')
-  }
+  if (rules.contractionInsensitive) text = expandUnambiguousContractions(text).replace(/['’]/gu, '')
   if (rules.ignoreHyphen) text = text.replace(/[-‐‑‒–—]/gu, ' ')
   if (rules.ignorePunctuation) text = text.replace(/[.,;:!?"“”‘’()[\]{}，。！？；：、（）《》【】「」『』……—·]/gu, ' ')
   text = rules.ignoreSpaces ? text.replace(/\s+/gu, '') : text.replace(/\s+/gu, ' ').trim()
@@ -166,8 +122,7 @@ export function scoreExamAnswer(question: ExamQuestion, response: string): Revie
     }
     return { questionId: question.id, response, status: 'incorrect', score: 0, reason: `口算题组匹配 0 / ${total} 小题，请核对` }
   }
-  const normalize = (value: string) => normalizedAnswer(question, value)
-  const matches = question.acceptedAnswers.some(value => normalize(value) === normalize(response))
+  const matches = question.acceptedAnswers.some(value => normalizedAnswer(question, value) === normalizedAnswer(question, response))
   return {
     questionId: question.id,
     response,

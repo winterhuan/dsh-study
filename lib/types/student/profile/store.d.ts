@@ -7,6 +7,7 @@ export declare class LearningProfileStore {
     read(owner: string): PersonalProfile;
     private write;
     command(owner: string, command: ProfileCommand): PersonalProfile;
+    private touchCourse;
     opened(owner: string, id: string): void;
     synced(owner: string, id: string): void;
     assess(owner: string, sessionId: string, assessment: LearningAssessment): void;

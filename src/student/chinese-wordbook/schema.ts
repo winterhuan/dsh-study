@@ -1,9 +1,7 @@
 /** Chinese wordbook entries bound to reviewed textbook sources and isolated from English vocabulary. */
 import { z } from 'zod'
 import type { ExtractedChineseWordCandidate } from './extract.ts'
-import { textbookId } from '../textbooks/schema.ts'
-
-const digest = z.string().regex(/^[a-f0-9]{64}$/u)
+import { buildNotebookCommandSchema, notebookEntryBaseShape, notebookSourceBaseShape } from '../notebook-schema-core.ts'
 
 /** Five primary-Chinese accumulation categories. */
 export const chineseWordCategorySchema = z.enum(['char-read', 'char-write', 'word', 'polyphone', 'sentence'])
@@ -17,11 +15,7 @@ export type ChineseWordReviewMode = z.infer<typeof chineseWordReviewModeSchema>
 
 /** A confirmed Chinese textbook page and source sentence where an entry originated. */
 export const chineseWordSourceSchema = z.object({
-  bookId: textbookId,
-  pageId: textbookId,
-  lessonId: textbookId,
-  indexSha256: digest.optional(),
-  contentSha256: digest,
+  ...notebookSourceBaseShape,
   sentence: z.string().trim().max(500).optional(),
 }).strict()
 /** Saved source metadata; does not guarantee the textbook page stayed unchanged. */
@@ -29,8 +23,7 @@ export type ChineseWordSource = z.infer<typeof chineseWordSourceSchema>
 
 /** One current Chinese wordbook entry; repeated capture merges sources without duplicating. */
 export const chineseWordEntrySchema = z.object({
-  id: textbookId,
-  revision: z.number().int().positive(),
+  ...notebookEntryBaseShape,
   term: z.string().trim().min(1).max(60),
   normalized: z.string().min(1).max(60),
   category: chineseWordCategorySchema,
@@ -38,30 +31,22 @@ export const chineseWordEntrySchema = z.object({
   meaning: z.string().trim().max(1000).default(''),
   note: z.string().trim().max(1000).default(''),
   sources: z.array(chineseWordSourceSchema).min(1).max(20),
-  createdAt: z.number().int().nonnegative(),
-  updatedAt: z.number().int().nonnegative(),
 }).strict()
 /** A captured Chinese character, word, polyphone or memorable sentence with traceable sources. */
 export type ChineseWordEntry = z.infer<typeof chineseWordEntrySchema>
 
-const addItemSchema = z.object({
-  term: z.string().trim().min(1).max(60),
-  category: chineseWordCategorySchema,
+const optionalFields = {
   pinyin: z.string().trim().max(200).optional(),
   meaning: z.string().trim().max(1000).optional(),
   note: z.string().trim().max(1000).optional(),
-  source: chineseWordSourceSchema,
-}).strict()
+}
 
 /** Validated Chinese wordbook read or idempotent mutation command. */
-export const chineseWordCommandSchema = z.discriminatedUnion('action', [
-  z.object({ action: z.literal('extract'), bookId: textbookId, lessonId: textbookId.optional() }).strict(),
-  z.object({ action: z.literal('list'), bookId: textbookId.optional(), lessonId: textbookId.optional(), category: chineseWordCategorySchema.optional() }).strict(),
-  z.object({ action: z.literal('add'), requestId: textbookId, ...addItemSchema.shape }).strict(),
-  z.object({ action: z.literal('add-batch'), requestId: textbookId, items: z.array(addItemSchema).min(1).max(50) }).strict(),
-  z.object({ action: z.literal('update'), requestId: textbookId, id: textbookId, revision: z.number().int().positive(), category: chineseWordCategorySchema.optional(), pinyin: z.string().trim().max(200).optional(), meaning: z.string().trim().max(1000).optional(), note: z.string().trim().max(1000).optional() }).strict(),
-  z.object({ action: z.literal('remove'), requestId: textbookId, id: textbookId, revision: z.number().int().positive() }).strict(),
-])
+export const chineseWordCommandSchema = buildNotebookCommandSchema({
+  addShape: { term: z.string().trim().min(1).max(60), category: chineseWordCategorySchema, ...optionalFields, source: chineseWordSourceSchema },
+  updateShape: { category: chineseWordCategorySchema.optional(), ...optionalFields },
+  listExtra: { category: chineseWordCategorySchema.optional() },
+})
 /** Chinese wordbook command accepted by the Student Host. */
 export type ChineseWordCommand = z.infer<typeof chineseWordCommandSchema>
 
@@ -82,8 +67,7 @@ export function normalizeChineseTerm(term: string): string {
 /** Accept 1–60 non-control characters containing at least one CJK ideograph. */
 export function validChineseTerm(term: string): boolean {
   const normalized = normalizeChineseTerm(term)
-  if (!normalized || normalized.length > 60) return false
-  if (/[\p{Cc}\p{Cf}]/u.test(normalized)) return false
+  if (!normalized || normalized.length > 60 || /[\p{Cc}\p{Cf}]/u.test(normalized)) return false
   return /[㐀-鿿豈-﫿]/u.test(normalized)
 }
 

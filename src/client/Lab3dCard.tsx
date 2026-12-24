@@ -106,19 +106,26 @@ function LabRunner({ callId, meta, t, recordPractice, submitToTutor, onLocalCorr
       case 'build-from-views': return { kind: 'build-from-views' as const, voxels: builtVoxels }
       case 'draw-projection': return { kind: 'draw-projection' as const, grid: drawGrid }
       case 'balance-weights': return spec.engine === 'balance-scale' ? { kind: 'balance-weights' as const, addedWeights: addedIndices.map(index => spec.availableWeights![index]!) } : undefined
-      case 'solve-unknown': {
-        const value = parseLab3dNumber(numericAnswer)
-        return value === undefined ? undefined : { kind: 'solve-unknown' as const, value }
-      }
+      case 'solve-unknown':
       case 'box-total-volume':
       case 'box-remaining-blocks':
       case 'cone-pours-to-fill':
       case 'cone-volume': {
         const value = parseLab3dNumber(numericAnswer)
-        return value === undefined ? undefined : { kind: 'volume-answer' as const, value }
+        if (value === undefined) return undefined
+        return { kind: spec.challenge.kind === 'solve-unknown' ? 'solve-unknown' as const : 'volume-answer' as const, value }
       }
       default: return undefined
     }
+  }
+
+  async function runAction(action: () => Promise<void>) {
+    busyRef.current = true
+    setBusy(true)
+    setError(false)
+    try { await action() }
+    catch { if (mounted.current) setError(true) }
+    finally { busyRef.current = false; if (mounted.current) setBusy(false) }
   }
 
   async function submit() {
@@ -131,42 +138,26 @@ function LabRunner({ callId, meta, t, recordPractice, submitToTutor, onLocalCorr
     }
     pendingRef.current = input
     setPending(input)
-    busyRef.current = true
-    setBusy(true)
-    setError(false)
-    try {
+    await runAction(async () => {
       const result = await recordPractice(input)
       if (!mounted.current) return
       pendingRef.current = undefined
       setPending(undefined)
       setAttempt(result)
       if (result.outcome === 'correct') onLocalCorrect?.()
-    } catch {
-      if (mounted.current) setError(true)
-    } finally {
-      busyRef.current = false
-      if (mounted.current) setBusy(false)
-    }
+    })
   }
 
   async function askTutor() {
     if (!submitToTutor || busyRef.current || pendingRef.current) return
-    busyRef.current = true
-    setBusy(true)
-    setError(false)
-    try {
+    await runAction(async () => {
       await submitToTutor({
         source: { kind: 'aid', callId, question: t('lab3dTutorQuestion').replace('{title}', meta.title).replace('{spec}', JSON.stringify(spec)).slice(0, 2000) },
         ...(spec.targetId ? { targetId: spec.targetId } : {}),
         answer: t('lab3dTutorAnswer').replace('{answer}', attempt?.answer ?? JSON.stringify(submission()) ?? '').replace('{feedback}', attempt?.feedback ?? '').slice(0, 8000),
       }, crypto.randomUUID())
       if (mounted.current) setSent(true)
-    } catch {
-      if (mounted.current) setError(true)
-    } finally {
-      busyRef.current = false
-      if (mounted.current) setBusy(false)
-    }
+    })
   }
 
   const correct = attempt?.outcome === 'correct'
@@ -174,8 +165,7 @@ function LabRunner({ callId, meta, t, recordPractice, submitToTutor, onLocalCorr
   const viewKeys = { front: 'lab3dFront', left: 'lab3dLeft', top: 'lab3dTop' } as const
   let guide: string
   if (spec.engine === 'cube-net') {
-    const targetId = spec.challenge?.kind === 'opposite-face' ? spec.challenge.targetCellId : undefined
-    const target = spec.cells.find(cell => cell.id === targetId)
+    const target = spec.cells.find(cell => cell.id === (spec.challenge?.kind === 'opposite-face' ? spec.challenge.targetCellId : undefined))
     guide = !challenge ? t('lab3dCubeDemo') : spec.challenge?.kind === 'opposite-face'
       ? t('lab3dOppositeGuide').replace('{label}', target?.label ?? target?.id ?? '') : t('lab3dCompleteGuide')
   } else if (spec.engine === 'balance-scale') guide = !challenge ? t('lab3dBalanceDemo') : t(spec.challenge?.kind === 'solve-unknown' ? 'lab3dEquationGuide' : 'lab3dBalanceGuide')
@@ -189,9 +179,13 @@ function LabRunner({ callId, meta, t, recordPractice, submitToTutor, onLocalCorr
   const hint = spec.engine === 'cube-net' ? t(hintCount > 1 ? 'lab3dHintCubeNext' : 'lab3dHintCube')
     : spec.engine === 'scene-diorama' ? t(spec.challenge?.kind === 'light-imagery' ? hintCount > 1 ? 'lab3dImageryHintNext' : 'lab3dImageryHint' : hintCount > 1 ? 'lab3dSceneHintNext' : 'lab3dSceneHint')
     : spec.engine === 'balance-scale' ? t(spec.challenge?.kind === 'solve-unknown' ? 'lab3dEquationHint' : 'lab3dBalanceHint')
-      : spec.engine === 'volume-container' ? t(spec.variant === 'fill-box' ? 'lab3dBoxHint' : 'lab3dConeHint')
-        : spec.challenge?.kind === 'draw-projection' ? hintCount > 1 ? t('lab3dHintDrawNext') : t('lab3dHintDraw').replace('{n}', String(computeVoxelViews(spec.voxels ?? [], spec.gridSize)[spec.challenge.view][0]?.filter(Boolean).length ?? 0))
-      : t(hintCount > 1 ? 'lab3dHintBuildNext' : 'lab3dHintBuild')
+    : spec.engine === 'volume-container' ? t(spec.variant === 'fill-box' ? 'lab3dBoxHint' : 'lab3dConeHint')
+    : spec.challenge?.kind === 'draw-projection' ? hintCount > 1 ? t('lab3dHintDrawNext') : t('lab3dHintDraw').replace('{n}', String(computeVoxelViews(spec.voxels ?? [], spec.gridSize)[spec.challenge.view][0]?.filter(Boolean).length ?? 0))
+    : t(hintCount > 1 ? 'lab3dHintBuildNext' : 'lab3dHintBuild')
+
+  const sceneProps = { mode, active3d, onCaptureSnapshot: captureReady, onContextLost: contextLost, t }
+  const setAnswer = (answer: string) => changeAnswer(() => setNumericAnswer(answer))
+
   return <section className={css.card} aria-label={meta.title}>
     <header className={css.header}><h3>{meta.title}</h3><span className={css.badge}>{t('lab3dBadge')}{' · '}{t(challenge ? 'lab3dChallenge' : 'lab3dDemo')}</span></header>
     <p>{guide}</p>
@@ -202,21 +196,17 @@ function LabRunner({ callId, meta, t, recordPractice, submitToTutor, onLocalCorr
     {fallback && <p className={css.notice} role="status">{t('lab3dFallback')}</p>}
     {!active3d && snapshot && <img className={css.snapshot} src={snapshot} alt={t('lab3dSnapshot')} />}
     <fieldset className={css.frozen} disabled={busy || !!pending}>
-      {spec.engine === 'cube-net' ? <CubeNetScene spec={spec} mode={mode} active3d={active3d}
+      {spec.engine === 'cube-net' ? <CubeNetScene {...sceneProps} spec={spec}
         foldLocked={challenge && !attempt && hintCount === 0} maxFold={!challenge || !!attempt ? 1 : hintCount ? 0.5 : 0}
         selectedCellId={selectedCellId} selectedEmptyCell={selectedEmptyCell} submittedResult={attempt}
-        onSelectCell={id => changeAnswer(() => setSelectedCellId(id))} onSelectEmptyCell={cell => changeAnswer(() => setSelectedEmptyCell(cell))}
-        onCaptureSnapshot={captureReady} onContextLost={contextLost} t={t} />
-        : spec.engine === 'balance-scale' ? <BalanceScaleScene spec={spec} mode={mode} active3d={active3d} addedIndices={addedIndices} answer={numericAnswer} showHints={hintCount > 0} correct={correct}
-          onChangeAdded={indices => changeAnswer(() => setAddedIndices(indices))} onChangeAnswer={answer => changeAnswer(() => setNumericAnswer(answer))}
-          onCaptureSnapshot={captureReady} onContextLost={contextLost} t={t} />
-          : spec.engine === 'volume-container' ? <VolumeContainerScene spec={spec} mode={mode} active3d={active3d} answer={numericAnswer} showHints={hintCount > 0} correct={correct}
-            onChangeAnswer={answer => changeAnswer(() => setNumericAnswer(answer))} onCaptureSnapshot={captureReady} onContextLost={contextLost} t={t} />
-        : spec.engine === 'scene-diorama' ? <SceneDioramaLab spec={spec} mode={mode} active3d={active3d} selectedIds={selectedPropIds} locked={busy || !!pending || correct} correct={correct} synthesizeSpeech={synthesizeSpeech}
-          onChangeSelection={ids => changeAnswer(() => setSelectedPropIds(ids))} onCaptureSnapshot={captureReady} onContextLost={contextLost} t={t} />
-        : <VoxelViewsScene spec={spec} mode={mode} active3d={active3d} builtVoxels={builtVoxels} drawGrid={drawGrid} showHints={hintCount > 0} submitted={!!attempt}
-          onChangeVoxels={voxels => changeAnswer(() => setBuiltVoxels(voxels))} onChangeDrawGrid={grid => changeAnswer(() => setDrawGrid(grid))}
-          onCaptureSnapshot={captureReady} onContextLost={contextLost} t={t} />}
+        onSelectCell={id => changeAnswer(() => setSelectedCellId(id))} onSelectEmptyCell={cell => changeAnswer(() => setSelectedEmptyCell(cell))} />
+        : spec.engine === 'balance-scale' ? <BalanceScaleScene {...sceneProps} spec={spec} addedIndices={addedIndices} answer={numericAnswer} showHints={hintCount > 0} correct={correct}
+          onChangeAdded={indices => changeAnswer(() => setAddedIndices(indices))} onChangeAnswer={setAnswer} />
+        : spec.engine === 'volume-container' ? <VolumeContainerScene {...sceneProps} spec={spec} answer={numericAnswer} showHints={hintCount > 0} correct={correct} onChangeAnswer={setAnswer} />
+        : spec.engine === 'scene-diorama' ? <SceneDioramaLab {...sceneProps} spec={spec} selectedIds={selectedPropIds} locked={busy || !!pending || correct} correct={correct} synthesizeSpeech={synthesizeSpeech}
+          onChangeSelection={ids => changeAnswer(() => setSelectedPropIds(ids))} />
+        : <VoxelViewsScene {...sceneProps} spec={spec} builtVoxels={builtVoxels} drawGrid={drawGrid} showHints={hintCount > 0} submitted={!!attempt}
+          onChangeVoxels={voxels => changeAnswer(() => setBuiltVoxels(voxels))} onChangeDrawGrid={grid => changeAnswer(() => setDrawGrid(grid))} />}
     </fieldset>
     {challenge && <>
       <div className={css.toolbar}>

@@ -1,4 +1,4 @@
-import { type CheckReading } from './reading-review.tsx';
+import type { CheckReading } from './reading-review.tsx';
 import type { TtsRequest, TtsReply } from '../tts/config.ts';
 import type { AudioTranscript } from '../knowledge/transcript.ts';
 import type { SubmitTutoringAnswer } from './tutoring-answer.tsx';

@@ -48,22 +48,13 @@ export function createEnglishSpeaker(options: { synthesize?: ((request: TtsReque
           if (task.signal.aborted) return
           if (reply.mode === 'audio') {
             const player = new Audio('data:' + reply.mediaType + ';base64,' + reply.data); audio = player
-            if (waitEnd) {
-              await new Promise<void>((resolve, reject) => {
-                player.onended = () => { if (!task.signal.aborted) stop(); resolve() }
-                player.onerror = () => reject(new Error('audio'))
-                task.signal.addEventListener('abort', () => resolve(), { once: true })
-                void player.play().catch(reject)
-              })
-            } else {
-              player.onended = () => { if (!task.signal.aborted) stop() }
-              await new Promise<void>((resolve, reject) => {
-                player.onerror = () => reject(new Error('audio'))
-                task.signal.addEventListener('abort', () => resolve(), { once: true })
-                void player.play().then(resolve, reject)
-              })
-              if (!task.signal.aborted) player.onerror = failed
-            }
+            await new Promise<void>((resolve, reject) => {
+              player.onended = () => { if (!task.signal.aborted) stop(); if (waitEnd) resolve() }
+              player.onerror = () => reject(new Error('audio'))
+              task.signal.addEventListener('abort', () => resolve(), { once: true })
+              void player.play().then(() => { if (!waitEnd) resolve() }, reject)
+            })
+            if (!waitEnd && !task.signal.aborted) player.onerror = failed
             return
           }
         } catch { if (task.signal.aborted) return }
@@ -75,18 +66,13 @@ export function createEnglishSpeaker(options: { synthesize?: ((request: TtsReque
       speech.lang = language === 'zh' ? 'zh-CN' : 'en-US'; speech.rate = opts?.slow ? 0.75 : 1
       const voicePattern = language === 'zh' ? /^zh[-_]/iu : /^en[-_]/iu
       speech.voice = window.speechSynthesis.getVoices().find(voice => voicePattern.test(voice.lang)) ?? null
-      if (waitEnd) {
-        await new Promise<void>((resolve) => {
-          speech.onend = () => { if (!task.signal.aborted) stop(); resolve() }
-          speech.onerror = () => { if (!task.signal.aborted) failed(); resolve() }
-          task.signal.addEventListener('abort', () => resolve(), { once: true })
-          window.speechSynthesis.speak(speech)
-        })
-      } else {
-        speech.onend = () => { if (!task.signal.aborted) stop() }
-        speech.onerror = () => { if (!task.signal.aborted) failed() }
+      const runSpeech = (done?: () => void) => {
+        speech.onend = () => { if (!task.signal.aborted) stop(); done?.() }
+        speech.onerror = () => { if (!task.signal.aborted) failed(); done?.() }
         window.speechSynthesis.speak(speech)
       }
+      if (waitEnd) await new Promise<void>(resolve => { task.signal.addEventListener('abort', () => resolve(), { once: true }); runSpeech(resolve) })
+      else runSpeech()
     } catch { if (!task.signal.aborted) failed() }
   }
   return { speak, stop, dispose: stop }

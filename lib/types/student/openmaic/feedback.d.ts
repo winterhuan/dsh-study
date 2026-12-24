@@ -89,6 +89,7 @@ export declare class OpenmaicFeedback {
     private manifest;
     private runtime;
     private readonly contentCache;
+    private readStableDocument;
     /** Read a stable classroom document for content review without changing learning records.
      * @param owner - Original authorized classroom.
      * @param signal - Cancels both revision reads and the bounded document fetch.

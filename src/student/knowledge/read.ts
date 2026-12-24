@@ -1,6 +1,7 @@
 /** Read-only library projection over the same contained files as textbook imports. */
 import type { StudyFiles } from '../files/read.ts'
 import { createHash } from 'node:crypto'
+import type { Stats } from 'node:fs'
 import { lstat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
@@ -11,37 +12,37 @@ import { knowledgeIndexSchema, type KnowledgeGeneration, type KnowledgeBook, typ
 const contentHashCache = new Map<string, { ino: number; mtimeMs: number; ctimeMs: number; size: number; sha256: string }>()
 const MAX_CONTENT_HASH_CACHE = 4096
 
+const sha256 = (value: string | Uint8Array) => createHash('sha256').update(value).digest('hex')
+
 async function safeFileStat(workspace: string, relativePath: string) {
   if (!relativePath || relativePath.startsWith('/') || relativePath.includes('\\')) return undefined
   const parts = relativePath.split('/')
   if (parts.some(part => !part || part === '.' || part === '..')) return undefined
   let current = workspace
+  let info: Stats | undefined
   for (const part of parts) {
     current = join(current, part)
-    const info = await lstat(current).catch(() => undefined)
+    info = await lstat(current).catch(() => undefined)
     if (!info || info.isSymbolicLink()) return undefined
   }
-  const finalInfo = await lstat(current).catch(() => undefined)
-  return finalInfo?.isFile() && !finalInfo.isSymbolicLink() ? finalInfo : undefined
+  return info?.isFile() ? info : undefined
 }
 
 async function pageContentSha256(workspace: string, store: TextbookStore, relativePath: string): Promise<string> {
   const key = `${workspace}\0${relativePath}`
   const info = await safeFileStat(workspace, relativePath)
-  if (info) {
-    const hit = contentHashCache.get(key)
-    if (hit && hit.ino === info.ino && hit.mtimeMs === info.mtimeMs && hit.ctimeMs === info.ctimeMs && hit.size === info.size) return hit.sha256
-  }
-  const sha256 = createHash('sha256').update(await store.bytes(relativePath)).digest('hex')
+  const hit = info ? contentHashCache.get(key) : undefined
+  if (info && hit && hit.ino === info.ino && hit.mtimeMs === info.mtimeMs && hit.ctimeMs === info.ctimeMs && hit.size === info.size) return hit.sha256
+  const digest = sha256(await store.bytes(relativePath))
   if (info) {
     contentHashCache.delete(key)
-    contentHashCache.set(key, { ino: info.ino, mtimeMs: info.mtimeMs, ctimeMs: info.ctimeMs, size: info.size, sha256 })
+    contentHashCache.set(key, { ino: info.ino, mtimeMs: info.mtimeMs, ctimeMs: info.ctimeMs, size: info.size, sha256: digest })
     if (contentHashCache.size > MAX_CONTENT_HASH_CACHE) {
       const oldest = contentHashCache.keys().next().value
       if (oldest !== undefined) contentHashCache.delete(oldest)
     }
   }
-  return sha256
+  return digest
 }
 
 /** Resolve an explicit lesson against a current reviewed index and confirmed pages.

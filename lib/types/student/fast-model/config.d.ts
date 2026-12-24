@@ -1,5 +1,5 @@
-import type { Volatile } from '@deepseek-ai/cordis';
 import z from '@deepseek-ai/schemastery';
+import { type MaybeVolatile } from '../shared-io.ts';
 /** Functional operation categories that can each bind an explicit DSH provider/model route. */
 export declare const STUDY_MODEL_CATEGORIES: readonly ["vision", "exam", "knowledge", "fast"];
 /** One operation category in Study's per-operation model routing table. */
@@ -80,7 +80,6 @@ export declare const fastModelConfig: z<Schemastery.ObjectS<NoInfer<{
     provider: z<string, string, "volatile-defined">;
     model: z<string, string, "volatile-defined">;
 }>>, "plain">;
-type MaybeVolatile<T> = T | Volatile<T>;
 /** Host configuration for one optional provider/model override (accepts live Volatile wrappers). */
 export interface FastModelConfig {
     provider?: MaybeVolatile<string> | undefined;
@@ -118,5 +117,4 @@ export declare function resolveFastModelConfig(raw?: FastModelConfig): ResolvedF
  * @returns Complete `{ provider, model }` route or undefined to fall back to the active session model.
  */
 export declare function resolveCategoryModelConfig(models: StudyModelsConfig | undefined, category: StudyModelCategory, legacyFast?: FastModelConfig): ResolvedFastModel | undefined;
-export {};
 //# sourceMappingURL=config.d.ts.map

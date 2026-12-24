@@ -43,3 +43,34 @@ it('preflights existing pages and requires confirmation before queuing the sampl
   await waitFor(() => expect(action.mock.calls.some(([, command])=>command.action==='queue')).toBe(true))
   expect(notify).toHaveBeenCalledWith(en.wbStored, true)
 })
+
+it('deduplicates the ready pill, launches lesson and page practice sheets through openWorkbookPaper', async () => {
+  const book: KnowledgeBook = fixtureBook()
+  const workbook: Workbook = { id:'wb', bookId:book.book.id, title:'Fruit practice', subject:'english', archived:false }
+  const summary = (id: string, number: number, overrides: Partial<WorkbookSummary> = {}): WorkbookSummary => ({ id, workbookId:workbook.id, number, revision:1, title:'', state:'ready', lessons:['lesson'], indexHash:'', total:3, done:1, wrong:0, written:0, marked:false, ...overrides })
+  const readyPage = summary('page-a', 1, { done:1, total:3 })
+  const donePage = summary('page-b', 2, { state:'complete', done:3, total:3 })
+  const action: WorkbookAction = vi.fn(async (_sessionId, command) => {
+    if (command.action==='list') return { books:[workbook], pages:[readyPage, donePage], intake:[] }
+    if (command.action==='page') return { page:{ id:'page-a', workbookId:workbook.id, number:1, revision:1, photos:[], sourceId:'ph', lessons:['lesson'], indexHash:'', title:'', state:'ready', round:0, date:'', submitted:null, archived:false, results:[], questions:[] } }
+    throw new Error(`Unexpected workbook command: ${command.action}`)
+  })
+  const openWorkbookPaper = vi.fn(async () => ({ versionId:'v1', attemptId:'a1', receipt:{ paperId:'p', versionId:'v1', versionNumber:1, sealed:true, version:{} as never, revision:2 } }))
+  render(<Workbooks books={[book]} sessionId={SessionId('workbooks-paper')} t={key=>en[key]} workbook={action} lessonId='lesson' openWorkbookPaper={openWorkbookPaper} />)
+
+  const pill = await screen.findByText(en.wbStateReady)
+  expect(pill).toBeTruthy()
+  expect(screen.queryByRole('button', { name: en.wbOpen })).toBeNull()
+  expect(screen.getAllByText(en.wbStateReady).length).toBeGreaterThan(0)
+  expect(screen.getAllByRole('button', { name: en.wbStartPaper }).length).toBe(2)
+
+  const lessonButton = screen.getByRole('button', { name: en.wbStartLessonPaper.replace('{n}', '2') })
+  fireEvent.click(lessonButton)
+  await waitFor(() => expect(openWorkbookPaper).toHaveBeenCalledTimes(1))
+  expect(openWorkbookPaper.mock.calls[0]![1]).toMatchObject({ bookId: book.book.id, workbookId: workbook.id, lessonId: 'lesson', pageIds: ['page-a'], firstMode: 'online', startNow: true, onlyUnfinished: true })
+
+  const pageButtons = screen.getAllByRole('button', { name: en.wbStartPaper })
+  fireEvent.click(pageButtons[1]!)
+  await waitFor(() => expect(openWorkbookPaper).toHaveBeenCalledTimes(2))
+  expect(openWorkbookPaper.mock.calls[1]![1]).toMatchObject({ pageIds: ['page-b'] })
+})

@@ -20,19 +20,17 @@ export declare const mathNotebookReviewModeSchema: z.ZodEnum<{
 export type MathNotebookReviewMode = z.infer<typeof mathNotebookReviewModeSchema>;
 /** A confirmed math textbook page and optional source excerpt where an entry originated. */
 export declare const mathNotebookSourceSchema: z.ZodObject<{
+    excerpt: z.ZodOptional<z.ZodString>;
     bookId: z.ZodString;
     pageId: z.ZodString;
     lessonId: z.ZodString;
     indexSha256: z.ZodOptional<z.ZodString>;
     contentSha256: z.ZodString;
-    excerpt: z.ZodOptional<z.ZodString>;
 }, z.core.$strict>;
 /** Saved source metadata; does not guarantee the textbook page stayed unchanged. */
 export type MathNotebookSource = z.infer<typeof mathNotebookSourceSchema>;
 /** One current math notebook entry; repeated capture merges sources without duplicating. */
 export declare const mathNotebookEntrySchema: z.ZodObject<{
-    id: z.ZodString;
-    revision: z.ZodNumber;
     title: z.ZodString;
     normalized: z.ZodString;
     category: z.ZodEnum<{
@@ -45,13 +43,15 @@ export declare const mathNotebookEntrySchema: z.ZodObject<{
     example: z.ZodDefault<z.ZodString>;
     note: z.ZodDefault<z.ZodString>;
     sources: z.ZodArray<z.ZodObject<{
+        excerpt: z.ZodOptional<z.ZodString>;
         bookId: z.ZodString;
         pageId: z.ZodString;
         lessonId: z.ZodString;
         indexSha256: z.ZodOptional<z.ZodString>;
         contentSha256: z.ZodString;
-        excerpt: z.ZodOptional<z.ZodString>;
     }, z.core.$strict>>;
+    id: z.ZodString;
+    revision: z.ZodNumber;
     createdAt: z.ZodNumber;
     updatedAt: z.ZodNumber;
 }, z.core.$strict>;
@@ -73,6 +73,19 @@ export declare const mathNotebookCommandSchema: z.ZodDiscriminatedUnion<[z.ZodOb
         pitfall: "pitfall";
     }>>;
 }, z.core.$strict>, z.ZodObject<{
+    action: z.ZodLiteral<"add">;
+    requestId: z.ZodString;
+    source: z.ZodObject<{
+        excerpt: z.ZodOptional<z.ZodString>;
+        bookId: z.ZodString;
+        pageId: z.ZodString;
+        lessonId: z.ZodString;
+        indexSha256: z.ZodOptional<z.ZodString>;
+        contentSha256: z.ZodString;
+    }, z.core.$strict>;
+    expression: z.ZodOptional<z.ZodString>;
+    example: z.ZodOptional<z.ZodString>;
+    note: z.ZodOptional<z.ZodString>;
     title: z.ZodString;
     category: z.ZodEnum<{
         unit: "unit";
@@ -80,23 +93,21 @@ export declare const mathNotebookCommandSchema: z.ZodDiscriminatedUnion<[z.ZodOb
         method: "method";
         pitfall: "pitfall";
     }>;
-    expression: z.ZodOptional<z.ZodString>;
-    example: z.ZodOptional<z.ZodString>;
-    note: z.ZodOptional<z.ZodString>;
-    source: z.ZodObject<{
-        bookId: z.ZodString;
-        pageId: z.ZodString;
-        lessonId: z.ZodString;
-        indexSha256: z.ZodOptional<z.ZodString>;
-        contentSha256: z.ZodString;
-        excerpt: z.ZodOptional<z.ZodString>;
-    }, z.core.$strict>;
-    action: z.ZodLiteral<"add">;
-    requestId: z.ZodString;
 }, z.core.$strict>, z.ZodObject<{
     action: z.ZodLiteral<"add-batch">;
     requestId: z.ZodString;
     items: z.ZodArray<z.ZodObject<{
+        source: z.ZodObject<{
+            excerpt: z.ZodOptional<z.ZodString>;
+            bookId: z.ZodString;
+            pageId: z.ZodString;
+            lessonId: z.ZodString;
+            indexSha256: z.ZodOptional<z.ZodString>;
+            contentSha256: z.ZodString;
+        }, z.core.$strict>;
+        expression: z.ZodOptional<z.ZodString>;
+        example: z.ZodOptional<z.ZodString>;
+        note: z.ZodOptional<z.ZodString>;
         title: z.ZodString;
         category: z.ZodEnum<{
             unit: "unit";
@@ -104,32 +115,21 @@ export declare const mathNotebookCommandSchema: z.ZodDiscriminatedUnion<[z.ZodOb
             method: "method";
             pitfall: "pitfall";
         }>;
-        expression: z.ZodOptional<z.ZodString>;
-        example: z.ZodOptional<z.ZodString>;
-        note: z.ZodOptional<z.ZodString>;
-        source: z.ZodObject<{
-            bookId: z.ZodString;
-            pageId: z.ZodString;
-            lessonId: z.ZodString;
-            indexSha256: z.ZodOptional<z.ZodString>;
-            contentSha256: z.ZodString;
-            excerpt: z.ZodOptional<z.ZodString>;
-        }, z.core.$strict>;
     }, z.core.$strict>>;
 }, z.core.$strict>, z.ZodObject<{
     action: z.ZodLiteral<"update">;
     requestId: z.ZodString;
     id: z.ZodString;
     revision: z.ZodNumber;
+    expression: z.ZodOptional<z.ZodString>;
+    example: z.ZodOptional<z.ZodString>;
+    note: z.ZodOptional<z.ZodString>;
     category: z.ZodOptional<z.ZodEnum<{
         unit: "unit";
         formula: "formula";
         method: "method";
         pitfall: "pitfall";
     }>>;
-    expression: z.ZodOptional<z.ZodString>;
-    example: z.ZodOptional<z.ZodString>;
-    note: z.ZodOptional<z.ZodString>;
 }, z.core.$strict>, z.ZodObject<{
     action: z.ZodLiteral<"remove">;
     requestId: z.ZodString;

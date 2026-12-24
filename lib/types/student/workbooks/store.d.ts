@@ -91,6 +91,7 @@ export declare class WorkbookStore {
     /** Only human-confirmed responses contribute evidence. Unknown dates remain unknown. */
     evidence(owner: string): LearningEvidence[];
     private save;
+    private editablePage;
     /** Recheck one unreviewed transcription without replacing its source-bound image. */
     repair(owner: string, id: string, revision: number, patch: Pick<WorkbookPage, 'questions' | 'title' | 'lessons' | 'indexHash'>): {
         id: string;

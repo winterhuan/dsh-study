@@ -1,8 +1,8 @@
-import type { LinkSuggestion } from '../mistakes/suggestions.ts';
-import type { TutoringSelection } from '../tutoring/schema.ts';
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots';
 import type { Mistake, MistakeCommand, MistakeReply, MistakeLink, StudentSessionId, MistakeExamRequest, ExamVersionReceipt, MistakeBatchDiagnosisItem } from '../types.ts';
 import type { LearningStatus } from '../profile/schema.ts';
+import type { LinkSuggestion } from '../mistakes/suggestions.ts';
+import type { TutoringSelection } from '../tutoring/schema.ts';
 import { NS } from './mistakes-copy.ts';
 /** Mutations retain Host revision checks; notices live outside the notebook panel. */
 export interface MistakeActions {

@@ -7,19 +7,24 @@ import type { LearningActivityKind, LearningEvidence, LearningStatus, LearningTo
 const day = 86_400_000
 /** Activities with a separate history when no explicit concept was assessed. */
 export const ACTIVITY_KINDS: Readonly<Partial<Record<TutoringSelection['kind'], LearningActivityKind>>> = {
-  audio: 'listening',
-  recitation: 'recitation',
-  roleplay: 'roleplay',
-  writing: 'writing',
-  vocabulary: 'vocabulary',
-  'chinese-wordbook': 'chinese-wordbook',
-  'math-notebook': 'math-notebook',
+  audio: 'listening', recitation: 'recitation', roleplay: 'roleplay', writing: 'writing',
+  vocabulary: 'vocabulary', 'chinese-wordbook': 'chinese-wordbook', 'math-notebook': 'math-notebook',
 }
+const ALLOW_SUPPLEMENTAL_KINDS = new Set<TutoringSelection['kind']>(['audio', 'vocabulary', 'chinese-wordbook', 'math-notebook'])
+const PREREQ_OWNER_STATUSES = new Set<LearningStatus>(['weak', 'assisted', 'uncertain', 'review'])
+const PREREQ_PRIORITY: Record<LearningStatus, number> = { weak: 0, assisted: 1, uncertain: 2, review: 3, unknown: 4, progress: 5, stable: 6 }
+
+const isActiveBook = (book: KnowledgeBook | undefined): book is KnowledgeBook & { index: NonNullable<KnowledgeBook['index']> } =>
+  !!book?.index && book.indexState === 'current' && book.book.enabled !== false
+const lessonPagesConfirmed = (book: KnowledgeBook, pageIds: readonly string[]) =>
+  pageIds.every(pageId => book.pages.some(page => page.id === pageId && page.status === 'confirmed' && page.hasContent))
+const key = (book: string, revision: string, lesson: string, concept = '') => JSON.stringify([book, revision, lesson, concept])
+const activityKey = (book: string, revision: string, lesson: string, kind: LearningActivityKind, extra = '') =>
+  JSON.stringify([book, revision, lesson, 'activity', kind, extra])
 
 /** Recent independent performance must span distinct questions and at least a day. */
 export function learningStatus(rows: LearningEvidence[], now: number): LearningStatus {
-  const recent = [...rows].sort((a, b) => (b.at ?? 0) - (a.at ?? 0)).slice(0, 3)
-  const last = recent[0]
+  const recent = [...rows].sort((a, b) => (b.at ?? 0) - (a.at ?? 0)).slice(0, 3), last = recent[0]
   if (!last) return 'unknown'
   if (last.outcome === 'incorrect') return 'weak'
   if (last.outcome !== 'correct') return 'uncertain'
@@ -31,14 +36,6 @@ export function learningStatus(rows: LearningEvidence[], now: number): LearningS
   return stable ? 'stable' : 'progress'
 }
 
-function key(book: string, revision: string, lesson: string, concept?: string): string {
-  return JSON.stringify([book, revision, lesson, concept ?? ''])
-}
-
-function activityKey(book: string, revision: string, lesson: string, kind: LearningActivityKind, extra = ''): string {
-  return JSON.stringify([book, revision, lesson, 'activity', kind, extra])
-}
-
 /** Resolve the deterministic topic identity for one evidence row. */
 export function topicIdForEvidence(row: LearningEvidence): string {
   if (row.exam) return key(row.exam.bookId, row.exam.indexSha256, row.exam.lessonId, row.exam.conceptId)
@@ -46,28 +43,21 @@ export function topicIdForEvidence(row: LearningEvidence): string {
   if (source && 'bookId' in source) {
     if (row.conceptId) return key(source.bookId, source.indexSha256, source.lessonId, row.conceptId)
     const activity = ACTIVITY_KINDS[source.kind]
-    if (activity) return activityKey(source.bookId, source.indexSha256, source.lessonId, activity, source.kind === 'audio' ? `${source.audioId}:${source.sha256}` : '')
-    return key(source.bookId, source.indexSha256, source.lessonId, '')
+    return activity
+      ? activityKey(source.bookId, source.indexSha256, source.lessonId, activity, source.kind === 'audio' ? `${source.audioId}:${source.sha256}` : '')
+      : key(source.bookId, source.indexSha256, source.lessonId)
   }
   if (source?.kind === 'mistake') return JSON.stringify(['source', [source.mistakeId, source.revision]])
   if (source?.kind === 'mistakes') {
     const matched = row.targetId ? source.questions.find(item => item.mistakeId === row.targetId) : undefined
-    if (matched) return JSON.stringify(['source', [matched.mistakeId, matched.revision]])
-    return JSON.stringify(['mistakes-group', source.group.bookId, source.group.lessonId, source.group.conceptId ?? ''])
+    return matched ? JSON.stringify(['source', [matched.mistakeId, matched.revision]]) : JSON.stringify(['mistakes-group', source.group.bookId, source.group.lessonId, source.group.conceptId ?? ''])
   }
   return JSON.stringify(['source', row.courseId ?? row.id])
 }
 
-function isAudioOnlyRecordedUnknown(rows: LearningEvidence[]): boolean {
-  const recent = [...rows].sort((a, b) => (b.at ?? 0) - (a.at ?? 0)).slice(0, 3)
-  const last = recent[0]
+const isAudioOnlyRecordedUnknown = (rows: LearningEvidence[]): boolean => {
+  const last = [...rows].sort((a, b) => (b.at ?? 0) - (a.at ?? 0))[0]
   return !!last && last.assessed !== false && last.outcome === 'unknown' && last.recording && !last.answer
-}
-
-function extractKeywords(fields?: Pick<PersonalProfile['fields'], 'progress' | 'goal'>): string[] {
-  const raw = [fields?.progress ?? '', fields?.goal ?? ''].join(' ').trim()
-  if (!raw) return []
-  return tokens(raw)
 }
 
 function tokens(text: string): string[] {
@@ -75,57 +65,64 @@ function tokens(text: string): string[] {
   return [...new Set(parts.map(word => word.replace(/\s+/gu, '')).filter(word => word.length >= 2 || /^\d$/u.test(word)))]
 }
 
+const extractKeywords = (fields?: Pick<PersonalProfile['fields'], 'progress' | 'goal'>): string[] => {
+  const raw = `${fields?.progress ?? ''} ${fields?.goal ?? ''}`.trim()
+  return raw ? tokens(raw) : []
+}
+
 function matchKeywordScore(topic: LearningTopic, keywords: string[]): number {
   if (!keywords.length) return 0
   const titles = tokens(`${topic.title} ${topic.lessonTitle}`)
   let score = 0
-  for (const word of keywords) {
-    for (const title of titles) {
-      if (title === word) score += word.length
-      else if (/^\p{Script=Han}/u.test(title) && (title.includes(word) || word.includes(title))) score += Math.min(title.length, word.length)
-    }
+  for (const word of keywords) for (const title of titles) {
+    if (title === word) score += word.length
+    else if (/^\p{Script=Han}/u.test(title) && (title.includes(word) || word.includes(title))) score += Math.min(title.length, word.length)
   }
   return score
 }
 
+function bestByKeywords(candidates: readonly LearningTopic[], keywords: string[], requirePositive: boolean): LearningTopic | undefined {
+  if (!candidates.length) return undefined
+  if (!keywords.length) return requirePositive ? undefined : candidates[0]
+  let best = requirePositive ? undefined : candidates[0]
+  let bestScore = best ? matchKeywordScore(best, keywords) : 0
+  for (const candidate of requirePositive ? candidates : candidates.slice(1)) {
+    const score = matchKeywordScore(candidate, keywords)
+    if (score > bestScore) { best = candidate; bestScore = score }
+  }
+  return best
+}
+
 /** Group only explicit concept assignments; specialized activities stay separate from generic lesson Q&A. */
 export function learningTopics(books: KnowledgeBook[], evidence: LearningEvidence[], now: number): LearningTopic[] {
-  const topics = new Map<string, LearningTopic>()
-  const bookById = new Map(books.map(item => [item.book.id, item]))
-  for (const book of books) {
-    if (!book.index || book.indexState !== 'current' || book.book.enabled === false) continue
-    const index = book.index
-    for (const lesson of index.lessons.filter(item => !item.supplemental)) {
-      const selection = { kind: 'passage' as const, bookId: book.book.id, lessonId: lesson.id, indexSha256: index.review.candidateSha256 }
+  const topics = new Map<string, LearningTopic>(), bookById = new Map(books.map(item => [item.book.id, item]))
+  const activeBooks = books.filter(isActiveBook)
+  for (const book of activeBooks) {
+    const rev = book.index.review.candidateSha256
+    for (const lesson of book.index.lessons.filter(item => !item.supplemental)) {
+      const selection = lessonPagesConfirmed(book, lesson.pageIds) ? { kind: 'passage' as const, bookId: book.book.id, lessonId: lesson.id, indexSha256: rev } : null
       const add = (title: string, conceptId?: string) => {
-        const id = key(book.book.id, selection.indexSha256, lesson.id, conceptId)
-        topics.set(id, { id, title, lessonTitle: lesson.title, subject: book.book.subject, status: 'unknown', evidenceCount: 0, latestAt: null, selection: lesson.pageIds.every(id => book.pages.some(page => page.id === id && page.status === 'confirmed' && page.hasContent)) ? selection : null, ...(conceptId ? { conceptId } : {}) })
+        const id = key(book.book.id, rev, lesson.id, conceptId)
+        topics.set(id, { id, title, lessonTitle: lesson.title, subject: book.book.subject, status: 'unknown', evidenceCount: 0, latestAt: null, selection, ...(conceptId ? { conceptId } : {}) })
       }
       add(lesson.title)
-      for (const concept of index.concepts.filter(item => item.sources.some(source => source.lessonId === lesson.id))) add(concept.name, concept.id)
+      for (const concept of book.index.concepts.filter(item => item.sources.some(source => source.lessonId === lesson.id))) add(concept.name, concept.id)
     }
   }
   const groups = new Map<string, LearningEvidence[]>()
   for (const row of evidence) {
-    const source = row.selection
-    const id = topicIdForEvidence(row)
+    const source = row.selection, id = topicIdForEvidence(row)
     let topic = topics.get(id)
     if (!topic) {
-      let subject = ''
-      let lessonTitle = row.title
-      let selection: TutoringSelection | null = null
-      let activityKind: LearningActivityKind | undefined
+      let subject = '', lessonTitle = row.title, selection: TutoringSelection | null = null, activityKind: LearningActivityKind | undefined
       if (source && 'bookId' in source) {
         const book = bookById.get(source.bookId)
-        const activeBook = book && book.index && book.indexState === 'current' && book.book.enabled !== false && book.index.review.candidateSha256 === source.indexSha256 ? book : undefined
-        const lesson = activeBook?.index?.lessons.find(item => item.id === source.lessonId)
+        const activeBook = isActiveBook(book) && book.index.review.candidateSha256 === source.indexSha256 ? book : undefined
+        const lesson = activeBook?.index.lessons.find(item => item.id === source.lessonId)
         subject = book?.book.subject ?? ''
         lessonTitle = lesson?.title ?? row.title
         activityKind = !row.conceptId ? ACTIVITY_KINDS[source.kind] : undefined
-        const pagesConfirmed = !!lesson && lesson.pageIds.every(pageId => activeBook!.pages.some(page => page.id === pageId && page.status === 'confirmed' && page.hasContent))
-        const allowSupplemental = source.kind === 'audio' || source.kind === 'vocabulary' || source.kind === 'chinese-wordbook' || source.kind === 'math-notebook'
-        const lessonAllowed = !!lesson && (allowSupplemental || !lesson.supplemental)
-        if (activeBook && pagesConfirmed && lessonAllowed && activityKind) {
+        if (activeBook && lesson && activityKind && (ALLOW_SUPPLEMENTAL_KINDS.has(source.kind) || !lesson.supplemental) && lessonPagesConfirmed(activeBook, lesson.pageIds)) {
           selection = source
         }
       } else if (source?.kind === 'mistake') {
@@ -135,18 +132,7 @@ export function learningTopics(books: KnowledgeBook[], evidence: LearningEvidenc
         const matched = row.targetId ? source.questions.find(item => item.mistakeId === row.targetId) : undefined
         selection = matched ? { kind: 'mistake', mistakeId: matched.mistakeId, revision: matched.revision } : source
       }
-      topic = {
-        id,
-        title: row.title,
-        lessonTitle,
-        subject,
-        status: 'unknown',
-        evidenceCount: 0,
-        latestAt: null,
-        selection,
-        ...(row.conceptId ? { conceptId: row.conceptId } : {}),
-        ...(activityKind ? { activityKind } : {}),
-      }
+      topic = { id, title: row.title, lessonTitle, subject, status: 'unknown', evidenceCount: 0, latestAt: null, selection, ...(row.conceptId ? { conceptId: row.conceptId } : {}), ...(activityKind ? { activityKind } : {}) }
       topics.set(id, topic)
     }
     const rows = groups.get(id) ?? []
@@ -161,11 +147,8 @@ export function learningTopics(books: KnowledgeBook[], evidence: LearningEvidenc
   }
 
   // Attach deterministic prerequisite links from reviewed textbook concept relations (never claims mastery).
-  const conceptTopicIds = new Map<string, string>()
-  const bookLessonOrder = new Map<string, number>()
-  const conceptRelations = new Map<string, string[]>()
-  for (const book of books) {
-    if (!book.index || book.indexState !== 'current' || book.book.enabled === false) continue
+  const conceptTopicIds = new Map<string, string>(), bookLessonOrder = new Map<string, number>(), conceptRelations = new Map<string, string[]>()
+  for (const book of activeBooks) {
     const rev = book.index.review.candidateSha256
     book.index.lessons.forEach((lesson, idx) => bookLessonOrder.set(`${book.book.id}:${lesson.id}`, idx))
     for (const concept of book.index.concepts) {
@@ -177,33 +160,20 @@ export function learningTopics(books: KnowledgeBook[], evidence: LearningEvidenc
       if (concept.related?.length) conceptRelations.set(topicId, concept.related.map(relId => `${book.book.id}:${relId}`))
     }
   }
-  const prereqPriority: Record<LearningStatus, number> = { weak: 0, assisted: 1, uncertain: 2, review: 3, unknown: 4, progress: 5, stable: 6 }
   for (const [topicId, relKeys] of conceptRelations) {
     const owner = topics.get(topicId)
-    if (!owner || (owner.status !== 'weak' && owner.status !== 'assisted' && owner.status !== 'uncertain' && owner.status !== 'review')) continue
-    const ownerLessonId = owner.selection && 'lessonId' in owner.selection ? owner.selection.lessonId : ''
+    if (!owner || !PREREQ_OWNER_STATUSES.has(owner.status)) continue
     const ownerBookId = owner.selection && 'bookId' in owner.selection ? owner.selection.bookId : ''
+    const ownerLessonId = owner.selection && 'lessonId' in owner.selection ? owner.selection.lessonId : ''
     const ownerOrder = bookLessonOrder.get(`${ownerBookId}:${ownerLessonId}`) ?? Number.MAX_SAFE_INTEGER
     const list = relKeys
       .map(relKey => conceptTopicIds.get(relKey))
       .filter((id): id is string => !!id && id !== topicId)
       .map(id => topics.get(id)!)
-      .filter(candidate => {
-        if (candidate.status === 'stable') return false
-        const candLessonId = candidate.selection && 'lessonId' in candidate.selection ? candidate.selection.lessonId : ''
-        const candOrder = bookLessonOrder.get(`${ownerBookId}:${candLessonId}`) ?? 0
-        // Prefer earlier or same-lesson related concepts as prerequisites.
-        return candOrder <= ownerOrder
-      })
-      .sort((a, b) => prereqPriority[a.status] - prereqPriority[b.status] || a.title.localeCompare(b.title))
+      .filter(cand => cand.status !== 'stable' && (bookLessonOrder.get(`${ownerBookId}:${cand.selection && 'lessonId' in cand.selection ? cand.selection.lessonId : ''}`) ?? 0) <= ownerOrder)
+      .sort((a, b) => PREREQ_PRIORITY[a.status] - PREREQ_PRIORITY[b.status] || a.title.localeCompare(b.title))
       .slice(0, 3)
-      .map(candidate => ({
-        topicId: candidate.id,
-        title: candidate.title,
-        lessonTitle: candidate.lessonTitle,
-        status: candidate.status,
-        selectable: !!candidate.selection,
-      }))
+      .map(({ id, title, lessonTitle, status, selection }) => ({ topicId: id, title, lessonTitle, status, selectable: !!selection }))
     if (list.length) owner.prerequisites = list
   }
 
@@ -213,26 +183,15 @@ export function learningTopics(books: KnowledgeBook[], evidence: LearningEvidenc
 /** Recommend one actionable topic; ties within a priority tier prefer school-progress/goal matches. */
 export function recommendedTopic(topics: LearningTopic[], profileFields?: Pick<PersonalProfile['fields'], 'progress' | 'goal'>): LearningTopic | undefined {
   const keywords = extractKeywords(profileFields)
-  const pick = (candidates: LearningTopic[]) => {
-    if (!candidates.length) return undefined
-    if (!keywords.length) return candidates[0]
-    let best = candidates[0]!
-    let bestScore = matchKeywordScore(best, keywords)
-    for (const candidate of candidates.slice(1)) {
-      const score = matchKeywordScore(candidate, keywords)
-      if (score > bestScore) { best = candidate; bestScore = score }
-    }
-    return best
-  }
-  const buckets: LearningTopic[][] = [
-    topics.filter(item => item.status === 'weak' && item.selection),
-    topics.filter(item => item.status === 'assisted' && item.selection),
-    topics.filter(item => item.status === 'uncertain' && !item.audioOnlyUnknown && item.selection),
-    topics.filter(item => item.status === 'review' && item.selection),
-    topics.filter(item => item.status === 'uncertain' && !!item.audioOnlyUnknown && item.selection),
+  const tiers: Array<(item: LearningTopic) => boolean> = [
+    item => item.status === 'weak',
+    item => item.status === 'assisted',
+    item => item.status === 'uncertain' && !item.audioOnlyUnknown,
+    item => item.status === 'review',
+    item => item.status === 'uncertain' && !!item.audioOnlyUnknown,
   ]
-  for (const bucket of buckets) {
-    const chosen = pick(bucket)
+  for (const match of tiers) {
+    const chosen = bestByKeywords(topics.filter(item => !!item.selection && match(item)), keywords, false)
     if (chosen) return chosen
   }
   return undefined
@@ -241,15 +200,7 @@ export function recommendedTopic(topics: LearningTopic[], profileFields?: Pick<P
 /** Suggest one unpracticed current lesson matching the learner's stated school progress or goal. */
 export function progressSuggestedTopic(topics: LearningTopic[], profileFields?: Pick<PersonalProfile['fields'], 'progress' | 'goal'>): LearningTopic | undefined {
   const keywords = extractKeywords(profileFields)
-  if (!keywords.length) return undefined
-  let best: LearningTopic | undefined
-  let bestScore = 0
-  for (const item of topics) {
-    if (item.status !== 'unknown' || item.conceptId || item.activityKind || item.selection?.kind !== 'passage') continue
-    const score = matchKeywordScore(item, keywords)
-    if (score > bestScore) { best = item; bestScore = score }
-  }
-  return best
+  return bestByKeywords(topics.filter(item => item.status === 'unknown' && !item.conceptId && !item.activityKind && item.selection?.kind === 'passage'), keywords, true)
 }
 
 /** Match evidence to the same exact revision and activity stream represented by a topic. */

@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { z } from 'zod'
+import { unwrapRemote } from './client-utils.tsx'
 import { TutoringAnswerForm, type SubmitTutoringAnswer } from './tutoring-answer.tsx'
 /** Present persisted teaching aids directly beneath the Student reply. */
 import type { Context } from '@deepseek-ai/cordis'
@@ -77,9 +78,11 @@ export function TeachingAids({ turn, useSessions, sessionId, useChat, t, submit,
     activeMaterial = source.studentLearning?.material ?? source.studentAttempt?.material
     break
   }
+  const submitAnswer = submit ? async (answer: Parameters<SubmitTutoringAnswer>[0], requestId: string) => { await submit(sessionId, answer, requestId); reportCompanionSignal(sessionId, 'encouraging') } : undefined
+  const speak = synthesizeSpeech ? (request: Parameters<SpeakText>[1], signal: AbortSignal) => synthesizeSpeech(sessionId, request, signal) : undefined
   if (!aids.length) {
-    if (!settledText || !submit || !activeMaterial) return null
-    return <TutoringAnswerForm {...hintProps} key={`turn-${turn.turn}`} callId={`turn-${turn.turn}`} sourceKind="turn" initialQuestion={settledText.slice(-300)} t={t} defaultCollapsed submit={async (answer, requestId) => { await submit(sessionId, answer, requestId); reportCompanionSignal(sessionId, 'encouraging') }} />
+    if (!settledText || !submitAnswer || !activeMaterial) return null
+    return <TutoringAnswerForm {...hintProps} key={`turn-${turn.turn}`} callId={`turn-${turn.turn}`} sourceKind="turn" initialQuestion={settledText.slice(-300)} t={t} defaultCollapsed submit={submitAnswer} />
   }
   return <section className="student-teaching-aids" aria-label={t('teachingAids')}>
     <h3>{t('teachingAids')}</h3><p>{t('teachingAidsHelp')}</p>
@@ -87,8 +90,8 @@ export function TeachingAids({ turn, useSessions, sessionId, useChat, t, submit,
       const toolName = block.call?.name ?? block.name
       if (toolName === 'study_practice_pack' || toolName === 'study_3d_lab') {
         const packHandlers: PracticePackHandlers & Lab3dHandlers = {
-          ...(toolName === 'study_3d_lab' && synthesizeSpeech ? { synthesizeSpeech: (request: Parameters<SpeakText>[1], signal: AbortSignal) => synthesizeSpeech(sessionId, request, signal) } : {}),
-          ...(submit ? { submitToTutor: async (answer, requestId) => { await submit(sessionId, answer, requestId); reportCompanionSignal(sessionId, 'encouraging') } } : {}),
+          ...(toolName === 'study_3d_lab' && speak ? { synthesizeSpeech: speak } : {}),
+          ...(submitAnswer ? { submitToTutor: submitAnswer } : {}),
           ...(recordPractice && (activeMaterial || toolName === 'study_3d_lab') ? {
             recordPractice: (input: PracticeRecordInput) => recordPractice(sessionId, input),
             onLocalCorrect: () => reportCompanionSignal(sessionId, 'encouraging'),
@@ -97,12 +100,9 @@ export function TeachingAids({ turn, useSessions, sessionId, useChat, t, submit,
         return <TeachingAid key={block.callId} callId={block.callId} block={block} toolName={toolName} t={t} {...packHandlers} />
       }
       const explainerHandlers = toolName === 'study_explainer'
-        ? {
-            ...(synthesizeSpeech ? { synthesizeSpeech: (request: Parameters<SpeakText>[1], signal: AbortSignal) => synthesizeSpeech(sessionId, request, signal) } : {}),
-            ...(exportExplainerMp4 ? { exportMp4: (request: RenderExplainerMp4Request, signal: AbortSignal) => exportExplainerMp4(sessionId, request, signal) } : {}),
-          }
+        ? { ...(speak ? { synthesizeSpeech: speak } : {}), ...(exportExplainerMp4 ? { exportMp4: (request: RenderExplainerMp4Request, signal: AbortSignal) => exportExplainerMp4(sessionId, request, signal) } : {}) }
         : {}
-      return <TutoringAnswerForm {...hintProps} key={block.callId} callId={block.callId} t={t} defaultCollapsed={hasBuiltInInteraction(toolName, block)} autoSubmitFromFrame={hasBuiltInSubmitForm(toolName, block)} {...(submit ? { submit: async (answer, requestId) => { await submit(sessionId, answer, requestId); reportCompanionSignal(sessionId, 'encouraging') } } : {})}><TeachingAid callId={block.callId} block={block} toolName={toolName} t={t} {...explainerHandlers} /></TutoringAnswerForm>
+      return <TutoringAnswerForm {...hintProps} key={block.callId} callId={block.callId} t={t} defaultCollapsed={hasBuiltInInteraction(toolName, block)} autoSubmitFromFrame={hasBuiltInSubmitForm(toolName, block)} {...(submitAnswer ? { submit: submitAnswer } : {})}><TeachingAid callId={block.callId} block={block} toolName={toolName} t={t} {...explainerHandlers} /></TutoringAnswerForm>
     })}
   </section>
 }
@@ -126,15 +126,11 @@ export function registerTeachingAids(
       draftHint,
       ...(synthesizeSpeech ? { synthesizeSpeech } : {}),
       ...(exportExplainerMp4 ? { exportExplainerMp4 } : {}),
-      submit: async (sessionId: Props['sessionId'], answer: Parameters<SubmitTutoringAnswer>[0], requestId: string) => {
-        const result = await context.remote.student.answerTutoring(sessionId, answer, requestId, new AbortController().signal)
-        if (!result.ok) throw new Error(result.error.message)
-      },
+      submit: async (sessionId: Props['sessionId'], answer: Parameters<SubmitTutoringAnswer>[0], requestId: string) => { await unwrapRemote(context.remote.student.answerTutoring(sessionId, answer, requestId, new AbortController().signal)) },
       recordPractice: async (sessionId: Props['sessionId'], input: PracticeRecordInput) => {
-        const result = await context.remote.student.practice(sessionId, { action: 'record', input }, new AbortController().signal)
-        if (!result.ok) throw new Error(result.error.message)
-        if (result.value.kind !== 'recorded') throw new Error()
-        return result.value.attempt
+        const value = await unwrapRemote(context.remote.student.practice(sessionId, { action: 'record', input }, new AbortController().signal))
+        if (value.kind !== 'recorded') throw new Error()
+        return value.attempt
       },
     }),
   }, TeachingAids))

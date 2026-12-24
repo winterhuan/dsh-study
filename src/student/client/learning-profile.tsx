@@ -16,53 +16,39 @@ export interface ProfileActions {
   openSession(sessionId: StudentSessionId): Promise<void>
 }
 
-const statusKeys = { unknown: 'wbUnknown', weak: 'wbWeak', assisted: 'wbAssisted', uncertain: 'wbUncertain', progress: 'wbProgressState', stable: 'wbStable', review: 'wbReview' } as const
+type CopyKey = Parameters<Translate>[0]
+const statusKeys: Record<LearningStatus, CopyKey> = { unknown: 'wbUnknown', weak: 'wbWeak', assisted: 'wbAssisted', uncertain: 'wbUncertain', progress: 'wbProgressState', stable: 'wbStable', review: 'wbReview' }
 /** Map a descriptive learning status to its localized label. */
 export function statusLabel(status: LearningStatus, t: Translate): string { return t(statusKeys[status]) }
 
-const ACTIVITY_LABELS: Record<LearningActivityKind, Parameters<Translate>[0]> = {
-  listening: 'wbActListening',
-  recitation: 'wbActRecitation',
-  roleplay: 'wbActRoleplay',
-  writing: 'wbActWriting',
-  vocabulary: 'wbActVocabulary',
-  'chinese-wordbook': 'wbActChineseWordbook',
-  'math-notebook': 'wbActMathNotebook',
+const ACTIVITY_LABELS: Record<LearningActivityKind, CopyKey> = {
+  listening: 'wbActListening', recitation: 'wbActRecitation', roleplay: 'wbActRoleplay', writing: 'wbActWriting',
+  vocabulary: 'wbActVocabulary', 'chinese-wordbook': 'wbActChineseWordbook', 'math-notebook': 'wbActMathNotebook',
 }
-
 /** Map a specialized activity stream kind to its localized badge label. */
 export function activityLabel(kind: LearningActivityKind, t: Translate): string { return t(ACTIVITY_LABELS[kind]) }
 
 type Tone = 'error' | 'warn' | 'info' | 'success' | 'neutral'
 const FOCUS_STATUSES = new Set<LearningStatus>(['weak', 'assisted', 'review', 'uncertain'])
+const STATUS_TONES: Record<LearningStatus, Tone> = { weak: 'error', assisted: 'warn', review: 'warn', uncertain: 'warn', progress: 'info', stable: 'success', unknown: 'neutral' }
+const BADGE_CLASSES: Record<Tone, string> = { success: `${css.badge} ${css.badgeSuccess}`, warn: `${css.badge} ${css.badgeWarn}`, error: `${css.badge} ${css.badgeError}`, info: `${css.badge} ${css.badgeInfo}`, neutral: css.badge }
+const EN_TAG_KEYS: Record<string, CopyKey> = { spelling: 'tagSpelling', grammar: 'tagGrammar', vocabulary: 'tagVocabulary', comprehension: 'tagComprehension', listening: 'tagListening' }
+const ZH_CAT_KEYS = { 'char-read': 'zhCatCharRead', 'char-write': 'zhCatCharWrite', word: 'zhCatWord', polyphone: 'zhCatPolyphone', sentence: 'zhCatSentence' } as const
+const ZH_TAG_KEYS: Record<string, CopyKey> = { pinyin: 'tagPinyin', typo: 'tagTypo', polyphone: 'tagPolyphone', 'word-usage': 'tagWordUsage', recitation: 'tagRecitation', sentence: 'tagSentence', reading: 'tagReading' }
+const MATH_CAT_KEYS = { formula: 'mathCatFormula', unit: 'mathCatUnit', method: 'mathCatMethod', pitfall: 'mathCatPitfall' } as const
+const MATH_TAG_KEYS: Record<string, CopyKey> = { calculation: 'tagCalculation', concept: 'tagConcept', 'reading-condition': 'tagReadingCondition', modeling: 'tagModeling', 'unit-format': 'tagUnitFormat', 'geometry-visual': 'tagGeometryVisual', verification: 'tagVerification' }
+const EVIDENCE_SOURCE_KEYS: Record<LearningEvidence['source'], CopyKey> = { classroom: 'wbOfficial', exam: 'wbExam', workbook: 'wbWorkbooks', practice: 'wbQuickPractice', conversation: 'wbInteractive' }
 
-function statusTone(status: LearningStatus): Tone {
-  if (status === 'weak') return 'error'
-  if (status === 'assisted' || status === 'review' || status === 'uncertain') return 'warn'
-  if (status === 'progress') return 'info'
-  if (status === 'stable') return 'success'
-  return 'neutral'
-}
+const badgeClass = (tone: Tone) => BADGE_CLASSES[tone]
+const subjectName = (subject: string, t: Translate) => (subject === 'chinese' || subject === 'math' || subject === 'english' || subject === 'other') ? t(subject) : subject
+const formatCounts = (counts: Record<string, number>, labels: Record<string, CopyKey>, fallback: CopyKey, t: Translate) =>
+  Object.entries(counts).filter(([, n]) => n > 0).map(([key, n]) => `${t(labels[key] ?? fallback)} ${n}`).join(' · ')
+const formatCategoryCounts = <K extends string>(keys: readonly K[], counts: Record<K, number>, labels: Record<K, CopyKey>, t: Translate) =>
+  keys.filter(key => counts[key] > 0).map(key => `${t(labels[key])} ${counts[key]}`).join(' · ')
+const topicSubtitle = (row: LearningTopic, t: Translate) =>
+  [subjectName(row.subject, t), row.activityKind ? activityLabel(row.activityKind, t) : '', row.lessonTitle, t('wbCount').replace('{n}', String(row.evidenceCount))].filter(Boolean).join(' · ')
 
-function outcomeTone(outcome: LearningEvidence['outcome']): Tone {
-  if (outcome === 'correct') return 'success'
-  if (outcome === 'incorrect') return 'error'
-  return 'neutral'
-}
-
-function badgeClass(tone: Tone): string {
-  if (tone === 'success') return `${css.badge} ${css.badgeSuccess}`
-  if (tone === 'warn') return `${css.badge} ${css.badgeWarn}`
-  if (tone === 'error') return `${css.badge} ${css.badgeError}`
-  if (tone === 'info') return `${css.badge} ${css.badgeInfo}`
-  return css.badge
-}
-
-function subjectName(subject: string, t: Translate): string {
-  if (subject === 'chinese' || subject === 'math' || subject === 'english' || subject === 'other') return t(subject)
-  return subject
-}
-
+/** Parent-facing learning profile dossier showing knowledge mastery, evidence records, weekly review, and basic info. */
 export function LearningProfile({ sessionId, data, available, actions, topicId, courseId = '', evidenceId = '', selectTopic, page, setPage, setFilters, recordsEntry, practice, openCourse, openExamAttempt, openExams, openMistakes, openManageBooks, openKnowledgeLesson, openRewards, synthesizeSpeech, exportExplainerMp4, notify, t }: {
   recordsEntry?: number
   setFilters?(filters: Pick<import('../profile/service.ts').ProfileQuery, 'source' | 'outcome' | 'unassessedOnly'>): void
@@ -71,17 +57,14 @@ export function LearningProfile({ sessionId, data, available, actions, topicId, 
   practice(topic: LearningTopic): Promise<void>; openCourse(id: string): void; openExamAttempt?(sessionId: StudentSessionId, attemptId: string): void; openExams?(): void; openMistakes?(): void; openManageBooks?(): void; openKnowledgeLesson?(sessionId: StudentSessionId, bookId: string, lessonId: string, audioId?: string): void; openRewards?(): void; synthesizeSpeech?: ((sessionId: StudentSessionId, request: import('../tts/config.ts').TtsRequest, signal: AbortSignal) => Promise<import('../tts/config.ts').TtsReply>) | undefined; exportExplainerMp4?: ((sessionId: StudentSessionId, request: import('../video/schema.ts').RenderExplainerMp4Request, signal: AbortSignal) => Promise<import('../video/schema.ts').RenderExplainerMp4Reply>) | undefined; notify(message: string, success: boolean): void; t: Translate
 }) {
   const [tab, setTab] = useState<'knowledge' | 'records' | 'basic' | 'weekly' | 'parent'>('knowledge')
-  const [subject, setSubject] = useState('all')
-  const [stateFilter, setStateFilter] = useState<'all' | 'focus' | 'good'>('all')
+  const [subject, setSubject] = useState('all'), [stateFilter, setStateFilter] = useState<'all' | 'focus' | 'good'>('all')
   const [sourceFilter, setSourceFilter] = useState<'all' | LearningEvidence['source']>('all')
   const [outcomeFilter, setOutcomeFilter] = useState<'all' | LearningEvidence['outcome'] | 'unassessed'>('all')
-  useEffect(() => {
-    if (recordsEntry) { setTab('records'); setSourceFilter('all'); setOutcomeFilter('all') }
-  }, [recordsEntry])
+  useEffect(() => { if (recordsEntry) { setTab('records'); setSourceFilter('all'); setOutcomeFilter('all') } }, [recordsEntry])
   const [draft, setDraft] = useState<{ fields: PersonalProfile['fields']; revision: number } | undefined>(undefined)
   const [saved, setSaved] = useState<PersonalProfile | undefined>(undefined), [note, setNote] = useState('')
-  const noteRequest = useRef<{ text: string; id: string } | undefined>(undefined)
-  const [busy, setBusy] = useState(false), [error, setError] = useState(''), lock = useRef(false)
+  const noteRequest = useRef<{ text: string; id: string } | undefined>(undefined), lock = useRef(false)
+  const [busy, setBusy] = useState(false), [error, setError] = useState('')
   if (!data) return <div className={css.loading} aria-busy="true" aria-label={t('wbProfile')}><span /></div>
 
   const profile = saved && saved.revision > data.profile.revision ? saved : data.profile
@@ -89,35 +72,31 @@ export function LearningProfile({ sessionId, data, available, actions, topicId, 
   const topic = data.topics.find(item => item.id === topicId)
   const conflict = draft && draft.revision !== profile.revision
   const dirty = !!draft && (['name', 'grade', 'progress', 'goal'] as const).some(key => draft.fields[key] !== profile.fields[key])
-
   const focusCount = data.topics.filter(row => FOCUS_STATUSES.has(row.status)).length
   const stableCount = data.topics.filter(row => row.status === 'stable').length
-  const filteredTopics = data.topics.filter(row => {
-    if (subject !== 'all' && row.subject !== subject) return false
-    if (stateFilter === 'focus' && !FOCUS_STATUSES.has(row.status)) return false
-    if (stateFilter === 'good' && row.status !== 'progress' && row.status !== 'stable') return false
-    return true
-  })
+  const filteredTopics = data.topics.filter(row =>
+    (subject === 'all' || row.subject === subject)
+    && (stateFilter !== 'focus' || FOCUS_STATUSES.has(row.status))
+    && (stateFilter !== 'good' || row.status === 'progress' || row.status === 'stable'))
   const isScopedEvidence = !!(topicId || courseId || evidenceId)
   function filter(source: typeof sourceFilter, outcome: typeof outcomeFilter) {
     setSourceFilter(source); setOutcomeFilter(outcome); setPage(0)
     setFilters?.({ ...(source !== 'all' ? { source } : {}), ...(outcome === 'unassessed' ? { unassessedOnly: true } : outcome !== 'all' ? { outcome } : {}) })
   }
+  const showAllRecords = () => { selectTopic(''); filter('all', 'all'); setTab('records') }
   const hasFilter = !isScopedEvidence && (sourceFilter !== 'all' || outcomeFilter !== 'all')
   const needsAssessment = (row: LearningEvidence) => row.source === 'conversation' && !!row.selection && row.assessed === false
   const filteredEvidence = isScopedEvidence ? data.evidence : data.evidence.filter(row => {
     if (sourceFilter !== 'all' && row.source !== sourceFilter) return false
     if (outcomeFilter === 'unassessed') return needsAssessment(row)
     if (outcomeFilter === 'unknown' && needsAssessment(row)) return false
-    if (outcomeFilter !== 'all' && row.outcome !== outcomeFilter) return false
-    return true
+    return outcomeFilter === 'all' || row.outcome === outcomeFilter
   })
 
   async function recoverAssessment(row: LearningEvidence) {
     const attemptId = row.id.startsWith(row.sessionId + '/') ? row.id.slice(row.sessionId.length + 1) : row.id
     await actions.recoverAssessment?.(row.sessionId, t('wbRecoverAssessmentPrompt').replace('{id}', attemptId))
   }
-
   async function run(action: () => Promise<void>) {
     if (lock.current) return
     lock.current = true; setBusy(true); setError('')
@@ -128,10 +107,7 @@ export function LearningProfile({ sessionId, data, available, actions, topicId, 
   return <div className={css.stack}>
     <section className={css.profileHero} aria-label={t('wbProfile')}>
       <div className={css.between}>
-        <div>
-          <h2>{profile.fields.name || t('wbLearner')}</h2>
-          {profile.fields.grade && <small>{profile.fields.grade}</small>}
-        </div>
+        <div><h2>{profile.fields.name || t('wbLearner')}</h2>{profile.fields.grade && <small>{profile.fields.grade}</small>}</div>
         {profile.fields.progress && <span className={css.badge}>{profile.fields.progress.slice(0, 28)}{profile.fields.progress.length > 28 ? '…' : ''}</span>}
       </div>
       {profile.fields.goal && <p className={css.profileGoal}>{t('wbGoal')}: {profile.fields.goal}</p>}
@@ -143,52 +119,31 @@ export function LearningProfile({ sessionId, data, available, actions, topicId, 
     </section>
 
     <SegmentedControl
-      id="learning-profile-tabs"
-      label={t('wbProfile')}
+      id="learning-profile-tabs" label={t('wbProfile')}
       value={courseId || evidenceId ? 'records' : topicId ? 'knowledge' : tab}
       onChange={value => { setTab(value); selectTopic(''); setPage(0) }}
-      options={[
-        { value: 'knowledge', label: t('wbTopics') },
-        { value: 'records', label: t('wbRecords') },
-        { value: 'weekly', label: t('wkTab') },
-        { value: 'parent', label: t('wbParentTab') },
-        { value: 'basic', label: t('wbBasic') },
-      ]}
+      options={[{ value: 'knowledge', label: t('wbTopics') }, { value: 'records', label: t('wbRecords') }, { value: 'weekly', label: t('wkTab') }, { value: 'parent', label: t('wbParentTab') }, { value: 'basic', label: t('wbBasic') }]}
     />
     {error && <p role="alert">{error}</p>}
 
     {tab === 'parent' && !isScopedEvidence && (() => {
-      const overview = data.parentOverview
-      const awaitingExams = data.examSummary?.awaitingReview ?? []
+      const overview = data.parentOverview, awaitingExams = data.examSummary?.awaitingReview ?? []
       const hasAnyTodo = !!overview && (overview.awaitingExams > 0 || overview.openMistakeBatches > 0 || overview.unconfirmedMistakes > 0 || overview.pendingTextbookPages > 0 || overview.pendingAudioTranscripts > 0 || overview.unassessedAttempts > 0)
       return <section className={css.stack} aria-label={t('wbParentOverviewTitle')}>
         <article className={css.card}>
-          <h3>{t('wbParentOverviewTitle')}</h3>
-          <p className={css.muted}>{t('wbParentOverviewHelp')}</p>
+          <h3>{t('wbParentOverviewTitle')}</h3><p className={css.muted}>{t('wbParentOverviewHelp')}</p>
           {!hasAnyTodo && <p className={css.notice}>{t('wbParentAllClear')}</p>}
           {overview && overview.awaitingExams > 0 && <div className={css.section}>
             <div className={css.between}><strong>{t('wbParentExams').replace('{n}', String(overview.awaitingExams))}</strong>{openExams && <Button size="sm" variant="outline" onClick={openExams}>{t('wbParentGoExams')}</Button>}</div>
             {awaitingExams.map(item => <div className={css.between} key={item.attemptId}><small>{item.title} · {item.code}</small>{openExamAttempt && <Button size="sm" variant="ghost" onClick={() => openExamAttempt(item.sourceSessionId, item.attemptId)}>{t(item.state === 'awaiting-pages' ? 'wbExamAwaitingPages' : 'wbExamReview')}</Button>}</div>)}
           </div>}
-          {overview && (overview.openMistakeBatches > 0 || overview.unconfirmedMistakes > 0) && <div className={css.between}>
-            <strong>{t('wbParentMistakes').replace('{b}', String(overview.openMistakeBatches)).replace('{q}', String(overview.unconfirmedMistakes))}</strong>
-            {openMistakes && <Button size="sm" variant="outline" onClick={openMistakes}>{t('wbParentGoMistakes')}</Button>}
-          </div>}
-          {overview && overview.pendingTextbookPages > 0 && <div className={css.between}>
-            <strong>{t('wbParentPages').replace('{n}', String(overview.pendingTextbookPages))}</strong>
-            {openManageBooks && <Button size="sm" variant="outline" onClick={openManageBooks}>{t('wbParentGoBooks')}</Button>}
-          </div>}
+          {overview && (overview.openMistakeBatches > 0 || overview.unconfirmedMistakes > 0) && <div className={css.between}><strong>{t('wbParentMistakes').replace('{b}', String(overview.openMistakeBatches)).replace('{q}', String(overview.unconfirmedMistakes))}</strong>{openMistakes && <Button size="sm" variant="outline" onClick={openMistakes}>{t('wbParentGoMistakes')}</Button>}</div>}
+          {overview && overview.pendingTextbookPages > 0 && <div className={css.between}><strong>{t('wbParentPages').replace('{n}', String(overview.pendingTextbookPages))}</strong>{openManageBooks && <Button size="sm" variant="outline" onClick={openManageBooks}>{t('wbParentGoBooks')}</Button>}</div>}
           {overview && overview.pendingAudioTranscripts > 0 && <div className={css.section}>
             <strong>{t('wbParentAudio').replace('{n}', String(overview.pendingAudioTranscripts))}</strong>
-            {overview.pendingAudio.slice(0, 5).map(item => <div className={css.between} key={`${item.bookId}:${item.audioId}`}>
-              <small>{item.bookTitle} · {item.lessonTitle} · {item.title}</small>
-              {openKnowledgeLesson && <Button size="sm" variant="ghost" onClick={() => openKnowledgeLesson(sessionId, item.bookId, item.lessonId, item.audioId)}>{t('wbParentGoAudio')}</Button>}
-            </div>)}
+            {overview.pendingAudio.slice(0, 5).map(item => <div className={css.between} key={`${item.bookId}:${item.audioId}`}><small>{item.bookTitle} · {item.lessonTitle} · {item.title}</small>{openKnowledgeLesson && <Button size="sm" variant="ghost" onClick={() => openKnowledgeLesson(sessionId, item.bookId, item.lessonId, item.audioId)}>{t('wbParentGoAudio')}</Button>}</div>)}
           </div>}
-          {overview && overview.unassessedAttempts > 0 && <div className={css.between}>
-            <strong>{t('wbParentUnassessed').replace('{n}', String(overview.unassessedAttempts))}</strong>
-            <Button size="sm" variant="outline" onClick={() => { selectTopic(''); filter('all', 'unassessed'); setTab('records') }}>{t('wbParentGoRecords')}</Button>
-          </div>}
+          {overview && overview.unassessedAttempts > 0 && <div className={css.between}><strong>{t('wbParentUnassessed').replace('{n}', String(overview.unassessedAttempts))}</strong><Button size="sm" variant="outline" onClick={() => { selectTopic(''); filter('all', 'unassessed'); setTab('records') }}>{t('wbParentGoRecords')}</Button></div>}
         </article>
         <div className={css.filters}>
           <Button size="sm" variant="outline" onClick={() => setTab('weekly')}>{t('wbParentGoWeekly')}</Button>
@@ -200,13 +155,8 @@ export function LearningProfile({ sessionId, data, available, actions, topicId, 
 
     {tab === 'weekly' && !isScopedEvidence && data.weekly && (
       <WeeklyReview
-        review={data.weekly}
-        learnerName={profile.fields.name}
-        partial={data.partial}
-        available={available && !busy}
-        rewards={data.rewards}
-        diorama={buildWeeklyDioramaHighlight(data.rewards, { from: data.weekly.from, to: data.weekly.to })}
-        t={t}
+        review={data.weekly} learnerName={profile.fields.name} partial={data.partial} available={available && !busy} rewards={data.rewards}
+        diorama={buildWeeklyDioramaHighlight(data.rewards, { from: data.weekly.from, to: data.weekly.to })} t={t}
         synthesizeSpeech={synthesizeSpeech ? (request, signal) => synthesizeSpeech(sessionId, request, signal) : undefined}
         exportMp4={exportExplainerMp4 ? (request, signal) => exportExplainerMp4(sessionId, request, signal) : undefined}
         practice={selected => { void run(() => practice(selected)) }}
@@ -220,15 +170,8 @@ export function LearningProfile({ sessionId, data, available, actions, topicId, 
         const result = await actions.update(sessionId, { action: 'save', revision: draft?.revision ?? profile.revision, fields })
         setSaved(result); setDraft(undefined); notify(t('wbSaved'), true)
       }) }}>
-        <label>{t('wbName')}
-          <input className={css.input} name="name" maxLength={40} value={fields.name} disabled={busy} onChange={event => setDraft({ revision: draft?.revision ?? profile.revision, fields: { ...fields, name: event.target.value } })} />
-        </label>
-        <label>{t('wbGrade')}
-          <input className={css.input} name="grade" maxLength={40} value={fields.grade} disabled={busy} onChange={event => setDraft({ revision: draft?.revision ?? profile.revision, fields: { ...fields, grade: event.target.value } })} />
-        </label>
-        {(['progress', 'goal'] as const).map(name => <label key={name}>{t(name === 'progress' ? 'wbProgress' : 'wbGoal')}
-          <textarea name={name} rows={3} maxLength={500} value={fields[name]} disabled={busy} onChange={event => setDraft({ revision: draft?.revision ?? profile.revision, fields: { ...fields, [name]: event.target.value } })} />
-        </label>)}
+        {(['name', 'grade'] as const).map(name => <label key={name}>{t(name === 'name' ? 'wbName' : 'wbGrade')}<input className={css.input} name={name} maxLength={40} value={fields[name]} disabled={busy} onChange={event => setDraft({ revision: draft?.revision ?? profile.revision, fields: { ...fields, [name]: event.target.value } })} /></label>)}
+        {(['progress', 'goal'] as const).map(name => <label key={name}>{t(name === 'progress' ? 'wbProgress' : 'wbGoal')}<textarea name={name} rows={3} maxLength={500} value={fields[name]} disabled={busy} onChange={event => setDraft({ revision: draft?.revision ?? profile.revision, fields: { ...fields, [name]: event.target.value } })} /></label>)}
         {conflict && <div className={css.notice} role="alert"><p>{t('wbConflict')}</p><Button variant="outline" size="sm" onClick={() => setDraft({ fields, revision: profile.revision })}>{t('wbRebase')}</Button></div>}
         <div className={css.between}>
           <Button variant="primary" type="submit" disabled={!available || busy || !!conflict}>{t('wbSave')}</Button>
@@ -267,7 +210,7 @@ export function LearningProfile({ sessionId, data, available, actions, topicId, 
             {data.english.practiceAttempts !== undefined && <small>{t('wbEnglishPractice').replace('{n}', String(data.english.practiceAttempts)).replace('{m}', String(data.english.practiceLessons ?? 0))}</small>}
             {((data.english.roleplayAttempts ?? 0) > 0 || (data.english.vocabularyAttempts ?? 0) > 0) && <small>{t('wbEnglishActivity').replace('{r}', String(data.english.roleplayAttempts ?? 0)).replace('{v}', String(data.english.vocabularyAttempts ?? 0))}</small>}
             <small>{t('wbEnglishWords').replace('{n}', String(data.english.vocabulary))}</small>
-            {data.english.mistakeTags && Object.keys(data.english.mistakeTags).length > 0 && <small>{t('wbEnglishMistakes')}：{Object.entries(data.english.mistakeTags).map(([tag, count]) => `${t(tag === 'spelling' ? 'tagSpelling' : tag === 'grammar' ? 'tagGrammar' : tag === 'vocabulary' ? 'tagVocabulary' : tag === 'comprehension' ? 'tagComprehension' : 'tagListening')} ${count}`).join(' · ')}</small>}
+            {data.english.mistakeTags && Object.keys(data.english.mistakeTags).length > 0 && <small>{t('wbEnglishMistakes')}：{formatCounts(data.english.mistakeTags, EN_TAG_KEYS, 'tagListening', t)}</small>}
             {!!data.english.writingPortfolio?.length && <WritingPortfolio subject="english" entries={data.english.writingPortfolio} openSession={id => { void run(() => actions.openSession(id)) }} t={t} />}
           </article>
         )}
@@ -275,8 +218,8 @@ export function LearningProfile({ sessionId, data, available, actions, topicId, 
           <article className={css.card} aria-label={t('wbChinese')}>
             <div className={css.between}><strong>{t('wbChinese')}</strong><span className={badgeClass('info')}>{t('chinese')}</span></div>
             <small>{t('wbChineseReading').replace('{n}', String(data.chinese.readingAttempts)).replace('{m}', String(data.chinese.readingLessons))}</small>
-            <small>{t('wbChineseWords').replace('{n}', String(data.chinese.wordbook))}{data.chinese.wordbook > 0 && `（${(['char-read', 'char-write', 'word', 'polyphone', 'sentence'] as const).filter(cat => data.chinese!.wordbookByCategory[cat] > 0).map(cat => `${t(cat === 'char-read' ? 'zhCatCharRead' : cat === 'char-write' ? 'zhCatCharWrite' : cat === 'word' ? 'zhCatWord' : cat === 'polyphone' ? 'zhCatPolyphone' : 'zhCatSentence')} ${data.chinese!.wordbookByCategory[cat]}`).join(' · ')}）`}</small>
-            {Object.keys(data.chinese.mistakeTags).length > 0 && <small>{t('wbChineseMistakes')}：{Object.entries(data.chinese.mistakeTags).map(([tag, count]) => `${t(tag === 'pinyin' ? 'tagPinyin' : tag === 'typo' ? 'tagTypo' : tag === 'polyphone' ? 'tagPolyphone' : tag === 'word-usage' ? 'tagWordUsage' : tag === 'recitation' ? 'tagRecitation' : tag === 'sentence' ? 'tagSentence' : 'tagReading')} ${count}`).join(' · ')}</small>}
+            <small>{t('wbChineseWords').replace('{n}', String(data.chinese.wordbook))}{data.chinese.wordbook > 0 && `（${formatCategoryCounts(['char-read', 'char-write', 'word', 'polyphone', 'sentence'] as const, data.chinese.wordbookByCategory, ZH_CAT_KEYS, t)}）`}</small>
+            {Object.keys(data.chinese.mistakeTags).length > 0 && <small>{t('wbChineseMistakes')}：{formatCounts(data.chinese.mistakeTags, ZH_TAG_KEYS, 'tagReading', t)}</small>}
             {!!data.chinese.writingPortfolio?.length && <WritingPortfolio entries={data.chinese.writingPortfolio} openSession={id => { void run(() => actions.openSession(id)) }} t={t} />}
           </article>
         )}
@@ -284,19 +227,16 @@ export function LearningProfile({ sessionId, data, available, actions, topicId, 
           <article className={css.card} aria-label={t('wbMath')}>
             <div className={css.between}><strong>{t('wbMath')}</strong><span className={badgeClass('info')}>{t('math')}</span></div>
             <small>{t('wbMathPractice').replace('{n}', String(data.math.practiceAttempts)).replace('{m}', String(data.math.practiceLessons))}</small>
-            <small>{t('wbMathNotebook').replace('{n}', String(data.math.notebook))}{data.math.notebook > 0 && `（${(['formula', 'unit', 'method', 'pitfall'] as const).filter(cat => data.math!.notebookByCategory[cat] > 0).map(cat => `${t(cat === 'formula' ? 'mathCatFormula' : cat === 'unit' ? 'mathCatUnit' : cat === 'method' ? 'mathCatMethod' : 'mathCatPitfall')} ${data.math!.notebookByCategory[cat]}`).join(' · ')}）`}</small>
-            {Object.keys(data.math.mistakeTags).length > 0 && <small>{t('wbMathMistakes')}：{Object.entries(data.math.mistakeTags).map(([tag, count]) => `${t(tag === 'calculation' ? 'tagCalculation' : tag === 'concept' ? 'tagConcept' : tag === 'reading-condition' ? 'tagReadingCondition' : tag === 'modeling' ? 'tagModeling' : tag === 'unit-format' ? 'tagUnitFormat' : tag === 'geometry-visual' ? 'tagGeometryVisual' : 'tagVerification')} ${count}`).join(' · ')}</small>}
+            <small>{t('wbMathNotebook').replace('{n}', String(data.math.notebook))}{data.math.notebook > 0 && `（${formatCategoryCounts(['formula', 'unit', 'method', 'pitfall'] as const, data.math.notebookByCategory, MATH_CAT_KEYS, t)}）`}</small>
+            {Object.keys(data.math.mistakeTags).length > 0 && <small>{t('wbMathMistakes')}：{formatCounts(data.math.mistakeTags, MATH_TAG_KEYS, 'tagVerification', t)}</small>}
           </article>
         )}
         {filteredTopics.map(row => {
-          const tone = statusTone(row.status)
+          const tone = STATUS_TONES[row.status]
           return <article className={css.topicCard} data-tone={tone} key={row.id}>
             <button type="button" className={css.topicTrigger} onClick={() => { selectTopic(row.id); setPage(0) }}>
-              <div className={css.between}>
-                <strong>{row.title}</strong>
-                <span className={badgeClass(tone)}>{statusLabel(row.status, t)}</span>
-              </div>
-              <small>{[subjectName(row.subject, t), row.activityKind ? activityLabel(row.activityKind, t) : '', row.lessonTitle, t('wbCount').replace('{n}', String(row.evidenceCount))].filter(Boolean).join(' · ')}</small>
+              <div className={css.between}><strong>{row.title}</strong><span className={badgeClass(tone)}>{statusLabel(row.status, t)}</span></div>
+              <small>{topicSubtitle(row, t)}</small>
               {row.latestAt !== null && <small>{t('wbLatestAt')} · {new Date(row.latestAt).toLocaleDateString()}</small>}
             </button>
             {row.prerequisites && row.prerequisites.length > 0 && <div className={css.section}>
@@ -318,41 +258,25 @@ export function LearningProfile({ sessionId, data, available, actions, topicId, 
       </>}
 
       {(isScopedEvidence || tab === 'records') && <>
-        {topicId && topic && <article className={css.card} data-tone={statusTone(topic.status)}>
-          <div className={css.between}>
-            <h3>{topic.title}</h3>
-            <span className={badgeClass(statusTone(topic.status))}>{statusLabel(topic.status, t)}</span>
-          </div>
-          <small>{[subjectName(topic.subject, t), topic.activityKind ? activityLabel(topic.activityKind, t) : '', topic.lessonTitle, t('wbCount').replace('{n}', String(topic.evidenceCount))].filter(Boolean).join(' · ')}</small>
-          {topic.selection ? <div className={css.filters}><Button variant="primary" size="sm" disabled={!available || busy} onClick={() => void run(() => practice(topic))}>{t('wbPractice')}</Button><Button variant="ghost" size="sm" onClick={() => { selectTopic(''); filter('all', 'all'); setTab('records') }}>{t('wbShowAllRecords')}</Button></div> : <p className={css.muted}>{t('wbSourceChanged')}</p>}
+        {topicId && topic && <article className={css.card} data-tone={STATUS_TONES[topic.status]}>
+          <div className={css.between}><h3>{topic.title}</h3><span className={badgeClass(STATUS_TONES[topic.status])}>{statusLabel(topic.status, t)}</span></div>
+          <small>{topicSubtitle(topic, t)}</small>
+          {topic.selection ? <div className={css.filters}><Button variant="primary" size="sm" disabled={!available || busy} onClick={() => void run(() => practice(topic))}>{t('wbPractice')}</Button><Button variant="ghost" size="sm" onClick={showAllRecords}>{t('wbShowAllRecords')}</Button></div> : <p className={css.muted}>{t('wbSourceChanged')}</p>}
         </article>}
 
-        {(courseId || evidenceId) && !topicId && <div className={css.filterBanner}>
-          <span>{t('wbFilterContext')}</span>
-          <Button size="sm" variant="ghost" onClick={() => { selectTopic(''); filter('all', 'all'); setTab('records') }}>{t('wbShowAllRecords')}</Button>
-        </div>}
+        {(courseId || evidenceId) && !topicId && <div className={css.filterBanner}><span>{t('wbFilterContext')}</span><Button size="sm" variant="ghost" onClick={showAllRecords}>{t('wbShowAllRecords')}</Button></div>}
 
         {!isScopedEvidence && tab === 'records' && <div className={css.section}>
           {(data.unassessedCount ?? 0) > 0 && <p className={css.notice} role="status">{t('wbUnassessedNotice').replace('{n}', String(data.unassessedCount))}</p>}
-          <div className={css.between}>
-            <small>{t('wbLoaded').replace('{n}', String(filteredEvidence.length))}</small>
-            <small>{t('wbCount').replace('{n}', String(data.total))}</small>
-          </div>
+          <div className={css.between}><small>{t('wbLoaded').replace('{n}', String(filteredEvidence.length))}</small><small>{t('wbCount').replace('{n}', String(data.total))}</small></div>
           {(data.evidence.length > 0 || hasFilter) && <div className={css.filters}>
             <select aria-label={t('wbRecords')} value={sourceFilter} onChange={event => filter(event.target.value as typeof sourceFilter, outcomeFilter)}>
-              <option value="all">{t('wbSourceAll')}</option>
-              <option value="conversation">{t('wbInteractive')}</option>
-              <option value="classroom">{t('wbOfficial')}</option>
-              <option value="exam">{t('wbExam')}</option>
-              <option value="workbook">{t('wbWorkbooks')}</option>
-              <option value="practice">{t('wbQuickPractice')}</option>
+              <option value="all">{t('wbSourceAll')}</option><option value="conversation">{t('wbInteractive')}</option><option value="classroom">{t('wbOfficial')}</option>
+              <option value="exam">{t('wbExam')}</option><option value="workbook">{t('wbWorkbooks')}</option><option value="practice">{t('wbQuickPractice')}</option>
             </select>
             <select aria-label={t('wbTopics')} value={outcomeFilter} onChange={event => filter(sourceFilter, event.target.value as typeof outcomeFilter)}>
-              <option value="all">{t('wbOutcomeAll')}</option>
-              <option value="correct">{t('wbCorrect')}</option>
-              <option value="incorrect">{t('wbIncorrect')}</option>
-              <option value="unknown">{t('wbVerifiedUnknown')}</option>
-              <option value="unassessed">{t('wbFilterUnassessed')}</option>
+              <option value="all">{t('wbOutcomeAll')}</option><option value="correct">{t('wbCorrect')}</option><option value="incorrect">{t('wbIncorrect')}</option>
+              <option value="unknown">{t('wbVerifiedUnknown')}</option><option value="unassessed">{t('wbFilterUnassessed')}</option>
             </select>
           </div>}
         </div>}
@@ -362,23 +286,14 @@ export function LearningProfile({ sessionId, data, available, actions, topicId, 
 
         {filteredEvidence.map(row => {
           const unsaved = needsAssessment(row)
-          const tone: Tone = unsaved ? 'warn' : outcomeTone(row.outcome)
-          const outcomeText = row.outcome === 'correct'
-            ? t('wbCorrect')
-            : row.outcome === 'incorrect'
-              ? t('wbIncorrect')
-              : unsaved
-                ? t('wbUnassessedPending')
-                : t('wbVerifiedUnknown')
+          const tone: Tone = unsaved ? 'warn' : row.outcome === 'correct' ? 'success' : row.outcome === 'incorrect' ? 'error' : 'neutral'
+          const outcomeText = t(row.outcome === 'correct' ? 'wbCorrect' : row.outcome === 'incorrect' ? 'wbIncorrect' : unsaved ? 'wbUnassessedPending' : 'wbVerifiedUnknown')
           return <article className={css.evidenceCard} data-tone={tone} key={row.id}>
-            <div className={css.between}>
-              <small>{row.at === null ? t('wbTimeUnknown') : new Date(row.at).toLocaleString()}</small>
-              <span className={badgeClass(tone)}>{outcomeText}</span>
-            </div>
+            <div className={css.between}><small>{row.at === null ? t('wbTimeUnknown') : new Date(row.at).toLocaleString()}</small><span className={badgeClass(tone)}>{outcomeText}</span></div>
             <h3>{row.question || row.title}</h3>
             <p className={css.evidenceAnswer}>{t('contentAnswer')}: {row.answer}</p>
             <div className={css.evidenceMeta}>
-              <span className={css.badge}>{t(row.source === 'classroom' ? 'wbOfficial' : row.source === 'exam' ? 'wbExam' : row.source === 'workbook' ? 'wbWorkbooks' : row.source === 'practice' ? 'wbQuickPractice' : 'wbInteractive')}</span>
+              <span className={css.badge}>{t(EVIDENCE_SOURCE_KEYS[row.source])}</span>
               <span className={css.badge}>{t(row.hint === 'independent' ? 'wbIndependent' : row.hint === 'assisted' ? 'wbHelped' : 'wbHintUnknown')}</span>
               {row.grade !== undefined && <span className={css.badge}>{t(row.source === 'exam' ? 'wbExamScore' : 'contentScore')}: {row.grade ?? t('contentPending')}{row.exam ? ` / ${row.exam.maxPoints}` : ''}</span>}
             </div>
@@ -386,9 +301,7 @@ export function LearningProfile({ sessionId, data, available, actions, topicId, 
             {row.feedback && <details><summary>{t(row.source === 'classroom' ? 'wbOfficial' : unsaved ? 'recentFeedback' : 'wbTutor')}</summary><p>{row.feedback}</p></details>}
             {row.recording && <small>{t('recentRecording')}</small>}
             <div className={css.between}>
-              {row.exam
-                ? <Button size="sm" variant="ghost" onClick={() => openExamAttempt?.(row.sessionId, row.exam!.attemptId)}>{t('wbOriginal')}</Button>
-                : <Button size="sm" variant="ghost" onClick={() => row.courseId ? openCourse(row.courseId) : void run(() => actions.openSession(row.sessionId))}>{t('wbOriginal')}</Button>}
+              <Button size="sm" variant="ghost" onClick={() => row.exam ? openExamAttempt?.(row.sessionId, row.exam.attemptId) : row.courseId ? openCourse(row.courseId) : void run(() => actions.openSession(row.sessionId))}>{t('wbOriginal')}</Button>
               {unsaved && actions.recoverAssessment && <Button size="sm" variant="outline" disabled={busy} onClick={() => void run(() => recoverAssessment(row))}>{t('wbRecoverAssessment')}</Button>}
             </div>
           </article>

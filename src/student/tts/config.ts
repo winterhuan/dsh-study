@@ -1,6 +1,6 @@
-import type { Volatile } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { z as zod } from 'zod'
+import { readVolatileField, type MaybeVolatile } from '../shared-io.ts'
 
 /** TTS synthesis preferences; editable fields are volatile so Study settings saves take effect live. */
 export const ttsConfig = z.object({
@@ -12,8 +12,6 @@ export const ttsConfig = z.object({
   model: z.string().default('tts-1').description('外部语音模型名称').volatile(),
   rate: z.number().min(0.5).max(2).default(1).description('默认朗读语速').volatile(),
 })
-
-type MaybeVolatile<T> = T | Volatile<T>
 
 /** Host configuration for learning-companion text-to-speech synthesis (accepts live Volatile wrappers). */
 export interface TtsConfig {
@@ -37,38 +35,20 @@ export interface ResolvedTtsConfig {
   rate: number
 }
 
-function readStringField(value: MaybeVolatile<string> | undefined, fallback: string): string {
-  if (typeof value === 'string') return value
-  if (value && typeof value === 'object' && 'get' in value && typeof value.get === 'function') {
-    const current = value.get()
-    return typeof current === 'string' ? current : fallback
-  }
-  return fallback
-}
-
-function readNumberField(value: MaybeVolatile<number> | undefined, fallback: number): number {
-  if (typeof value === 'number') return value
-  if (value && typeof value === 'object' && 'get' in value && typeof value.get === 'function') {
-    const current = value.get()
-    return typeof current === 'number' ? current : fallback
-  }
-  return fallback
-}
-
 /** Read current values from either Cordis Volatile handles or plain test config objects.
  * @param raw - Live plugin config or plain override object.
  * @returns Normalized plain TTS settings snapshot.
  */
 export function resolveTtsConfig(raw?: TtsConfig): ResolvedTtsConfig {
-  const mode = readStringField(raw?.mode as MaybeVolatile<string> | undefined, 'auto')
+  const mode = readVolatileField(raw?.mode as MaybeVolatile<string> | undefined, 'auto')
   return {
     mode: mode === 'browser' || mode === 'local' || mode === 'external' ? mode : 'auto',
-    voice: readStringField(raw?.voice, ''),
-    baseUrl: readStringField(raw?.baseUrl, ''),
-    apiKeyRef: readStringField(raw?.apiKeyRef, 'STUDY_TTS_API_KEY') || 'STUDY_TTS_API_KEY',
-    apiKey: readStringField(raw?.apiKey, ''),
-    model: readStringField(raw?.model, 'tts-1') || 'tts-1',
-    rate: readNumberField(raw?.rate, 1),
+    voice: readVolatileField(raw?.voice, ''),
+    baseUrl: readVolatileField(raw?.baseUrl, ''),
+    apiKeyRef: readVolatileField(raw?.apiKeyRef, 'STUDY_TTS_API_KEY') || 'STUDY_TTS_API_KEY',
+    apiKey: readVolatileField(raw?.apiKey, ''),
+    model: readVolatileField(raw?.model, 'tts-1') || 'tts-1',
+    rate: readVolatileField(raw?.rate, 1),
   }
 }
 

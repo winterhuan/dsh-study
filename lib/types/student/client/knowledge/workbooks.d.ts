@@ -1,5 +1,5 @@
 import { type ReactNode } from 'react';
-import type { StudentSessionId, WorkbookCommand, WorkbookReply } from '../../types.ts';
+import type { StudentSessionId, WorkbookCommand, WorkbookReply, WorkbookPaperReply, WorkbookPaperRequest } from '../../types.ts';
 import type { KnowledgeBook } from '../../knowledge/schema.ts';
 import type { Translate } from './copy.ts';
 /** Session-scoped calls use the existing student remote boundary. */
@@ -9,6 +9,7 @@ interface Props {
     sessionId: StudentSessionId;
     t: Translate;
     workbook: WorkbookAction;
+    openWorkbookPaper?: ((sessionId: StudentSessionId, request: WorkbookPaperRequest) => Promise<WorkbookPaperReply>) | undefined;
     lessonId?: string;
     audio?: ReactNode;
     mistakes?: ReactNode;
@@ -17,6 +18,6 @@ interface Props {
     onRefresh?: () => void;
 }
 /** Keep each directory and draft bound to the workspace and selected lesson. */
-export declare function Workbooks({ books, sessionId, t, workbook, lessonId, audio, mistakes, manage, notify, onRefresh }: Props): import("react").JSX.Element;
+export declare function Workbooks({ books, sessionId, t, workbook, openWorkbookPaper, lessonId, audio, mistakes, manage, notify, onRefresh }: Props): import("react").JSX.Element;
 export {};
 //# sourceMappingURL=workbooks.d.ts.map

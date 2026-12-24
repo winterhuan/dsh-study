@@ -1,9 +1,5 @@
 /**
- * Bundled skill provider for dsh-openmaic: the two authoring contracts the
- * model loads before its first `openmaic_render` / `openmaic_widget` call.
- * Mirrors the official `dsh-skill-badge` provider shape: bundled candidates
- * whose bodies ship in this package's `assets/`.
- *
+ * Bundled skill provider for dsh-openmaic authoring contracts shipped in `assets/`.
  * @module @openmaic/dsh-openmaic/skill
  */
 import { type SkillProvider } from '@deepseek-ai/dsh-skill';

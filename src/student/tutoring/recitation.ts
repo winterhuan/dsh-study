@@ -1,16 +1,16 @@
-/** Deterministic Chinese passage segmentation and three-tier recitation masking. */
+/** Deterministic Chinese and English passage segmentation and four-tier recitation masking. */
 
 /** Pure client-side recitation display mask; never calls a model or scores recitation. */
 export type RecitationMaskMode = 'full' | 'keywords' | 'clue' | 'blind'
 
-/** One character slot rendered in interactive recitation masking (supports single-character peek). */
+/** One character or word slot rendered in interactive recitation masking (supports single-slot peek). */
 export interface RecitationMaskSlot {
   index: number
   char: string
   masked: boolean
 }
 
-/** One deterministic segment derived from confirmed Chinese textbook text. */
+/** One deterministic segment derived from confirmed textbook text. */
 export interface RecitationSegment {
   id: string
   text: string
@@ -28,43 +28,70 @@ const ENGLISH_STOP_WORDS = new Set([
   'our', 'their', 'me', 'him', 'us', 'them', 'do', 'does', 'did', 'not', 'no', 'yes', 'so', 'as', 'from',
 ])
 
+function splitPassages(
+  pages: readonly string[],
+  spec: {
+    supplementHeadings: RegExp
+    skipLine?: RegExp
+    cleanLine: (base: string) => string
+    isValid: (text: string) => boolean
+    maxLineLength: number
+    sentencePattern: RegExp
+  },
+): RecitationSegment[] {
+  const segments: RecitationSegment[] = []
+  for (const raw of pages) {
+    const stripped = raw.replace(/\n---\s*\n+印刷页码：[^\n]*\s*$/u, '')
+    const cut = stripped.search(spec.supplementHeadings)
+    const main = cut === -1 ? stripped : stripped.slice(0, cut)
+    for (const line of main.split(/\r?\n/u)) {
+      if (spec.skipLine?.test(line)) continue
+      const base = line.trim().replace(/^#{1,6}\s+/u, '').replace(/!\[[^\]]*\]\([^)]*\)/gu, '').replace(/^(?:[-*+]\s+|\d+[.)]\s+)/u, '').replace(/\*\*|__/gu, '')
+      const cleaned = spec.cleanLine(base).trim()
+      if (!cleaned || !spec.isValid(cleaned)) continue
+      const pieces = cleaned.length <= spec.maxLineLength ? [cleaned] : (cleaned.match(spec.sentencePattern) ?? [cleaned])
+      for (const piece of pieces) {
+        const trimmed = piece.trim()
+        if (!trimmed || !spec.isValid(trimmed)) continue
+        segments.push({ id: `seg-${segments.length + 1}`, text: trimmed })
+        if (segments.length >= 60) return segments
+      }
+    }
+  }
+  return segments
+}
+
 /**
  * Extract confirmed Chinese main-passage lines or paragraphs for recitation and dictation practice.
  * @param pages - Ordered confirmed Markdown contents of a Chinese lesson.
  * @returns Up to 60 non-empty deterministic segments, excluding folded supplementary tables and image syntax.
  */
 export function splitChinesePassages(pages: readonly string[]): RecitationSegment[] {
-  const segments: RecitationSegment[] = []
-  for (const raw of pages) {
-    const stripped = raw.replace(/\n---\s*\n+印刷页码：[^\n]*\s*$/u, '')
-    const cut = stripped.search(CHINESE_SUPPLEMENT_HEADINGS)
-    const main = cut === -1 ? stripped : stripped.slice(0, cut)
-    const lines = main.split(/\r?\n/u)
-    for (const line of lines) {
-      const cleaned = line
-        .trim()
-        .replace(/^#{1,6}\s+/u, '')
-        .replace(/!\[[^\]]*\]\([^)]*\)/gu, '')
-        .replace(/^(?:[-*+]\s+|\d+[.)]\s+)/u, '')
-        .replace(/\*\*|__/gu, '')
-        .replace(INLINE_PINYIN, '')
-        .trim()
-      if (!cleaned || !HAN_CHAR.test(cleaned)) continue
-      if (cleaned.length <= 80) {
-        segments.push({ id: `seg-${segments.length + 1}`, text: cleaned })
-      } else {
-        const sentences = cleaned.match(/[^。！？；]+[。！？；]?/gu) ?? [cleaned]
-        for (const sentence of sentences) {
-          const trimmed = sentence.trim()
-          if (!trimmed || !HAN_CHAR.test(trimmed)) continue
-          segments.push({ id: `seg-${segments.length + 1}`, text: trimmed })
-          if (segments.length >= 60) return segments
-        }
-      }
-      if (segments.length >= 60) return segments
-    }
-  }
-  return segments
+  return splitPassages(pages, {
+    supplementHeadings: CHINESE_SUPPLEMENT_HEADINGS,
+    cleanLine: base => base.replace(INLINE_PINYIN, ''),
+    isValid: text => HAN_CHAR.test(text),
+    maxLineLength: 80,
+    sentencePattern: /[^。！？；]+[。！？；]?/gu,
+  })
+}
+
+/**
+ * Extract confirmed English dialogue lines or sentences for text-backed reading and recitation practice.
+ * Strips folded vocabulary tables, inline Chinese glosses, page furniture and image references.
+ */
+export function splitEnglishPassages(pages: readonly string[]): RecitationSegment[] {
+  return splitPassages(pages, {
+    supplementHeadings: ENGLISH_SUPPLEMENT_HEADINGS,
+    skipLine: /^\s*(?:```|\||<!--|!\[|page\s*\d+\s*$|\d+\s*$)/iu,
+    cleanLine: base => base
+      .replace(/\([^()]*[㐀-鿿][^()]*\)|（[^（）]*[㐀-鿿][^（）]*）/gu, '')
+      .replace(/[㐀-鿿　-〿＀-￯]+/gu, ' ')
+      .replace(/\s+/gu, ' '),
+    isValid: text => /[A-Za-z]{2,}/u.test(text) && !/^(?:unit|lesson|part|page)\s*\d*$/iu.test(text),
+    maxLineLength: 120,
+    sentencePattern: /[^.!?]+[.!?]+["'”]?|[^.!?]+$/gu,
+  })
 }
 
 /**
@@ -76,12 +103,8 @@ export function splitChinesePassages(pages: readonly string[]): RecitationSegmen
 export function buildRecitationSlots(text: string, mode: RecitationMaskMode): RecitationMaskSlot[] {
   const slots: RecitationMaskSlot[] = []
   let index = 0
-  if (mode === 'full') {
-    for (const char of [...text]) slots.push({ index: index++, char, masked: false })
-    return slots
-  }
-  if (mode === 'blind') {
-    for (const char of [...text]) slots.push({ index: index++, char, masked: HAN_CHAR.test(char) })
+  if (mode === 'full' || mode === 'blind') {
+    for (const char of [...text]) slots.push({ index: index++, char, masked: mode === 'blind' && HAN_CHAR.test(char) })
     return slots
   }
   for (const part of text.split(CLAUSE_SPLIT)) {
@@ -91,17 +114,11 @@ export function buildRecitationSlots(text: string, mode: RecitationMaskMode): Re
       continue
     }
     const hanTotal = chars.filter(char => HAN_CHAR.test(char)).length
-    const keep = mode === 'clue'
-      ? (hanTotal <= 3 ? 1 : 2)
-      : Math.max(1, Math.ceil(hanTotal * 0.6))
+    const keep = mode === 'clue' ? (hanTotal <= 3 ? 1 : 2) : Math.max(1, Math.ceil(hanTotal * 0.6))
     let seen = 0
     for (const char of chars) {
-      if (!HAN_CHAR.test(char)) {
-        slots.push({ index: index++, char, masked: false })
-      } else {
-        seen += 1
-        slots.push({ index: index++, char, masked: seen > keep })
-      }
+      if (!HAN_CHAR.test(char)) slots.push({ index: index++, char, masked: false })
+      else slots.push({ index: index++, char, masked: ++seen > keep })
     }
   }
   return slots
@@ -118,47 +135,6 @@ export function maskChineseRecitation(text: string, mode: RecitationMaskMode): s
 }
 
 /**
- * Extract confirmed English dialogue lines or sentences for text-backed reading and recitation practice.
- * Strips folded vocabulary tables, inline Chinese glosses, page furniture and image references.
- */
-export function splitEnglishPassages(pages: readonly string[]): RecitationSegment[] {
-  const segments: RecitationSegment[] = []
-  for (const raw of pages) {
-    const stripped = raw.replace(/\n---\s*\n+印刷页码：[^\n]*\s*$/u, '')
-    const cut = stripped.search(ENGLISH_SUPPLEMENT_HEADINGS)
-    const main = cut === -1 ? stripped : stripped.slice(0, cut)
-    for (const line of main.split(/\r?\n/u)) {
-      if (/^\s*(?:```|\||<!--|!\[|page\s*\d+\s*$|\d+\s*$)/iu.test(line)) continue
-      const cleaned = line
-        .trim()
-        .replace(/^#{1,6}\s+/u, '')
-        .replace(/!\[[^\]]*\]\([^)]*\)/gu, '')
-        .replace(/^(?:[-*+]\s+|\d+[.)]\s+)/u, '')
-        .replace(/\*\*|__/gu, '')
-        .replace(/\([^()]*[㐀-鿿][^()]*\)|（[^（）]*[㐀-鿿][^（）]*）/gu, '')
-        .replace(/[㐀-鿿　-〿＀-￯]+/gu, ' ')
-        .replace(/\s+/gu, ' ')
-        .trim()
-      if (!cleaned || !/[A-Za-z]{2,}/u.test(cleaned)) continue
-      if (/^(?:unit|lesson|part|page)\s*\d*$/iu.test(cleaned)) continue
-      if (cleaned.length <= 120) {
-        segments.push({ id: `seg-${segments.length + 1}`, text: cleaned })
-      } else {
-        const sentences = cleaned.match(/[^.!?]+[.!?]+["'”]?|[^.!?]+$/gu) ?? [cleaned]
-        for (const sentence of sentences) {
-          const trimmed = sentence.trim()
-          if (!trimmed || !/[A-Za-z]{2,}/u.test(trimmed)) continue
-          segments.push({ id: `seg-${segments.length + 1}`, text: trimmed })
-          if (segments.length >= 60) return segments
-        }
-      }
-      if (segments.length >= 60) return segments
-    }
-  }
-  return segments
-}
-
-/**
  * Build interactive word-level slots for deterministic four-tier English recitation masking.
  * Preserves punctuation, spaces and speaker labels (`Name:`).
  */
@@ -170,56 +146,32 @@ export function buildEnglishRecitationSlots(text: string, mode: RecitationMaskMo
     for (const token of tokens) slots.push({ index: index++, char: token, masked: false })
     return slots
   }
-
   // Identify speaker labels like "Sarah:" at the start of a line so dialogue cues stay readable.
   const speakerIndices = new Set<number>()
   for (let i = 0; i < tokens.length - 1; i += 1) {
-    if (ENGLISH_WORD.test(tokens[i]!) && /^\s*:/u.test(tokens[i + 1]!)) {
-      const prev = i === 0 ? '\n' : tokens[i - 1]!
-      if (i === 0 || /\n\s*$/u.test(prev)) speakerIndices.add(i)
-    }
-  }
-
-  const contentWordIndices: number[] = []
-  for (let i = 0; i < tokens.length; i += 1) {
-    const token = tokens[i]!
-    if (!ENGLISH_WORD.test(token) || speakerIndices.has(i)) continue
-    const lower = token.toLowerCase()
-    if (focusWords?.has(lower) || (token.length >= 4 && !ENGLISH_STOP_WORDS.has(lower))) {
-      contentWordIndices.push(i)
-    }
+    if (ENGLISH_WORD.test(tokens[i]!) && /^\s*:/u.test(tokens[i + 1]!) && (i === 0 || /\n\s*$/u.test(tokens[i - 1]!))) speakerIndices.add(i)
   }
   const keywordMaskSet = new Set<number>()
   if (mode === 'keywords') {
-    if (contentWordIndices.length > 0) {
-      for (let i = 0; i < contentWordIndices.length; i += 1) {
-        const idx = contentWordIndices[i]!
-        const lower = tokens[idx]!.toLowerCase()
-        if (focusWords?.has(lower) || i % 2 === 1 || contentWordIndices.length === 1) keywordMaskSet.add(idx)
-      }
+    const contentIndices = tokens
+      .map((token, i) => ({ token, i }))
+      .filter(({ token, i }) => ENGLISH_WORD.test(token) && !speakerIndices.has(i) && (focusWords?.has(token.toLowerCase()) || (token.length >= 4 && !ENGLISH_STOP_WORDS.has(token.toLowerCase()))))
+    if (contentIndices.length > 0) {
+      contentIndices.forEach(({ token, i }, pos) => {
+        if (focusWords?.has(token.toLowerCase()) || pos % 2 === 1 || contentIndices.length === 1) keywordMaskSet.add(i)
+      })
     } else {
-      const words = tokens.map((token, i) => ({ token, i })).filter(item => ENGLISH_WORD.test(item.token) && !speakerIndices.has(item.i))
-      if (words.length) keywordMaskSet.add(words.at(-1)!.i)
+      const lastWord = tokens.map((token, i) => ({ token, i })).filter(item => ENGLISH_WORD.test(item.token) && !speakerIndices.has(item.i)).at(-1)
+      if (lastWord) keywordMaskSet.add(lastWord.i)
     }
   }
-
   for (let i = 0; i < tokens.length; i += 1) {
     const token = tokens[i]!
-    if (!ENGLISH_WORD.test(token) || speakerIndices.has(i)) {
-      slots.push({ index: index++, char: token, masked: false })
-      continue
-    }
-    if (mode === 'blind') {
-      slots.push({ index: index++, char: token, masked: true })
-    } else if (mode === 'clue') {
-      if (token.length <= 1) {
-        slots.push({ index: index++, char: token, masked: false })
-      } else {
-        slots.push({ index: index++, char: token[0]!, masked: false })
-        slots.push({ index: index++, char: token.slice(1), masked: true })
-      }
+    if (!ENGLISH_WORD.test(token) || speakerIndices.has(i)) { slots.push({ index: index++, char: token, masked: false }); continue }
+    if (mode === 'clue' && token.length > 1) {
+      slots.push({ index: index++, char: token[0]!, masked: false }, { index: index++, char: token.slice(1), masked: true })
     } else {
-      slots.push({ index: index++, char: token, masked: keywordMaskSet.has(i) })
+      slots.push({ index: index++, char: token, masked: mode === 'blind' || (mode === 'keywords' && keywordMaskSet.has(i)) })
     }
   }
   return slots

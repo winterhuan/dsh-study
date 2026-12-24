@@ -14,6 +14,8 @@ export declare class LessonAudioStore {
     upload(input: AudioUpload, lesson: KnowledgeLesson, signal: AbortSignal): Promise<LessonAudio>;
     /** Remove a library association; courses retain their original source reference. */
     remove(bookId: string, id: string): void;
+    private assertAudioPath;
+    private verifyAudioBytes;
     /** Read the exact retained original and reject file replacement or path escape. */
     bytes(recording: LessonAudio): Buffer;
     /** Asynchronously read the exact retained original without blocking the event loop. */

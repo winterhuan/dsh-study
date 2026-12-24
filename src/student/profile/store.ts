@@ -30,16 +30,13 @@ export class LearningProfileStore {
     if (current.notes.length >= 500) throw new Error('观察记录已达到 500 条，请将新的补充写入近期学习目标')
     return this.write(owner, { ...current, notes: [...current.notes, { id: command.id, text: command.text, at: Date.now() }] })
   }
-  opened(owner: string, id: string): void {
+  private touchCourse(owner: string, key: 'courseOpenedAt' | 'courseSyncedAt', id: string, extra?: Partial<PersonalProfile>): void {
     const current = this.read(owner)
-    const opened = Object.fromEntries(Object.entries({ ...(current.courseOpenedAt ?? {}), [id]: Date.now() }).sort((a, b) => b[1] - a[1]).slice(0, 50))
-    this.write(owner, { ...current, lastCourseId: id, courseOpenedAt: opened }, false)
+    const map = Object.fromEntries(Object.entries({ ...(current[key] ?? {}), [id]: Date.now() }).sort((a, b) => b[1] - a[1]).slice(0, 50))
+    this.write(owner, { ...current, ...extra, [key]: map }, false)
   }
-  synced(owner: string, id: string): void {
-    const current = this.read(owner)
-    const synced = Object.fromEntries(Object.entries({ ...(current.courseSyncedAt ?? {}), [id]: Date.now() }).sort((a, b) => b[1] - a[1]).slice(0, 50))
-    this.write(owner, { ...current, courseSyncedAt: synced }, false)
-  }
+  opened(owner: string, id: string): void { this.touchCourse(owner, 'courseOpenedAt', id, { lastCourseId: id }) }
+  synced(owner: string, id: string): void { this.touchCourse(owner, 'courseSyncedAt', id) }
   assess(owner: string, sessionId: string, assessment: LearningAssessment): void {
     const prior = this.assessment(owner, sessionId, assessment.attemptId)
     if (prior) {

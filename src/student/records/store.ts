@@ -20,6 +20,7 @@ import { MathNotebookStore } from '../math-notebook/store.ts'
 import { PracticeStore } from '../practice/store.ts'
 import { CadenceStore } from '../cadence/store.ts'
 import { ReadingStore } from '../reading/store.ts'
+import { runImmediateTransaction } from '../shared-io.ts'
 
 /** Observed versions prevent stale operations from replacing newer entities. */
 export interface RecordChange { path: string; body: string; expected: string | null }
@@ -31,18 +32,16 @@ const legacyGrades = ['', '一年级', '二年级', '三年级', '四年级', '�
 function extractLegacyProfile(raw: string): { name: string; grade: string } | undefined {
   let parsed: unknown
   try { parsed = JSON.parse(raw) } catch { return undefined }
-  if (!parsed || typeof parsed !== 'object' || !('profile' in parsed)) return undefined
-  const profile = (parsed as { profile?: unknown }).profile
+  const profile = parsed && typeof parsed === 'object' && 'profile' in parsed ? (parsed as { profile?: unknown }).profile : undefined
   if (!profile || typeof profile !== 'object') return undefined
-  const record = profile as Record<string, unknown>
-  const name = typeof record.nickname === 'string' ? record.nickname.trim().slice(0, 40) : ''
-  const region = typeof record.region === 'string' ? record.region.trim() : ''
-  const system = record.schoolSystem === 'five-four' ? '五四学制' : record.schoolSystem === 'six-three' ? '六三制' : ''
-  const gradeNumber = typeof record.grade === 'number' && Number.isInteger(record.grade) && record.grade >= 1 ? record.grade : 0
-  const gradeLabel = gradeNumber >= 1 && gradeNumber <= 6 ? legacyGrades[gradeNumber]! : gradeNumber > 6 ? `${gradeNumber}年级` : ''
-  const termLabel = record.term === 'first' ? '上册' : record.term === 'second' ? '下册' : ''
-  const level = gradeLabel ? `${gradeLabel}${termLabel}` : termLabel
-  const grade = [region, system, level].filter(Boolean).join(' · ').slice(0, 40)
+  const r = profile as Record<string, unknown>
+  const name = typeof r.nickname === 'string' ? r.nickname.trim().slice(0, 40) : ''
+  const region = typeof r.region === 'string' ? r.region.trim() : ''
+  const system = r.schoolSystem === 'five-four' ? '五四学制' : r.schoolSystem === 'six-three' ? '六三制' : ''
+  const n = typeof r.grade === 'number' && Number.isInteger(r.grade) && r.grade >= 1 ? r.grade : 0
+  const gradeLabel = n >= 1 && n <= 6 ? legacyGrades[n]! : n > 6 ? `${n}年级` : ''
+  const termLabel = r.term === 'first' ? '上册' : r.term === 'second' ? '下册' : ''
+  const grade = [region, system, `${gradeLabel}${termLabel}`].filter(Boolean).join(' · ').slice(0, 40)
   return name || grade ? { name, grade } : undefined
 }
 /** Fresh v2 database; prior versions are rejected without changing their records. */
@@ -95,32 +94,34 @@ export class StudentRecordStore {
     this.reading = new ReadingStore(this.db)
     this.unifyProfile()
   }
+  private runMigrationOnce(key: string, fn: () => void): void {
+    const done = () => !!this.db.prepare('SELECT 1 FROM storage_metadata WHERE key=?').get(key)
+    if (done()) return
+    runImmediateTransaction(this.db, () => {
+      if (done()) return
+      fn()
+      this.db.prepare("INSERT INTO storage_metadata VALUES (?,'1')").run(key)
+    })
+  }
   /** Merge legacy term-settings profile fields into learning_profiles once and drop the duplicate copy. */
   private unifyProfile(): void {
-    if (this.db.prepare("SELECT 1 FROM storage_metadata WHERE key='profile-unified-v1'").get()) return
-    this.transaction(() => {
-      if (this.db.prepare("SELECT 1 FROM storage_metadata WHERE key='profile-unified-v1'").get()) return
-      const rows = this.db.prepare("SELECT learner_id, term_id, settings_json FROM terms WHERE settings_json <> '{}'").all()
-      for (const row of rows) {
+    this.runMigrationOnce('profile-unified-v1', () => {
+      for (const row of this.db.prepare("SELECT learner_id, term_id, settings_json FROM terms WHERE settings_json <> '{}'").all()) {
         const legacy = extractLegacyProfile(String(row.settings_json))
         if (!legacy) continue
         const owner = json({ learnerId: String(row.learner_id), termId: String(row.term_id) })
         const current = this.learningProfile.read(owner)
-        const name = current.fields.name || legacy.name
-        const grade = current.fields.grade || legacy.grade
+        const name = current.fields.name || legacy.name, grade = current.fields.grade || legacy.grade
         if (name !== current.fields.name || grade !== current.fields.grade) {
           this.learningProfile.command(owner, { action: 'save', revision: current.revision, fields: { ...current.fields, name, grade } })
         }
       }
       this.db.exec("UPDATE terms SET settings_json='{}' WHERE settings_json <> '{}'; DELETE FROM record_revisions WHERE path='.study/settings.json'")
-      this.db.prepare("INSERT INTO storage_metadata VALUES ('profile-unified-v1','1')").run()
     })
   }
   /** Remove only the superseded learning data on first use by the new Host. */
   cutover(): void {
-    if (this.db.prepare("SELECT 1 FROM storage_metadata WHERE key='interactive-course-cutover'").get()) return
-    this.transaction(() => {
-      if (this.db.prepare("SELECT 1 FROM storage_metadata WHERE key='interactive-course-cutover'").get()) return
+    this.runMigrationOnce('interactive-course-cutover', () => {
       // Temporarily release the legacy evidence retention guards within the same transaction.
       const guards = ['receipts_retained', 'records_retained', 'responses_retained', 'assessments_retained', 'source_chapters_retained', 'question_delete_unsealed', 'quote_delete_unsealed']
       const definitions = guards.map(name => String(this.db.prepare("SELECT sql FROM sqlite_schema WHERE type='trigger' AND name=?").get(name)?.sql ?? ''))
@@ -138,7 +139,6 @@ export class StudentRecordStore {
           if (retired.has(name) || /^state\.json\.bak-\d+$/u.test(name)) rmSync(join(study, name), { recursive: true, force: true })
         }
       }
-      this.db.prepare("INSERT INTO storage_metadata VALUES ('interactive-course-cutover','1')").run()
     })
   }
   /** Save the selected material with its course before contacting the provider. */
@@ -151,12 +151,13 @@ export class StudentRecordStore {
     return { learnerId: row ? String(row.learner_id) : recordHash(this.workspace).slice(0, 40), termId: row ? String(row.active_term_id) : 'default' }
   }
   interactive(id: string) { return this.db.prepare('SELECT * FROM interactive_courses WHERE id=?').get(id) }
-  interactiveCards() { const owner = this.courseOwner(); return this.db.prepare("SELECT admission,lesson FROM interactive_courses WHERE json_extract(admission,'$.learnerId')=? AND json_extract(admission,'$.termId')=? ORDER BY rowid DESC LIMIT 80").all(owner.learnerId, owner.termId) }
-  /** All cached classroom evidence for the active learner; sidebar card limits do not discard history. */
-  interactiveEvidence() {
+  private interactiveOwned(cols: string, extraWhere = '', tail = '') {
     const owner = this.courseOwner()
-    return this.db.prepare("SELECT admission,result FROM interactive_courses WHERE result IS NOT NULL AND json_extract(admission,'$.learnerId')=? AND json_extract(admission,'$.termId')=?").all(owner.learnerId, owner.termId)
+    return this.db.prepare(`SELECT ${cols} FROM interactive_courses WHERE ${extraWhere}json_extract(admission,'$.learnerId')=? AND json_extract(admission,'$.termId')=?${tail}`).all(owner.learnerId, owner.termId)
   }
+  interactiveCards() { return this.interactiveOwned('admission,lesson', '', ' ORDER BY rowid DESC LIMIT 80') }
+  /** All cached classroom evidence for the active learner; sidebar card limits do not discard history. */
+  interactiveEvidence() { return this.interactiveOwned('admission,result', 'result IS NOT NULL AND ') }
   saveInteractive(id: string, column: 'lesson' | 'result', value: unknown) {
     if (!this.db.prepare(`UPDATE interactive_courses SET ${column}=? WHERE id=?`).run(json(value), id).changes) throw new Error('Course not found.')
   }
@@ -217,22 +218,15 @@ export class StudentRecordStore {
     return { ...row }
   }
   private listRevisionPaths(prefix: string): string[] {
-    if (!prefix) {
-      return this.db.prepare('SELECT path FROM record_revisions ORDER BY path').all().map(row => String(row.path))
-    }
-    const lastCode = prefix.charCodeAt(prefix.length - 1)
-    const upper = prefix.slice(0, -1) + String.fromCharCode(lastCode + 1)
+    if (!prefix) return this.db.prepare('SELECT path FROM record_revisions ORDER BY path').all().map(row => String(row.path))
+    const upper = prefix.slice(0, -1) + String.fromCharCode(prefix.charCodeAt(prefix.length - 1) + 1)
     return this.db.prepare('SELECT path FROM record_revisions WHERE path >= ? AND path < ? ORDER BY path').all(prefix, upper).map(row => String(row.path))
   }
   rows(prefix = '.study/'): Row[] {
     return this.listRevisionPaths(prefix).flatMap(path => { const value = this.read(path); return value ? [value] : [] })
   }
-  private transaction<T>(operation: () => T): T {
-    this.db.exec('BEGIN IMMEDIATE')
-    try { const result = operation(); this.db.exec('COMMIT'); return result } catch (error) { this.db.exec('ROLLBACK'); throw error }
-  }
   commit(changes: readonly RecordChange[], snapshot?: readonly { path: string; revision: number }[]): void {
-    this.transaction(() => {
+    runImmediateTransaction(this.db, () => {
       if (snapshot && json(this.rows().map(({ path, revision }) => ({ path, revision }))) !== json(snapshot)) throw new Error('Student records changed during validation. Retry the original operation.')
       const paths = new Set<string>()
       for (const change of changes) {

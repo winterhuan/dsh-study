@@ -5,61 +5,46 @@ import { computeVoxelViews, validateSceneDiorama, validateVolumeContainer, type 
 /** Engine selector and public tool identity for the 3D lab. */
 export const LAB3D_TOOL_NAME = 'study_3d_lab'
 
+const linkageFields = { targetId: z.string().trim().min(1).max(160).optional(), conceptId: z.string().trim().min(1).max(160).optional() }
+const gridCoord = z.number().int().min(-20).max(20)
+const cellId = z.string().min(1).max(80)
+const voxelTuple = z.tuple([z.number().int(), z.number().int(), z.number().int()])
+const boolGrid = z.array(z.array(z.boolean()))
+const massSchema = z.number().finite().positive().max(1000)
+
 /** A square face in a cube-net exercise. */
 export const cubeNetCellSchema = z.object({
-  id: z.string().trim().min(1).max(80),
-  row: z.number().int().min(-20).max(20),
-  col: z.number().int().min(-20).max(20),
-  label: z.string().trim().max(100).optional(),
-  color: z.string().trim().max(40).optional(),
+  id: z.string().trim().min(1).max(80), row: gridCoord, col: gridCoord,
+  label: z.string().trim().max(100).optional(), color: z.string().trim().max(40).optional(),
 }).strict()
 
 /** Cube-net reference shape and optional challenge definition. */
 export const cubeNetSpecSchema = z.object({
-  engine: z.literal('cube-net'),
-  targetId: z.string().trim().min(1).max(160).optional(),
-  conceptId: z.string().trim().min(1).max(160).optional(),
-  cells: z.array(cubeNetCellSchema).min(5).max(6),
-  baseCellId: z.string().min(1).max(80),
+  engine: z.literal('cube-net'), ...linkageFields,
+  cells: z.array(cubeNetCellSchema).min(5).max(6), baseCellId: cellId,
   challenge: z.discriminatedUnion('kind', [
-    z.object({ kind: z.literal('opposite-face'), targetCellId: z.string().min(1).max(80) }).strict(),
+    z.object({ kind: z.literal('opposite-face'), targetCellId: cellId }).strict(),
     z.object({ kind: z.literal('complete-net') }).strict(),
   ]).optional(),
 }).strict()
 
 /** Voxel challenge constraints and generated target projections. */
 export const voxelViewsChallengeSchema = z.discriminatedUnion('kind', [
-  z.object({
-    kind: z.literal('build-from-views'),
-    exactCount: z.number().int().positive().max(125).optional(),
-    maxCount: z.number().int().positive().max(125).optional(),
-    requireGravity: z.boolean().optional(),
-  }).strict(),
+  z.object({ kind: z.literal('build-from-views'), exactCount: z.number().int().positive().max(125).optional(), maxCount: z.number().int().positive().max(125).optional(), requireGravity: z.boolean().optional() }).strict(),
   z.object({ kind: z.literal('draw-projection'), view: z.enum(['front', 'left', 'top']) }).strict(),
 ])
 
 /** Voxel reference shape and optional challenge definition. */
 export const voxelViewsSpecSchema = z.object({
-  engine: z.literal('voxel-views'),
-  targetId: z.string().trim().min(1).max(160).optional(),
-  conceptId: z.string().trim().min(1).max(160).optional(),
-  gridSize: z.number().int().min(2).max(5),
-  voxels: z.array(z.tuple([z.number().int(), z.number().int(), z.number().int()])).min(1).max(125),
-  requireGravity: z.boolean().default(false),
-  challenge: voxelViewsChallengeSchema.optional(),
+  engine: z.literal('voxel-views'), ...linkageFields,
+  gridSize: z.number().int().min(2).max(5), voxels: z.array(voxelTuple).min(1).max(125),
+  requireGravity: z.boolean().default(false), challenge: voxelViewsChallengeSchema.optional(),
 }).strict()
 
-const massSchema = z.number().finite().positive().max(1000)
-const linkageFields = {
-  targetId: z.string().trim().min(1).max(160).optional(),
-  conceptId: z.string().trim().min(1).max(160).optional(),
-}
 const unknownFields = { side: z.enum(['left', 'right']), count: z.number().int().min(1).max(6), symbol: z.string().trim().min(1).max(12).default('x') }
 const balanceFields = {
-  engine: z.literal('balance-scale'),
-  ...linkageFields,
-  leftWeights: z.array(massSchema).max(10),
-  rightWeights: z.array(massSchema).max(10),
+  engine: z.literal('balance-scale'), ...linkageFields,
+  leftWeights: z.array(massSchema).max(10), rightWeights: z.array(massSchema).max(10),
   availableWeights: z.array(massSchema).min(1).max(12).optional(),
   challenge: z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('balance-weights'), targetSide: z.enum(['left', 'right']), exactCount: z.number().int().min(0).max(12).optional(), maxCount: z.number().int().min(0).max(12).optional() }).strict(),
@@ -69,13 +54,13 @@ const balanceFields = {
 
 /** Authored balance exercise; the Host validates its reference equation before publication. */
 export const balanceScaleSpecSchema = z.object({ ...balanceFields, unknown: z.object({ ...unknownFields, value: massSchema }).strict().optional() }).strict()
-
 const publicBalanceSchema = z.object({ ...balanceFields, unknown: z.object({ ...unknownFields, value: massSchema.optional() }).strict().optional() }).strict()
+
+const dimInt = z.number().int().min(1).max(5)
 const volumeFields = z.object({
-  engine: z.literal('volume-container'),
-  ...linkageFields,
+  engine: z.literal('volume-container'), ...linkageFields,
   variant: z.enum(['fill-box', 'cone-cylinder']),
-  dimensions: z.tuple([z.number().int().min(1).max(5), z.number().int().min(1).max(5), z.number().int().min(1).max(5)]).optional(),
+  dimensions: z.tuple([dimInt, dimInt, dimInt]).optional(),
   prefilledCount: z.number().int().min(0).max(59).optional(),
   unitLabel: z.string().trim().min(1).max(30).optional(),
   radius: z.number().finite().min(1).max(10).optional(),
@@ -97,9 +82,7 @@ const sceneSpeech = { speakText: z.string().trim().min(1).max(200).optional(), s
 const sceneProps = z.array(z.object({
   id: sceneId,
   shape: z.enum(['book', 'lamp', 'chair', 'table', 'apple', 'cup', 'clock', 'backpack', 'tree', 'bench', 'bird', 'flower', 'cat', 'ball', 'moon', 'boat', 'mountain', 'lantern', 'pavilion', 'bridge']),
-  label: z.string().trim().min(1).max(40),
-  ...sceneSpeech,
-  slot: z.number().int().min(0).max(7),
+  label: z.string().trim().min(1).max(40), ...sceneSpeech, slot: z.number().int().min(0).max(7),
 }).strict()).min(2).max(8)
 const sceneClues = z.array(z.string().trim().min(1).max(200)).min(2).max(6)
 const findItemFields = { kind: z.literal('find-item'), prompt: z.string().trim().min(1).max(200), ...sceneSpeech }
@@ -134,10 +117,10 @@ export const study3dLabSpecSchema = z.discriminatedUnion('engine', [cubeNetSpecS
 
 /** Host-validated learner submission to one supported 3D challenge. */
 export const lab3dSubmissionSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('opposite-face'), selectedCellId: z.string().min(1).max(80) }).strict(),
-  z.object({ kind: z.literal('complete-net'), row: z.number().int().min(-20).max(20), col: z.number().int().min(-20).max(20) }).strict(),
-  z.object({ kind: z.literal('build-from-views'), voxels: z.array(z.tuple([z.number().int(), z.number().int(), z.number().int()])).max(125) }).strict(),
-  z.object({ kind: z.literal('draw-projection'), grid: z.array(z.array(z.boolean())).max(5).max(5) }).strict(),
+  z.object({ kind: z.literal('opposite-face'), selectedCellId: cellId }).strict(),
+  z.object({ kind: z.literal('complete-net'), row: gridCoord, col: gridCoord }).strict(),
+  z.object({ kind: z.literal('build-from-views'), voxels: z.array(voxelTuple).max(125) }).strict(),
+  z.object({ kind: z.literal('draw-projection'), grid: boolGrid.max(5) }).strict(),
   z.object({ kind: z.literal('balance-weights'), addedWeights: z.array(massSchema).max(12) }).strict(),
   z.object({ kind: z.literal('solve-unknown'), value: z.number().finite() }).strict(),
   z.object({ kind: z.literal('volume-answer'), value: z.number().finite() }).strict(),
@@ -145,26 +128,21 @@ export const lab3dSubmissionSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('scene-sequence'), propIds: z.array(sceneId).min(1).max(8) }).strict(),
 ])
 
+const publicVoxelSchema = z.object({
+  engine: z.literal('voxel-views'), ...linkageFields, gridSize: z.number().int().min(2).max(5),
+  voxels: z.array(voxelTuple).min(1).max(125).optional(), requireGravity: z.boolean(),
+  challenge: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('build-from-views'), targetViews: z.object({ front: boolGrid, left: boolGrid, top: boolGrid }).strict(), exactCount: z.number().int().positive().optional(), maxCount: z.number().int().positive().optional(), requireGravity: z.boolean() }).strict(),
+    z.object({ kind: z.literal('draw-projection'), view: z.enum(['front', 'left', 'top']), target: boolGrid }).strict(),
+  ]).optional(),
+}).strict()
+
 /** Validated persisted metadata exposed to the 3D client. */
 export const study3dLabMetaSchema = z.object({
   kind: z.literal('study-3d-lab'),
   title: z.string().trim().min(1).max(160),
   mode: z.enum(['demo', 'challenge']),
-  spec: z.discriminatedUnion('engine', [
-    z.object({ engine: z.literal('cube-net'), targetId: z.string().min(1).max(160).optional(), conceptId: z.string().min(1).max(160).optional(), cells: z.array(cubeNetCellSchema).min(5).max(6), baseCellId: z.string().min(1).max(80), challenge: cubeNetSpecSchema.shape.challenge }).strict(),
-    z.object({
-      engine: z.literal('voxel-views'), targetId: z.string().min(1).max(160).optional(), conceptId: z.string().min(1).max(160).optional(), gridSize: z.number().int().min(2).max(5),
-      voxels: z.array(z.tuple([z.number().int(), z.number().int(), z.number().int()])).min(1).max(125).optional(),
-      requireGravity: z.boolean(),
-      challenge: z.discriminatedUnion('kind', [
-        z.object({ kind: z.literal('build-from-views'), targetViews: z.object({ front: z.array(z.array(z.boolean())), left: z.array(z.array(z.boolean())), top: z.array(z.array(z.boolean())) }).strict(), exactCount: z.number().int().positive().optional(), maxCount: z.number().int().positive().optional(), requireGravity: z.boolean() }).strict(),
-        z.object({ kind: z.literal('draw-projection'), view: z.enum(['front', 'left', 'top']), target: z.array(z.array(z.boolean())) }).strict(),
-      ]).optional(),
-    }).strict(),
-    publicBalanceSchema,
-    volumeFields,
-    publicSceneSchema,
-  ]).superRefine((spec, ctx) => {
+  spec: z.discriminatedUnion('engine', [cubeNetSpecSchema, publicVoxelSchema, publicBalanceSchema, volumeFields, publicSceneSchema]).superRefine((spec, ctx) => {
     if (spec.engine === 'scene-diorama') {
       try { validateSceneDiorama({ props: spec.props }) } catch (error) { ctx.addIssue({ code: z.ZodIssueCode.custom, message: error instanceof Error ? error.message : 'Invalid scene placement' }) }
     }
@@ -184,42 +162,33 @@ export function study3dLabMetaFrom(meta: unknown): Study3dLabMeta | undefined {
   return parsed.success ? parsed.data : undefined
 }
 
-/**
- * Build public challenge data without hidden scene solutions, reference voxels or equation values.
- * @param input - Validated model-authored exercise.
- * @param mode - Demonstration or challenge presentation.
- * @returns Public metadata suitable for persistence and client rendering.
- */
+/** Build public challenge data without hidden scene solutions, reference voxels or equation values. */
 export function publicLab3dSpec(input: z.input<typeof study3dLabSpecSchema>, mode: 'demo' | 'challenge'): Study3dLabMeta['spec'] {
+  const parsePublic = study3dLabMetaSchema.shape.spec.parse
   const spec = study3dLabSpecSchema.parse(input)
   if (mode === 'challenge' && !spec.challenge) throw new Error('挑战模式必须提供 challenge')
   if (spec.engine === 'scene-diorama') {
     const challenge = spec.challenge
-    return study3dLabMetaSchema.shape.spec.parse({ ...spec, challenge: challenge?.kind === 'find-item'
-      ? { kind: challenge.kind, prompt: challenge.prompt, ...('speakText' in challenge ? { speakText: challenge.speakText } : {}), ...('speakLanguage' in challenge ? { speakLanguage: challenge.speakLanguage } : {}) }
-      : challenge ? { kind: challenge.kind, clues: challenge.clues } : undefined })
+    return parsePublic({
+      ...spec,
+      challenge: challenge?.kind === 'find-item'
+        ? { kind: challenge.kind, prompt: challenge.prompt, ...('speakText' in challenge ? { speakText: challenge.speakText } : {}), ...('speakLanguage' in challenge ? { speakLanguage: challenge.speakLanguage } : {}) }
+        : challenge ? { kind: challenge.kind, clues: challenge.clues } : undefined,
+    })
   }
   if (spec.engine === 'balance-scale' && spec.challenge?.kind === 'solve-unknown' && spec.unknown) {
     const { side, count, symbol = 'x' } = spec.unknown
-    return study3dLabMetaSchema.shape.spec.parse({ ...spec, unknown: { side, count, symbol } })
+    return parsePublic({ ...spec, unknown: { side, count, symbol } })
   }
-  if (spec.engine !== 'voxel-views' || mode !== 'challenge') return study3dLabMetaSchema.shape.spec.parse(spec)
+  if (spec.engine !== 'voxel-views' || mode !== 'challenge') return parsePublic(spec)
   const parsedChallenge = voxelViewsChallengeSchema.safeParse(spec.challenge)
-  if (!parsedChallenge.success) return study3dLabMetaSchema.shape.spec.parse(spec)
+  if (!parsedChallenge.success) return parsePublic(spec)
   const challenge = parsedChallenge.data
-  if (challenge.kind === 'draw-projection') return study3dLabMetaSchema.shape.spec.parse({
-    ...spec,
-    challenge: { ...challenge, target: computeVoxelViews(spec.voxels, spec.gridSize)[challenge.view] },
-  })
   const targetViews: VoxelViews = computeVoxelViews(spec.voxels, spec.gridSize)
+  if (challenge.kind === 'draw-projection') return parsePublic({ ...spec, challenge: { ...challenge, target: targetViews[challenge.view] } })
   const gravity = spec.requireGravity || Boolean(challenge.requireGravity)
-  const publicChallenge = { ...challenge, requireGravity: gravity, targetViews }
-  return study3dLabMetaSchema.shape.spec.parse({
-    engine: 'voxel-views',
-    ...(spec.targetId ? { targetId: spec.targetId } : {}),
-    ...(spec.conceptId ? { conceptId: spec.conceptId } : {}),
-    gridSize: spec.gridSize,
-    requireGravity: gravity,
-    challenge: publicChallenge,
+  return parsePublic({
+    engine: 'voxel-views', ...(spec.targetId ? { targetId: spec.targetId } : {}), ...(spec.conceptId ? { conceptId: spec.conceptId } : {}),
+    gridSize: spec.gridSize, requireGravity: gravity, challenge: { ...challenge, requireGravity: gravity, targetViews },
   })
 }

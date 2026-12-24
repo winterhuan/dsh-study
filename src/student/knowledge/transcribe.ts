@@ -8,6 +8,7 @@ import { createUserMessage, createToolResultMessage, type ToolCallId } from '@de
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import { z } from 'zod'
 import { createImportAgent } from '../task-sessions.ts'
+import { readBoundedResponse, resolveCredentialString, validateExternalUrl } from '../shared-io.ts'
 import { transcriptSchema, type AudioTranscript } from './transcript.ts'
 import type { LessonAudio } from './audio-schema.ts'
 type SpeechRecording = Pick<LessonAudio, 'id' | 'title' | 'filename' | 'mediaType' | 'duration' | 'sha256'>
@@ -115,10 +116,8 @@ export async function transcribe(ctx: Context, agent: Agent, audio: SpeechRecord
 
 async function externalSpeech(ctx: Context, audio: SpeechRecording, bytes: Buffer, reference: string, config: SpeechConfig, signal: AbortSignal): Promise<unknown> {
   if (!config.baseUrl) throw new Error('请配置外部语音服务的 speech.baseUrl、speech.apiKeyRef 和 speech.model，或使用本地模式')
-  const url = new URL(config.baseUrl.replace(/\/$/u, '') + '/audio/transcriptions')
-  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname))) throw new Error('语音服务须使用 HTTPS，或本机回环地址')
-  const resolved: unknown = await ctx.credentials.resolve(credentialRef(config.apiKeyRef))
-  const credential = typeof resolved === 'string' ? resolved : resolved && typeof resolved === 'object' && 'value' in resolved && typeof resolved.value === 'string' ? resolved.value : undefined
+  const url = validateExternalUrl(config.baseUrl.replace(/\/$/u, '') + '/audio/transcriptions', () => new Error('语音服务须使用 HTTPS，或本机回环地址'))
+  const credential = resolveCredentialString(await ctx.credentials.resolve(credentialRef(config.apiKeyRef)))
   if (!credential) throw new Error('请配置语音转写服务凭据')
   const form = new FormData()
   form.append('file', new Blob([new Uint8Array(bytes)], { type: audio.mediaType }), audio.filename)
@@ -127,12 +126,8 @@ async function externalSpeech(ctx: Context, audio: SpeechRecording, bytes: Buffe
   if (reference) form.append('prompt', reference.slice(0, 4000))
   const response = await fetch(url, { method: 'POST', headers: { Authorization: 'Bearer ' + credential }, body: form, signal, redirect: 'error' })
   if (!response.ok) throw new Error('语音服务请求失败（HTTP ' + response.status + '），请检查配置后重试')
-  const reader = response.body?.getReader()
-  if (!reader) throw new Error('语音服务未返回分句时间')
-  const chunks: Uint8Array[] = []
-  let size = 0
-  try { for (;;) { const part = await reader.read(); if (part.done) break; size += part.value.length; if (size > 1_048_576) throw new Error('语音服务返回内容过大'); chunks.push(part.value) } }
-  finally { await reader.cancel(); reader.releaseLock() }
-  const value: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+  if (!response.body) throw new Error('语音服务未返回分句时间')
+  const raw = await readBoundedResponse(response, 1_048_576, () => new Error('语音服务返回内容过大'))
+  const value: unknown = JSON.parse(raw.toString('utf8'))
   return value
 }

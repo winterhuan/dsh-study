@@ -1,10 +1,12 @@
 /** Protected SQLite owner for Study papers, attempts, source photos and corrections. */
 import type { DatabaseSync } from 'node:sqlite';
 import { type ExamAttemptView, type ExamCommand, type ExamCommandResult, type ExamPaperCard, type ExamPhoto, type ExamVersion, type ExamVersionReceipt, type ReviewedAnswer } from './schema.ts';
+/** Structured domain error raised by ExamStore for invalid, missing, conflicting, or unavailable operations. */
 export declare class ExamError extends Error {
     readonly code: 'invalid' | 'missing' | 'conflict' | 'unavailable';
     constructor(code: 'invalid' | 'missing' | 'conflict' | 'unavailable', message: string);
 }
+/** Durable SQLite store for Study exam versions, attempts, photos, reviews, hints, and mistake links. */
 export declare class ExamStore {
     private readonly db;
     readonly workspace: string;
@@ -13,6 +15,8 @@ export declare class ExamStore {
     private run;
     private version;
     private attemptRow;
+    private questionHintCount;
+    private nextVersionNumber;
     private toAttempt;
     list(owner: string): {
         papers: ExamPaperCard[];
@@ -194,6 +198,14 @@ export declare class ExamStore {
                     assetPath: string;
                     caption?: string | undefined;
                 } | undefined;
+                workbookRef?: {
+                    workbookId: string;
+                    pageId: string;
+                    photoId: string;
+                    pageNumber: number;
+                    mode: "written" | "oral" | "visual";
+                    printedPage?: string | undefined;
+                } | undefined;
                 subItems?: {
                     id: string;
                     prompt: string;
@@ -244,20 +256,23 @@ export declare class ExamStore {
     /** Commit one transcription only while the selected photos and answer revision still match. */
     saveTranscription(owner: string, requestId: string, attemptId: string, revision: number, answers: ReviewedAnswer[]): ExamAttemptView;
     /** Selected page coverage is required for both manual review and model transcription. */
-    assertPages(version: ExamVersion, photos: ExamPhoto[]): void;
+    assertPages(version: ExamVersion, photos: ExamPhoto[], message?: string): void;
     private review;
     private confirm;
     private correct;
     uploadPhoto(attemptId: string, pageNumber: number, photoId: string, bytes: Buffer): Promise<ExamPhoto[]>;
     selectPhoto(owner: string, requestId: string, attemptId: string, page: number, photoId: string, revision: number): ExamAttemptView;
+    private photoLookup;
+    private verifyPhotoMeta;
+    private finalizePhoto;
     photo(attemptId: string, photoId: string): {
-        bytes: NonSharedBuffer;
+        bytes: Buffer<ArrayBufferLike>;
         sha256: string;
         mediaType: string;
     };
     /** Asynchronously read a retained exam photo without blocking the event loop. */
     photoAsync(attemptId: string, photoId: string): Promise<{
-        bytes: NonSharedBuffer;
+        bytes: Buffer<ArrayBufferLike>;
         sha256: string;
         mediaType: string;
     }>;
@@ -398,6 +413,14 @@ export declare class ExamStore {
                 assetPath: string;
                 caption?: string | undefined;
             } | undefined;
+            workbookRef?: {
+                workbookId: string;
+                pageId: string;
+                photoId: string;
+                pageNumber: number;
+                mode: "written" | "oral" | "visual";
+                printedPage?: string | undefined;
+            } | undefined;
             subItems?: {
                 id: string;
                 prompt: string;
@@ -420,12 +443,10 @@ export declare class ExamStore {
     photos(attemptId: string): ExamPhoto[];
     pageCount(version: ExamVersion): number;
     private assertReview;
+    private bumpMistakeClock;
     private writeMistakeAssociations;
-    private photoPath;
-    private assertOwner;
-    private migrateAttemptCodes;
-    private migrateGenerationState;
-    private migrateTranscriptionState;
+    private ensureColumn;
+    private migrateSchemas;
     private attemptCode;
     private recoverPhotoWrites;
 }

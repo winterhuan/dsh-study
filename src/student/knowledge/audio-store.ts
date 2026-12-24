@@ -9,6 +9,7 @@ import { textbookId, TextbookError } from '../textbooks/schema.ts'
 import { MAX_AUDIO_BYTES, lessonAudioSchema, type LessonAudio, type AudioUpload } from './audio-schema.ts'
 import type { KnowledgeLesson, TranscriptSummary } from './schema.ts'
 import { canonical } from '../learning/shared.ts'
+import { runImmediateTransaction } from '../shared-io.ts'
 import { transcriptSchema, type AudioTranscript, type TranscriptCommand } from './transcript.ts'
 
 const hash = (value: string | Uint8Array) => createHash('sha256').update(value).digest('hex')
@@ -60,19 +61,24 @@ export class LessonAudioStore {
   remove(bookId: string, id: string): void {
     this.db.prepare('DELETE FROM textbook_audio WHERE book_id=? AND id=?').run(textbookId.parse(bookId), textbookId.parse(id))
   }
-  /** Read the exact retained original and reject file replacement or path escape. */
-  bytes(recording: LessonAudio): Buffer {
-    if (!recording.path.startsWith(`.study/textbooks/${textbookId.parse(recording.bookId)}/audio/${recording.sha256}.`)) throw new TextbookError('invalid', '音频来源与课本不一致')
-    const bytes = materialBytes(this.workspace, recording.path)
+  private assertAudioPath(recording: LessonAudio): void {
+    if (!recording.path.startsWith(`.study/textbooks/${textbookId.parse(recording.bookId)}/audio/${recording.sha256}.`)) {
+      throw new TextbookError('invalid', '音频来源与课本不一致')
+    }
+  }
+  private verifyAudioBytes(recording: LessonAudio, bytes: Buffer): Buffer {
     if (bytes.length !== recording.byteLength || hash(bytes) !== recording.sha256) throw new TextbookError('conflict', '音频原文件已改变，请重新导入')
     return bytes
   }
+  /** Read the exact retained original and reject file replacement or path escape. */
+  bytes(recording: LessonAudio): Buffer {
+    this.assertAudioPath(recording)
+    return this.verifyAudioBytes(recording, materialBytes(this.workspace, recording.path))
+  }
   /** Asynchronously read the exact retained original without blocking the event loop. */
   async bytesAsync(recording: LessonAudio): Promise<Buffer> {
-    if (!recording.path.startsWith(`.study/textbooks/${textbookId.parse(recording.bookId)}/audio/${recording.sha256}.`)) throw new TextbookError('invalid', '音频来源与课本不一致')
-    const bytes = await materialBytesAsync(this.workspace, recording.path)
-    if (bytes.length !== recording.byteLength || hash(bytes) !== recording.sha256) throw new TextbookError('conflict', '音频原文件已改变，请重新导入')
-    return bytes
+    this.assertAudioPath(recording)
+    return this.verifyAudioBytes(recording, await materialBytesAsync(this.workspace, recording.path))
   }
 
   /** Read the latest transcript for this recording, marking a replaced source stale. */
@@ -85,10 +91,8 @@ export class LessonAudioStore {
 
   /** Summarize transcript readiness for catalog rendering without transferring transcript text. */
   transcriptSummary(audioId: string, sha256: string): TranscriptSummary {
-    const row = this.db.prepare('SELECT body FROM learning_transcripts WHERE audio=? ORDER BY revision DESC LIMIT 1').get(audioId)
-    if (!row) return { state: 'none', revision: 0, segments: 0 }
-    const value = transcriptSchema.parse(JSON.parse(String(row.body)))
-    return { state: value.sha256 === sha256 ? value.state : 'stale', revision: value.revision, segments: value.segments.length }
+    const value = this.transcript(audioId, sha256)
+    return value ? { state: value.state, revision: value.revision, segments: value.segments.length } : { state: 'none', revision: 0, segments: 0 }
   }
 
   /** Return a completed request before spending another model call. */
@@ -103,20 +107,15 @@ export class LessonAudioStore {
   saveTranscript(command: Exclude<TranscriptCommand, { action: 'read' }>, duration: number, generated?: AudioTranscript['segments']): AudioTranscript {
     const id = hash(canonical(['transcript', command.audioId, command.requestId]))
     const digest = hash(canonical(command))
-    this.db.exec('BEGIN IMMEDIATE')
-    try {
+    return runImmediateTransaction(this.db, () => {
       const prior = this.db.prepare('SELECT hash, result FROM learning_receipts WHERE id=?').get(id)
       if (prior && prior.hash !== digest) throw new Error('同一次操作的内容已改变，请刷新后重试')
       const value = prior
         ? transcriptSchema.parse(JSON.parse(String(prior.result)))
         : this.writeTranscript(command, duration, generated)
       if (!prior) this.db.prepare('INSERT INTO learning_receipts VALUES(?,?,?)').run(id, digest, JSON.stringify(value))
-      this.db.exec('COMMIT')
       return value
-    } catch (error) {
-      this.db.exec('ROLLBACK')
-      throw error
-    }
+    })
   }
 
   private writeTranscript(command: Exclude<TranscriptCommand, { action: 'read' }>, duration: number, generated?: AudioTranscript['segments']): AudioTranscript {

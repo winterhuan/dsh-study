@@ -1,9 +1,9 @@
-/** Build math mistake redo drafts (zero-LLM) and variant consolidation drafts from confirmed math mistakes. */
+/** Build math/English mistake redo drafts (zero-LLM) and variant consolidation drafts from confirmed mistakes. */
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import type { Mistake } from '../mistakes/schema.ts';
 import { type ExamConcept, type ExamVersion, type MistakeExamRequest } from './schema.ts';
-/** One confirmed math mistake paired with its resolved current textbook concept reference. */
+/** One confirmed mistake paired with its resolved current textbook concept reference. */
 export interface MistakePaperItem {
     mistake: Mistake;
     concept: ExamConcept;

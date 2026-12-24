@@ -33,20 +33,23 @@ export interface PracticeActions {
         mediaType: string;
     }>;
 }
-/** Local zero-wait practice view hosted inside the learning workbench. */
-export declare function PracticeRunner({ sessionId, workspace, selection, actions, escalateToTutor, synthesizeSpeech, openKnowledgeLesson, onDone, onRecorded, notify, rewardTheme, onOpenRewards, t, }: {
+type RunnerCommonProps = {
     sessionId: StudentSessionId;
-    workspace?: string | undefined;
-    selection: TutoringSelection;
     actions: PracticeActions;
     escalateToTutor(selection: TutoringSelection): Promise<void>;
     synthesizeSpeech?: ((sessionId: StudentSessionId, request: TtsRequest, signal: AbortSignal) => Promise<TtsReply>) | undefined;
-    openKnowledgeLesson?: ((sessionId: StudentSessionId, bookId: string, lessonId: string) => void) | undefined;
     onDone(): void;
     onRecorded?: (() => void) | undefined;
     notify(message: string, success: boolean): void;
     rewardTheme?: RewardTheme | null | undefined;
     onOpenRewards?: (() => void) | undefined;
     t: Translate;
+};
+/** Local zero-wait practice view hosted inside the learning workbench. */
+export declare function PracticeRunner(props: RunnerCommonProps & {
+    workspace?: string | undefined;
+    selection: TutoringSelection;
+    openKnowledgeLesson?: ((sessionId: StudentSessionId, bookId: string, lessonId: string) => void) | undefined;
 }): import("react").JSX.Element;
+export {};
 //# sourceMappingURL=practice-runner.d.ts.map

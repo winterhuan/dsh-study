@@ -1,10 +1,10 @@
 /** WebGL Three.js companion avatar with automatic 2D SVG fallback when WebGL is unavailable. */
 import { useEffect, useRef, useState } from 'react'
-import { WebGLRenderer } from 'three'
 import type { AvatarProps } from './avatar-renderer.ts'
-import { createCompanionRig, type CompanionRigHandle } from './avatar-3d-rig.ts'
+import { createCompanionRig } from './avatar-3d-rig.ts'
 import { SvgCompanionAvatar } from './avatar-svg.tsx'
 import { webglSlots } from '../scene3d/slot-manager.ts'
+import { mountSceneStage, probeWebGLSupport, type SceneStageHandle } from '../scene3d/stage.ts'
 import css from './companion.module.css'
 
 let leaseSequence = 0
@@ -61,97 +61,23 @@ export function ThreeCompanionAvatar(props: AvatarProps) {
       return
     }
 
-    let renderer: WebGLRenderer | undefined
-    let rig: CompanionRigHandle | undefined
-    let rafId = 0
+    let stage: SceneStageHandle | undefined
     let disposed = false
     let unmounted = false
     let acquired = false
-    let observer: ResizeObserver | undefined
-    let canvas: HTMLCanvasElement | undefined
-    let reducedQuery: MediaQueryList | undefined
-    let last = performance.now()
-    const start = last
 
-    function renderOnce(now: number): void {
-      if (disposed || !renderer || !rig) return
-      const dt = Math.min(0.08, Math.max(0.001, (now - last) / 1000))
-      last = now
-      const liveMouth = stateRef.current.mouthOpenRef ? stateRef.current.mouthOpenRef.current : stateRef.current.mouthOpen
-      rig.update((now - start) / 1000, dt, {
-        mood: stateRef.current.mood,
-        mouthOpen: liveMouth,
-        speaking: stateRef.current.speaking,
-        pointerX: stateRef.current.pointerX,
-        pointerY: stateRef.current.pointerY,
-        reducedMotion: !!reducedQuery?.matches,
-      })
-      renderer.render(rig.scene, rig.camera)
-    }
-
-    function resize(): void {
-      if (!renderer || !rig || !container) return
-      const width = Math.max(container.clientWidth || 116, 48)
-      const height = Math.max(container.clientHeight || 116, 48)
-      renderer.setSize(width, height, false)
-      rig.camera.aspect = width / height
-      rig.camera.updateProjectionMatrix()
-      renderOnce(performance.now())
-    }
-
-    function schedule(): void {
-      if (disposed || rafId) return
-      rafId = requestAnimationFrame(renderFrame)
-    }
-
-    function renderFrame(now: number): void {
-      rafId = 0
-      if (disposed || !renderer || !rig) return
-      if (!document.hidden) renderOnce(now)
-      else last = now
-      // Avoid spinning 60fps when the user prefers reduced motion and the character is not speaking.
-      if (!reducedQuery?.matches || stateRef.current.speaking) {
-        rafId = requestAnimationFrame(renderFrame)
-      }
-    }
-
-    function onReducedChange(): void {
-      schedule()
-    }
-
-    function onContextLost(event: Event): void {
-      event.preventDefault()
-      if (!disposed) setFallback(true)
-    }
-
-    function detachRenderer(): void {
+    const detachStage = (): void => {
       if (disposed) return
       disposed = true
       drawNowRef.current = undefined
-      if (rafId) {
-        cancelAnimationFrame(rafId)
-        rafId = 0
-      }
-      reducedQuery?.removeEventListener?.('change', onReducedChange)
-      observer?.disconnect()
-      canvas?.removeEventListener('webglcontextlost', onContextLost)
-      rig?.dispose()
-      renderer?.dispose()
-      renderer?.forceContextLoss()
-      container?.replaceChildren()
-      rig = undefined
-      renderer = undefined
-      canvas = undefined
+      stage?.dispose()
+      stage = undefined
+      container.replaceChildren()
     }
 
-    function onEvict(): string | undefined {
-      let snapshot: string | undefined
-      try {
-        if (renderer && canvas) snapshot = canvas.toDataURL('image/png')
-      } catch {
-        // Snapshot capture is best-effort; eviction still disposes immediately.
-      }
-      detachRenderer()
+    const onEvict = (): string | undefined => {
+      const snapshot = stage?.captureSnapshot()
+      detachStage()
       if (!unmounted) setSuspended(true)
       return snapshot
     }
@@ -160,48 +86,44 @@ export function ThreeCompanionAvatar(props: AvatarProps) {
     acquired = true
 
     try {
-      const probe = document.createElement('canvas')
-      const gl = probe.getContext('webgl2') ?? probe.getContext('webgl')
-      if (!gl) {
+      if (!probeWebGLSupport()) {
         webglSlots.release('companion', leaseId)
         acquired = false
         setFallback(true)
         return () => { unmounted = true }
       }
-      gl.getExtension('WEBGL_lose_context')?.loseContext()
-
-      renderer = new WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' })
-      renderer.setClearColor(0x000000, 0)
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
-      canvas = renderer.domElement
-      canvas.className = css.avatarCanvas
-      canvas.setAttribute('aria-hidden', 'true')
-      container.replaceChildren(canvas)
-
-      rig = createCompanionRig(character)
+      const rig = createCompanionRig(character)
+      stage = mountSceneStage(container, {
+        scene: rig.scene,
+        camera: rig.camera,
+        canvasClassName: css.avatarCanvas,
+        fallbackSize: 116,
+        minSize: 48,
+        shouldContinue: reduced => !reduced || stateRef.current.speaking,
+        onFrame: ({ time, dt, reducedMotion }) => {
+          const s = stateRef.current
+          rig.update(time, dt, {
+            mood: s.mood,
+            mouthOpen: s.mouthOpenRef ? s.mouthOpenRef.current : s.mouthOpen,
+            speaking: s.speaking,
+            pointerX: s.pointerX,
+            pointerY: s.pointerY,
+            reducedMotion,
+          })
+        },
+        onContextLost: () => { if (!disposed) setFallback(true) },
+        dispose: () => rig.dispose(),
+      })
       onReadyRef.current?.()
-
-      reducedQuery = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-reduced-motion: reduce)') : undefined
-      resize()
-
-      if (typeof ResizeObserver !== 'undefined') {
-        observer = new ResizeObserver(resize)
-        observer.observe(container)
-      }
-
-      canvas.addEventListener('webglcontextlost', onContextLost, false)
-      drawNowRef.current = schedule
-      reducedQuery?.addEventListener?.('change', onReducedChange)
-      schedule()
-
+      drawNowRef.current = () => stage?.renderNow()
       return () => {
         unmounted = true
-        detachRenderer()
+        detachStage()
         if (acquired) webglSlots.release('companion', leaseId)
       }
     } catch {
       unmounted = true
-      detachRenderer()
+      detachStage()
       if (acquired) webglSlots.release('companion', leaseId)
       setFallback(true)
       return undefined

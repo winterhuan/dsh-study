@@ -36,6 +36,18 @@ export declare class OpenmaicError extends Error {
  * @returns The operation result, or a sanitized cancellation/deadline failure.
  */
 export declare function boundedOpenmaicOperation<T>(signal: AbortSignal, timeoutMs: number, operation: (signal: AbortSignal) => Promise<T>): Promise<T>;
+/**
+ * Parse a URL relative to `base` and reject cross-origin, credentialed, hashed, or mismatched paths.
+ * @param raw - Relative or absolute URL string to validate.
+ * @param base - Trusted origin base URL.
+ * @param options - Optional path and query-string constraints.
+ * @returns The validated same-origin URL.
+ */
+export declare function assertSameOriginUrl(raw: string, base: string, options?: {
+    exactPathname?: string;
+    pathnamePrefix?: string;
+    forbidSearch?: boolean;
+}): URL;
 /** Safe public account identity; no access code, password or token crosses this view. */
 export interface OpenmaicIdentity {
     baseUrl: string;

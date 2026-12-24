@@ -16,16 +16,19 @@ export interface CompanionPrefs {
     offsetX: number;
     offsetY: number;
 }
+/** Latest settled assistant reply cached for companion speech playback. */
 export interface CompanionReply {
     turn: number;
     text: string;
     at: number;
 }
+/** Brief encouragement or celebration mood pulse triggered by a learning milestone. */
 export interface CompanionSignal {
     at: number;
     mood: Extract<CompanionMood, 'encouraging' | 'celebrating'>;
     sequence: number;
 }
+/** Per-session reactive companion state stored on the bus. */
 export interface CompanionBusState {
     exercise?: {
         owner: object;

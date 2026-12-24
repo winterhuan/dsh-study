@@ -3,13 +3,19 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { ResourceProvider } from '@deepseek-ai/dsh-client-resources/client'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import type { StudentSessionId, MistakeRow, MistakeLink } from '../types.ts'
-import { sleepWhileVisible } from './polling-resource.ts'
+import { pollWhileVisible } from './polling-resource.ts'
+
+/** Resource payload for student mistake notebook rows and on-demand page/photo images. */
 export interface MistakeResource { rows: MistakeRow[]; links: MistakeLink[]; image?: { data: string; mediaType: string } }
 declare module '@deepseek-ai/dsh-client-ui-slots' { interface ResourceProtocolMap { 'student-mistakes': MistakeResource } }
 type MistakeImageRequest = { batchId: string; pageId: string; preview?: string } | { examAttemptId: string; photoId: string }
+
+/** Build a resource address for reading mistake rows or a single mistake/exam photo. */
 export function mistakeAddress(session: StudentSessionId, refresh = 0, image?: MistakeImageRequest) {
   return `dsh-resource://student-mistakes/${encodeURIComponent(session)}?refresh=${refresh}&image=${encodeURIComponent(JSON.stringify(image ?? null))}`
 }
+
+/** Create the visibility-aware incremental resource provider for student mistakes. */
 export function mistakeProvider(remote: Pick<Context['remote']['student'], 'mistakes' | 'mistakeImage' | 'mistakePreview' | 'examImage'>): ResourceProvider<'student-mistakes'> {
   return { protocol: 'student-mistakes', async *open(address, { signal }) {
     try {
@@ -26,37 +32,25 @@ export function mistakeProvider(remote: Pick<Context['remote']['student'], 'mist
       }
       const rows = new Map<string, MistakeRow>()
       let cursor = 0
-      let failures = 0
-      let emitted = false
-      while (!signal.aborted) {
-        let more = true
-        let failed = false
-        let changed = false
-        try {
+      let version = 0
+      yield* pollWhileVisible<MistakeResource>({
+        intervalMs: 5000,
+        retryBaseMs: 3000,
+        signal,
+        unavailableMessage: 'Mistakes unavailable',
+        fingerprint: () => String(version),
+        async poll() {
+          let more = true
           while (more) {
             const result = await remote.mistakes(session, { action: 'changes', after: cursor }, signal)
-            if (signal.aborted) return
-            if (!result.ok) { yield result; failed = true; failures = Math.min(failures + 1, 4); break }
-            if (result.value.rows.length > 0) changed = true
+            if (signal.aborted || !result.ok) return result.ok ? { ok: true, value: { rows: [], links: [] } } : result
+            if (result.value.rows.length > 0) version += 1
             for (const row of result.value.rows) { if (row.value) rows.set(row.key, row); else rows.delete(row.key) }
             cursor = result.value.cursor; more = result.value.more
           }
-        } catch (error) {
-          if (signal.aborted) return
-          failed = true
-          failures = Math.min(failures + 1, 4)
-          yield { ok: false, error: new RemoteError('student/unavailable', error instanceof Error ? error.message : 'Mistakes unavailable', {}) }
-        }
-        if (!failed && (!emitted || changed || failures > 0)) {
-          failures = 0
-          emitted = true
-          yield { ok: true, value: { rows: [...rows.values()], links: [] } }
-        } else if (!failed) {
-          failures = 0
-        }
-        const delay = failed ? Math.min(30000, 3000 * 2 ** (failures - 1)) : 5000
-        await sleepWhileVisible(delay, !failed, signal)
-      }
+          return { ok: true, value: { rows: [...rows.values()], links: [] } }
+        },
+      })
     } catch (error) { if (!signal.aborted) yield { ok: false, error: new RemoteError('student/unavailable', error instanceof Error ? error.message : 'Mistakes unavailable', {}) } }
   } }
 }

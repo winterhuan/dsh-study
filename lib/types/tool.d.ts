@@ -1,14 +1,6 @@
 /**
- * The model-facing `openmaic_render` tool: take one inline-HTML teaching
- * fragment as a direct argument, validate it against the inline contract, and
- * project it into the persisted `tool/result` meta so the browser half renders
- * it as a sandboxed card and replay reproduces the same card byte for byte.
- *
- * Passing the markup as an argument (rather than a file path) keeps the node
- * half free of any filesystem dependency; the model-facing result stays a
- * one-line confirmation so the fragment (already in the model's own output)
- * is not re-echoed into context.
- *
+ * `openmaic_render` tool: validate an inline-HTML teaching fragment and persist
+ * it in `tool/result` meta for replay-stable sandboxed rendering.
  * @module @openmaic/dsh-openmaic/tool
  */
 import { type ToolDefinition } from '@deepseek-ai/dsh-tools';

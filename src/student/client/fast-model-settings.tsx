@@ -2,176 +2,90 @@
 import type { ConfigPageForm } from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import { Button, SettingsForm, SettingsValueField } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { AvailableStudyModel, StudyModelCategory } from '../fast-model/config.ts'
 import type { NS } from './openmaic-settings-copy.ts'
+import { readRecord, readString, useConfigSettingsForm, type ConfigMutationOp } from './use-config-settings.ts'
 import css from './openmaic-settings.module.css'
 
-const CATEGORIES: readonly StudyModelCategory[] = ['vision', 'exam', 'knowledge', 'fast']
-
 type SlotDraft = { provider: string; model: string }
+const CATEGORIES = [
+  ['vision', 'modelCatVision', 'modelCatVisionDesc'],
+  ['exam', 'modelCatExam', 'modelCatExamDesc'],
+  ['knowledge', 'modelCatKnowledge', 'modelCatKnowledgeDesc'],
+  ['fast', 'modelCatFast', 'modelCatFastDesc'],
+] as const
+const SLOT_FIELDS = [
+  { key: 'provider', idSuffix: 'provider', label: 'fastModelProvider', hint: 'fastModelProviderHint' },
+  { key: 'model', idSuffix: 'name', label: 'fastModelName', hint: 'fastModelNameHint' },
+] as const
 
-const CATEGORY_COPY: Record<StudyModelCategory, { title: 'modelCatVision' | 'modelCatExam' | 'modelCatKnowledge' | 'modelCatFast'; desc: 'modelCatVisionDesc' | 'modelCatExamDesc' | 'modelCatKnowledgeDesc' | 'modelCatFastDesc' }> = {
-  vision: { title: 'modelCatVision', desc: 'modelCatVisionDesc' },
-  exam: { title: 'modelCatExam', desc: 'modelCatExamDesc' },
-  knowledge: { title: 'modelCatKnowledge', desc: 'modelCatKnowledgeDesc' },
-  fast: { title: 'modelCatFast', desc: 'modelCatFastDesc' },
-}
-
-function readRecord(source: unknown, key: string): Record<string, unknown> | undefined {
-  if (typeof source !== 'object' || source === null) return undefined
-  const entry = Object.entries(source).find(([name]) => name === key)
-  return typeof entry?.[1] === 'object' && entry[1] !== null ? entry[1] as Record<string, unknown> : undefined
-}
-
-function readString(source: unknown, key: string): string {
-  if (typeof source !== 'object' || source === null) return ''
-  const entry = Object.entries(source).find(([name]) => name === key)
-  return typeof entry?.[1] === 'string' ? entry[1].trim() : ''
-}
-
-function encodeRoute(provider: string, model: string): string {
-  return provider && model ? JSON.stringify([provider, model]) : ''
-}
-
+const readSlot = (source: unknown): SlotDraft => ({ provider: readString(source, 'provider').trim(), model: readString(source, 'model').trim() })
+const encodeRoute = (provider: string, model: string): string => provider && model ? JSON.stringify([provider, model]) : ''
+const isSlotInvalid = (slot: SlotDraft): boolean => (slot.provider.trim().length > 0) !== (slot.model.trim().length > 0)
 function decodeRoute(encoded: string): SlotDraft {
-  if (!encoded) return { provider: '', model: '' }
   try {
-    const parsed = JSON.parse(encoded)
-    if (Array.isArray(parsed) && typeof parsed[0] === 'string' && typeof parsed[1] === 'string') {
-      return { provider: parsed[0], model: parsed[1] }
-    }
+    const parsed = encoded ? JSON.parse(encoded) : null
+    if (Array.isArray(parsed) && typeof parsed[0] === 'string' && typeof parsed[1] === 'string') return { provider: parsed[0], model: parsed[1] }
   } catch { /* ignore invalid option value */ }
   return { provider: '', model: '' }
 }
 
-/** Configure explicit DSH provider/model assignments per Study operation category; blank follows the session main model.
- * @param props - Host-owned settings form, optional live model lister, localized copy and save notification.
- * @returns The per-operation model routing settings section.
- */
-export function FastModelSettings({
-  form,
-  listModels,
-  t,
-  notify,
-}: PropsLocale<typeof NS> & {
-  form: ConfigPageForm | undefined
-  listModels?: ((signal: AbortSignal) => Promise<AvailableStudyModel[]>) | undefined
-  notify: (saved: boolean) => void
+/** Configure explicit DSH provider/model assignments per Study operation category; blank follows the session main model. */
+export function FastModelSettings({ form, listModels, t, notify }: PropsLocale<typeof NS> & {
+  form: ConfigPageForm | undefined; listModels?: ((signal: AbortSignal) => Promise<AvailableStudyModel[]>) | undefined; notify: (saved: boolean) => void
 }) {
-  const modelsRoot = form?.state.value?.models
-  const legacyFast = form?.state.value?.fastModel
-
-  const stored: Record<StudyModelCategory, SlotDraft> = {
-    vision: { provider: readString(readRecord(modelsRoot, 'vision'), 'provider'), model: readString(readRecord(modelsRoot, 'vision'), 'model') },
-    exam: { provider: readString(readRecord(modelsRoot, 'exam'), 'provider'), model: readString(readRecord(modelsRoot, 'exam'), 'model') },
-    knowledge: { provider: readString(readRecord(modelsRoot, 'knowledge'), 'provider'), model: readString(readRecord(modelsRoot, 'knowledge'), 'model') },
-    fast: (() => {
-      const directProvider = readString(readRecord(modelsRoot, 'fast'), 'provider')
-      const directModel = readString(readRecord(modelsRoot, 'fast'), 'model')
-      if (directProvider || directModel) return { provider: directProvider, model: directModel }
-      return { provider: readString(legacyFast, 'provider'), model: readString(legacyFast, 'model') }
-    })(),
+  const modelsRoot = form?.state.value?.models, legacyFast = form?.state.value?.fastModel
+  const storedOf = (category: StudyModelCategory): SlotDraft => {
+    const direct = readSlot(readRecord(modelsRoot, category))
+    return category === 'fast' && !direct.provider && !direct.model ? readSlot(legacyFast) : direct
   }
-
   const [drafts, setDrafts] = useState<Partial<Record<StudyModelCategory, SlotDraft>>>({})
   const [catalog, setCatalog] = useState<AvailableStudyModel[]>([])
-  const [saving, setSaving] = useState(false)
-  const [failed, setFailed] = useState(false)
-  const inFlight = useRef(false)
-
   useEffect(() => {
     if (!listModels) return
-    const controller = new AbortController()
-    void listModels(controller.signal).then(items => {
-      if (!controller.signal.aborted) setCatalog(items)
-    }).catch(() => { /* fallback to manual fields when listing is unavailable */ })
-    return () => controller.abort()
+    const ctl = new AbortController()
+    void listModels(ctl.signal).then(items => { if (!ctl.signal.aborted) setCatalog(items) }).catch(() => {})
+    return () => ctl.abort()
   }, [listModels])
 
-  const currentOf = (category: StudyModelCategory): SlotDraft => drafts[category] ?? stored[category]
-  const updateSlot = (category: StudyModelCategory, next: SlotDraft) => {
-    setDrafts(prev => ({ ...prev, [category]: next }))
-    setFailed(false)
-  }
-
-  const invalidByCat: Record<StudyModelCategory, boolean> = {
-    vision: (currentOf('vision').provider.trim().length > 0) !== (currentOf('vision').model.trim().length > 0),
-    exam: (currentOf('exam').provider.trim().length > 0) !== (currentOf('exam').model.trim().length > 0),
-    knowledge: (currentOf('knowledge').provider.trim().length > 0) !== (currentOf('knowledge').model.trim().length > 0),
-    fast: (currentOf('fast').provider.trim().length > 0) !== (currentOf('fast').model.trim().length > 0),
-  }
-  const hasInvalid = CATEGORIES.some(cat => invalidByCat[cat])
-  const dirty = CATEGORIES.some(cat => {
-    const cur = currentOf(cat)
-    return cur.provider.trim() !== stored[cat].provider || cur.model.trim() !== stored[cat].model
-  })
-  const available = form?.state.status === 'ready'
-  const writable = available && form.state.writable
-
-  async function commit() {
-    if (!form || !writable || !dirty || hasInvalid || inFlight.current) return
-    inFlight.current = true
-    setSaving(true)
-    setFailed(false)
-    let saved = false
-    try {
-      const ops: Parameters<ConfigPageForm['mutate']>[0][number][] = []
-      for (const category of CATEGORIES) {
-        const cur = currentOf(category)
-        const nextProvider = cur.provider.trim()
-        const nextModel = cur.model.trim()
-        if (nextProvider !== stored[category].provider || nextModel !== stored[category].model) {
-          ops.push({ op: 'set', path: ['models', category, 'provider'], value: nextProvider })
-          ops.push({ op: 'set', path: ['models', category, 'model'], value: nextModel })
-          if (category === 'fast' && (readString(legacyFast, 'provider') || readString(legacyFast, 'model'))) {
-            ops.push({ op: 'set', path: ['fastModel', 'provider'], value: '' })
-            ops.push({ op: 'set', path: ['fastModel', 'model'], value: '' })
-          }
+  const currentOf = (cat: StudyModelCategory): SlotDraft => drafts[cat] ?? storedOf(cat)
+  const hasInvalid = CATEGORIES.some(([cat]) => isSlotInvalid(currentOf(cat)))
+  const dirty = CATEGORIES.some(([cat]) => { const cur = currentOf(cat), prev = storedOf(cat); return cur.provider.trim() !== prev.provider || cur.model.trim() !== prev.model })
+  const { disabled, setFailed, valueFieldBase, formProps } = useConfigSettingsForm({
+    form, dirty, invalid: hasInvalid, notify, t, saveKey: 'fastModelSave', saveFailedKey: 'fastModelSaveFailed',
+    buildOps() {
+      const ops: ConfigMutationOp[] = [], legacy = readSlot(legacyFast)
+      for (const [category] of CATEGORIES) {
+        const cur = currentOf(category), prev = storedOf(category), p = cur.provider.trim(), m = cur.model.trim()
+        if (p !== prev.provider || m !== prev.model) {
+          ops.push({ op: 'set', path: ['models', category, 'provider'], value: p }, { op: 'set', path: ['models', category, 'model'], value: m })
+          if (category === 'fast' && (legacy.provider || legacy.model)) ops.push({ op: 'set', path: ['fastModel', 'provider'], value: '' }, { op: 'set', path: ['fastModel', 'model'], value: '' })
         }
       }
-      saved = await form.mutate(ops, form.state.revision)
-      if (saved) setDrafts({})
-    } catch { saved = false }
-    finally { inFlight.current = false; setSaving(false); setFailed(!saved); notify(saved) }
-  }
+      return ops
+    },
+    onSaved: () => setDrafts({}), onDiscard: () => setDrafts({}),
+  })
+  const updateSlot = (category: StudyModelCategory, next: SlotDraft) => { setDrafts(prev => ({ ...prev, [category]: next })); setFailed(false) }
 
   return <section className={css.section} aria-label={t('fastModelTitle')}>
     <h3 className={css.title}>{t('fastModelTitle')}</h3>
     <p className={css.description}>{t('fastModelHint')}</p>
-    <SettingsForm
-      labels={{ unavailable: t('loadFailed'), readOnly: t('readOnly'), saveFailed: t('fastModelSaveFailed'), save: t('fastModelSave'), saving: t('saving') }}
-      state={{ available, writable, dirty, invalid: hasInvalid || !writable, saving, failed }}
-      onSave={() => void commit()}
-      onDiscard={() => { setDrafts({}); setFailed(false) }}
-    >
+    <SettingsForm {...formProps}>
       <div className={css.routingList}>
-        {CATEGORIES.map(category => {
-          const slot = currentOf(category)
-          const p = slot.provider.trim()
-          const m = slot.model.trim()
-          const invalid = invalidByCat[category]
-          const encoded = encodeRoute(p, m)
-          const options = category === 'vision'
-            ? [...catalog].sort((a, b) => Number(b.supportsImage) - Number(a.supportsImage))
-            : catalog
+        {CATEGORIES.map(([category, titleKey, descKey]) => {
+          const slot = currentOf(category), p = slot.provider.trim(), m = slot.model.trim(), invalid = isSlotInvalid(slot), encoded = encodeRoute(p, m)
+          const options = category === 'vision' ? [...catalog].sort((a, b) => Number(b.supportsImage) - Number(a.supportsImage)) : catalog
           const hasCustom = Boolean(encoded && !options.some(item => item.provider === p && item.model === m))
-          const copy = CATEGORY_COPY[category]
           return <div className={css.routingCard} key={category}>
             <div className={css.routingHead}>
-              <label className={css.routingTitle} htmlFor={`student-model-select-${category}`}>{t(copy.title)}</label>
-              {(p || m) && <Button size="sm" variant="ghost" disabled={!writable || saving} onClick={() => updateSlot(category, { provider: '', model: '' })}>{t('reset')}</Button>}
+              <label className={css.routingTitle} htmlFor={`student-model-select-${category}`}>{t(titleKey)}</label>
+              {(p || m) && <Button size="sm" variant="ghost" disabled={disabled} onClick={() => updateSlot(category, { provider: '', model: '' })}>{t('reset')}</Button>}
             </div>
-            <p className={css.routingDesc}>{t(copy.desc)}</p>
+            <p className={css.routingDesc}>{t(descKey)}</p>
             <div className={css.routingPickerRow}>
-              <select
-                id={`student-model-select-${category}`}
-                className={css.routingSelect}
-                aria-label={t(copy.title)}
-                value={encoded}
-                disabled={!writable || saving}
-                onChange={event => updateSlot(category, decodeRoute(event.target.value))}
-              >
+              <select id={`student-model-select-${category}`} className={css.routingSelect} aria-label={t(titleKey)} value={encoded} disabled={disabled} onChange={e => updateSlot(category, decodeRoute(e.target.value))}>
                 <option value="">{t('modelFollowMain')}</option>
                 {hasCustom && <option value={encoded}>{p} / {m}</option>}
                 {options.map(item => {
@@ -185,34 +99,10 @@ export function FastModelSettings({
             <details className={css.routingManual} open={invalid || (!catalog.length && (!!p || !!m))}>
               <summary>{t('modelManualToggle')}</summary>
               <div className={css.routingManualFields}>
-                <SettingsValueField
-                  id={`student-model-${category}-provider`}
-                  label={t('fastModelProvider')}
-                  hint={t('fastModelProviderHint')}
-                  text={slot.provider}
-                  overridden={!!p}
-                  invalid={invalid && !p}
-                  overriddenLabel={t('configured')}
-                  resetLabel={t('reset')}
-                  invalidLabel={t('fastModelPairRequired')}
-                  disabled={!writable || saving}
-                  onEdit={value => updateSlot(category, { ...slot, provider: value })}
-                  onReset={() => updateSlot(category, { ...slot, provider: '' })}
-                />
-                <SettingsValueField
-                  id={`student-model-${category}-name`}
-                  label={t('fastModelName')}
-                  hint={t('fastModelNameHint')}
-                  text={slot.model}
-                  overridden={!!m}
-                  invalid={invalid && !m}
-                  overriddenLabel={t('configured')}
-                  resetLabel={t('reset')}
-                  invalidLabel={t('fastModelPairRequired')}
-                  disabled={!writable || saving}
-                  onEdit={value => updateSlot(category, { ...slot, model: value })}
-                  onReset={() => updateSlot(category, { ...slot, model: '' })}
-                />
+                {SLOT_FIELDS.map(field => {
+                  const trimmed = slot[field.key].trim()
+                  return <SettingsValueField key={field.key} {...valueFieldBase} id={`student-model-${category}-${field.idSuffix}`} label={t(field.label)} hint={t(field.hint)} text={slot[field.key]} overridden={!!trimmed} invalid={invalid && !trimmed} invalidLabel={t('fastModelPairRequired')} onEdit={value => updateSlot(category, { ...slot, [field.key]: value })} onReset={() => updateSlot(category, { ...slot, [field.key]: '' })} />
+                })}
               </div>
             </details>
           </div>

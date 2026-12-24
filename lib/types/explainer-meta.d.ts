@@ -1,6 +1,8 @@
 /** Pure client-safe metadata schema and HyperFrames slideshow contract validator for `study_explainer`. */
 import { z } from 'zod';
+/** Wire name of the `study_explainer` tool. */
 export declare const STUDY_EXPLAINER_TOOL_NAME = "study_explainer";
+/** Script MIME type of the embedded HyperFrames slideshow JSON manifest. */
 export declare const EXPLAINER_ISLAND_TYPE = "application/hyperframes-slideshow+json";
 /** Percentage hit region inside the 16:9 stage for a branching hotspot. */
 export declare const explainerHotspotRegionSchema: z.ZodObject<{
@@ -206,12 +208,19 @@ export declare const explainerMetaSchema: z.ZodObject<{
         }, z.core.$strict>>>;
     }, z.core.$strict>;
 }, z.core.$strict>;
+/** Percentage hit region inside the explainer stage. */
 export type ExplainerHotspotRegion = z.infer<typeof explainerHotspotRegionSchema>;
+/** Interactive hotspot jumping into a named branch sequence. */
 export type ExplainerHotspot = z.infer<typeof explainerHotspotSchema>;
+/** One slide entry in the slideshow manifest. */
 export type ExplainerSlide = z.infer<typeof explainerSlideSchema>;
+/** Named branch sequence in the slideshow manifest. */
 export type ExplainerSequence = z.infer<typeof explainerSequenceSchema>;
+/** Validated HyperFrames slideshow manifest. */
 export type ExplainerManifest = z.infer<typeof explainerManifestSchema>;
+/** Discovered scene timing metadata from composition HTML. */
 export type ExplainerScene = z.infer<typeof explainerSceneSchema>;
+/** Persisted tool metadata for `study_explainer`. */
 export type ExplainerMeta = z.infer<typeof explainerMetaSchema>;
 /** One resolved hold step along the active slideshow track (main line or hotspot branch). */
 export interface ExplainerStep {
@@ -229,7 +238,8 @@ export interface ExplainerStep {
     speakLanguage: 'zh' | 'en' | 'auto';
     hotspots: readonly ExplainerHotspot[];
 }
-/** Extract HyperFrames `[data-composition-id][data-start][data-duration]` scenes and canvas dimensions from HTML.
+/**
+ * Extract HyperFrames `[data-composition-id][data-start][data-duration]` scenes and canvas dimensions from HTML.
  * @param html - Complete HyperFrames composition HTML.
  * @returns Discovered scenes, dimensions, and any static contract errors.
  */
@@ -239,14 +249,24 @@ export declare function extractScenesFromHtml(html: string): {
     height: number;
     errors: string[];
 };
-/** Extract the raw JSON inside `<script type="application/hyperframes-slideshow+json">`, if present. */
+/**
+ * Extract the raw JSON inside `<script type="application/hyperframes-slideshow+json">`, if present.
+ * @param html - Composition HTML document.
+ * @returns Discovery flag and trimmed JSON text when found.
+ */
 export declare function extractSlideshowIsland(html: string): {
     found: boolean;
     raw?: string;
 };
-/** Embed or replace the HyperFrames slideshow JSON island in a composition HTML document. */
+/**
+ * Embed or replace the HyperFrames slideshow JSON island in a composition HTML document.
+ * @param html - Composition HTML document.
+ * @param manifest - Validated slideshow manifest to serialize.
+ * @returns HTML document containing the serialized slideshow island.
+ */
 export declare function upsertSlideshowIsland(html: string, manifest: ExplainerManifest): string;
-/** Validate a HyperFrames-compatible explainer document and manifest against static slideshow rules.
+/**
+ * Validate a HyperFrames-compatible explainer document and manifest against static slideshow rules.
  * @param html - Complete composition HTML document.
  * @param manifestOverride - Optional pre-parsed manifest overriding/supplying the HTML island.
  * @returns Normalized HTML, scenes, validated manifest, dimensions, and total main-line duration.
@@ -259,13 +279,15 @@ export declare function validateExplainerDocument(html: string, manifestOverride
     scenes: ExplainerScene[];
     manifest: ExplainerManifest;
 };
-/** Build ordered step hold points for either the main slide deck or a hotspot branch sequence.
+/**
+ * Build ordered step hold points for either the main slide deck or a hotspot branch sequence.
  * @param scenes - Discovered scenes in the composition.
  * @param slides - Slide entries for the active track.
  * @returns Flattened step list with transition ranges, narration text, and hotspots.
  */
 export declare function buildExplainerSteps(scenes: readonly ExplainerScene[], slides: readonly ExplainerSlide[]): ExplainerStep[];
-/** Extract a validated explainer meta block from persisted tool result meta.
+/**
+ * Extract a validated explainer meta block from persisted tool result meta.
  * @param meta - Unknown persisted meta object.
  * @returns Parsed ExplainerMeta or undefined when absent/invalid.
  */

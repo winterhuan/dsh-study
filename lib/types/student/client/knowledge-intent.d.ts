@@ -1,4 +1,4 @@
-/** Cross-panel navigation intents for opening a specific library section, lesson or pending audio transcript. */
+/** Top-level tab identifier in the knowledge library panel. */
 export type KnowledgeSection = 'shelf' | 'mistakes' | 'manage' | 'reading';
 /** One-shot request to open a specific textbook lesson and optionally expand a demonstration recording transcript editor. */
 export interface KnowledgeIntent {

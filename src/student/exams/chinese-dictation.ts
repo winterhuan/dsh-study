@@ -6,6 +6,7 @@ import { maskChineseRecitation, type RecitationSegment } from '../tutoring/recit
 import {
   examPageRanges,
   examVersionSchema,
+  SUBJECT_ANSWER_RULES,
   type ChineseDictationPaperRequest,
   type ExamConcept,
   type ExamQuestion,
@@ -29,8 +30,29 @@ function maskedContextCue(term: string, allTerms: readonly string[], sentence?: 
     }
     return cleaned.slice(0, 200)
   }
-  if (meaning?.trim()) return meaning.trim().slice(0, 200)
-  return undefined
+  return meaning?.trim().slice(0, 200) || undefined
+}
+
+/** Assemble and validate a deterministic dictation or recitation ExamVersion with sealed exam rules and pagination. */
+export function buildDictationExamVersion(
+  input: { paperId: string; title: string; bookId: string; firstMode: ExamVersion['firstMode'] },
+  subject: 'chinese' | 'english',
+  scopeTitle: string,
+  questions: ExamQuestion[],
+): ExamVersion {
+  const totalPoints = Math.round(questions.reduce((sum, question) => sum + question.maxPoints, 0) * 100) / 100
+  return examVersionSchema.parse({
+    paperId: input.paperId,
+    title: input.title,
+    subject,
+    bookId: input.bookId,
+    firstMode: input.firstMode,
+    scopeTitle,
+    rules: { kind: 'exam', feedback: 'after-submit', timeLimitMinutes: null, hintsAllowed: false },
+    questions,
+    pageRanges: examPageRanges({ questions }),
+    totalPoints,
+  })
 }
 
 /**
@@ -46,17 +68,18 @@ export function buildChineseDictationDraft(
   items: { entries?: readonly ChineseWordEntry[]; segments?: readonly RecitationSegment[]; mistakes?: readonly Mistake[] },
 ): ExamVersion {
   const questions: ExamQuestion[] = []
-  const baseRules = {
-    caseSensitive: false,
-    ignoreSpaces: true,
-    ignorePunctuation: true,
-    ignoreHyphen: false,
-    contractionInsensitive: false,
-    normalizeMathOperators: false,
-    normalizeTrailingZeros: false,
-    normalizeRemainder: false,
-    equivalentFractionDecimal: false,
-    normalizeUnitAlias: false,
+  const pushQuestion = (q: Omit<ExamQuestion, 'id' | 'options' | 'maxPoints' | 'normalizeSpaces' | 'caseSensitive' | 'answerRules'> & { spokenText: string }) => {
+    const { spokenText, ...rest } = q
+    questions.push({
+      id: `q${questions.length + 1}`,
+      options: [],
+      maxPoints: input.pointsPerQuestion,
+      normalizeSpaces: true,
+      caseSensitive: false,
+      answerRules: { ...SUBJECT_ANSWER_RULES.chinese },
+      ...(input.includeAudioPrompt ? { audioPrompt: { kind: 'tts' as const, text: spokenText.slice(0, 1200), showText: false } } : {}),
+      ...rest,
+    })
   }
 
   if (input.source === 'wordbook') {
@@ -65,33 +88,18 @@ export function buildChineseDictationDraft(
     const allTerms = entries.map(item => item.term)
     for (const [index, entry] of entries.entries()) {
       const concept = scope.entryConcepts?.get(entry.id) ?? scope.concept
-      const sentence = dictationSentence(entry, concept)
-      const cue = maskedContextCue(entry.term, allTerms, sentence, entry.meaning)
+      const cue = maskedContextCue(entry.term, allTerms, dictationSentence(entry, concept), entry.meaning)
       const pinyin = entry.pinyin.trim() || undefined
       const gridCount = hanLength(entry.term)
-      const prompt = input.style === 'pinyin-tianzi' && pinyin
-        ? `看拼音写词语：${pinyin}${cue ? `（提示：${cue}）` : ''}`
-        : `听写第 ${index + 1} 词（共 ${gridCount} 字）${cue ? `｜语境提示：${cue}` : ''}`
-      const spokenText = cue ? `请听写：${entry.term}。语境提示：${cue.replace(/□+/gu, entry.term)}` : `请听写：${entry.term}`
-      questions.push({
-        id: `q${index + 1}`,
+      pushQuestion({
         kind: 'dictation',
-        prompt,
-        options: [],
-        maxPoints: input.pointsPerQuestion,
+        prompt: input.style === 'pinyin-tianzi' && pinyin
+          ? `看拼音写词语：${pinyin}${cue ? `（提示：${cue}）` : ''}`
+          : `听写第 ${index + 1} 词（共 ${gridCount} 字）${cue ? `｜语境提示：${cue}` : ''}`,
         acceptedAnswers: [entry.term],
         hint: cue ?? (pinyin ? `拼音提示：${pinyin}` : '注意笔画与偏旁结构'),
-        normalizeSpaces: true,
-        caseSensitive: false,
-        answerRules: baseRules,
-        ...(input.includeAudioPrompt ? { audioPrompt: { kind: 'tts' as const, text: spokenText.slice(0, 1200), showText: false } } : {}),
-        chineseSheet: {
-          style: input.style,
-          ...(pinyin ? { pinyin } : {}),
-          ...(cue ? { cue } : {}),
-          gridCount,
-          wordbookEntryId: entry.id,
-        },
+        spokenText: cue ? `请听写：${entry.term}。语境提示：${cue.replace(/□+/gu, entry.term)}` : `请听写：${entry.term}`,
+        chineseSheet: { style: input.style, ...(pinyin ? { pinyin } : {}), ...(cue ? { cue } : {}), gridCount, wordbookEntryId: entry.id },
         rubric: `逐字核对「${entry.term}」的笔画、偏旁与字形，勿忽略错别字。`,
         concepts: [concept],
       })
@@ -106,27 +114,15 @@ export function buildChineseDictationDraft(
       const isRecitation = mistake.errorTags.includes('recitation') || [...target].length > 8
       const gridCount = hanLength(target)
       const safeStem = maskedContextCue(target, targets, mistake.stem)
-      const prompt = isRecitation
-        ? `错题复默（${gridCount} 字）：${maskChineseRecitation(target, input.maskMode)}`
-        : `错字复听第 ${index + 1} 词（共 ${gridCount} 字）${safeStem ? `｜提示：${safeStem}` : ''}`
-      const spokenText = isRecitation ? `请复默：${target}` : `请复听错字：${target}`
-      questions.push({
-        id: `q${questions.length + 1}`,
+      pushQuestion({
         kind: isRecitation ? 'recitation' : 'dictation',
-        prompt,
-        options: [],
-        maxPoints: input.pointsPerQuestion,
+        prompt: isRecitation
+          ? `错题复默（${gridCount} 字）：${maskChineseRecitation(target, input.maskMode)}`
+          : `错字复听第 ${index + 1} 词（共 ${gridCount} 字）${safeStem ? `｜提示：${safeStem}` : ''}`,
         acceptedAnswers: [target],
         hint: isRecitation ? maskChineseRecitation(target, 'clue') : `原错因提示：${mistake.note || '注意容易写错的笔画和偏旁'}`,
-        normalizeSpaces: true,
-        caseSensitive: false,
-        answerRules: baseRules,
-        ...(input.includeAudioPrompt ? { audioPrompt: { kind: 'tts' as const, text: spokenText.slice(0, 1200), showText: false } } : {}),
-        chineseSheet: {
-          style: isRecitation ? 'recitation-lines' : (input.style === 'recitation-lines' ? 'tianzi' : input.style),
-          ...(safeStem ? { cue: safeStem.slice(0, 500) } : {}),
-          gridCount,
-        },
+        spokenText: isRecitation ? `请复默：${target}` : `请复听错字：${target}`,
+        chineseSheet: { style: isRecitation ? 'recitation-lines' : (input.style === 'recitation-lines' ? 'tianzi' : input.style), ...(safeStem ? { cue: safeStem.slice(0, 500) } : {}), gridCount },
         rubric: `逐字复核曾写错的「${target}」（上次记录：${mistake.answer || '空'}），确认字形无误。`,
         concepts: [scope.concept],
       })
@@ -138,44 +134,18 @@ export function buildChineseDictationDraft(
     for (const [index, segment] of segments.entries()) {
       const masked = maskChineseRecitation(segment.text, input.maskMode)
       const gridCount = hanLength(segment.text)
-      const prompt = input.maskMode === 'clue'
-        ? `按提示默写：${masked}`
-        : `背诵并默写第 ${index + 1} 句（共 ${gridCount} 字）`
-      questions.push({
-        id: `q${index + 1}`,
+      pushQuestion({
         kind: 'recitation',
-        prompt,
-        options: [],
-        maxPoints: input.pointsPerQuestion,
+        prompt: input.maskMode === 'clue' ? `按提示默写：${masked}` : `背诵并默写第 ${index + 1} 句（共 ${gridCount} 字）`,
         acceptedAnswers: [segment.text],
         hint: maskChineseRecitation(segment.text, 'clue'),
-        normalizeSpaces: true,
-        caseSensitive: false,
-        answerRules: baseRules,
-        ...(input.includeAudioPrompt ? { audioPrompt: { kind: 'tts' as const, text: `请默写：${segment.text}`.slice(0, 1200), showText: false } } : {}),
-        chineseSheet: {
-          style: input.style === 'pinyin-tianzi' ? 'tianzi' : input.style,
-          cue: masked.slice(0, 500),
-          gridCount,
-        },
+        spokenText: `请默写：${segment.text}`,
+        chineseSheet: { style: input.style === 'pinyin-tianzi' ? 'tianzi' : input.style, cue: masked.slice(0, 500), gridCount },
         rubric: `逐字核对默写内容「${segment.text}」，检查漏字、添字与错别字。`,
         concepts: [scope.concept],
       })
     }
   }
 
-  const totalPoints = Math.round(questions.reduce((sum, question) => sum + question.maxPoints, 0) * 100) / 100
-  const pageRanges = examPageRanges({ questions })
-  return examVersionSchema.parse({
-    paperId: input.paperId,
-    title: input.title,
-    subject: 'chinese',
-    bookId: input.bookId,
-    firstMode: input.firstMode,
-    scopeTitle: scope.scopeTitle,
-    rules: { kind: 'exam', feedback: 'after-submit', timeLimitMinutes: null, hintsAllowed: false },
-    questions,
-    pageRanges,
-    totalPoints,
-  })
+  return buildDictationExamVersion(input, 'chinese', scope.scopeTitle, questions)
 }

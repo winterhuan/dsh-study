@@ -64,3 +64,9 @@
 :global([data-platform='darwin']) .page { padding-top: calc(var(--dsh-frame-top-clearance, 0px) + 28px); }
 @media (max-width: 760px) { .setup, .compare, .fields { grid-template-columns: minmax(0, 1fr); } }
 @media print { .screenOnly { display: none !important; } }
+.scanToggle { display: grid; gap: 8px; justify-items: start; }
+.scanPhoto { max-width: 100%; border-radius: var(--dsw-radius-md); border: 1px solid var(--dsw-alias-border-l2); }
+.wbActivity { display: grid; gap: 10px; padding: 10px 12px; border-radius: var(--dsw-radius-md); background: var(--dsw-alias-bg-layer-2); }
+.wbTag { display: inline-block; width: fit-content; padding: 2px 8px; border-radius: 999px; font-size: 12px; background: var(--dsw-alias-state-business-primary, #4b6bfb); color: #fff; }
+.wbNote { font-size: 13px; }
+.wbNote textarea { width: 100%; min-height: 56px; margin-top: 6px; }

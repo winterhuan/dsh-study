@@ -16,6 +16,20 @@ import { parseColumnArithmetic } from '../exams/column-calc.ts'
 /** Authorized admission supplied by the slot registration. */
 export type SubmitTutoringAnswer = (answer: TutoringAnswer, requestId: string) => Promise<void>
 
+/** Build localized button and canvas labels shared by math scratchpad/photo attachment pickers. */
+export function mathWorkLabels(t: Translate) {
+  return {
+    openScratchpad: t('mathScratchpadOpen'),
+    closeScratchpad: t('mathScratchpadClose'),
+    uploadPhoto: t('mathWorkPhotoUpload'),
+    clearCanvas: t('mathScratchpadClear'),
+    useDrawing: t('mathScratchpadUse'),
+    discardImage: t('mathWorkPhotoDiscard'),
+    previewAlt: t('mathWorkPhotoPreview'),
+    canvasTitle: t('mathScratchpadTitle'),
+  }
+}
+
 /** Keep the draft on failure and reuse the request identity for unchanged retries.
  * @param props - Teaching source, localized labels and native admission callback.
  * @returns An answer form beside its teaching aid.
@@ -117,7 +131,7 @@ export function TutoringAnswerForm({ sessionId, draftHint, callId, sourceKind = 
     <label>{t('tutoringAnswer')}<textarea ref={answerInputRef} maxLength={8000} value={answer} disabled={pending} onChange={event => { setAnswer(event.target.value); setSent(false) }} /></label>
     <MathSymbolBar targetRef={answerInputRef} value={answer} onChange={next => { setAnswer(next); setSent(false) }} toggleLabel={t('mathSymbolsToggle')} toolbarLabel={t('mathSymbolsLabel')} disabled={pending} />
     <div className={css.actions}><Button type="button" size="sm" variant="outline" disabled={pending || asking} onClick={() => void record()}>{t(recordingNow ? 'listeningStop' : 'tutoringRecord')}</Button></div>
-    <MathWorkAttachment value={workImage} onChange={next => { setWorkImage(next); setSent(false) }} onError={setError} disabled={pending || asking} labels={{ openScratchpad: t('mathScratchpadOpen'), closeScratchpad: t('mathScratchpadClose'), uploadPhoto: t('mathWorkPhotoUpload'), clearCanvas: t('mathScratchpadClear'), useDrawing: t('mathScratchpadUse'), discardImage: t('mathWorkPhotoDiscard'), previewAlt: t('mathWorkPhotoPreview'), canvasTitle: t('mathScratchpadTitle') }} />
+    <MathWorkAttachment value={workImage} onChange={next => { setWorkImage(next); setSent(false) }} onError={setError} disabled={pending || asking} labels={mathWorkLabels(t)} />
     {recording && <><audio controls src={'data:' + recording.mediaType + ';base64,' + recording.data} aria-label={t('listeningReplay')} /><Button type="button" size="sm" variant="ghost" disabled={pending || recordingNow} onClick={() => { setRecording(undefined); setSent(false) }}>{t('listeningDiscard')}</Button></>}
     <div className={css.actions}><Button ref={submitButton} type="submit" size="sm" variant={sent ? 'outline' : 'primary'} disabled={pending || asking || recordingNow || sent || (!answer.trim() && !recording && !workImage)}>{t(pending ? 'tutoringSending' : sent ? 'tutoringSent' : 'tutoringSend')}</Button>{defaultCollapsed && !answer.trim() && !recording && !workImage && !recordingNow && !asking && <Button type="button" size="sm" variant="ghost" disabled={pending} onClick={() => setOpen(false)}>{t('tutoringHideAnswer')}</Button>}</div>
     {sent && <p role="status">{t('tutoringSaved')}</p>}{error && <p role="alert">{error}</p>}

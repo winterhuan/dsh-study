@@ -3,6 +3,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import { randomUUID } from 'node:crypto'
 import { assetSchema, intakeSchema, isUnassignedAssessment, workbookJobSchema, workbookRecaptureSchema, type WorkbookAsset, type WorkbookIntake, type WorkbookJob, type WorkbookProblem, type WorkbookRecapture } from './intake-schema.ts'
 import { pageSchema, type WorkbookPage } from './schema.ts'
+import { runImmediateTransaction } from '../shared-io.ts'
 
 /** Intake metadata uses page-local revisions and the existing workspace transaction queue. */
 export class WorkbookIntakeStore {
@@ -22,8 +23,9 @@ export class WorkbookIntakeStore {
   }
   /** Resolve a workbook only through its learner-and-term owner. */
   workbook(owner: string, workbookId: string) {
-    this.authorize(owner, workbookId)
-    return JSON.parse(String(this.db.prepare('SELECT body FROM workbooks WHERE id=? AND owner=?').get(workbookId, owner)!.body)) as { id: string; bookId: string; title: string; subject: string; archived: boolean }
+    const row = this.db.prepare('SELECT body FROM workbooks WHERE id=? AND owner=?').get(workbookId, owner)
+    if (!row) throw new Error('找不到这本练习册')
+    return JSON.parse(String(row.body)) as { id: string; bookId: string; title: string; subject: string; archived: boolean }
   }
   /** Backfill stable capture identities without inventing legacy timestamps or altering page bodies. */
   migrate(owner: string, workbookId: string, preloadedPages?: WorkbookPage[]): WorkbookPage[] {
@@ -31,32 +33,21 @@ export class WorkbookIntakeStore {
     const pages = preloadedPages ?? this.db.prepare('SELECT body FROM workbook_pages WHERE workbook=? ORDER BY rowid').all(workbookId).map(row => pageSchema.parse(JSON.parse(String(row.body))))
     const cacheKey = `${owner}\0${workbookId}`
     if (this.migrated.has(cacheKey)) return pages
-    const existingAssets = new Set(
-      this.db.prepare('SELECT id FROM workbook_assets WHERE workbook=?').all(workbookId).map(row => String(row.id)),
-    )
-    const existingIntakes = new Set(
-      this.db.prepare('SELECT i.page FROM workbook_intake i JOIN workbook_pages p ON p.id=i.page WHERE p.workbook=?').all(workbookId).map(row => String(row.page)),
-    )
-    const missingAssets: WorkbookAsset[] = []
-    const missingIntakes: WorkbookPage[] = []
+    const existingAssets = new Set(this.db.prepare('SELECT id FROM workbook_assets WHERE workbook=?').all(workbookId).map(row => String(row.id)))
+    const existingIntakes = new Set(this.db.prepare('SELECT i.page FROM workbook_intake i JOIN workbook_pages p ON p.id=i.page WHERE p.workbook=?').all(workbookId).map(row => String(row.page)))
+    const missingAssets: WorkbookAsset[] = [], missingIntakes: WorkbookPage[] = []
     pages.forEach((page, i) => {
-      for (const photo of page.photos) {
-        if (!existingAssets.has(photo.id)) {
-          missingAssets.push({ id: photo.id, workbookId, pageId: page.id, photoId: photo.id, batchId: 'legacy-' + workbookId, captureSeq: i + 1, uploadedAt: null, deviceRequestId: null, sha256: photo.sha256, role: photo.id === page.answerKey ? 'key' : 'work' })
-        }
+      for (const photo of page.photos) if (!existingAssets.has(photo.id)) {
+        missingAssets.push({ id: photo.id, workbookId, pageId: page.id, photoId: photo.id, batchId: 'legacy-' + workbookId, captureSeq: i + 1, uploadedAt: null, deviceRequestId: null, sha256: photo.sha256, role: photo.id === page.answerKey ? 'key' : 'work' })
       }
       if (!existingIntakes.has(page.id)) missingIntakes.push(page)
     })
     if (missingAssets.length || missingIntakes.length) {
-      this.db.exec('BEGIN IMMEDIATE')
-      try {
+      runImmediateTransaction(this.db, () => {
         const insertAsset = this.db.prepare('INSERT OR IGNORE INTO workbook_assets VALUES(?,?,?,?)')
         for (const asset of missingAssets) insertAsset.run(asset.id, workbookId, null, JSON.stringify(asset))
-        for (const page of missingIntakes) {
-          if (!this.raw(page.id)) this.put(page, this.fresh(page), 0)
-        }
-        this.db.exec('COMMIT')
-      } catch (error) { this.db.exec('ROLLBACK'); throw error }
+        for (const page of missingIntakes) if (!this.raw(page.id)) this.put(page, this.fresh(page), 0)
+      })
     }
     this.migrated.add(cacheKey)
     return pages
@@ -108,16 +99,12 @@ export class WorkbookIntakeStore {
     this.authorize(owner, workbookId)
     const selected = pages.filter(page => page.workbookId === workbookId && pageIds.includes(page.id))
     if (selected.length !== pageIds.length) throw new Error('补拍任务包含不属于当前练习册的页面')
-    const created: WorkbookRecapture[] = []
-    const insert = (task: WorkbookRecapture) => {
-      const prior = this.db.prepare('SELECT body FROM workbook_recaptures WHERE owner=? AND workbook=?').all(owner, workbookId)
-        .map(row => workbookRecaptureSchema.parse(JSON.parse(String(row.body))))
-        .find(value => value.resolvedAt === null && value.kind === task.kind && value.role === task.role && (task.kind === 'missing'
-          ? value.section === task.section && value.printedPage === task.printedPage
-          : value.pageId === task.pageId))
-      if (prior) { created.push(prior); return }
+    const open = this.recaptures(owner, workbookId), created: WorkbookRecapture[] = []
+    const matchOpen = (kind: WorkbookRecapture['kind'], role: WorkbookRecapture['role'], key: { section?: string; printedPage?: string; pageId?: string | null }) =>
+      open.find(v => v.kind === kind && v.role === role && (kind === 'missing' ? v.section === key.section && v.printedPage === key.printedPage : v.pageId === key.pageId))
+    const addTask = (task: WorkbookRecapture) => {
       this.db.prepare('INSERT INTO workbook_recaptures VALUES(?,?,?,?)').run(task.id, workbookId, owner, JSON.stringify(task))
-      created.push(task)
+      open.push(task); created.push(task)
     }
     if (reason === 'gap') {
       const range = detail.match(/(?:^|:)\s*(\d+)(?:\s*-\s*(\d+))?/u)
@@ -125,19 +112,18 @@ export class WorkbookIntakeStore {
       const from = Number(range[1]), to = Number(range[2] ?? range[1])
       if (to < from || to - from > 100) throw new Error('缺页范围过大，请分段发起补拍')
       const section = detail.split(':', 1)[0]?.trim() || selected[0] && this.get(selected[0]).organization?.section || 'main'
-      let slot = Number(this.db.prepare('SELECT COALESCE(MAX(num),0) AS n FROM workbook_pages WHERE workbook=?').get(workbookId)?.n ?? 0)
-      slot = Math.max(slot, ...this.recaptures(owner,workbookId).map(task=>task.number))
+      let slot = Math.max(Number(this.db.prepare('SELECT COALESCE(MAX(num),0) AS n FROM workbook_pages WHERE workbook=?').get(workbookId)?.n ?? 0), ...open.map(task => task.number))
       for (let printed = from; printed <= to; printed++) {
-        const prior = this.db.prepare('SELECT body FROM workbook_recaptures WHERE owner=? AND workbook=?').all(owner, workbookId)
-          .map(row => workbookRecaptureSchema.parse(JSON.parse(String(row.body))))
-          .find(value => value.resolvedAt === null && value.kind === 'missing' && value.section === section && value.printedPage === String(printed))
+        const prior = matchOpen('missing', 'work', { section, printedPage: String(printed) })
         if (prior) created.push(prior)
-        else insert(workbookRecaptureSchema.parse({ id:randomUUID(), workbookId, pageId:null, kind:'missing', role:'work', section, printedPage:String(printed), number:++slot, reason, detail, createdAt:Date.now(), resolvedAt:null }))
+        else addTask(workbookRecaptureSchema.parse({ id: randomUUID(), workbookId, pageId: null, kind: 'missing', role: 'work', section, printedPage: String(printed), number: ++slot, reason, detail, createdAt: Date.now(), resolvedAt: null }))
       }
     } else {
       for (const page of selected) {
-        const organization = this.get(page).organization
-        insert(workbookRecaptureSchema.parse({ id:randomUUID(), workbookId, pageId:page.id, kind:'replace', role:organization?.role === 'answer_key' ? 'key' : 'work', section:organization?.section || 'main', printedPage:organization?.printedPage || String(page.number), number:page.number, reason, detail, createdAt:Date.now(), resolvedAt:null }))
+        const org = this.get(page).organization, role = org?.role === 'answer_key' ? 'key' : 'work'
+        const prior = matchOpen('replace', role, { pageId: page.id })
+        if (prior) created.push(prior)
+        else addTask(workbookRecaptureSchema.parse({ id: randomUUID(), workbookId, pageId: page.id, kind: 'replace', role, section: org?.section || 'main', printedPage: org?.printedPage || String(page.number), number: page.number, reason, detail, createdAt: Date.now(), resolvedAt: null }))
       }
     }
     return created
@@ -166,13 +152,15 @@ export class WorkbookIntakeStore {
   private fresh(page: WorkbookPage): WorkbookIntake {
     return { pageId: page.id, sourceId: page.sourceId, sha256: page.photos.find(photo => photo.id === page.sourceId)!.sha256, revision: 1, pageRevision: page.revision, indexHash: '', preflight: null, organization: null, approval: 'pending', organizationReview: null, transcriptionReview: null, transcriptionHash: '', repairs: 0, acceptedIssues: [], message: '' }
   }
-  /** A changed source invalidates all automatic approvals without removing its old assets. */
-  get(page: WorkbookPage): WorkbookIntake {
-    const prior = this.raw(page.id)
+  private currentRecord(page: WorkbookPage, prior: WorkbookIntake | undefined): WorkbookIntake {
     if (!prior) return this.fresh(page)
-    if (prior.sourceId !== page.sourceId || prior.sha256 !== page.photos.find(photo => photo.id === page.sourceId)!.sha256) return { ...this.fresh(page), revision: prior.revision }
-    return prior
+    const source = page.photos.find(photo => photo.id === page.sourceId)
+    return prior.sourceId !== page.sourceId || (source && prior.sha256 !== source.sha256)
+      ? { ...this.fresh(page), revision: prior.revision }
+      : prior
   }
+  /** A changed source invalidates all automatic approvals without removing its old assets. */
+  get(page: WorkbookPage): WorkbookIntake { return this.currentRecord(page, this.raw(page.id)) }
   /** Caller holds StudentRecords.run; unrelated pages do not participate in this CAS. */
   put(page: WorkbookPage, value: WorkbookIntake, revision: number): WorkbookIntake {
     const next = intakeSchema.parse({ ...value, pageRevision: page.revision, revision: revision + 1 })
@@ -197,24 +185,12 @@ export class WorkbookIntakeStore {
   getAll(pages: readonly WorkbookPage[]): Map<string, WorkbookIntake> {
     const out = new Map<string, WorkbookIntake>()
     if (!pages.length) return out
-    const byWorkbook = new Set(pages.map(page => page.workbookId))
     const rawByPage = new Map<string, WorkbookIntake>()
     const stmt = this.db.prepare('SELECT i.page, i.body FROM workbook_intake i JOIN workbook_pages p ON p.id=i.page WHERE p.workbook=?')
-    for (const workbookId of byWorkbook) {
-      for (const row of stmt.all(workbookId)) {
-        rawByPage.set(String(row.page), intakeSchema.parse(JSON.parse(String(row.body))))
-      }
+    for (const workbookId of new Set(pages.map(page => page.workbookId))) {
+      for (const row of stmt.all(workbookId)) rawByPage.set(String(row.page), intakeSchema.parse(JSON.parse(String(row.body))))
     }
-    for (const page of pages) {
-      const prior = rawByPage.get(page.id)
-      if (!prior) { out.set(page.id, this.fresh(page)); continue }
-      const source = page.photos.find(photo => photo.id === page.sourceId)
-      if (prior.sourceId !== page.sourceId || (source && prior.sha256 !== source.sha256)) {
-        out.set(page.id, { ...this.fresh(page), revision: prior.revision })
-      } else {
-        out.set(page.id, prior)
-      }
-    }
+    for (const page of pages) out.set(page.id, this.currentRecord(page, rawByPage.get(page.id)))
     return out
   }
   /** Build issues across all capture batches, keeping numbering resets separate. */
@@ -228,12 +204,7 @@ export class WorkbookIntakeStore {
     for (const workbookId of new Set(pages.map(page => page.workbookId))) {
       for (const row of assetStmt.all(workbookId)) {
         const asset = assetSchema.parse(JSON.parse(String(row.body)))
-        orderByKey.set(`${asset.pageId}\0${asset.photoId}`, {
-          batchId: asset.batchId,
-          captureSeq: asset.captureSeq,
-          uploadedAt: asset.uploadedAt,
-          ordinal: Number(row.rowid),
-        })
+        orderByKey.set(`${asset.pageId}\0${asset.photoId}`, { batchId: asset.batchId, captureSeq: asset.captureSeq, uploadedAt: asset.uploadedAt, ordinal: Number(row.rowid) })
       }
     }
     const orderOf = (page: WorkbookPage) => orderByKey.get(`${page.id}\0${page.sourceId}`) ?? { batchId: '', captureSeq: page.number, uploadedAt: null, ordinal: 0 }

@@ -1,25 +1,20 @@
 /**
- * `openmaic_slide` tool: render one OpenMAIC slide inline. The model writes
- * the slide JSON per the bundled `openmaic-slide` skill (which follows the
- * @openmaic/generation slide-content contract, outputting `{background,
- * elements}`). The tool normalizes it into a full PPTist Slide — it owns the
- * canvas size and ratio (1280 × 720, i.e. viewportRatio 9/16) so the model
- * cannot get the geometry wrong — and the browser half renders it with
- * `@openmaic/renderer`'s SlideCanvas.
- *
+ * `openmaic_slide` tool: normalize a model-authored slide JSON into a full
+ * PPTist Slide (1280×720) and persist it in meta for SlideCanvas rendering.
  * @module @openmaic/dsh-openmaic/slide
  */
 
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { defineTool, type ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { OPENMAIC_SLIDE_TOOL_NAME, slideMetaFrom } from './slide-meta.js'
+import { toolPresentation } from './tool-present.ts'
 
 export { OPENMAIC_SLIDE_TOOL_NAME, slideMetaFrom } from './slide-meta.js'
 export type { SlideMeta } from './slide-meta.js'
 
 const CANVAS_WIDTH = 1280
-/** 9/16: the PPTist/renderer convention is height = width * viewportRatio. */
 const CANVAS_RATIO = 0.5625
+const MAX_SLIDE_BYTES = 512 * 1024
 
 const DEFAULT_THEME = {
   backgroundColor: '#ffffff',
@@ -33,20 +28,15 @@ const DESCRIPTION =
   'an `elements` array (and optional `background`) per the openmaic-slide ' +
   'skill, then pass it in `slide` with a short `title`.'
 
-const MAX_SLIDE_BYTES = 512 * 1024
-
-/** Normalize a model-authored slide into a full PPTist Slide. */
 function normalizeSlide(input: Record<string, unknown>): Record<string, JsonValue> {
-  const elements = Array.isArray(input.elements) ? input.elements : []
-  const viewportSize = typeof input.viewportSize === 'number' && Number.isFinite(input.viewportSize) && input.viewportSize > 0 ? input.viewportSize : CANVAS_WIDTH
-  const viewportRatio = typeof input.viewportRatio === 'number' && Number.isFinite(input.viewportRatio) && input.viewportRatio > 0 ? input.viewportRatio : CANVAS_RATIO
+  const positive = (v: unknown, fallback: number) => typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : fallback
   return {
     id: typeof input.id === 'string' && input.id !== '' ? input.id : crypto.randomUUID(),
-    viewportSize,
-    viewportRatio,
+    viewportSize: positive(input.viewportSize, CANVAS_WIDTH),
+    viewportRatio: positive(input.viewportRatio, CANVAS_RATIO),
     theme: (input.theme && typeof input.theme === 'object') ? input.theme : DEFAULT_THEME,
     ...(input.background && typeof input.background === 'object' ? { background: input.background } : {}),
-    elements,
+    elements: Array.isArray(input.elements) ? input.elements : [],
   } as Record<string, JsonValue>
 }
 
@@ -59,16 +49,8 @@ export function openmaicSlideTool(): ToolDefinition {
     name: OPENMAIC_SLIDE_TOOL_NAME,
     description: DESCRIPTION,
     parameters: {
-      slide: {
-        type: 'object',
-        required: true,
-        additionalProperties: true,
-        description: 'The slide JSON: an object with an `elements` array (and optional `background`), per the openmaic-slide skill.',
-      },
-      title: {
-        type: 'string',
-        description: 'Concise slide title. Defaults to "OpenMAIC 幻灯片".',
-      },
+      slide: { type: 'object', required: true, additionalProperties: true, description: 'The slide JSON: an object with an `elements` array (and optional `background`), per the openmaic-slide skill.' },
+      title: { type: 'string', description: 'Concise slide title. Defaults to "OpenMAIC 幻灯片".' },
     },
     output: {
       schema: {
@@ -79,35 +61,17 @@ export function openmaicSlideTool(): ToolDefinition {
           title: { type: 'string', required: true },
         },
       },
-      render: (_args, value) => [{
-        type: 'text',
-        text: `Rendered the slide "${value.title}" inline.`,
-      }],
-      presentationMeta: (_args, value) => ({
-        kind: 'openmaic-slide',
-        slide: value.slide,
-        title: value.title,
-      }),
+      render: (_args, value) => [{ type: 'text', text: `Rendered the slide "${value.title}" inline.` }],
+      presentationMeta: (_args, value) => ({ kind: 'openmaic-slide', slide: value.slide, title: value.title }),
     },
-    isConcurrencySafe: () => true,
     async execute(args) {
       const raw = args.slide as Record<string, unknown>
-      if (!Array.isArray(raw.elements) || raw.elements.length === 0) {
-        throw new Error('openmaic_slide: slide must have a non-empty `elements` array')
-      }
+      if (!Array.isArray(raw.elements) || raw.elements.length === 0) throw new Error('openmaic_slide: slide must have a non-empty `elements` array')
       const normalized = normalizeSlide(raw)
-      if (Buffer.byteLength(JSON.stringify(normalized), 'utf8') > MAX_SLIDE_BYTES) {
-        throw new Error(`openmaic_slide: slide exceeds ${MAX_SLIDE_BYTES} bytes`)
-      }
+      if (Buffer.byteLength(JSON.stringify(normalized), 'utf8') > MAX_SLIDE_BYTES) throw new Error(`openmaic_slide: slide exceeds ${MAX_SLIDE_BYTES} bytes`)
       const title = typeof args.title === 'string' && args.title.trim() !== '' ? args.title.trim() : 'OpenMAIC 幻灯片'
       return { slide: normalized, title }
     },
-    presentCall: () => ({ card: 'generic', title: 'OpenMAIC slide', kind: 'other' }),
-    presentResult(_args, result) {
-      if (result.isError) return undefined
-      const meta = slideMetaFrom(result.meta)
-      if (meta === undefined) return undefined
-      return { card: 'generic', title: `OpenMAIC · ${meta.title}` }
-    },
+    ...toolPresentation('OpenMAIC slide', 'OpenMAIC', slideMetaFrom),
   })
 }

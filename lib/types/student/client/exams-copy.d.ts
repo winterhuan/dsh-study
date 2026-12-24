@@ -13,7 +13,6 @@ export declare const examZh: {
     readonly listeningMaterial: "听力材料";
     readonly listeningBind: "绑定示范音频";
     readonly listeningNone: "不绑定音频";
-    readonly listeningClear: "清除音频绑定";
     readonly listeningSegment: "已核对分句";
     readonly listeningWhole: "整段音频";
     readonly listeningPlay: "播放听力";
@@ -32,7 +31,6 @@ export declare const examZh: {
     readonly copied: "已复制";
     readonly footnotes: "注释";
     readonly result: "查看结果";
-    readonly editDraft: "编辑草稿";
     readonly restore: "放弃修改并载入已存版本";
     readonly unsaved: "有未保存的修改，请先保存";
     readonly paperName: "姓名：____________　日期：____________";
@@ -72,7 +70,6 @@ export declare const examZh: {
     readonly firstMode: "首次作答方式";
     readonly generate: "生成题目草稿";
     readonly generating: "正在根据课文生成题目";
-    readonly sourceRequired: "请先选择已确认的课本、课文和知识点";
     readonly noBook: "没有可用的教材知识目录，请先到知识库确认教材";
     readonly noConcept: "所选课文没有可关联的已审核知识点";
     readonly preview: "试卷预览";
@@ -83,8 +80,6 @@ export declare const examZh: {
     readonly seal: "检查完成并固定版本";
     readonly newVersion: "修改并另存新版本";
     readonly question: "题目";
-    readonly addQuestion: "添加题目";
-    readonly removeQuestion: "删除题目";
     readonly prompt: "题干";
     readonly answer: "标准答案";
     readonly rubric: "评分标准";
@@ -218,17 +213,13 @@ export declare const examZh: {
     readonly phoneGrantHelp: "配对二维码只用于连接工作区；试卷二维码只标识试卷、作答和页码。";
     readonly answerInput: "我的答案";
     readonly submit: "交卷并查看待核验结果";
-    readonly saveAnswer: "保存答案";
     readonly useHint: "查看提示";
-    readonly hintShown: "已记录本次提示";
     readonly uploadState: "Phone 回收状态";
     readonly missingPages: "仍缺 {n} 页；缺页不能确认为空白。";
-    readonly pagesComplete: "卷面页数已齐，可以开始核对。";
     readonly prepareReview: "确认收齐并开始核验";
     readonly noPhoto: "尚未收到照片";
     readonly reviewTitle: "逐题核验";
     readonly sourceImage: "卷面照片";
-    readonly noImage: "这是一份线上作答，没有卷面照片。";
     readonly response: "孩子的答案";
     readonly status: "核验结果";
     readonly score: "本题得分";
@@ -247,7 +238,6 @@ export declare const examZh: {
     readonly openMistakes: "查看错题本";
     readonly openProfile: "查看学习档案";
     readonly original: "查看本次作答";
-    readonly sourceExam: "Study 试卷作答";
     readonly reprint: "补打这份试卷";
     readonly workspaceQrPending: "正在读取学习工作区编号，稍后再打印以包含可用的 Phone 定位码";
     readonly retryTranscription: "明确重新发起答案转写";
@@ -257,7 +247,6 @@ export declare const examZh: {
     readonly loading: "正在读取";
     readonly failed: "操作失败，请刷新后重试";
     readonly conflict: "内容已在其他页面更新，请刷新后核对";
-    readonly noCurrentBooks: "没有已确认的教材知识目录";
     readonly none: "—";
     readonly mode: "方式";
     readonly date: "实际作答日期（可留空）";
@@ -274,6 +263,14 @@ export declare const examZh: {
     readonly timeLimitHint: "建议限时 {n} 分钟";
     readonly elapsedTime: "已用时 {time}";
     readonly answeredProgress: "已答 {done} / {total} 题";
+    readonly wbOralTag: "口语 / 朗读题";
+    readonly wbVisualTag: "看图 / 连线题";
+    readonly wbShowScan: "查看练习册原页";
+    readonly wbHideScan: "收起原页";
+    readonly wbMarkOralDone: "我已完成口头练习";
+    readonly wbMarkVisualDone: "我已完成看图练习";
+    readonly wbMarkedDone: "已完成打卡（点击取消）";
+    readonly wbOptionalNote: "补充笔记（可选）";
     readonly unansweredWarn: "还有 {n} 题未作答，确定现在交卷吗？";
     readonly submitConfirm: "确定交卷";
     readonly continueAnswering: "继续作答";

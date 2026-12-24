@@ -30,7 +30,6 @@ export declare const lab3dZh: {
     lab3dAddedWeights: string;
     lab3dAddWeight: string;
     lab3dRemoveWeight: string;
-    lab3dMass: string;
     lab3dBalanced: string;
     lab3dLeftHeavy: string;
     lab3dRightHeavy: string;

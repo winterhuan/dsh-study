@@ -109,20 +109,10 @@ export function practiceSelectionKey(selection: TutoringSelection): string {
 /** Construct the initial navigation state for a newly mounted learner session. */
 export function createInitialWorkbenchNavState(initialWordbookTab: WordbookTab): WorkbenchNavState {
   return {
-    mode: 'learner',
-    learnerTab: 'today',
-    stack: [],
-    parentReturnSnapshot: null,
-    wordbookTab: initialWordbookTab,
-    cadencePeriod: undefined,
-    rewardEntry: 0,
-    recordsEntry: 0,
-    evidenceScope: null,
-    evidenceFilters: {},
-    evidencePage: 0,
-    rewardPage: 0,
-    activePractice: null,
-    pendingPracticeSwitch: null,
+    mode: 'learner', learnerTab: 'today', stack: [], parentReturnSnapshot: null,
+    wordbookTab: initialWordbookTab, cadencePeriod: undefined, rewardEntry: 0, recordsEntry: 0,
+    evidenceScope: null, evidenceFilters: {}, evidencePage: 0, rewardPage: 0,
+    activePractice: null, pendingPracticeSwitch: null,
   }
 }
 
@@ -142,192 +132,80 @@ export function mapRouteIntentToAction(intent: WorkbenchRouteIntent): WorkbenchN
   if (intent.route === 'home') return { type: 'GO_TODAY' }
   if (intent.route === 'words') return { type: 'SWITCH_LEARNER_TAB', tab: 'notebooks' }
   if (intent.route === 'rewards') return { type: 'SWITCH_LEARNER_TAB', tab: 'rewards' }
-  if (intent.route === 'cadence') return { type: 'PUSH_OVERLAY', frame: { kind: 'cadence' } }
-  if (intent.route === 'courses') return { type: 'PUSH_OVERLAY', frame: { kind: 'courses' } }
-  if (intent.route === 'library') return { type: 'PUSH_OVERLAY', frame: { kind: 'library' } }
+  if (intent.route === 'cadence' || intent.route === 'courses' || intent.route === 'library') return { type: 'PUSH_OVERLAY', frame: { kind: intent.route } }
   return { type: 'ENTER_PARENT', scope: null }
 }
 
 function pushFrame(stack: readonly OverlayFrame[], frame: OverlayFrame): readonly OverlayFrame[] {
   const top = stack.at(-1)
-  if (top && JSON.stringify(top) === JSON.stringify(frame)) return stack
-  return [...stack, frame]
+  return top && JSON.stringify(top) === JSON.stringify(frame) ? stack : [...stack, frame]
+}
+
+function focusActivePractice(state: WorkbenchNavState, selectionKey: string): WorkbenchNavState {
+  return { ...state, mode: 'learner', pendingPracticeSwitch: null, stack: pushFrame(state.stack, { kind: 'practice', selectionKey }) }
+}
+
+function activatePractice(state: WorkbenchNavState, selectionKey: string, selection: TutoringSelection): WorkbenchNavState {
+  const frame: OverlayFrame = { kind: 'practice', selectionKey }
+  const stack = currentOverlayFrame(state)?.kind === 'practice' ? [...state.stack.slice(0, -1), frame] : pushFrame(state.stack, frame)
+  return { ...state, mode: 'learner', activePractice: { selectionKey, selection }, pendingPracticeSwitch: null, stack }
 }
 
 /** Pure reducer governing learner tabs, parent mode boundary, back stack, and practice draft lifecycle. */
 export function workbenchNavReducer(state: WorkbenchNavState, action: WorkbenchNavAction): WorkbenchNavState {
   switch (action.type) {
     case 'GO_TODAY':
-      return {
-        ...state,
-        mode: 'learner',
-        learnerTab: 'today',
-        stack: [],
-        parentReturnSnapshot: null,
-        evidenceScope: null,
-        pendingPracticeSwitch: null,
-      }
-
+      return { ...state, mode: 'learner', learnerTab: 'today', stack: [], parentReturnSnapshot: null, evidenceScope: null, pendingPracticeSwitch: null }
     case 'SWITCH_LEARNER_TAB':
       return {
-        ...state,
-        mode: 'learner',
-        learnerTab: action.tab,
-        stack: [],
-        parentReturnSnapshot: null,
-        evidenceScope: null,
-        pendingPracticeSwitch: null,
+        ...state, mode: 'learner', learnerTab: action.tab, stack: [], parentReturnSnapshot: null, evidenceScope: null, pendingPracticeSwitch: null,
         wordbookTab: action.wordbookTab ?? state.wordbookTab,
         rewardEntry: action.tab === 'rewards' ? state.rewardEntry + 1 : state.rewardEntry,
       }
-
-    case 'PUSH_OVERLAY': {
-      const nextPeriod = action.frame.kind === 'cadence' && action.frame.period !== undefined
-        ? action.frame.period
-        : state.cadencePeriod
+    case 'PUSH_OVERLAY':
       return {
-        ...state,
-        mode: 'learner',
-        parentReturnSnapshot: null,
-        pendingPracticeSwitch: null,
-        cadencePeriod: nextPeriod,
+        ...state, mode: 'learner', parentReturnSnapshot: null, pendingPracticeSwitch: null,
+        cadencePeriod: action.frame.kind === 'cadence' && action.frame.period !== undefined ? action.frame.period : state.cadencePeriod,
         stack: pushFrame(state.stack, action.frame),
       }
-    }
-
     case 'OPEN_PRACTICE': {
       const selectionKey = practiceSelectionKey(action.selection)
-      if (state.activePractice && state.activePractice.selectionKey === selectionKey) {
-        return {
-          ...state,
-          mode: 'learner',
-          pendingPracticeSwitch: null,
-          stack: pushFrame(state.stack, { kind: 'practice', selectionKey }),
-        }
-      }
-      if (state.activePractice && !action.force) {
-        return {
-          ...state,
-          pendingPracticeSwitch: { selectionKey, selection: action.selection },
-        }
-      }
-      const nextStack = currentOverlayFrame(state)?.kind === 'practice'
-        ? [...state.stack.slice(0, -1), { kind: 'practice' as const, selectionKey }]
-        : pushFrame(state.stack, { kind: 'practice', selectionKey })
-      return {
-        ...state,
-        mode: 'learner',
-        activePractice: { selectionKey, selection: action.selection },
-        pendingPracticeSwitch: null,
-        stack: nextStack,
-      }
+      if (state.activePractice?.selectionKey === selectionKey) return focusActivePractice(state, selectionKey)
+      if (state.activePractice && !action.force) return { ...state, pendingPracticeSwitch: { selectionKey, selection: action.selection } }
+      return activatePractice(state, selectionKey, action.selection)
     }
-
     case 'CONFIRM_PRACTICE_SWITCH': {
       if (!state.pendingPracticeSwitch) return state
       if (action.choice === 'cancel') return { ...state, pendingPracticeSwitch: null }
-      if (action.choice === 'keep') {
-        if (!state.activePractice) return { ...state, pendingPracticeSwitch: null }
-        return {
-          ...state,
-          mode: 'learner',
-          pendingPracticeSwitch: null,
-          stack: pushFrame(state.stack, { kind: 'practice', selectionKey: state.activePractice.selectionKey }),
-        }
-      }
-      const target = state.pendingPracticeSwitch
-      const nextStack = currentOverlayFrame(state)?.kind === 'practice'
-        ? [...state.stack.slice(0, -1), { kind: 'practice' as const, selectionKey: target.selectionKey }]
-        : pushFrame(state.stack, { kind: 'practice', selectionKey: target.selectionKey })
-      return {
-        ...state,
-        mode: 'learner',
-        activePractice: { selectionKey: target.selectionKey, selection: target.selection },
-        pendingPracticeSwitch: null,
-        stack: nextStack,
-      }
+      if (action.choice === 'keep') return state.activePractice ? focusActivePractice(state, state.activePractice.selectionKey) : { ...state, pendingPracticeSwitch: null }
+      return activatePractice(state, state.pendingPracticeSwitch.selectionKey, state.pendingPracticeSwitch.selection)
     }
-
-    case 'RESUME_PRACTICE': {
-      if (!state.activePractice) return state
+    case 'RESUME_PRACTICE':
+      return state.activePractice ? focusActivePractice(state, state.activePractice.selectionKey) : state
+    case 'FINISH_PRACTICE':
+      return { ...state, activePractice: null, pendingPracticeSwitch: null, stack: currentOverlayFrame(state)?.kind === 'practice' ? state.stack.slice(0, -1) : state.stack }
+    case 'ENTER_PARENT':
       return {
-        ...state,
-        mode: 'learner',
-        pendingPracticeSwitch: null,
-        stack: pushFrame(state.stack, { kind: 'practice', selectionKey: state.activePractice.selectionKey }),
-      }
-    }
-
-    case 'FINISH_PRACTICE': {
-      const nextStack = currentOverlayFrame(state)?.kind === 'practice' ? state.stack.slice(0, -1) : state.stack
-      return {
-        ...state,
-        activePractice: null,
-        pendingPracticeSwitch: null,
-        stack: nextStack,
-      }
-    }
-
-    case 'ENTER_PARENT': {
-      const snapshot = state.mode === 'learner'
-        ? { learnerTab: state.learnerTab, stack: state.stack }
-        : state.parentReturnSnapshot
-      return {
-        ...state,
-        mode: 'parent',
-        stack: [],
-        parentReturnSnapshot: snapshot,
-        evidenceScope: action.scope ?? null,
-        evidencePage: 0,
+        ...state, mode: 'parent', stack: [],
+        parentReturnSnapshot: state.mode === 'learner' ? { learnerTab: state.learnerTab, stack: state.stack } : state.parentReturnSnapshot,
+        evidenceScope: action.scope ?? null, evidencePage: 0,
         evidenceFilters: action.focusRecords ? {} : state.evidenceFilters,
         recordsEntry: action.focusRecords ? state.recordsEntry + 1 : state.recordsEntry,
         pendingPracticeSwitch: null,
       }
-    }
-
     case 'EXIT_PARENT': {
       const snap = state.parentReturnSnapshot
-      return {
-        ...state,
-        mode: 'learner',
-        learnerTab: snap ? snap.learnerTab : state.learnerTab,
-        stack: snap ? snap.stack : [],
-        parentReturnSnapshot: null,
-        evidenceScope: null,
-        pendingPracticeSwitch: null,
-      }
+      return { ...state, mode: 'learner', learnerTab: snap ? snap.learnerTab : state.learnerTab, stack: snap ? snap.stack : [], parentReturnSnapshot: null, evidenceScope: null, pendingPracticeSwitch: null }
     }
-
-    case 'POP_BACK': {
+    case 'POP_BACK':
       if (state.pendingPracticeSwitch) return { ...state, pendingPracticeSwitch: null }
-      if (state.mode === 'parent') {
-        if (state.evidenceScope !== null) {
-          return { ...state, evidenceScope: null, evidencePage: 0 }
-        }
-        return workbenchNavReducer(state, { type: 'EXIT_PARENT' })
-      }
-      if (state.stack.length > 0) {
-        return { ...state, stack: state.stack.slice(0, -1) }
-      }
-      return state
-    }
-
-    case 'SET_WORDBOOK_TAB':
-      return { ...state, wordbookTab: action.tab }
-
-    case 'SET_CADENCE_PERIOD':
-      return { ...state, cadencePeriod: action.period }
-
-    case 'SET_EVIDENCE_SCOPE':
-      return { ...state, evidenceScope: action.scope, evidencePage: 0 }
-
-    case 'SET_EVIDENCE_FILTERS':
-      return { ...state, evidenceFilters: action.filters, evidencePage: 0 }
-
-    case 'SET_EVIDENCE_PAGE':
-      return { ...state, evidencePage: action.page }
-
-    case 'SET_REWARD_PAGE':
-      return { ...state, rewardPage: action.page }
+      if (state.mode === 'parent') return state.evidenceScope !== null ? { ...state, evidenceScope: null, evidencePage: 0 } : workbenchNavReducer(state, { type: 'EXIT_PARENT' })
+      return state.stack.length > 0 ? { ...state, stack: state.stack.slice(0, -1) } : state
+    case 'SET_WORDBOOK_TAB': return { ...state, wordbookTab: action.tab }
+    case 'SET_CADENCE_PERIOD': return { ...state, cadencePeriod: action.period }
+    case 'SET_EVIDENCE_SCOPE': return { ...state, evidenceScope: action.scope, evidencePage: 0 }
+    case 'SET_EVIDENCE_FILTERS': return { ...state, evidenceFilters: action.filters, evidencePage: 0 }
+    case 'SET_EVIDENCE_PAGE': return { ...state, evidencePage: action.page }
+    case 'SET_REWARD_PAGE': return { ...state, rewardPage: action.page }
   }
 }

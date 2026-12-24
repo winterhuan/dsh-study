@@ -1,10 +1,6 @@
 /**
- * `openmaic_widget` tool: render a complete OpenMAIC widget document the model
- * wrote (following the bundled `openmaic-widget` skill) as a sandboxed card.
- * The model streams the HTML in its own output, so there is no tool-side LLM
- * call and no timeout; the tool just post-processes (LaTeX to KaTeX) and
- * projects the document into persisted meta for the browser half to render.
- *
+ * `openmaic_widget` tool: post-processes a complete widget HTML document
+ * (LaTeX to KaTeX) and persists it in meta for sandboxed rendering.
  * @module @openmaic/dsh-openmaic/widget
  */
 
@@ -16,6 +12,7 @@ import {
   widgetMetaFrom,
   type SupportedWidgetType,
 } from './widget-meta.js'
+import { toolPresentation } from './tool-present.ts'
 
 export {
   OPENMAIC_WIDGET_TOOL_NAME,
@@ -42,20 +39,9 @@ export function openmaicWidgetTool(): ToolDefinition {
     name: OPENMAIC_WIDGET_TOOL_NAME,
     description: DESCRIPTION,
     parameters: {
-      html: {
-        type: 'string',
-        required: true,
-        description: 'The complete widget HTML document (simulation, game, or code), written per the openmaic-widget skill contract.',
-      },
-      widgetType: {
-        type: 'string',
-        enum: [...SUPPORTED_WIDGET_TYPES],
-        description: 'Widget kind: simulation, game, or code. Defaults to simulation.',
-      },
-      title: {
-        type: 'string',
-        description: 'Concise widget title. Defaults to "OpenMAIC 课堂".',
-      },
+      html: { type: 'string', required: true, description: 'The complete widget HTML document (simulation, game, or code), written per the openmaic-widget skill contract.' },
+      widgetType: { type: 'string', enum: [...SUPPORTED_WIDGET_TYPES], description: 'Widget kind: simulation, game, or code. Defaults to simulation.' },
+      title: { type: 'string', description: 'Concise widget title. Defaults to "OpenMAIC 课堂".' },
     },
     output: {
       schema: {
@@ -67,20 +53,9 @@ export function openmaicWidgetTool(): ToolDefinition {
           widgetType: { type: 'string', required: true, enum: [...SUPPORTED_WIDGET_TYPES] },
         },
       },
-      // Model-facing text stays a one-line confirmation; the HTML is already in
-      // the model's own output and re-echoing it would blow up context.
-      render: (_args, value) => [{
-        type: 'text',
-        text: `Rendered the ${value.widgetType} widget "${value.title}" inline.`,
-      }],
-      presentationMeta: (_args, value) => ({
-        kind: 'openmaic-widget',
-        html: value.html,
-        title: value.title,
-        widgetType: value.widgetType,
-      }),
+      render: (_args, value) => [{ type: 'text', text: `Rendered the ${value.widgetType} widget "${value.title}" inline.` }],
+      presentationMeta: (_args, value) => ({ kind: 'openmaic-widget', html: value.html, title: value.title, widgetType: value.widgetType }),
     },
-    isConcurrencySafe: () => true,
     async execute(args) {
       const html = typeof args.html === 'string' ? args.html.trim() : ''
       if (html === '') throw new Error('openmaic_widget: html is required')
@@ -89,12 +64,6 @@ export function openmaicWidgetTool(): ToolDefinition {
       const widgetType = (args.widgetType ?? 'simulation') as SupportedWidgetType
       return { html: postProcessInteractiveHtml(html), title, widgetType }
     },
-    presentCall: () => ({ card: 'generic', title: 'OpenMAIC widget', kind: 'other' }),
-    presentResult(_args, result) {
-      if (result.isError) return undefined
-      const meta = widgetMetaFrom(result.meta)
-      if (meta === undefined) return undefined
-      return { card: 'generic', title: `OpenMAIC · ${meta.title}` }
-    },
+    ...toolPresentation('OpenMAIC widget', 'OpenMAIC', widgetMetaFrom),
   })
 }

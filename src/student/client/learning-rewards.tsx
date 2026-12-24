@@ -9,16 +9,12 @@ import { rewardArt } from './reward-art.ts'
 import type { DioramaItemId } from './scene3d/diorama-models.ts'
 import type { CompanionCharacter } from './companion/avatar-renderer.ts'
 import { readCompanionPrefs, subscribeCompanionBus } from './companion/companion-bus.ts'
+import { REWARD_ITEM_COPY_KEYS } from './weekly-review-explainer.ts'
 import css from './rewards.module.css'
 import wb from './workbench.module.css'
 
 const LazyRewardDiorama = lazy(() => import('./reward-diorama.tsx').then(mod => ({ default: mod.RewardDiorama })))
-
-function companionForTheme(theme: RewardTheme): CompanionCharacter {
-  if (theme === 'ocean') return 'otter'
-  if (theme === 'forest') return 'fox'
-  return 'astronaut'
-}
+const THEME_COMPANION: Record<RewardTheme, CompanionCharacter> = { ocean: 'otter', forest: 'fox', space: 'astronaut' }
 
 const themes = {
   ocean: { name: 'rwOcean', line: 'rwOceanLine', cards: [['shell', 'rwShell', 'rwShellFact'], ['otter', 'rwOtter', 'rwOtterFact'], ['turtle', 'rwTurtle', 'rwTurtleFact'], ['whale', 'rwWhale', 'rwWhaleFact']] },
@@ -68,21 +64,10 @@ export function LearningRewards({ entry = 0, data, available, command, evidence,
   const conflict = draft && draft.revision !== settings.revision
   const unlockedIds = REWARD_THEME_ITEM_IDS[theme].slice(0, current + 1) as readonly DioramaItemId[]
   const savedPlacements = settings.diorama?.[theme] ?? {}
-  const itemMeta: Record<DioramaItemId, { name: string; fact: string }> = {
-    shell: { name: t('rwShell'), fact: t('rwShellFact') },
-    otter: { name: t('rwOtter'), fact: t('rwOtterFact') },
-    turtle: { name: t('rwTurtle'), fact: t('rwTurtleFact') },
-    whale: { name: t('rwWhale'), fact: t('rwWhaleFact') },
-    sprout: { name: t('rwSprout'), fact: t('rwSproutFact') },
-    fox: { name: t('rwFox'), fact: t('rwFoxFact') },
-    pond: { name: t('rwPond'), fact: t('rwPondFact') },
-    newSprout: { name: t('rwNewSprout'), fact: t('rwNewSproutFact') },
-    planet: { name: t('rwPlanet'), fact: t('rwPlanetFact') },
-    rocket: { name: t('rwRocket'), fact: t('rwRocketFact') },
-    saturn: { name: t('rwSaturn'), fact: t('rwSaturnFact') },
-    probe: { name: t('rwProbe'), fact: t('rwProbeFact') },
-  }
-  const companionCharacter = companionPrefs.character ?? companionForTheme(theme)
+  const itemMeta = Object.fromEntries(
+    (Object.entries(REWARD_ITEM_COPY_KEYS) as Array<[DioramaItemId, readonly [Parameters<Translate>[0], Parameters<Translate>[0]]]>).map(([id, [nameKey, factKey]]) => [id, { name: t(nameKey), fact: t(factKey) }]),
+  ) as Record<DioramaItemId, { name: string; fact: string }>
+  const companionCharacter = companionPrefs.character ?? THEME_COMPANION[theme]
   const hasRemember = data.receipts.some(row => row.kind === 'remember')
   async function run(input: RewardCommand, success: (result: RewardResult) => void): Promise<boolean> {
     if (lock.current || !available) return false

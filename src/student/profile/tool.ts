@@ -12,11 +12,7 @@ import type { StudentRecordStore } from '../records/store.ts'
 import type { TutoringSelection } from '../tutoring/schema.ts'
 
 /** Allowed concepts and per-item targets resolved from a bound tutoring material. */
-export interface FeedbackScope {
-  concepts: Array<{ id: string; name: string }>
-  targets: Array<{ id: string; label: string }>
-  submittedTargetId: string | null
-}
+export interface FeedbackScope { concepts: Array<{ id: string; name: string }>; targets: Array<{ id: string; label: string }>; submittedTargetId: string | null }
 
 /** Resolve allowed concept and target identities for an attempt so both inline admission and tool validation share one contract.
  * @param store - Workspace SQLite records store.
@@ -26,41 +22,26 @@ export interface FeedbackScope {
  * @param attemptTargetId - Optional targetId supplied by the learner submission.
  * @returns Validated concept list, target list and matched submittedTargetId.
  */
-export function resolveFeedbackScope(
-  store: StudentRecordStore,
-  ownerKey: string,
-  selection: TutoringSelection,
-  books: KnowledgeBook[],
-  attemptTargetId?: string,
-): FeedbackScope {
+export function resolveFeedbackScope(store: StudentRecordStore, ownerKey: string, selection: TutoringSelection, books: KnowledgeBook[], attemptTargetId?: string): FeedbackScope {
   let concepts: Array<{ id: string; name: string }> = []
   if ('bookId' in selection && books.length) {
     try {
       const { lesson } = selectedKnowledgeLesson(books, { bookId: selection.bookId, lessonId: selection.lessonId, indexSha256: selection.indexSha256 }, { allowSupplemental: true })
-      concepts = books.find(book => book.book.id === selection.bookId)!.index!.concepts.filter(item => item.sources.some(source => source.lessonId === lesson.id)).map(item => ({ id: item.id, name: item.name }))
+      concepts = books.find(book => book.book.id === selection.bookId)!.index!.concepts.filter(item => item.sources.some(source => source.lessonId === lesson.id)).map(({ id, name }) => ({ id, name }))
     } catch {
       // Retain assessment capability even when the textbook index changed after the attempt was submitted.
-      concepts = []
     }
   }
   const targets: Array<{ id: string; label: string }> = selection.kind === 'mistakes'
-    ? selection.questions.map(item => {
-      const row = store.mistakes.row('question/' + item.mistakeId)
-      const parsed = row?.value ? mistakeSchema.safeParse(row.value).data : undefined
-      return { id: item.mistakeId, label: parsed ? `${parsed.number || item.mistakeId}: ${parsed.stem.slice(0, 80)}` : item.mistakeId }
+    ? selection.questions.map(({ mistakeId }) => {
+      const parsed = mistakeSchema.safeParse(store.mistakes.row('question/' + mistakeId)?.value).data
+      return { id: mistakeId, label: parsed ? `${parsed.number || mistakeId}: ${parsed.stem.slice(0, 80)}` : mistakeId }
     })
-    : selection.kind === 'vocabulary'
-      ? store.vocabulary.byIds(ownerKey, selection.entryIds).map(entry => ({ id: entry.id, label: entry.term }))
-      : selection.kind === 'chinese-wordbook'
-        ? store.chineseWordbook.byIds(ownerKey, selection.entryIds).map(entry => ({ id: entry.id, label: entry.term }))
-        : selection.kind === 'math-notebook'
-          ? store.mathNotebook.byIds(ownerKey, selection.entryIds).map(entry => ({ id: entry.id, label: entry.title }))
-          : []
-  if ('entryIds' in selection) for (const id of selection.entryIds) {
-    if (!targets.some(item => item.id === id)) targets.push({ id, label: id })
-  }
-  const submittedTargetId = targets.find(item => item.id === attemptTargetId)?.id ?? null
-  return { concepts, targets, submittedTargetId }
+    : selection.kind === 'vocabulary' ? store.vocabulary.byIds(ownerKey, selection.entryIds).map(e => ({ id: e.id, label: e.term }))
+      : selection.kind === 'chinese-wordbook' ? store.chineseWordbook.byIds(ownerKey, selection.entryIds).map(e => ({ id: e.id, label: e.term }))
+        : selection.kind === 'math-notebook' ? store.mathNotebook.byIds(ownerKey, selection.entryIds).map(e => ({ id: e.id, label: e.title })) : []
+  if ('entryIds' in selection) for (const id of selection.entryIds) if (!targets.some(item => item.id === id)) targets.push({ id, label: id })
+  return { concepts, targets, submittedTargetId: targets.find(item => item.id === attemptTargetId)?.id ?? null }
 }
 
 /** Register the formative feedback tool for tutor assessments bound to native learner attempts.

@@ -1,4 +1,4 @@
-/** Build math mistake redo drafts (zero-LLM) and variant consolidation drafts from confirmed math mistakes. */
+/** Build math/English mistake redo drafts (zero-LLM) and variant consolidation drafts from confirmed mistakes. */
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { z } from 'zod'
@@ -8,57 +8,30 @@ import type { Mistake } from '../mistakes/schema.ts'
 import {
   examQuestionKindSchema,
   examVersionSchema,
+  inferExamQuestionKind,
   mathDiagramSchema,
   rubricStepSchema,
+  SUBJECT_ANSWER_RULES,
   type ExamConcept,
   type ExamQuestion,
   type ExamVersion,
   type MistakeExamRequest,
 } from './schema.ts'
 
-/** One confirmed math mistake paired with its resolved current textbook concept reference. */
+/** One confirmed mistake paired with its resolved current textbook concept reference. */
 export interface MistakePaperItem {
   mistake: Mistake
   concept: ExamConcept
   sourceTitle: string
 }
 
-const MATH_DEFAULT_RULES = {
-  caseSensitive: false,
-  ignoreSpaces: true,
-  ignorePunctuation: false,
-  ignoreHyphen: false,
-  contractionInsensitive: false,
-  normalizeMathOperators: true,
-  normalizeTrailingZeros: true,
-  normalizeRemainder: true,
-  equivalentFractionDecimal: false,
-  normalizeUnitAlias: false,
-} as const
-
-const ENGLISH_DEFAULT_RULES = {
-  caseSensitive: false,
-  ignoreSpaces: true,
-  ignorePunctuation: true,
-  ignoreHyphen: true,
-  contractionInsensitive: true,
-  normalizeMathOperators: false,
-  normalizeTrailingZeros: false,
-  normalizeRemainder: false,
-  equivalentFractionDecimal: false,
-  normalizeUnitAlias: false,
-} as const
-
-function inferMathQuestionKind(stem: string): ExamQuestion['kind'] {
-  if (/竖式|脱式/u.test(stem)) return 'written-calculation'
-  if (stem.length >= 28 || /问[:：]|一共|还剩|原来|多少[个盆米元只本页]/u.test(stem)) return 'word-problem'
-  return 'calculation'
-}
-
-function inferEnglishQuestionKind(stem: string, reference: string): ExamQuestion['kind'] {
-  if (/_{2,}|\(\s*\)|（\s*）/u.test(stem)) return 'fill'
-  if (reference.split(/\s+/u).filter(Boolean).length >= 5 || /仿写|改写|回答|write|answer/iu.test(stem)) return 'short-answer'
-  return 'fill'
+function finalizeMistakePaper(request: MistakeExamRequest, subject: 'math' | 'english', bookId: string, label: string, questions: ExamQuestion[]): ExamVersion {
+  const totalPoints = Math.round(questions.reduce((acc, q) => acc + q.maxPoints, 0) * 100) / 100
+  return examVersionSchema.parse({
+    paperId: request.paperId, title: request.title, subject, bookId, firstMode: request.firstMode,
+    scopeTitle: `${subject === 'english' ? '英语' : '数学'}${label}（${questions.length} 题）`,
+    rules: request.rules, questions, totalPoints,
+  })
 }
 
 /** Build a zero-LLM redo paper draft directly from confirmed math or English mistakes while hiding prior wrong answers.
@@ -69,18 +42,16 @@ function inferEnglishQuestionKind(stem: string, reference: string): ExamQuestion
  */
 export function buildMistakeRedoDraft(request: MistakeExamRequest, items: readonly MistakePaperItem[], subject: 'math' | 'english' = 'math'): ExamVersion {
   if (!items.length) throw new Error(subject === 'english' ? '请至少选择 1 道已确认的英语错题' : '请至少选择 1 道已确认的数学错题')
-  const bookId = items[0]!.concept.bookId
+  const defaultHint = subject === 'english'
+    ? '先核对句意、人称、单复数或时态，再逐字母检查拼写与大小写'
+    : '先圈画已知条件与运算符号，完成后记得验算'
   const questions: ExamQuestion[] = items.map((item, index) => {
     const ref = item.mistake.reference.trim()
-    const kind = subject === 'english' ? inferEnglishQuestionKind(item.mistake.stem, ref) : inferMathQuestionKind(item.mistake.stem)
     const acceptedAnswers = ref ? ref.split(/\r?\n|\s*\/\s*/u).map(s => s.trim()).filter(Boolean).slice(0, 10) : ['[待家长补充标准答案]']
     const tagsNote = item.mistake.errorTags.length ? `（原错因：${item.mistake.errorTags.join('、')}）` : ''
-    const defaultHint = subject === 'english'
-      ? '先核对句意、人称、单复数或时态，再逐字母检查拼写与大小写'
-      : '先圈画已知条件与运算符号，完成后记得验算'
     return {
       id: `r${index + 1}`,
-      kind,
+      kind: inferExamQuestionKind(subject, item.mistake.stem, ref),
       prompt: item.mistake.stem.trim(),
       options: [],
       maxPoints: request.pointsPerQuestion,
@@ -88,23 +59,12 @@ export function buildMistakeRedoDraft(request: MistakeExamRequest, items: readon
       hint: item.mistake.note.trim() ? `易错提醒：${item.mistake.note.trim().slice(0, 200)}` : defaultHint,
       normalizeSpaces: true,
       caseSensitive: false,
-      answerRules: subject === 'english' ? { ...ENGLISH_DEFAULT_RULES } : { ...MATH_DEFAULT_RULES },
+      answerRules: { ...SUBJECT_ANSWER_RULES[subject] },
       rubric: `${ref ? `参考答案：${ref}。` : '请家长在封版前核对补充标准答案。'}${tagsNote}原来源：${item.sourceTitle}`,
       concepts: [item.concept],
     }
   })
-  const totalPoints = Math.round(questions.reduce((acc, q) => acc + q.maxPoints, 0) * 100) / 100
-  return examVersionSchema.parse({
-    paperId: request.paperId,
-    title: request.title,
-    subject,
-    bookId,
-    firstMode: request.firstMode,
-    scopeTitle: subject === 'english' ? `英语错题重做（${questions.length} 题）` : `数学错题重做（${questions.length} 题）`,
-    rules: request.rules,
-    questions,
-    totalPoints,
-  })
+  return finalizeMistakePaper(request, subject, items[0]!.concept.bookId, '错题重做', questions)
 }
 
 const variantCandidateSchema = z.object({
@@ -132,7 +92,6 @@ export async function generateMistakeVariantDraft(
   subject: 'math' | 'english' = 'math',
 ): Promise<ExamVersion> {
   if (!items.length) throw new Error(subject === 'english' ? '请至少选择 1 道已确认的英语错题' : '请至少选择 1 道已确认的数学错题')
-  const bookId = items[0]!.concept.bookId
   const instructions = subject === 'english'
     ? 'Create ONE fresh transfer-variant primary English question for EACH supplied mistake (same count, matching sourceIndex 0..N-1). ' +
       'Preserve the core English grammar, sentence pattern, vocabulary or spelling focus reflected in errorTags, but change the subject pronoun, daily-life context, time expression or lexical slot using age-appropriate primary vocabulary so the learner cannot rely on memorizing the old answer. ' +
@@ -154,15 +113,8 @@ export async function generateMistakeVariantDraft(
     content: [{
       type: 'text',
       text: JSON.stringify({
-        title: request.title,
-        subject,
-        pointsPerQuestion: request.pointsPerQuestion,
-        mistakes: items.map((item, index) => ({
-          sourceIndex: index,
-          stem: item.mistake.stem,
-          errorTags: item.mistake.errorTags,
-          conceptTitle: item.concept.conceptTitle,
-        })),
+        title: request.title, subject, pointsPerQuestion: request.pointsPerQuestion,
+        mistakes: items.map((item, index) => ({ sourceIndex: index, stem: item.mistake.stem, errorTags: item.mistake.errorTags, conceptTitle: item.concept.conceptTitle })),
       }),
     }],
     parse(value) {
@@ -172,34 +124,15 @@ export async function generateMistakeVariantDraft(
         const mapped = items[q.sourceIndex] ?? items[index]!
         const normalizedSteps = q.rubricSteps && Math.abs(q.rubricSteps.reduce((s, step) => s + step.points, 0) - request.pointsPerQuestion) <= 0.01 ? q.rubricSteps : undefined
         return {
-          id: `v${index + 1}`,
-          kind: q.kind,
-          prompt: q.prompt,
-          options: q.kind === 'single-choice' ? q.options : [],
-          maxPoints: request.pointsPerQuestion,
-          acceptedAnswers: q.acceptedAnswers,
-          hint: q.hint,
-          normalizeSpaces: true,
-          caseSensitive: false,
-          answerRules: subject === 'english' ? { ...ENGLISH_DEFAULT_RULES } : { ...MATH_DEFAULT_RULES },
+          id: `v${index + 1}`, kind: q.kind, prompt: q.prompt, options: q.kind === 'single-choice' ? q.options : [],
+          maxPoints: request.pointsPerQuestion, acceptedAnswers: q.acceptedAnswers, hint: q.hint, normalizeSpaces: true, caseSensitive: false,
+          answerRules: { ...SUBJECT_ANSWER_RULES[subject] },
           ...(subject === 'math' && q.mathDiagram ? { mathDiagram: q.mathDiagram } : {}),
           ...(normalizedSteps ? { rubricSteps: normalizedSteps } : {}),
-          rubric: q.rubric,
-          concepts: [mapped.concept],
+          rubric: q.rubric, concepts: [mapped.concept],
         } satisfies ExamQuestion
       })
     },
   }, signal)
-  const totalPoints = Math.round(questions.reduce((acc, q) => acc + q.maxPoints, 0) * 100) / 100
-  return examVersionSchema.parse({
-    paperId: request.paperId,
-    title: request.title,
-    subject,
-    bookId,
-    firstMode: request.firstMode,
-    scopeTitle: subject === 'english' ? `英语错题变式巩固（${questions.length} 题）` : `数学错题变式巩固（${questions.length} 题）`,
-    rules: request.rules,
-    questions,
-    totalPoints,
-  })
+  return finalizeMistakePaper(request, subject, items[0]!.concept.bookId, '错题变式巩固', questions)
 }

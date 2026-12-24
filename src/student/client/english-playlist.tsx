@@ -37,24 +37,24 @@ export function EnglishPlaylist({ recordings, loadAudio, t, titleKey = 'playlist
   const trackKey = tracks.map(item => item.id + ':' + item.sha256).join(',')
   const rate = useRef(speed)
   rate.current = speed
-  function pause() {
+  function halt(clearTrack: boolean) {
     continuing.current = false
     request.current?.abort(); request.current = undefined
-    player.current?.pause(); setPlaying(false); setLoading(false)
+    if (player.current) {
+      player.current.pause()
+      if (clearTrack) { player.current.currentTime = 0; player.current.removeAttribute('src') }
+    }
+    if (clearTrack) setCurrent('')
+    setPlaying(false); setLoading(false)
   }
-  function stop() {
-    continuing.current = false
-    request.current?.abort(); request.current = undefined
-    if (player.current) { player.current.pause(); player.current.currentTime = 0; player.current.removeAttribute('src') }
-    setCurrent(''); setPlaying(false); setLoading(false)
-  }
+  const stop = () => halt(true)
   useEffect(() => {
     const audio = player.current
     return () => { continuing.current = false; request.current?.abort(); audio?.pause(); if (audio) { audio.removeAttribute('src'); audio.load() } }
   }, [])
   const currentKey = recordings.map(item => item.id).join(',')
   useEffect(() => { setSelected(previous => { const next = previous.filter(id => recordings.some(item => item.id === id)); return next.length ? next : recordings.map(item => item.id) }) }, [currentKey])
-  useEffect(() => { stop(); setCurrent('') }, [trackKey])
+  useEffect(() => { stop() }, [trackKey])
   useEffect(() => {
     if (player.current) player.current.playbackRate = speed
     if (storageKey) { try { window.localStorage.setItem(storageKey, String(speed)) } catch { /* ignore storage errors */ } }
@@ -64,39 +64,34 @@ export function EnglishPlaylist({ recordings, loadAudio, t, titleKey = 'playlist
     const timer = window.setTimeout(() => { stop(); setMinutes(0) }, minutes * 60_000)
     return () => window.clearTimeout(timer)
   }, [minutes])
-  async function play(recording: LessonAudio) {
-    stop()
+  async function startPlayback(prepare?: (signal: AbortSignal) => Promise<void>) {
     const controller = new AbortController()
-    request.current = controller
-    continuing.current = true
-    setCurrent(recording.id); setLoading(true); setError(false)
+    request.current = controller; continuing.current = true; setLoading(true); setError(false)
     try {
-      const bytes = await loadAudio(recording, controller.signal)
+      await prepare?.(controller.signal)
       if (controller.signal.aborted || !player.current) return
-      const audio = player.current
-      audio.src = 'data:' + bytes.mediaType + ';base64,' + bytes.data
-      audio.playbackRate = rate.current
-      await audio.play()
+      await player.current.play()
       if (!controller.signal.aborted) setPlaying(true)
-      else audio.pause()
+      else player.current.pause()
     } catch { if (!controller.signal.aborted) { setError(true); stop() } }
     finally { if (!controller.signal.aborted) setLoading(false) }
   }
+  async function play(recording: LessonAudio) {
+    stop(); setCurrent(recording.id)
+    await startPlayback(async signal => {
+      const bytes = await loadAudio(recording, signal)
+      if (signal.aborted || !player.current) return
+      player.current.src = 'data:' + bytes.mediaType + ';base64,' + bytes.data
+      player.current.playbackRate = rate.current
+    })
+  }
   async function resume() {
-    const audio = player.current
-    if (!audio?.getAttribute('src') || !current) {
+    if (!player.current?.getAttribute('src') || !current) {
       const recording = tracks.find(item => item.id === current) ?? tracks[0]
       if (recording) await play(recording)
       return
     }
-    const controller = new AbortController()
-    request.current = controller; continuing.current = true; setLoading(true); setError(false)
-    try {
-      await audio.play()
-      if (!controller.signal.aborted) setPlaying(true)
-      else audio.pause()
-    } catch { if (!controller.signal.aborted) { setError(true); stop() } }
-    finally { if (!controller.signal.aborted) setLoading(false) }
+    await startPlayback()
   }
   function next() {
     if (!continuing.current) return
@@ -132,7 +127,7 @@ export function EnglishPlaylist({ recordings, loadAudio, t, titleKey = 'playlist
       <label>{t('playlistMode')}<select value={loop ? 'loop' : 'order'} onChange={event => setLoop(event.target.value === 'loop')}><option value="order">{t('playlistOrder')}</option><option value="loop">{t('playlistLoop')}</option></select></label>
       <label>{t('audioSpeed')}<select value={speed} onChange={event => setSpeed(Number(event.target.value))}>{[0.75, 1, 1.25].map(value => <option key={value} value={value}>{value === 1 ? '1.0' : value}×</option>)}</select></label>
       <label>{t('playlistTimer')}<select value={minutes} onChange={event => setMinutes(Number(event.target.value))}><option value={0}>{t('playlistTimerOff')}</option>{[10, 15, 20].map(value => <option key={value} value={value}>{t('playlistMinutes').replace('{n}', String(value))}</option>)}</select></label>
-      <Button size="sm" variant="primary" disabled={!tracks.length} onClick={() => { if (playing || loading) pause(); else void resume() }}>{t(playing || loading ? 'playlistPause' : 'playlistPlay')}</Button>
+      <Button size="sm" variant="primary" disabled={!tracks.length} onClick={() => { if (playing || loading) halt(false); else void resume() }}>{t(playing || loading ? 'playlistPause' : 'playlistPlay')}</Button>
       <Button size="sm" variant="outline" onClick={stop}>{t('playlistStop')}</Button>
     </div>
     {current && <p className={css.note} role="status">{recordings.find(item => item.id === current)?.title}</p>}

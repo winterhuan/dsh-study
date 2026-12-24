@@ -80,6 +80,7 @@ export declare class OpenmaicGeneration {
      * @returns Whether the protected ready job owns this exact classroom.
      */
     verify(owner: Pick<OpenmaicGenerationRequest, 'learnerId' | 'termId' | 'blockId'>, classroomId: string, signal: AbortSignal): Promise<boolean>;
+    private uploadMaterial;
     private perform;
     private result;
 }

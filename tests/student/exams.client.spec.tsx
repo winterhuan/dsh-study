@@ -7,6 +7,7 @@ import { ExamDraftEditor, ExamSetup } from '../../src/student/client/exams-setup
 import { ExamsPage } from '../../src/student/client/exams-view.tsx'
 import { examEn } from '../../src/student/client/exams-copy.ts'
 import type { ExamAttemptView, ExamVersion } from '../../src/student/exams/schema.ts'
+import { WORKBOOK_ORAL_DONE_ANSWER } from '../../src/student/exams/workbook-paper.ts'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 const t = (key: keyof typeof examEn) => examEn[key]
@@ -216,4 +217,56 @@ it('restores only pending input on the same workspace, attempt and revision', as
   next.close()
   expect(open('w', { ...current, rowRevision: 3 }).dirty).toBe(false)
   expect(open().dirty).toBe(false)
+})
+
+it('renders an oral workbook question with a badge, one-tap completion and a lazy-loaded workbook scan', async () => {
+  const oralVersion: ExamVersion = {
+    ...baseVersion,
+    questions: [{
+      ...baseVersion.questions[0]!, id: 'q-oral', kind: 'short-answer', prompt: 'Read aloud: apple, banana.',
+      acceptedAnswers: ['已完成口头练习'],
+      workbookRef: { workbookId: 'wb-1', pageId: 'wp-1', photoId: 'ph-1', pageNumber: 3, printedPage: 'P12', mode: 'oral' },
+    }],
+  }
+  const attempt: ExamAttemptView = {
+    id: 'attempt-oral', code: 'ORAL01', paperId: 'paper-1', versionId: 'ver-oral', versionNumber: 1,
+    title: oralVersion.title, subject: 'english', scopeTitle: 'Unit 1', mode: 'online', state: 'in-progress',
+    startedAt: Date.now(), submittedAt: null, expectedPageCount: 1, hintedQuestionIds: [], answers: [], review: [], photos: [], rowRevision: 1,
+  }
+  const command = vi.fn(async (_id, request) => {
+    if (request.action === 'get-version') return { paperId: 'paper-1', versionId: 'ver-oral', versionNumber: 1, sealed: true, version: oralVersion, revision: 1 }
+    if (request.action === 'get-attempt') return attempt
+    if (request.action === 'answer') return { ...attempt, answers: [request.answer] }
+    if (request.action === 'start') return attempt
+    return attempt
+  })
+  const workbookImage = vi.fn(async () => ({ data: 'AA==', mediaType: 'image/png' }))
+  const session = { id: sessionId, cwd: '/workspace/study', projectionValues: { agentPreset: 'student' } }
+  const useSessions = (selector: (state: { ids: typeof sessionId[]; byId: Record<string, typeof session> }) => unknown) => selector({ ids: [sessionId], byId: { [sessionId]: session } })
+  const useResource = (address: string) => address.includes('student-exams')
+    ? { status: 'live', value: { workspaceId: 'ws-1', attempts: [attempt], papers: [{ id: 'paper-1', title: oralVersion.title, subject: 'english', bookId: 'en-book', versionId: 'ver-oral', versionNumber: 1, sealed: true, questionCount: 1, totalPoints: 10 }] } }
+    : { status: 'live', value: { kind: 'catalog', books: [] } }
+  const useNavigation = <T,>(selector: (value: { sequence: number }) => T) => selector({ sequence: 0 })
+  render(<ExamsPage t={t} useNavigation={useNavigation as never} useSessions={useSessions as never} useResource={useResource as never} examActions={{ command, generate: vi.fn(), recognize: vi.fn(), image: vi.fn(), pair: vi.fn(), workbookImage }} onMistakes={vi.fn()} onProfile={vi.fn()} />)
+
+  const startButton = await screen.findByRole('button', { name: examEn.continueAnswering })
+  await waitFor(() => expect((startButton as HTMLButtonElement).disabled).toBe(false))
+  fireEvent.click(startButton)
+  await screen.findByText(examEn.wbOralTag)
+  expect(screen.queryByText(examEn.wbVisualTag)).toBeNull()
+  expect(workbookImage).not.toHaveBeenCalled()
+  expect(screen.queryByRole('img', { name: examEn.wbShowScan })).toBeNull()
+
+  fireEvent.click(screen.getByRole('button', { name: examEn.wbShowScan }))
+  await waitFor(() => expect(workbookImage).toHaveBeenCalledWith(sessionId, 'wp-1', 'ph-1'))
+  const scan = await screen.findByRole('img', { name: examEn.wbShowScan })
+  expect(scan.getAttribute('src')).toBe('data:image/png;base64,AA==')
+  expect(workbookImage).toHaveBeenCalledTimes(1)
+
+  const done = screen.getByRole('button', { name: examEn.wbMarkOralDone })
+  fireEvent.click(done)
+  await screen.findByRole('button', { name: examEn.wbMarkedDone })
+  await waitFor(() => expect(command.mock.calls.some(([, request]) => request.action === 'answer' && request.answer?.questionId === 'q-oral' && request.answer?.response === WORKBOOK_ORAL_DONE_ANSWER)).toBe(true))
+  fireEvent.click(screen.getByRole('button', { name: examEn.wbMarkedDone }))
+  await waitFor(() => expect(command.mock.calls.some(([, request]) => request.action === 'answer' && request.answer?.questionId === 'q-oral' && request.answer?.response === '')).toBe(true))
 })
