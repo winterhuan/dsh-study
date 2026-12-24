@@ -40,7 +40,7 @@ export declare const Config: z<Schemastery.ObjectS<NoInfer<{
         model: z<string, string, "defined">;
     }>>, "defined">;
     tts: z<Schemastery.ObjectS<NoInfer<{
-        mode: z<"local" | "auto" | "external" | "browser", "local" | "auto" | "external" | "browser", "volatile-defined">;
+        mode: z<"auto" | "local" | "external" | "browser", "auto" | "local" | "external" | "browser", "volatile-defined">;
         voice: z<string, string, "volatile-defined">;
         baseUrl: z<string, string, "volatile-defined">;
         apiKeyRef: z<string, string, "volatile-defined">;
@@ -48,7 +48,7 @@ export declare const Config: z<Schemastery.ObjectS<NoInfer<{
         model: z<string, string, "volatile-defined">;
         rate: z<number, number, "volatile-defined">;
     }>>, Schemastery.ObjectT<NoInfer<{
-        mode: z<"local" | "auto" | "external" | "browser", "local" | "auto" | "external" | "browser", "volatile-defined">;
+        mode: z<"auto" | "local" | "external" | "browser", "auto" | "local" | "external" | "browser", "volatile-defined">;
         voice: z<string, string, "volatile-defined">;
         baseUrl: z<string, string, "volatile-defined">;
         apiKeyRef: z<string, string, "volatile-defined">;
@@ -168,7 +168,7 @@ export declare const Config: z<Schemastery.ObjectS<NoInfer<{
         model: z<string, string, "defined">;
     }>>, "defined">;
     tts: z<Schemastery.ObjectS<NoInfer<{
-        mode: z<"local" | "auto" | "external" | "browser", "local" | "auto" | "external" | "browser", "volatile-defined">;
+        mode: z<"auto" | "local" | "external" | "browser", "auto" | "local" | "external" | "browser", "volatile-defined">;
         voice: z<string, string, "volatile-defined">;
         baseUrl: z<string, string, "volatile-defined">;
         apiKeyRef: z<string, string, "volatile-defined">;
@@ -176,7 +176,7 @@ export declare const Config: z<Schemastery.ObjectS<NoInfer<{
         model: z<string, string, "volatile-defined">;
         rate: z<number, number, "volatile-defined">;
     }>>, Schemastery.ObjectT<NoInfer<{
-        mode: z<"local" | "auto" | "external" | "browser", "local" | "auto" | "external" | "browser", "volatile-defined">;
+        mode: z<"auto" | "local" | "external" | "browser", "auto" | "local" | "external" | "browser", "volatile-defined">;
         voice: z<string, string, "volatile-defined">;
         baseUrl: z<string, string, "volatile-defined">;
         apiKeyRef: z<string, string, "volatile-defined">;

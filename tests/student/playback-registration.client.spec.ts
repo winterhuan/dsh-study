@@ -82,10 +82,7 @@ it('keeps playback Session-bound while registering the primary knowledge library
   expect(unarchiveSession).toHaveBeenCalledTimes(1)
   expect(openSession).toHaveBeenLastCalledWith('mistake-22222222-2222-2222-2222-222222222222')
   expect(subscribe.mock.calls.some(([event]) => event === 'api-session/removed')).toBe(true)
-  const readOnly = ctx.slots.entries('conversation.composer')[0]!
-  const select = readOnly.select as (owner: { sessionId: string }) => unknown
-  expect(select({ sessionId: 'textbook-11111111-1111-1111-1111-111111111111' })).not.toBeNull()
-  expect(select({ sessionId: 'new-learning' })).toBeNull()
+  expect(ctx.slots.entries('conversation.composer')).toHaveLength(0)
   const entry = ctx.slots.entries('student.desk')[0]
   expect(entry?.inject).toBeTypeOf('function')
   const factory = entry!.inject as () => { openLesson: (sessionId: StudentSessionId, lessonId: string) => Promise<OpenmaicPlaybackResult> }

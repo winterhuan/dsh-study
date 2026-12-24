@@ -7,6 +7,7 @@ import type { StudentOpenmaicConfig } from './service.ts'
 import { probeVideoEnvironment } from '../video/service.ts'
 import type { VideoDoctorReport } from '../video/schema.ts'
 import type { AvailableStudyModel } from '../fast-model/config.ts'
+import { listPaseoStudyModels } from '../fast-model/paseo.ts'
 
 const fieldSchema = z.enum(['account', 'password', 'accessCode'])
 /** Credentials editable on Student's plugin page. */
@@ -81,23 +82,24 @@ export class StudentOpenmaicSettings extends TypertRemoteService {
   async listModels(signal: AbortSignal): Promise<AvailableStudyModel[]> {
     signal.throwIfAborted()
     const llm = this.ctx.get('llm')
-    if (!llm) return []
-    const providers = llm.listProviders()
-    const settled = await Promise.all(providers.map(async provider => {
-      try {
-        const models = await llm.listModels(provider.id)
-        return models.map(item => ({
-          provider: item.provider,
-          providerName: provider.name || provider.id,
-          model: item.id,
-          modelName: item.name || item.id,
-          supportsImage: !item.inputModalities || item.inputModalities.includes('image'),
-        }))
-      } catch {
-        return [] as AvailableStudyModel[]
-      }
-    }))
+    const nativePromise = llm
+      ? Promise.all(llm.listProviders().map(async provider => {
+          try {
+            const models = await llm.listModels(provider.id)
+            return models.map(item => ({
+              provider: item.provider,
+              providerName: provider.name || provider.id,
+              model: item.id,
+              modelName: item.name || item.id,
+              supportsImage: !item.inputModalities || item.inputModalities.includes('image'),
+            }))
+          } catch {
+            return [] as AvailableStudyModel[]
+          }
+        })).then(groups => groups.flat())
+      : Promise.resolve([] as AvailableStudyModel[])
+    const [nativeModels, paseoModels] = await Promise.all([nativePromise, listPaseoStudyModels(signal)])
     signal.throwIfAborted()
-    return settled.flat()
+    return [...nativeModels, ...paseoModels]
   }
 }

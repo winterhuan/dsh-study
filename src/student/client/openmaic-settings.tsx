@@ -8,16 +8,17 @@ import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { Button, IconLoadingOutlineRegular, SettingsForm, SettingsSecretField, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
-import { useRef, useState } from 'react'
+import { lazy, Suspense, useRef, useState } from 'react'
 import type { OpenmaicCredentialField, OpenmaicCredentialSettings } from '../openmaic/settings.ts'
 import { JevSettings } from './jev-settings.tsx'
-import { TtsSettings } from './tts-settings.tsx'
-import { FastModelSettings } from './fast-model-settings.tsx'
-import { VideoSettings } from './video-settings.tsx'
 import type { VideoDoctorReport } from '../video/schema.ts'
 import type { AvailableStudyModel } from '../fast-model/config.ts'
 import { NS, en, zh } from './openmaic-settings-copy.ts'
 import css from './openmaic-settings.module.css'
+
+const LazyTtsSettings = lazy(() => import('./tts-settings.tsx').then(mod => ({ default: mod.TtsSettings })))
+const LazyFastModelSettings = lazy(() => import('./fast-model-settings.tsx').then(mod => ({ default: mod.FastModelSettings })))
+const LazyVideoSettings = lazy(() => import('./video-settings.tsx').then(mod => ({ default: mod.VideoSettings })))
 
 const fields = ['accessCode', 'account', 'password'] as const
 const emptyDraft = { accessCode: '', account: '', password: '' }
@@ -42,9 +43,11 @@ export function OpenmaicSettingsCard(props: CardProps) {
   if (props.view === 'summary') return props.t('description')
   return <div className={css.section}>
     <JevSettings form={props.form} t={props.t} notify={props.notify} />
-    <TtsSettings form={props.form} t={props.t} notify={props.notify} />
-    <FastModelSettings form={props.form} listModels={props.listModels} t={props.t} notify={props.notify} />
-    <VideoSettings doctor={props.videoDoctor} t={props.t} />
+    <Suspense fallback={null}>
+      <LazyTtsSettings form={props.form} t={props.t} notify={props.notify} />
+      <LazyFastModelSettings form={props.form} listModels={props.listModels} t={props.t} notify={props.notify} />
+      <LazyVideoSettings doctor={props.videoDoctor} t={props.t} />
+    </Suspense>
     <section className={css.section} aria-label={props.t('title')}>
     <h3 className={css.title}>{props.t('title')}</h3>
     {state.status === 'failed' && <div className={css.error} role="alert">{props.t('loadFailed')} <Button size="sm" onClick={() => refresh(value => value + 1)}>{props.t('retry')}</Button></div>}

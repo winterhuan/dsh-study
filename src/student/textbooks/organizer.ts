@@ -13,6 +13,7 @@ import { createImportAgent } from '../task-sessions.ts'
 import { textbookId, TextbookError, type TextbookModel } from './schema.ts'
 import { validateOrganization, type OrganizationInput, type OrganizationPlan } from './organization.ts'
 import type { TextbookStore } from './store.ts'
+import { isPaseoRoute } from '../fast-model/paseo.ts'
 
 const photoResultSchema = z.array(z.discriminatedUnion('type', [
   z.object({ type: z.literal('text'), text: z.string() }),
@@ -21,6 +22,9 @@ const photoResultSchema = z.array(z.discriminatedUnion('type', [
 
 /** Inspect every active photo and submit one source-backed reading order and selection. */
 export async function organizeTextbook(ctx: Context, store: TextbookStore, route: TextbookModel, input: OrganizationInput, sessionId: string, timeoutMs: number, signal: AbortSignal): Promise<OrganizationPlan> {
+  if (isPaseoRoute(route)) {
+    throw new TextbookError('unavailable', '全书自动整理需要支持交互看图的原生 DSH 视觉模型，请在设置中改选原生视觉模型后重试')
+  }
   signal = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
   const pages = input.pages.filter(page => !page.excluded), seen = new Set<string>(), detailed = new Set<string>()
   let result: OrganizationPlan | undefined

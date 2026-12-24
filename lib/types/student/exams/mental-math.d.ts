@@ -17,8 +17,8 @@ export declare const mentalMathDraftSchema: z.ZodObject<{
     }>>;
     rules: z.ZodObject<{
         kind: z.ZodEnum<{
-            quiz: "quiz";
             exam: "exam";
+            quiz: "quiz";
         }>;
         feedback: z.ZodEnum<{
             "per-question": "per-question";
