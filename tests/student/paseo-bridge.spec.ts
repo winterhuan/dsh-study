@@ -5,9 +5,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   extractJsonPayload,
   isPaseoRoute,
+  isPaseoTargetCoolingDown,
   listPaseoStudyModels,
+  orderPaseoCandidatesByHealth,
+  PASEO_CIRCUIT_BREAKER_COOLDOWN_MS,
   PASEO_POOL_PROVIDER,
   paseoModelSupportsImage,
+  recordPaseoTargetFailure,
+  recordPaseoTargetSuccess,
   resetPaseoBridgeCachesForTest,
   runPaseoStructuredTask,
 } from '../../src/student/fast-model/paseo.ts'
@@ -198,5 +203,52 @@ process.exit(1)
     // Cleaned up temporary image job directory
     const remaining = await readdir(join(runnerRoot, 'paseo-runner'))
     expect(remaining).toEqual([])
+
+    // Second call must skip the failed codex-dafeiyu station immediately (short-term circuit breaker)
+    expect(isPaseoTargetCoolingDown({ provider: 'codex-dafeiyu', model: 'gpt-6.1-sol' })).toBe(true)
+    const result2 = await runPaseoStructuredTask({
+      route: { provider: PASEO_POOL_PROVIDER, model: 'codex-vision' },
+      title: '第二次识图直接跳过熔断站',
+      instructions: 'Extract JSON',
+      promptText: '{"pages":1}',
+      runnerRoot,
+      timeoutMs: 30_000,
+      signal: AbortSignal.timeout(30_000),
+      onWarn: warn,
+      parse: raw => raw as { ok: boolean; source: string },
+    })
+    expect(result2.actualRoute).toEqual({ provider: 'paseo:codex-qingxiang-2458320131', model: 'ai-2458320131/gpt-6.1-sol' })
+    const allCallsAfterSecond = (await readFile(logPath, 'utf8'))
+      .trim()
+      .split('\n')
+      .map(line => JSON.parse(line) as { args: string[] })
+    const dafeiyuRuns = allCallsAfterSecond.filter(c => c.args[0] === 'run' && c.args.includes('codex-dafeiyu'))
+    // Only 1 failed attempt from the first call; second call skipped it cleanly
+    expect(dafeiyuRuns.length).toBe(1)
+  })
+
+  it('isolates circuit breaker per provider/model and expires or clears on success', () => {
+    const t0 = 1_700_000_000_000
+    const brokenVision = { provider: 'codex-chatflows', model: 'gpt-6.1-sol' }
+    const healthyReasoning = { provider: 'codex-chatflows', model: 'gpt-6.3-astra' }
+    const backupVision = { provider: 'codex-xiaotu', model: 'gpt-6.1-sol' }
+
+    recordPaseoTargetFailure(brokenVision, '404 model not supported', t0)
+    expect(isPaseoTargetCoolingDown(brokenVision, t0 + 1000)).toBe(true)
+    // Different model on the same provider must NOT be tripped
+    expect(isPaseoTargetCoolingDown(healthyReasoning, t0 + 1000)).toBe(false)
+
+    const ordered = orderPaseoCandidatesByHealth([brokenVision, backupVision], t0 + 1000)
+    expect(ordered.ready).toEqual([backupVision])
+    expect(ordered.cooling).toEqual([brokenVision])
+
+    // Expires automatically after cooldown window
+    expect(isPaseoTargetCoolingDown(brokenVision, t0 + PASEO_CIRCUIT_BREAKER_COOLDOWN_MS + 1)).toBe(false)
+
+    // Success clears immediately
+    recordPaseoTargetFailure(backupVision, '503', t0)
+    expect(isPaseoTargetCoolingDown(backupVision, t0 + 500)).toBe(true)
+    recordPaseoTargetSuccess(backupVision)
+    expect(isPaseoTargetCoolingDown(backupVision, t0 + 500)).toBe(false)
   })
 })

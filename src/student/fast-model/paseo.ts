@@ -36,15 +36,14 @@ const DEFAULT_GEMINI_PROVIDERS = [
 
 const DEFAULT_CODEX_PROVIDERS = [
   'codex-dafeiyu',
+  'codex-chatflows',
+  'codex-xiaotu',
   'codex-key-ruo',
   'codex-qingxiang',
-  'codex-666',
   'codex-qingxiang-2458320131',
-  'codex-chatflows',
   'codex-xingchi',
-  'codex-xiaotu',
-  'anyrouter-codex',
   'codex',
+  'codex-666',
 ] as const
 
 const DEFAULT_CODEBUDDY_PROVIDERS = [
@@ -91,13 +90,72 @@ const BUILTIN_POOLS: readonly PaseoPoolSpec[] = [
 ]
 
 const CATALOG_TTL_MS = 30_000
+/** Short-term circuit breaker cooldown (10 minutes) for a failing Paseo provider/model target. */
+export const PASEO_CIRCUIT_BREAKER_COOLDOWN_MS = 10 * 60_000
+
+interface CircuitBreakerEntry {
+  openUntil: number
+  failures: number
+  lastError: string
+}
+
 let cachedCatalog: { expiresAt: number; models: AvailableStudyModel[]; liveProviders: string[]; providerModels: Map<string, string[]> } | undefined
 let cachedRunnerWorkspace: { dir: string; id: string } | undefined
+const circuitBreaker = new Map<string, CircuitBreakerEntry>()
 
-/** Clear cached Paseo catalog and runner workspace ID (for isolated unit tests). */
+function targetKey(target: PaseoTarget): string {
+  return `${target.provider}/${target.model}`
+}
+
+/** True when a Paseo provider/model target is currently in short-term circuit-breaker cooldown. */
+export function isPaseoTargetCoolingDown(target: PaseoTarget, now = Date.now()): boolean {
+  const entry = circuitBreaker.get(targetKey(target))
+  if (!entry) return false
+  if (entry.openUntil <= now) {
+    circuitBreaker.delete(targetKey(target))
+    return false
+  }
+  return true
+}
+
+/** Record a failed Paseo target attempt and open its short-term circuit breaker. */
+export function recordPaseoTargetFailure(target: PaseoTarget, reason: string, now = Date.now(), cooldownMs = PASEO_CIRCUIT_BREAKER_COOLDOWN_MS): void {
+  const key = targetKey(target)
+  const prev = circuitBreaker.get(key)
+  circuitBreaker.set(key, {
+    openUntil: now + cooldownMs,
+    failures: (prev?.failures ?? 0) + 1,
+    lastError: reason,
+  })
+}
+
+/** Close the short-term circuit breaker for a Paseo target after a successful execution. */
+export function recordPaseoTargetSuccess(target: PaseoTarget): void {
+  circuitBreaker.delete(targetKey(target))
+}
+
+/** Partition failover candidates into ready targets first and cooling targets last (earliest-expiring first for half-open recovery). */
+export function orderPaseoCandidatesByHealth(candidates: readonly PaseoTarget[], now = Date.now()): { ready: PaseoTarget[]; cooling: PaseoTarget[] } {
+  const ready: PaseoTarget[] = []
+  const coolingWithUntil: Array<{ target: PaseoTarget; openUntil: number }> = []
+  for (const target of candidates) {
+    const entry = circuitBreaker.get(targetKey(target))
+    if (entry && entry.openUntil > now) {
+      coolingWithUntil.push({ target, openUntil: entry.openUntil })
+    } else {
+      if (entry) circuitBreaker.delete(targetKey(target))
+      ready.push(target)
+    }
+  }
+  coolingWithUntil.sort((a, b) => a.openUntil - b.openUntil)
+  return { ready, cooling: coolingWithUntil.map(item => item.target) }
+}
+
+/** Clear cached Paseo catalog, runner workspace ID, and short-term circuit breaker state (for isolated unit tests). */
 export function resetPaseoBridgeCachesForTest(): void {
   cachedCatalog = undefined
   cachedRunnerWorkspace = undefined
+  circuitBreaker.clear()
 }
 
 /** True when a Study route should be executed through the local Paseo daemon instead of DSH's native LLM adapters. */
@@ -412,13 +470,32 @@ export async function runPaseoStructuredTask<T>(options: PaseoStructuredTaskOpti
     options.promptText,
   ].join('\n')
 
-  const waitSec = Math.max(30, Math.min(540, Math.floor(options.timeoutMs / 1000)))
+  const deadline = Date.now() + options.timeoutMs
   const workspaceId = await resolveRunnerWorkspaceId(runnerDir, options.signal)
   const errors: string[] = []
 
+  // For multi-station pools, prioritize healthy targets and skip targets in short-term cooldown unless all ready targets fail
+  const ordered = candidates.length > 1
+    ? (() => {
+        const { ready, cooling } = orderPaseoCandidatesByHealth(candidates)
+        if (cooling.length > 0 && ready.length > 0) {
+          options.onWarn?.(`Skipping ${cooling.length} cooling-down Paseo target(s): ${cooling.map(targetKey).join(', ')}`)
+        }
+        return [...ready, ...cooling]
+      })()
+    : candidates
+
   try {
-    for (const candidate of candidates) {
+    for (let idx = 0; idx < ordered.length; idx++) {
+      const candidate = ordered[idx]!
       options.signal.throwIfAborted()
+      const remainingMs = deadline - Date.now()
+      if (idx > 0 && remainingMs < 5_000) break
+      const hasMoreFallbacks = idx < ordered.length - 1
+      const attemptTimeoutMs = hasMoreFallbacks && remainingMs > 45_000
+        ? Math.min(remainingMs, Math.max(45_000, Math.floor(remainingMs * 0.6)))
+        : Math.max(10_000, remainingMs)
+      const waitSec = Math.max(15, Math.min(540, Math.floor(attemptTimeoutMs / 1000)))
       let agentId = ''
       try {
         const args = [
@@ -435,7 +512,7 @@ export async function runPaseoStructuredTask<T>(options: PaseoStructuredTaskOpti
           '--json',
           fullPrompt,
         ]
-        const runOut = await execPaseo(args, options.timeoutMs + 10_000, options.signal)
+        const runOut = await execPaseo(args, attemptTimeoutMs + 10_000, options.signal)
         // Parse agentId from the JSON payload (stdout may contain a leading "Created workspace..." line on first run)
         const runJson = extractJsonPayload(runOut.stdout) as { agentId?: string; id?: string; status?: string; error?: string }
         agentId = String(runJson.agentId ?? runJson.id ?? '')
@@ -458,6 +535,7 @@ export async function runPaseoStructuredTask<T>(options: PaseoStructuredTaskOpti
 
         const extracted = extractJsonPayload(finalText)
         const value = options.parse(extracted)
+        recordPaseoTargetSuccess(candidate)
         return {
           value,
           rawText: finalText,
@@ -469,6 +547,9 @@ export async function runPaseoStructuredTask<T>(options: PaseoStructuredTaskOpti
         const message = /image input is not supported/iu.test(rawMessage)
           ? `模型 ${candidate.model} 不支持图片输入，请改用支持图片的视觉模型（如 Codex 视觉容灾池 gpt-6.1-sol 或 CodeBuddy 容灾池）`
           : rawMessage
+        if (candidates.length > 1) {
+          recordPaseoTargetFailure(candidate, message)
+        }
         errors.push(`${candidate.provider}/${candidate.model}: ${message}`)
         options.onWarn?.(`Paseo route ${candidate.provider}/${candidate.model} failed (${message}); trying next fallback if available.`)
       } finally {

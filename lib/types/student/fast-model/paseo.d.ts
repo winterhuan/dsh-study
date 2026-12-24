@@ -8,7 +8,20 @@ export interface PaseoTarget {
     provider: string;
     model: string;
 }
-/** Clear cached Paseo catalog and runner workspace ID (for isolated unit tests). */
+/** Short-term circuit breaker cooldown (10 minutes) for a failing Paseo provider/model target. */
+export declare const PASEO_CIRCUIT_BREAKER_COOLDOWN_MS: number;
+/** True when a Paseo provider/model target is currently in short-term circuit-breaker cooldown. */
+export declare function isPaseoTargetCoolingDown(target: PaseoTarget, now?: number): boolean;
+/** Record a failed Paseo target attempt and open its short-term circuit breaker. */
+export declare function recordPaseoTargetFailure(target: PaseoTarget, reason: string, now?: number, cooldownMs?: number): void;
+/** Close the short-term circuit breaker for a Paseo target after a successful execution. */
+export declare function recordPaseoTargetSuccess(target: PaseoTarget): void;
+/** Partition failover candidates into ready targets first and cooling targets last (earliest-expiring first for half-open recovery). */
+export declare function orderPaseoCandidatesByHealth(candidates: readonly PaseoTarget[], now?: number): {
+    ready: PaseoTarget[];
+    cooling: PaseoTarget[];
+};
+/** Clear cached Paseo catalog, runner workspace ID, and short-term circuit breaker state (for isolated unit tests). */
 export declare function resetPaseoBridgeCachesForTest(): void;
 /** True when a Study route should be executed through the local Paseo daemon instead of DSH's native LLM adapters. */
 export declare function isPaseoRoute(route?: {
