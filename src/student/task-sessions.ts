@@ -1,5 +1,5 @@
 import type { Context } from '@deepseek-ai/cordis'
-import type { AgentHandle, CreateAgentOptions } from '@deepseek-ai/dsh-agent'
+import type { Agent, AgentHandle, CreateAgentOptions } from '@deepseek-ai/dsh-agent'
 import { createHash } from 'node:crypto'
 import { mkdir, realpath } from 'node:fs/promises'
 import { join, basename } from 'node:path'
@@ -8,6 +8,15 @@ import type {} from '@deepseek-ai/dsh-session-query'
 import type {} from '@deepseek-ai/dsh-session-title'
 import type {} from '@deepseek-ai/dsh-workspace'
 import { isStudentTaskSession, isStudentTaskWorkspace } from './task-session.ts'
+
+/** Capture the learning session's model for a task and its stored record.
+ * @param agent - Learning session that authorized the task.
+ * @returns The provider and model accepted by the stored job schema, or undefined before selection.
+ */
+export function mainModel(agent: Agent): { provider: string; model: string } | undefined {
+  const selection = agent.model.current()
+  return selection && { provider: selection.provider, model: selection.model }
+}
 
 /** Run source-limited workers outside learning workspaces and retain their native histories. */
 export async function createImportAgent(ctx: Context, workspace: string, options: Omit<CreateAgentOptions, 'meta'>): Promise<AgentHandle> {

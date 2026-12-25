@@ -126,7 +126,7 @@ export class TextbookRecords {
       for (const [index, asset] of (page.content?.assets ?? []).entries()) this.db.prepare('INSERT INTO page_assets VALUES(?,?,?,?)').run(id, index + 1, this.register(asset.path, 'image/png'), json(asset))
       if (page.job) {
         const state = page.excluded || page.status === 'received' ? 'cancelled' : page.status === 'queued' ? 'queued' : page.status === 'parsing' ? 'running' : page.status === 'failed' ? 'failed' : 'succeeded'
-        this.db.prepare('INSERT INTO textbook_jobs(job_id,book_id,page_id,kind,request_key,input_hash,base_revision,model_json,state,created_at,updated_at) VALUES(?,?,?,\'parse\',?,?,?,?,?,?,?) ON CONFLICT(job_id) DO UPDATE SET state=excluded.state,updated_at=excluded.updated_at').run(`${bookId}:${page.job.id}`, bookId, id, page.job.id, page.sha256, revision, json(page.job.model), state, page.updatedAt, page.updatedAt)
+        this.db.prepare('INSERT INTO textbook_jobs(job_id,book_id,page_id,kind,request_key,input_hash,base_revision,model_json,state,created_at,updated_at) VALUES(?,?,?,\'parse\',?,?,?,?,?,?,?) ON CONFLICT(job_id) DO UPDATE SET model_json=excluded.model_json,state=excluded.state,updated_at=excluded.updated_at').run(`${bookId}:${page.job.id}`, bookId, id, page.job.id, page.sha256, revision, json(page.job.model), state, page.updatedAt, page.updatedAt)
       }
       return
     }
@@ -135,7 +135,7 @@ export class TextbookRecords {
       if (!book || path !== `.study/textbooks/${job.bookId}/processing.json`) throw new Error('Unknown processing book.')
       const state = job.state === 'queued' ? 'queued' : ['reviewing', 'generating', 'checking'].includes(job.state) ? 'running' : job.state === 'ready' ? 'succeeded' : job.state === 'uncertain' ? 'uncertain' : 'failed'
       this.db.prepare("UPDATE textbook_jobs SET state='failed' WHERE book_id=? AND kind='index' AND job_id<>? AND state IN ('queued','running')").run(job.bookId, `${job.bookId}:${job.id}`)
-      this.db.prepare("INSERT INTO textbook_jobs(job_id,book_id,kind,request_key,input_hash,base_revision,model_json,state,checkpoint_json,created_at,updated_at) VALUES(?,?,'index',?,?,?,?,?,?,?,?) ON CONFLICT(job_id) DO UPDATE SET state=excluded.state,checkpoint_json=excluded.checkpoint_json,updated_at=excluded.updated_at").run(`${job.bookId}:${job.id}`, job.bookId, job.id, hash(job.sourceKey ?? job.id), book.row_revision!, json(job.model), state, json(job), job.updatedAt, job.updatedAt)
+      this.db.prepare("INSERT INTO textbook_jobs(job_id,book_id,kind,request_key,input_hash,base_revision,model_json,state,checkpoint_json,created_at,updated_at) VALUES(?,?,'index',?,?,?,?,?,?,?,?) ON CONFLICT(job_id) DO UPDATE SET model_json=excluded.model_json,state=excluded.state,checkpoint_json=excluded.checkpoint_json,updated_at=excluded.updated_at").run(`${job.bookId}:${job.id}`, job.bookId, job.id, hash(job.sourceKey ?? job.id), book.row_revision!, json(job.model), state, json(job), job.updatedAt, job.updatedAt)
       return
     }
     const index = knowledgeIndexSchema.parse(raw)

@@ -15,7 +15,7 @@ import type {} from '@deepseek-ai/dsh-typert-registry'
 import s from '@deepseek-ai/schemastery'
 import { z } from 'zod'
 import { applicationStudyFiles } from '../files/application.ts'
-import { textbookCommand, uploadSchema, textbookId, TextbookError, type TextbookCommand, type TextbookReply, type TextbookPage } from './schema.ts'
+import { textbookCommand, uploadSchema, textbookId, TextbookError, type TextbookCommand, type TextbookModel, type TextbookReply, type TextbookPage } from './schema.ts'
 import { TextbookStore } from './store.ts'
 import { parseTextbookPage } from './parser.ts'
 import { createTextbookReviewer } from './reviewer.ts'
@@ -27,7 +27,7 @@ import { readKnowledge } from '../knowledge/read.ts'
 import { organizationKey } from './organization.ts'
 import { organizeTextbook } from './organizer.ts'
 import { advertisePhoneMdns, type PhoneMdnsHandle } from './mdns.ts'
-import { resolveStudyModel } from '../fast-model/service.ts'
+import { mainModel } from '../task-sessions.ts'
 import { REVIEW_RESERVE } from './reviewer.ts'
 import { processWorkbook } from '../workbooks/processing.ts'
 import { scanWorkbook, adjudicateWorkbook } from '../workbooks/models.ts'
@@ -104,9 +104,9 @@ export class StudentTextbooks extends Service {
 
   /** Report model calls and a conservative Jev reservation ceiling before paid work. */
   workbookPlan(agent: Agent, pageIds: string[], kind: 'organize' | 'transcribe'): WorkbookPlan {
-    const route = resolveStudyModel(this.ctx, agent, 'vision')
+    const route = mainModel(agent)
     const count = pageIds.length, reserve = REVIEW_RESERVE
-    return { pageIds, model: route ? `${route.provider}/${route.model}` : '未选择视觉模型', scanCalls:kind === 'organize' ? Math.ceil(count / 6) + count : count * 3, minReviewCalls:count + 1, maxReviewCalls:count * 3 + 1, reviewModel:'jev-1.14.0', reviewReserveUsd:reserve, budgetUsd:this.config.reviewBudgetUsd ?? 0, configured:!!route && !!this.reviewApiKey && (this.config.reviewBudgetUsd ?? 0) >= reserve }
+    return { pageIds, model: route ? `${route.provider}/${route.model}` : '未选择主模型', scanCalls:kind === 'organize' ? Math.ceil(count / 6) + count : count * 3, minReviewCalls:count + 1, maxReviewCalls:count * 3 + 1, reviewModel:'jev-1.14.0', reviewReserveUsd:reserve, budgetUsd:this.config.reviewBudgetUsd ?? 0, configured:!!route && !!this.reviewApiKey && (this.config.reviewBudgetUsd ?? 0) >= reserve }
   }
   /** Cancel the current model call after a durable pause has been recorded. */
   pauseWorkbook(jobId: string): void { this.workbookControllers.get(jobId)?.abort() }
@@ -282,17 +282,15 @@ export class StudentTextbooks extends Service {
   async command(agent: Agent, input: TextbookCommand): Promise<TextbookReply> {
     const command = textbookCommand.parse(input)
     const owner = this.owner(agent)
-    const visionModel = resolveStudyModel(this.ctx, agent, 'vision') ?? { provider: '', model: '' }
-    const knowledgeModel = resolveStudyModel(this.ctx, agent, 'knowledge') ?? visionModel
-    const model = command.action === 'process' ? knowledgeModel : visionModel
+    const model = mainModel(agent) ?? { provider: '', model: '' }
     const runsModel = command.action === 'queue' || command.action === 'process'
-    if (runsModel && (!model.provider || !model.model)) throw new TextbookError('unavailable', '请先在 Student 中选择视觉模型。')
+    if (runsModel && (!model.provider || !model.model)) throw new TextbookError('unavailable', '请先选择学习会话的主模型')
     if (command.action === 'process' && (!(this.config.reviewBudgetUsd! > 0) || !this.reviewApiKey)) throw new TextbookError('unavailable', '请在 Study 插件配置中填写 Jev API Key（或设置 TYPESAFE_API_KEY）和工作区累计审核预算 reviewBudgetUsd；生成模型费用另计。')
     if (runsModel) await this.ctx.credentials.modifyRecord(credentialKey(scope, `workspace-${digest(owner.workspace)}`), async () => ({ kind: 'grant', payload: owner }))
     const reply = await this.serialize(owner.workspace, async () => {
       const store = this.store(agent)
       if (command.action === 'process' && (await store.processing(command.bookId))?.id !== command.requestId) {
-        for (const page of await store.pages(command.bookId)) if (!page.excluded && ['received', 'failed'].includes(page.status)) await store.command({ action: 'queue', bookId: page.bookId, pageId: page.id, revision: page.revision }, visionModel.provider && visionModel.model ? visionModel : model)
+        for (const page of await store.pages(command.bookId)) if (!page.excluded && ['received', 'failed'].includes(page.status)) await store.command({ action: 'queue', bookId: page.bookId, pageId: page.id, revision: page.revision }, model)
       }
       const result = await store.command(command, model)
       if (command.action === 'process' && result.processing && this.config.autoProcess) {
@@ -310,9 +308,9 @@ export class StudentTextbooks extends Service {
   async upload(agent: Agent, input: unknown, bytes: Buffer) {
     const request = uploadSchema.parse(input)
     const owner = this.owner(agent)
-    const model = resolveStudyModel(this.ctx, agent, 'vision') ?? { provider: '', model: '' }
+    const model = mainModel(agent)
     if (request.requestId) {
-      if (!model.provider || !model.model) throw new TextbookError('unavailable', '请先在 Student 中选择视觉模型。')
+      if (!model) throw new TextbookError('unavailable', '请先选择学习会话的主模型')
       await this.ctx.credentials.modifyRecord(credentialKey(scope, `workspace-${digest(owner.workspace)}`), async () => ({ kind: 'grant', payload: owner }))
     }
     const page = await this.serialize(owner.workspace, () => this.store(agent).upload(request, bytes, model))
@@ -390,10 +388,10 @@ export class StudentTextbooks extends Service {
   }
 
   private async drain(owner: Owner) {
-    const store = this.store(await this.agent(owner))
+    const agent = await this.agent(owner), store = this.store(agent)
     const running = new Map<string, Promise<void>>()
     let failure: unknown
-    const parse = async (original: TextbookPage) => {
+    const parse = async (original: TextbookPage, model: TextbookModel) => {
       const page = await this.serialize(owner.workspace, async () => {
         const current = await store.page(original.bookId, original.id)
         if (!current.job || current.excluded || (current.job.retryAt ?? 0) > Date.now()) return undefined
@@ -401,7 +399,7 @@ export class StudentTextbooks extends Service {
         if (!['queued', 'parsing'].includes(current.status) && !legacyFailure) return undefined
         const attempts = current.job.attempts ?? (legacyFailure ? 1 : 0)
         if (attempts >= 3) { await store.savePage({ ...current, status: 'failed', error: '自动解析已尝试 3 次仍未完成，请检查模型或原图后重试' }, current.revision); return undefined }
-        return store.savePage({ ...current, status: 'parsing', job: { ...current.job, attempts: attempts + 1, retryAt: undefined, sessionId: `textbook-${randomUUID()}`, startedAt: Date.now() }, error: undefined }, current.revision)
+        return store.savePage({ ...current, status: 'parsing', job: { ...current.job, model, attempts: attempts + 1, retryAt: undefined, sessionId: `textbook-${randomUUID()}`, startedAt: Date.now() }, error: undefined }, current.revision)
       })
       if (!page) return
       try { await parseTextbookPage(this.ctx, store, page, this.config.parseTimeoutMs, this.shutdown.signal, action => this.serialize(owner.workspace, action)) }
@@ -417,13 +415,15 @@ export class StudentTextbooks extends Service {
     }
     try {
       while (!this.shutdown.signal.aborted && !failure) {
+        const model = mainModel(agent)
+        if (!model) break
         const changed = Promise.withResolvers<void>()
         this.wakeups.set(owner.workspace, changed.resolve)
         for (const book of await store.books()) for (const page of await store.pages(book.id)) {
           if (running.size >= 3 || failure) break
           const taskKey = `${book.id}:${page.id}`
           if (!page.job || page.excluded || (page.job.retryAt ?? 0) > Date.now() || !(['queued', 'parsing'].includes(page.status) || this.config.autoProcess && page.status === 'failed' && page.job.attempts === undefined) || running.has(taskKey)) continue
-          const work = parse(page).catch(error => { failure = error }).finally(() => { running.delete(taskKey); this.wakeups.get(owner.workspace)?.() })
+          const work = parse(page, model).catch(error => { failure = error }).finally(() => { running.delete(taskKey); this.wakeups.get(owner.workspace)?.() })
           running.set(taskKey, work)
         }
         if (!running.size) break
@@ -437,14 +437,15 @@ export class StudentTextbooks extends Service {
   }
 
   private async processBooks(owner: Owner) {
-    const store = this.store(await this.agent(owner))
+    const agent = await this.agent(owner), store = this.store(agent)
     for (let book of await store.books()) {
       if (this.shutdown.signal.aborted) return
       let job = await store.processing(book.id)
       let all = await store.pages(book.id), pages = all.filter(page => !page.excluded)
       const parsed = pages.length > 0 && pages.every(page => page.content && !page.candidate && ['review', 'confirmed'].includes(page.status))
-      const route = job?.model ?? pages.find(page => page.job)?.job?.model
-      if (this.config.autoProcess && !book.confirmedAt && parsed && route) {
+      const route = mainModel(agent)
+      if (!route || (!job && !pages.some(page => page.job))) continue
+      if (this.config.autoProcess && !book.confirmedAt && parsed) {
         const key = organizationKey({ book, pages: all }), prior = book.organization
         if (prior?.key !== key || prior.state === 'running' || prior.state === 'failed' && prior.attempts < 3 && (prior.retryAt ?? 0) <= Date.now()) {
           const attempts = prior?.key === key ? prior.attempts + 1 : 1
@@ -474,12 +475,9 @@ export class StudentTextbooks extends Service {
       }
       if (this.config.autoProcess && (!job || ['ready', 'stale', 'needs-correction'].includes(job.state) && job.sourceKey !== (await textbookSnapshot(store, book.id)).sourceKey)) {
         if (pages.length === book.expectedPages && pages.every(page => page.content && !page.candidate && ['review', 'confirmed'].includes(page.status))) {
-          const route = job?.model ?? pages.find(page => page.job)?.job?.model
-          if (route) {
-            job = (await this.serialize(owner.workspace, () => store.command({ action: 'process', bookId: book.id, requestId: randomUUID(), retryUncertain: true }, route))).processing!
-            job = { ...job, automatic: true }
-            await this.serialize(owner.workspace, () => store.saveProcessing(job!))
-          }
+          job = (await this.serialize(owner.workspace, () => store.command({ action: 'process', bookId: book.id, requestId: randomUUID(), retryUncertain: true }, route))).processing!
+          job = { ...job, automatic: true }
+          await this.serialize(owner.workspace, () => store.saveProcessing(job!))
         }
       }
       if (job?.state === 'budget' && !job.attempts && this.reviewApiKey && this.config.reviewBudgetUsd! > 0) job = { ...job, state: 'queued' }
@@ -493,7 +491,7 @@ export class StudentTextbooks extends Service {
         await this.serialize(owner.workspace, () => store.saveProcessing({ ...job!, state: 'failed', message: '自动处理已尝试 3 次仍未完成，请检查模型或审核服务后重试' }))
         continue
       }
-      job = { ...job, attempts: (job.attempts ?? 0) + 1, retryAt: undefined }
+      job = { ...job, model: route, attempts: (job.attempts ?? 0) + 1, retryAt: undefined }
       await this.serialize(owner.workspace, () => store.saveProcessing(job!))
       await processTextbook(store, job, {
         signal: this.shutdown.signal,
@@ -528,13 +526,15 @@ export class StudentTextbooks extends Service {
       const agent = saved.sessionId === original.id ? original : await this.agent({ ...owner, sessionId:saved.sessionId })
       const recordsForJob = records.ensure({ agent, signal:this.shutdown.signal })
       if (JSON.stringify(recordsForJob.courseOwner()) !== saved.owner) continue
+      const model = mainModel(agent)
+      if (!model) continue
       const store = recordsForJob.workbooks as WorkbookStore
       const controller = new AbortController(), signal = AbortSignal.any([this.shutdown.signal, controller.signal])
       this.workbookControllers.set(saved.id, controller)
       try {
         const files = applicationStudyFiles({ agent, signal:this.shutdown.signal }), textbookStore = this.store(agent)
         await processWorkbook({
-          store, job:saved, signal,
+          store, job: { ...saved, model }, signal,
           commit:action => records.run(workspace, async()=>action()),
           book:async () => {
             const directory = store.intake.workbook(saved.owner, saved.workbookId)
@@ -544,10 +544,10 @@ export class StudentTextbooks extends Service {
             if (!book?.index || book.indexState !== 'current') throw new TextbookError('conflict', '教材目录已变化，请重新选择处理范围')
             return book
           },
-          scan:(pages, all, book) => scanWorkbook(this.ctx, agent, store, pages, all, book, saved.model, this.config.parseTimeoutMs, signal),
-          transcribe:(page, keys, book, feedback, taskSignal) => recognizeWorkbook(this.ctx, agent, store, page, book, this.config.parseTimeoutMs, taskSignal, { route:saved.model, keys, feedback }),
+          scan:(pages, all, book) => scanWorkbook(this.ctx, agent, store, pages, all, book, this.config.parseTimeoutMs, signal),
+          transcribe:(page, keys, book, feedback, taskSignal) => recognizeWorkbook(this.ctx, agent, store, page, book, this.config.parseTimeoutMs, taskSignal, { keys, feedback }),
           review:createTextbookReviewer(textbookStore, { budget:this.config.reviewBudgetUsd ?? 0, job:`workbook-${saved.id}`, retryUncertain:saved.retryUncertain, baseUrl:this.config.jevBaseUrl?.get(), apiKey:this.reviewApiKey, signal }),
-          adjudicate:(request, rejected, taskSignal) => adjudicateWorkbook(this.ctx, agent, request, rejected, saved.model, this.config.parseTimeoutMs, taskSignal),
+          adjudicate:(request, rejected, taskSignal) => adjudicateWorkbook(this.ctx, agent, request, rejected, this.config.parseTimeoutMs, taskSignal),
         })
       } finally {
         if (this.workbookControllers.get(saved.id) === controller) this.workbookControllers.delete(saved.id)

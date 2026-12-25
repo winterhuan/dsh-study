@@ -292,9 +292,9 @@ export declare const workbookJobSchema: z.ZodObject<{
         failed: "failed";
         queued: "queued";
         reviewing: "reviewing";
-        idle: "idle";
         organizing: "organizing";
         recognizing: "recognizing";
+        idle: "idle";
         paused: "paused";
     }>;
     model: z.ZodObject<{

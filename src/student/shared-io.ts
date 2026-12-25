@@ -9,14 +9,14 @@ export type MaybeVolatile<T> = T | Volatile<T>
 /** Options for abort-aware `execFile` execution. */
 export interface ExecFileWithAbortOptions {
   signal?: AbortSignal | undefined; timeoutMs?: number | undefined; maxBuffer?: number | undefined
-  env?: NodeJS.ProcessEnv | undefined; killGraceMs?: number | undefined; detailFromOutput?: boolean | undefined
+  killGraceMs?: number | undefined
 }
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]'])
 
 /** Run a child binary via `execFile` (no shell) with AbortSignal cleanup and optional SIGKILL escalation. */
 export function execFileWithAbort(command: string, args: readonly string[], options: ExecFileWithAbortOptions = {}): Promise<{ stdout: string; stderr: string }> {
-  const { signal, timeoutMs, maxBuffer, env, killGraceMs, detailFromOutput } = options
+  const { signal, timeoutMs, maxBuffer, killGraceMs } = options
   const abortError = () => signal?.reason instanceof Error ? signal.reason : new Error('Aborted')
   return new Promise((resolve, reject) => {
     if (signal?.aborted) { reject(abortError()); return }
@@ -30,12 +30,11 @@ export function execFileWithAbort(command: string, args: readonly string[], opti
       if (err) reject(err); else resolve(out!)
     }
     const child = execFile(command, [...args], {
-      ...(env ? { env } : {}),
       ...(timeoutMs !== undefined ? { timeout: timeoutMs } : {}),
       ...(maxBuffer !== undefined ? { maxBuffer } : {}),
     }, (error, stdout, stderr) => {
       if (signal?.aborted) finish(abortError())
-      else if (error) finish(detailFromOutput ? new Error(String(stderr).trim() || String(stdout).trim() || error.message) : error)
+      else if (error) finish(error)
       else finish(undefined, { stdout: String(stdout), stderr: String(stderr) })
     })
     const onAbort = () => {

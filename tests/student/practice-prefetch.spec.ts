@@ -3,13 +3,9 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { assistMock, resolveRouteMock } = vi.hoisted(() => ({
-  assistMock: vi.fn(),
-  resolveRouteMock: vi.fn(),
-}))
+const assistMock = vi.hoisted(() => vi.fn())
 
 vi.mock('../../src/student/tutoring/assist.ts', () => ({ assist: assistMock }))
-vi.mock('../../src/student/fast-model/service.ts', () => ({ resolveFastOrMainModel: resolveRouteMock }))
 
 import { PracticeVariantPrefetcher } from '../../src/student/practice/prefetch.ts'
 import type { Mistake } from '../../src/student/mistakes/schema.ts'
@@ -59,7 +55,6 @@ function generate(
 
 beforeEach(() => {
   assistMock.mockReset()
-  resolveRouteMock.mockReset().mockReturnValue({ provider: 'fast', model: 'small' })
 })
 
 afterEach(() => vi.restoreAllMocks())

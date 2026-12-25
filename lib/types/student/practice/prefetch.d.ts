@@ -14,7 +14,7 @@ interface PrefetchInput {
 export declare class PracticeVariantPrefetcher {
     private readonly cache;
     private readonly inflight;
-    /** Retrieve a cached variant or generate one in an isolated session (fast model preferred). */
+    /** Retrieve a cached variant or generate one in an isolated session. */
     getOrGenerate(ctx: Context, agent: Agent, input: PrefetchInput, signal: AbortSignal): Promise<{
         variant: PrefetchedVariant | null;
         cached: boolean;

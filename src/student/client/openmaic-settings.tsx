@@ -14,12 +14,10 @@ import { unwrapRemote } from './client-utils.tsx'
 import { useSettingsSubmit } from './use-config-settings.ts'
 import { JevSettings } from './jev-settings.tsx'
 import type { VideoDoctorReport } from '../video/schema.ts'
-import type { AvailableStudyModel } from '../fast-model/config.ts'
 import { NS, en, zh } from './openmaic-settings-copy.ts'
 import css from './openmaic-settings.module.css'
 
 const LazyTtsSettings = lazy(() => import('./tts-settings.tsx').then(mod => ({ default: mod.TtsSettings })))
-const LazyFastModelSettings = lazy(() => import('./fast-model-settings.tsx').then(mod => ({ default: mod.FastModelSettings })))
 const LazyVideoSettings = lazy(() => import('./video-settings.tsx').then(mod => ({ default: mod.VideoSettings })))
 
 const fields = ['accessCode', 'account', 'password'] as const
@@ -31,7 +29,6 @@ type Actions = {
   save: (field: OpenmaicCredentialField, ref: string, value: string) => Promise<boolean>
   notify: (saved: boolean) => void
   videoDoctor?: ((signal: AbortSignal) => Promise<VideoDoctorReport>) | undefined
-  listModels?: ((signal: AbortSignal) => Promise<AvailableStudyModel[]>) | undefined
 }
 type CardProps = PropsRuntime<'plugins.item'> & PropsLocale<typeof NS> & Actions
 
@@ -47,7 +44,6 @@ export function OpenmaicSettingsCard(props: CardProps) {
     <JevSettings form={props.form} t={props.t} notify={props.notify} />
     <Suspense fallback={null}>
       <LazyTtsSettings form={props.form} t={props.t} notify={props.notify} />
-      <LazyFastModelSettings form={props.form} listModels={props.listModels} t={props.t} notify={props.notify} />
       <LazyVideoSettings doctor={props.videoDoctor} t={props.t} />
     </Suspense>
     <section className={css.section} aria-label={props.t('title')}>
@@ -107,7 +103,6 @@ export function registerOpenmaicSettings(ctx: Context): void {
       save: async (field, ref, value) => (await remote.set(field, ref, value)).ok,
       notify: saved => notice.set({ id: ++id, saved }),
       videoDoctor: signal => unwrapRemote(remote.videoDoctor(signal)),
-      listModels: signal => unwrapRemote(remote.listModels(signal)),
     }
     scope.effect(() => scope.resources.register({
       protocol: 'student-openmaic-settings',

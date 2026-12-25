@@ -3,7 +3,6 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { z } from 'zod'
 import { assist } from '../tutoring/assist.ts'
-import { resolveStudyModel } from '../fast-model/service.ts'
 import type { Mistake } from '../mistakes/schema.ts'
 import {
   examQuestionKindSchema,
@@ -104,11 +103,9 @@ export async function generateMistakeVariantDraft(
       'You may attach an optional deterministic mathDiagram JSON (clock, number-line, grid-shape, labeled-shape, bar-model or bar-chart) when a diagram clarifies the question; never reference unseen images. ' +
       'Write step-by-step arithmetic verification in rubric and double-check acceptedAnswers. Return JSON {questions:[{kind,prompt,options,acceptedAnswers,hint,rubric,sourceIndex,mathDiagram?,rubricSteps?}]}. ' +
       'Valid kinds: single-choice, true-false, fill, calculation, mental-math, written-calculation, word-problem. Non-single-choice questions must have empty options.'
-  const route = resolveStudyModel(ctx, agent, 'exam')
   const questions = await assist(ctx, agent, {
     title: `${subject === 'english' ? '英语' : '数学'}错题变式卷 · ${request.title}`,
     timeoutMs,
-    ...(route ? { route } : {}),
     instructions,
     content: [{
       type: 'text',

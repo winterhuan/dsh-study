@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/responsive-learning-spec.md
 /:
-  en: 2e79dd527d1ed3a0
-  zh: 4ef62bc7e57e4225
+  en: d467f12261c137af
+  zh: 6527a70781c1bf0f
 /responsive-learning-flow-spec:
   en: 4df8f9d2e63f9e55
   zh: b497470bae30e8be
@@ -12,29 +12,29 @@
   en: 2e3217ea22c641a0
   zh: cf8b26ae93a9ee08
 /responsive-learning-flow-spec/contents:
-  en: ad5c4feaf7a10927
-  zh: 6df4d1bb721d8140
+  en: 55fc367b8f4376a4
+  zh: cb0a651621603fd2
 /responsive-learning-flow-spec/quality-guardrails-and-three-tiers:
-  en: 3c9520e1a9b3b0f3
-  zh: 0684f6f1fc09f19c
+  en: 2940f257e05a89f8
+  zh: bdbba1f6ece5d33d
 /responsive-learning-flow-spec/eliminating-hidden-dialogue-round-trips:
   en: d836ba70adb2872e
   zh: 5a217803c4f7e808
 /responsive-learning-flow-spec/local-deterministic-practice-runner-and-direct-evidence:
-  en: 1bf9b94204d0eaec
-  zh: 43913a07cf9ac4c0
-/responsive-learning-flow-spec/background-prefetch-and-fast-main-model-routing:
-  en: a397567873f4509b
-  zh: 4af82fff6c1d930b
+  en: 9075027355db3f3f
+  zh: f9155e25cd1378ab
+/responsive-learning-flow-spec/background-prefetch-for-similar-questions:
+  en: 26b78be83736df17
+  zh: a15b3e9c8a16a603
 /responsive-learning-flow-spec/multi-step-practice-packs:
   en: 7836b6e5de691d6d
   zh: 99f32bf7034d32c5
 /responsive-learning-flow-spec/acceptance:
-  en: d6be6b74ab98bb6f
-  zh: deba3bdaf3a95750
+  en: 71dd0ac5b61bf362
+  zh: dded2453f846d257
 /responsive-learning-flow-spec/further-exploration:
   en: 58a189c27953d3eb
   zh: b377e4c14428eb1f
 /responsive-learning-flow-spec/dev-note:
-  en: abc4b49571bf5bb8
-  zh: b4065ba5a90b39b5
+  en: ad76338f6d7fac1e
+  zh: 2e650862fb8bd594

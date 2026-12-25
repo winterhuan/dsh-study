@@ -1,5 +1,5 @@
 ---
-description: "Three-tier learning responsiveness, single-step feedback, local deterministic practice runner, fast/main model routing, and multi-step practice packs."
+description: "Three-tier learning responsiveness, single-step feedback, local deterministic practice runner, question prefetching, and multi-step practice packs."
 ---
 
 # Responsive Learning Flow Spec
@@ -15,7 +15,7 @@ Learning interactions are split into three tiers based on whether deep model rea
 - [Quality Guardrails and Three Tiers](#tiers)
 - [Eliminating Hidden Dialogue Round Trips](#dialogue-latency)
 - [Local Deterministic Practice Runner and Direct Evidence](#local-practice)
-- [Background Prefetch and Fast/Main Model Routing](#fast-model-prefetch)
+- [Background Prefetch for Similar Questions](#variant-prefetch)
 - [Multi-Step Practice Packs](#practice-pack)
 - [Acceptance](#acceptance)
 - [Further Exploration](#further-exploration)
@@ -35,7 +35,7 @@ The twelve `TutoringSelection` activities map to three tiers:
 
 - **Tier A (zero-model startup and sentence self-review)**: `audio` (listening) and `recitation` (Chinese/English reading and tiered recitation) open directly in the local workbench practice view without sending an opening message to the model; learners can escalate any sentence to the tutor on demand.
 - **Tier B (local deterministic practice runner + on-demand AI escalation)**: English vocabulary (`listen-phonics`, `spell`), Chinese wordbook (`recognize`, `dictate`), math notebook (`recall`), and first-attempt mistake redos (`mistake`, `mistakes`) open instantaneously with progressive local hints, deterministic checking, and direct evidence persistence. Open-ended modes (`context` sentences, Chinese `sentence` writing, math `flaw`/`apply`) plus wrong answers, handwritten work images, or explicit "Ask tutor" clicks escalate into the main conversation with full context.
-- **Tier C (low-latency model tutoring)**: `passage`, `math-example`, `math-variant`, `roleplay`, and `writing` remain conversational, accelerated by removing serial round trips, attaching images on demand, optional fast-model routing, and multi-step practice packs.
+- **Tier C (low-latency model tutoring)**: `passage`, `math-example`, `math-variant`, `roleplay`, and `writing` remain conversational, accelerated by removing serial round trips, attaching images on demand, and multi-step practice packs.
 
 <a id="dialogue-latency"></a>
 ## Eliminating Hidden Dialogue Round Trips
@@ -63,12 +63,10 @@ The client workbench adds a local `PracticeRunner` view:
 - Provides hidden-conclusion self-recall and rational expression equivalence checking for math notebook items;
 - Shows confirmed stems, on-demand crops, column-arithmetic inputs, and work-image capture for mistake redos; objective correct answers advance immediately or offer the prefetched transfer variant, while mistakes, open items, or work images escalate into the main conversation with the learner's attempt attached; batch completion summarizes missed items for one-click tutor follow-up.
 
-<a id="fast-model-prefetch"></a>
-## Background Prefetch and Fast/Main Model Routing
+<a id="variant-prefetch"></a>
+## Background Prefetch for Similar Questions
 
-The Study built-in plugin settings page adds an optional hot-reloaded "Fast interaction model" configuration (`fastModel.provider` and `fastModel.model`, reusing existing DSH providers and credentials without introducing external review services). Leaving either field blank automatically falls back to the active session's main model with no restart required.
-
-The fast model is restricted to low-latency lightweight tasks: background mistake-variant prefetching and lightweight quick checks or hints. Handwritten work diagnosis, complex math derivations, writing revision, exam generation, and paper recognition continue to use the session's main model.
+During a mistake retry, Study can use the main model in the current learning session to generate a similar question in the background. It caches up to 32 questions in memory for 15 minutes. Study records an attempt only after the learner submits an answer.
 
 <a id="practice-pack"></a>
 ## Multi-Step Practice Packs
@@ -83,7 +81,7 @@ The client renders practice packs natively without iframes and unlocks one quest
 - Submit an answer in conversational tutoring and verify the admitted message inlines allowed `concepts` and `targets`, enabling single-call `study_learning_feedback` recording while retaining inspect-only compatibility for legacy turns.
 - Open listening, recitation, English vocabulary (listen/spell), Chinese wordbook (recognize/dictate), math notebook (recall), and mistake redo from the workbench; verify zero-model startup and item stepping, persisted `practice` evidence in Profile ("Quick practice") and Rewards, `hint: 'assisted'` after viewing a hint, and `outcome: 'unknown'` for audio-only submissions.
 - Miss a local mistake redo or click "Ask tutor" and verify the main conversation receives the confirmed stem, learner attempt, and linked textbook context; verify prefetched transfer variants open immediately after an independent correct redo.
-- Save and clear `fastModel` settings in the Study settings page and verify hot-reload and main-model fallback.
+- Switch the main model in the learning session and verify that new mistake recognition and textbook parsing tasks use the selected model.
 - Render a `study_practice_pack` tool call and verify sequential unlock without spoiler leakage, zero-wait local hints, deterministic checking, and evidence persistence.
 - Run `pnpm run typecheck`, `pnpm run build`, and `pnpm test` in `plugins/dsh-study`, plus `pnpm run doc-sync` and `pnpm run hygiene` in the parent repository.
 
@@ -98,4 +96,4 @@ The client renders practice packs natively without iframes and unlocks one quest
 <a id="dev-note"></a>
 ## Dev Note
 
-Host implementation lives in `src/student/practice/`, `src/student/fast-model/`, `src/student/remote-service.ts`, `src/student/profile/`, and `src/practice-pack.ts`; client implementation lives in `src/student/client/practice-runner.tsx`, `src/student/client/fast-model-settings.tsx`, `src/student/client/workbench.tsx`, and `src/client/PracticePackCard.tsx`.
+Host implementation lives in `src/student/practice/`, `src/student/remote-service.ts`, `src/student/profile/`, and `src/practice-pack.ts`; client implementation lives in `src/student/client/practice-runner.tsx`, `src/student/client/workbench.tsx`, and `src/client/PracticePackCard.tsx`.

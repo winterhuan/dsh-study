@@ -7,9 +7,7 @@ export interface ExecFileWithAbortOptions {
     signal?: AbortSignal | undefined;
     timeoutMs?: number | undefined;
     maxBuffer?: number | undefined;
-    env?: NodeJS.ProcessEnv | undefined;
     killGraceMs?: number | undefined;
-    detailFromOutput?: boolean | undefined;
 }
 /** Run a child binary via `execFile` (no shell) with AbortSignal cleanup and optional SIGKILL escalation. */
 export declare function execFileWithAbort(command: string, args: readonly string[], options?: ExecFileWithAbortOptions): Promise<{

@@ -1,9 +1,8 @@
-/** Bounded in-memory background prefetcher for mistake transfer variants using the optional fast model. */
+/** Bounded in-memory background prefetcher for mistake transfer variants using the learning session model. */
 import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { z } from 'zod'
-import { resolveFastOrMainModel } from '../fast-model/service.ts'
 import type { Mistake } from '../mistakes/schema.ts'
 import { waitForWithAbort } from '../shared-io.ts'
 import { assist } from '../tutoring/assist.ts'
@@ -30,7 +29,7 @@ export class PracticeVariantPrefetcher {
   private readonly cache = new Map<string, { variant: PrefetchedVariant; expiresAt: number }>()
   private readonly inflight = new Map<string, InflightEntry>()
 
-  /** Retrieve a cached variant or generate one in an isolated session (fast model preferred). */
+  /** Retrieve a cached variant or generate one in an isolated session. */
   async getOrGenerate(ctx: Context, agent: Agent, input: PrefetchInput, signal: AbortSignal): Promise<{ variant: PrefetchedVariant | null; cached: boolean }> {
     signal.throwIfAborted()
     const key = cacheKey(input.workspace, input.mistake.id, input.revision)
@@ -40,9 +39,7 @@ export class PracticeVariantPrefetcher {
     if (hit) return { variant: hit, cached: true }
     let entry = this.inflight.get(key)
     if (!entry || entry.controller.signal.aborted) {
-      const route = resolveFastOrMainModel(ctx, agent)
-      if (!route) return { variant: null, cached: false }
-      entry = this.start(key, ctx, agent, input, route)
+      entry = this.start(key, ctx, agent, input)
     }
     signal.throwIfAborted()
     entry.waiters++
@@ -66,17 +63,17 @@ export class PracticeVariantPrefetcher {
     return variant.sourceMistakeId === mistakeId && variant.sourceRevision === revision ? variant : undefined
   }
 
-  private start(key: string, ctx: Context, agent: Agent, input: PrefetchInput, route: { provider: string; model: string }): InflightEntry {
+  private start(key: string, ctx: Context, agent: Agent, input: PrefetchInput): InflightEntry {
     const entry: InflightEntry = { controller: new AbortController(), promise: Promise.resolve(null), waiters: 0, settled: false }
     this.inflight.set(key, entry)
-    entry.promise = this.generate(key, entry, ctx, agent, input, route).finally(() => {
+    entry.promise = this.generate(key, entry, ctx, agent, input).finally(() => {
       entry.settled = true
       if (this.inflight.get(key) === entry) this.inflight.delete(key)
     })
     return entry
   }
 
-  private async generate(key: string, entry: InflightEntry, ctx: Context, agent: Agent, input: PrefetchInput, route: { provider: string; model: string }): Promise<PrefetchedVariant | null> {
+  private async generate(key: string, entry: InflightEntry, ctx: Context, agent: Agent, input: PrefetchInput): Promise<PrefetchedVariant | null> {
     try {
       const subjectName = input.subject === 'math' ? '小学数学' : input.subject === 'english' ? '小学英语' : input.subject === 'chinese' ? '小学语文' : '小学练习'
       const instructions = [
@@ -97,7 +94,7 @@ export class PracticeVariantPrefetcher {
         title: `同类变式预取 · ${input.mistake.number || input.mistake.id.slice(0, 8)}`,
         instructions,
         content: [{ type: 'text', text: `原错题题干：\n${input.mistake.stem}\n${input.mistake.reference ? `\n原题参考答案：${input.mistake.reference}` : ''}${input.mistake.errorTags.length ? `\n错因标签：${input.mistake.errorTags.join('、')}` : ''}${input.mistake.note ? `\n错题备注：${input.mistake.note}` : ''}` }],
-        timeoutMs: Math.min(input.timeoutMs, 45_000), route, parse: value => variantOutputSchema.parse(value),
+        timeoutMs: Math.min(input.timeoutMs, 45_000), parse: value => variantOutputSchema.parse(value),
       }, entry.controller.signal)
       entry.controller.signal.throwIfAborted()
       const variant = prefetchedVariantSchema.parse({

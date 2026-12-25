@@ -7,13 +7,6 @@ import type { NS } from './openmaic-settings-copy.ts'
 /** Mutation operation accepted by DSH's plugin ConfigPageForm. */
 export type ConfigMutationOp = Parameters<ConfigPageForm['mutate']>[0][number]
 
-/** Safely read a nested object property from untrusted configuration state. */
-export function readRecord(source: unknown, key: string): Record<string, unknown> | undefined {
-  if (typeof source !== 'object' || source === null) return undefined
-  const entry = Object.entries(source).find(([name]) => name === key)
-  return typeof entry?.[1] === 'object' && entry[1] !== null ? entry[1] as Record<string, unknown> : undefined
-}
-
 /** Safely read a string property from untrusted configuration state. */
 export function readString(source: unknown, key: string, fallback = ''): string {
   if (typeof source !== 'object' || source === null) return fallback
@@ -40,7 +33,7 @@ export function useSettingsSubmit(notify: (saved: boolean) => void) {
 /** Unify readiness, dirty/invalid gating, CAS mutation, and localized labels for ConfigPageForm sections. */
 export function useConfigSettingsForm(options: {
   form: ConfigPageForm | undefined; dirty: boolean; invalid: boolean; notify: (saved: boolean) => void
-  t: PropsLocale<typeof NS>['t']; saveKey: 'jevSave' | 'ttsSave' | 'fastModelSave'; saveFailedKey: 'jevSaveFailed' | 'ttsSaveFailed' | 'fastModelSaveFailed'
+  t: PropsLocale<typeof NS>['t']; saveKey: 'jevSave' | 'ttsSave'; saveFailedKey: 'jevSaveFailed' | 'ttsSaveFailed'
   buildOps: () => ConfigMutationOp[]; onSaved: () => void; onDiscard: () => void
 }) {
   const { form, dirty, invalid, notify, t, saveKey, saveFailedKey, buildOps, onSaved, onDiscard } = options

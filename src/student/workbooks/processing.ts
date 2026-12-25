@@ -40,7 +40,7 @@ export async function processWorkbook(deps: WorkbookProcessing): Promise<void> {
     if (!saved || saved.state === 'paused' || saved.state === 'idle' || saved.state === 'failed') throw new DOMException('Workbook task stopped', 'AbortError')
     return saved
   }
-  const update = async (patch: Partial<WorkbookJob>) => deps.commit(() => { job = store.intake.saveJob({ ...active(), ...patch }); return job })
+  const update = async (patch: Partial<WorkbookJob>) => deps.commit(() => { job = store.intake.saveJob({ ...active(), model: deps.job.model, ...patch }); return job })
   const saveJobItem = (pageId: string, patch: Partial<WorkbookJob['items'][number]>) => {
     const saved = active()
     job = store.intake.saveJob({ ...saved, items: saved.items.map(row => row.pageId === pageId ? { ...row, ...patch } : row) })

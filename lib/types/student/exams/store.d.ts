@@ -65,7 +65,7 @@ export declare class ExamStore {
             firstMode: "online" | "paper";
             scopeTitle: string;
             rules: {
-                kind: "exam" | "quiz";
+                kind: "quiz" | "exam";
                 feedback: "per-question" | "after-submit";
                 timeLimitMinutes: number | null;
                 hintsAllowed: boolean;

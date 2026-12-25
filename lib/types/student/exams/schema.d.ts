@@ -401,8 +401,8 @@ export type ExamQuestion = z.infer<typeof examQuestionSchema>;
 /** Quiz or exam feedback, timing, and hint rules schema. */
 export declare const examRulesSchema: z.ZodObject<{
     kind: z.ZodEnum<{
-        exam: "exam";
         quiz: "quiz";
+        exam: "exam";
     }>;
     feedback: z.ZodEnum<{
         "per-question": "per-question";
@@ -441,8 +441,8 @@ export declare const examVersionSchema: z.ZodObject<{
     scopeTitle: z.ZodString;
     rules: z.ZodObject<{
         kind: z.ZodEnum<{
-            exam: "exam";
             quiz: "quiz";
+            exam: "exam";
         }>;
         feedback: z.ZodEnum<{
             "per-question": "per-question";
@@ -776,8 +776,8 @@ export declare const examCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
         scopeTitle: z.ZodString;
         rules: z.ZodObject<{
             kind: z.ZodEnum<{
-                exam: "exam";
                 quiz: "quiz";
+                exam: "exam";
             }>;
             feedback: z.ZodEnum<{
                 "per-question": "per-question";
@@ -1101,8 +1101,8 @@ export declare const examGenerationSchema: z.ZodObject<{
     conceptIds: z.ZodArray<z.ZodString>;
     rules: z.ZodObject<{
         kind: z.ZodEnum<{
-            exam: "exam";
             quiz: "quiz";
+            exam: "exam";
         }>;
         feedback: z.ZodEnum<{
             "per-question": "per-question";
@@ -1208,8 +1208,8 @@ export declare const mistakeExamRequestSchema: z.ZodObject<{
     }>>;
     rules: z.ZodObject<{
         kind: z.ZodEnum<{
-            exam: "exam";
             quiz: "quiz";
+            exam: "exam";
         }>;
         feedback: z.ZodEnum<{
             "per-question": "per-question";

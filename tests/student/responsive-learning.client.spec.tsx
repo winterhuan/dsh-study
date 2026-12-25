@@ -1,19 +1,16 @@
-/** Client tests for PracticeRunner, PracticePackCard, and FastModelSettings. */
+/** Client tests for PracticeRunner and PracticePackCard. */
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PracticeRunner, type PracticeActions } from '../../src/student/client/practice-runner.tsx'
 import { PracticePackCard } from '../../src/client/PracticePackCard.tsx'
-import { FastModelSettings } from '../../src/student/client/fast-model-settings.tsx'
 import { zh as deskZh } from '../../src/student/client/locales.ts'
-import { zh as settingsZh } from '../../src/student/client/openmaic-settings-copy.ts'
 import type { StudentSessionId } from '../../src/student/types.ts'
 import type { PracticePrepared, PracticeRecordInput, PrefetchedVariant } from '../../src/student/practice/schema.ts'
 
 afterEach(() => cleanup())
 
 const tDesk = (key: keyof typeof deskZh) => deskZh[key]
-const tSettings = (key: keyof typeof settingsZh) => settingsZh[key]
 const s1 = 'session-1' as StudentSessionId
 const digest = 'b'.repeat(64)
 
@@ -422,37 +419,5 @@ describe('PracticePackCard sequential unlock without spoilers', () => {
 
     fireEvent.click(screen.getByRole('button', { name: deskZh.packNextItem }))
     expect(screen.getByText('29 + 5 = ?')).toBeTruthy()
-  })
-})
-
-describe('FastModelSettings hot-reloaded configuration', () => {
-  it('requires both provider and model or both empty and saves atomically', async () => {
-    const mutate = vi.fn(async () => true)
-    const notify = vi.fn()
-    const form = {
-      state: { status: 'ready' as const, writable: true, revision: 5, value: { models: {}, fastModel: { provider: '', model: '' } } },
-      mutate,
-    }
-
-    render(<FastModelSettings form={form as never} t={tSettings} notify={notify} />)
-
-    const providerInputs = screen.getAllByLabelText(settingsZh.fastModelProvider)
-    const modelInputs = screen.getAllByLabelText(settingsZh.fastModelName)
-    const fastProvider = providerInputs.at(-1)!
-    const fastModel = modelInputs.at(-1)!
-    const saveButton = screen.getByRole('button', { name: settingsZh.fastModelSave })
-
-    fireEvent.change(fastProvider, { target: { value: 'me' } })
-    expect((saveButton as HTMLButtonElement).disabled).toBe(true)
-
-    fireEvent.change(fastModel, { target: { value: 'deepseek-chat' } })
-    expect((saveButton as HTMLButtonElement).disabled).toBe(false)
-
-    fireEvent.click(saveButton)
-    await waitFor(() => expect(mutate).toHaveBeenCalledWith([
-      { op: 'set', path: ['models', 'fast', 'provider'], value: 'me' },
-      { op: 'set', path: ['models', 'fast', 'model'], value: 'deepseek-chat' },
-    ], 5))
-    expect(notify).toHaveBeenCalledWith(true)
   })
 })

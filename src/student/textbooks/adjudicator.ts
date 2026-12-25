@@ -31,11 +31,8 @@ export async function adjudicateTextbookPage(ctx: Context, store: TextbookStore,
     route,
     title: `课本复核 · ${book.title} · 第 ${input.page.position} 张`,
     sectionName: 'textbook-independent-review',
-    instructions: BASE_INSTRUCTIONS,
-    paseoInstructions: BASE_INSTRUCTIONS + ' Return JSON strictly matching {checks:[{check,verdict,originalEvidence,transcriptionEvidence,reason}]} with every requested check exactly once.',
-    nativeInstructions: BASE_INSTRUCTIONS + ' For missing_* checks, accepted means the alleged omission is absent. Preserve readable printed passages, exercises and teaching illustrations. Do not solve exercises or invent unreadable printed text. Reward stickers and illegible handwriting may be omitted. Ignore partial neighboring pages at photo edges. A visible source cutoff accurately marked uncertain is not a transcription omission; inventing hidden text is an error. Cite exact visible words or describe the illustration and its location in originalEvidence; identify corresponding draft text or retained crop in transcriptionEvidence (or state what is missing). Explain the comparison in reason. Submit all requested check IDs exactly once using textbook_review_submit. You cannot edit content or publish approval.',
+    instructions: BASE_INSTRUCTIONS + ' For missing_* checks, accepted means the alleged omission is absent. Preserve readable printed passages, exercises and teaching illustrations. Do not solve exercises or invent unreadable printed text. Reward stickers and illegible handwriting may be omitted. Ignore partial neighboring pages at photo edges. A visible source cutoff accurately marked uncertain is not a transcription omission; inventing hidden text is an error. Cite exact visible words or describe the illustration and its location in originalEvidence; identify corresponding draft text or retained crop in transcriptionEvidence (or state what is missing). Explain the comparison in reason. Submit all requested check IDs exactly once using textbook_review_submit. You cannot edit content or publish approval.',
     timeoutMs,
-    thinking: 'high',
     requireImageModality: () => new TextbookError('unavailable', '独立复核需要支持图片的模型'),
     prepareContent: async () => {
       const images = []

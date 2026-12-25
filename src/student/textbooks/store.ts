@@ -208,7 +208,7 @@ export class TextbookStore {
 
   /** Receive original bytes idempotently; decoding precedes durable acceptance. */
   async upload(request: TextbookUpload, bytes: Buffer, model?: TextbookModel): Promise<TextbookPage> {
-    if (request.requestId && !model) throw new TextbookError('unavailable', '请先在 Student 中选择视觉模型。')
+    if (request.requestId && !model) throw new TextbookError('unavailable', '请先在学习会话中选择支持图片的主模型')
     const book = await this.book(request.bookId)
     if (!bytes.length || bytes.length > maxPhotoBytes) throw new TextbookError('invalid', '照片须为 1 字节至 20 MB。')
     const path = pagePath(request.bookId, request.pageId)

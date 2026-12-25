@@ -1,4 +1,4 @@
-/** Unit tests for the responsive learning pipeline: tier routing, local evaluator, PracticeStore, fast model fallback, and practice pack tool. */
+/** Unit tests for the responsive learning pipeline: tier routing, local evaluator, PracticeStore, and practice pack tool. */
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -12,7 +12,6 @@ import {
   evaluatePracticeAnswer,
 } from '../../src/student/practice/evaluate.ts'
 import { StudentRecordStore } from '../../src/student/records/store.ts'
-import { resolveFastModelConfig } from '../../src/student/fast-model/config.ts'
 import { practicePackMetaFrom, studyPracticePackTool } from '../../src/practice-pack.ts'
 import { learningStatus } from '../../src/student/profile/derive.ts'
 import { rewardKind, rewardQuestion } from '../../src/student/rewards/derive.ts'
@@ -149,24 +148,7 @@ describe('PracticeStore persistence, idempotency, and evidence projection', () =
   })
 })
 
-describe('fast-model config and study_practice_pack tool', () => {
-  it('resolves complete volatile fast-model pairs and falls back when incomplete', () => {
-    expect(resolveFastModelConfig(undefined)).toBeUndefined()
-    expect(resolveFastModelConfig({ provider: 'me', model: '' })).toBeUndefined()
-    expect(resolveFastModelConfig({ provider: '', model: 'deepseek-chat' })).toBeUndefined()
-    let liveModel = 'deepseek-chat'
-    const resolved = resolveFastModelConfig({
-      provider: { get: () => 'me' } as never,
-      model: { get: () => liveModel } as never,
-    })
-    expect(resolved).toEqual({ provider: 'me', model: 'deepseek-chat' })
-    liveModel = ''
-    expect(resolveFastModelConfig({
-      provider: { get: () => 'me' } as never,
-      model: { get: () => liveModel } as never,
-    })).toBeUndefined()
-  })
-
+describe('study_practice_pack tool', () => {
   it('validates multi-step study_practice_pack payloads and emits persisted meta', async () => {
     const tool = studyPracticePackTool()
     const items = [

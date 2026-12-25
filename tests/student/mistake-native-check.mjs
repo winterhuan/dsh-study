@@ -4,7 +4,7 @@ import { randomUUID, randomBytes } from 'node:crypto'
 import { setTimeout } from 'node:timers/promises'
 export async function verifyMistakes(ctx, agent, http, photo, calls) {
   assert.equal((await http('/mistakes/command', { action: 'changes', after: 0 })).status, 401, 'Old textbook grants cannot access mistakes')
-  const pair = ctx.studentTextbooks.pair(agent, true)
+  const pair = ctx.studentTextbooks.pair(agent, { mistakes: true })
   const device = { code: pair.code, id: randomUUID(), name: 'Mistake test', token: randomBytes(32).toString('base64url') }
   assert.equal((await http('/pair', device, '')).status, 200)
   const token = `Bearer ${device.id}.${device.token}`

@@ -3,7 +3,6 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { z } from 'zod'
 import { assist } from '../tutoring/assist.ts'
-import { resolveStudyModel } from '../fast-model/service.ts'
 import { examPassageSchema, examQuestionKindSchema, examQuestionSchema, makeAnswerRules, mathDiagramSchema, rubricStepSchema, type ExamGenerationRequest, type ExamPassage, type ExamQuestion, type ExamConcept } from './schema.ts'
 import { chineseGradeDefaults } from '../chinese-wordbook/grade-band.ts'
 import { englishGradeDefaults } from '../vocabulary/grade-band.ts'
@@ -78,9 +77,8 @@ export async function generateExamQuestions(ctx: Context, agent: Agent, input: E
   const englishGuidance = input.subject === 'english'
     ? ` For English papers: ${englishGradeDefaults(learnerGrade).examGuidance} Stay strictly within the vocabulary and sentence patterns present in the supplied textbook excerpts. When generating reading-comprehension questions tied to a short dialogue or passage, place the shared text in top-level passages:[{id,title,content}] and link 2–4 questions via passageId. For fill-in answers, include accepted capitalization or contraction variants when supported by the source. For short-answer items (answering questions, sentence rewriting or sentence imitation), provide 2–4 concise rubricSteps whose points sum exactly to the question points so a parent can grade manually.`
     : ''
-  const route = resolveStudyModel(ctx, agent, 'exam')
   return assist(ctx, agent, {
-    title: `试卷草稿 · ${input.title}`, timeoutMs, ...(route ? { route } : {}),
+    title: `试卷草稿 · ${input.title}`, timeoutMs,
     instructions: 'Create age-appropriate questions from the supplied verified textbook concepts and excerpts. Return JSON {passages?:[{id,title,content}],questions:[{kind,prompt,options,acceptedAnswers,hint,rubric,conceptId,passageId?,rubricSteps?}]}. Use exactly the requested count and question kinds, with one supplied conceptId per question. Accepted answers must be supported by the source. Use short prompts and no unseen diagrams, essays or handwriting judgments. Single choice: 2–5 distinct options and exactly one accepted answer copied from an option. Other kinds: options is empty. True-false: accept true or false in the source language. For fill-in answers, include common spelling variants that the source supports. Supply a concise scoring guide and a hint that does not reveal the answer.' + mathGuidance + chineseGuidance + englishGuidance + ' This is a draft for a parent to review, not an assessment of a learner.',
     content: [{ type: 'text', text: JSON.stringify({ request: { title: input.title, subject: input.subject, scopeTitle: input.scopeTitle, rules: input.rules, questionKinds: input.questionKinds, questionCount: input.questionCount }, concepts: materials }) }],
     parse: value => parseExamDraftContent(value, input, materials),

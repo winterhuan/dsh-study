@@ -1,5 +1,8 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
+import { DatabaseSync } from 'node:sqlite'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type { ReasoningEffortId } from '@deepseek-ai/dsh-llm/types'
 import { join } from 'node:path'
 import { Context, Service } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
@@ -73,7 +76,8 @@ it('parses new uploads while a book is generating and keeps book processing seri
 async function retryFixture() {
   const cwd = await mkdtemp(join(tmpdir(), 'student-retry-')), ctx = new Context()
   const model = { provider: 'fixture', model: 'vision' }
-  const agent = { id: 'learning', session: { header: { cwd } }, model: { current: () => model } } as Agent
+  const current = vi.fn<Agent['model']['current']>(() => model)
+  const agent = { id: 'learning', session: { header: { cwd } }, model: { current } } as Agent
   onTestFinished(async () => { await ctx.fiber.dispose(); vi.restoreAllMocks(); await rm(cwd, { recursive: true, force: true }) })
   await ctx.plugin(LocalFileSystem, { cwd })
   const files = nodeStudyFiles(cwd)
@@ -94,8 +98,38 @@ async function retryFixture() {
     Reflect.set(service, 'agent', async () => agent)
     return () => Reflect.get(service, method).call(service, { workspace: cwd, sessionId: agent.id }) as Promise<void>
   }
-  return { store, create }
+  return { store, create, current, records }
 }
+
+it('waits for a main model and resumes page and book jobs with the current selection', async () => {
+  const { store, create, current, records } = await retryFixture()
+  const queued = await store.page('book', 'page')
+  await store.command({ action: 'process', bookId: 'book', requestId: 'index', retryUncertain: false }, queued.job!.model)
+  current.mockReturnValue(undefined)
+  await create()()
+  expect(parseTextbookPage).not.toHaveBeenCalled()
+  expect(await store.page('book', 'page')).toEqual(queued)
+
+  const parseModel = { provider: 'current', model: 'first' }
+  current.mockReturnValue({ ...parseModel, reasoningEffort: brandString<ReasoningEffortId>('high') })
+  vi.mocked(parseTextbookPage).mockImplementation(async (_ctx, _store, page) => { await store.parsed(page, '# English', [], []) })
+  await create()()
+  expect(vi.mocked(parseTextbookPage).mock.calls[0]![2].job!.model).toEqual(parseModel)
+
+  const bookModel = { provider: 'next', model: 'second' }
+  current.mockReturnValue(bookModel)
+  vi.mocked(processTextbook).mockReset().mockImplementation(async (_store, job) => { await store.saveProcessing({ ...job, state: 'ready' }) })
+  await create('processBooks', { jevApiKey: { get: () => 'fixture' } })()
+  expect(vi.mocked(organizeTextbook).mock.calls[0]![2]).toEqual(bookModel)
+  expect(vi.mocked(processTextbook).mock.calls[0]![1].model).toEqual(bookModel)
+  const db = new DatabaseSync(records.path, { readOnly: true })
+  try {
+    expect(db.prepare('SELECT kind, model_json FROM textbook_jobs ORDER BY kind').all()).toEqual([
+      { kind: 'index', model_json: JSON.stringify(bookModel) },
+      { kind: 'parse', model_json: JSON.stringify(parseModel) },
+    ])
+  } finally { db.close() }
+})
 
 it('provides a secret Jev key field and rejects invalid review base URLs', () => {
   const defaults = textbookConfig({})

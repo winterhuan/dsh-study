@@ -26,10 +26,7 @@ export declare function parseWorkbookScan(value: unknown, pages: WorkbookPage[],
     pageId: string;
 }[];
 /** Scan up to six upright previews, then inspect exclusions and duplicate pairs at higher resolution. */
-export declare function scanWorkbook(ctx: Context, agent: Agent, store: WorkbookStore, pages: WorkbookPage[], all: WorkbookPage[], book: KnowledgeBook, route: {
-    provider: string;
-    model: string;
-}, timeoutMs: number, signal: AbortSignal): Promise<{
+export declare function scanWorkbook(ctx: Context, agent: Agent, store: WorkbookStore, pages: WorkbookPage[], all: WorkbookPage[], book: KnowledgeBook, timeoutMs: number, signal: AbortSignal): Promise<{
     role: "blank" | "foreign" | "practice" | "cover" | "test" | "answer_key" | "toc" | "spread";
     section: string;
     printedPage: string;
@@ -50,8 +47,5 @@ export declare function scanWorkbook(ctx: Context, agent: Agent, store: Workbook
 /** Review complete original pixels, not thumbnails or the transcriber's own confidence. */
 export declare function workbookReviewRequest(store: WorkbookStore, page: WorkbookPage, all: WorkbookPage[], book: KnowledgeBook, organization: WorkbookOrganization, kind: 'organize' | 'transcribe'): Promise<ReviewRequest>;
 /** Independent findings may reject or corroborate a Jev check; they never confirm student correctness. */
-export declare function adjudicateWorkbook(ctx: Context, agent: Agent, request: ReviewRequest, rejected: string[], route: {
-    provider: string;
-    model: string;
-}, timeoutMs: number, signal: AbortSignal): Promise<WorkbookReview['adjudication']>;
+export declare function adjudicateWorkbook(ctx: Context, agent: Agent, request: ReviewRequest, rejected: string[], timeoutMs: number, signal: AbortSignal): Promise<WorkbookReview['adjudication']>;
 //# sourceMappingURL=models.d.ts.map

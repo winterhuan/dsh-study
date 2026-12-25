@@ -2,7 +2,7 @@ import type { Context } from '@deepseek-ai/cordis';
 import { type Agent } from '@deepseek-ai/dsh-agent';
 import type { AttachmentAdmissionPart } from '@deepseek-ai/dsh-attachment';
 import { defineTool } from '@deepseek-ai/dsh-tools';
-/** Specification for a structured model task executed either via Paseo or a restricted native DSH agent. */
+/** Specification for a structured model task executed by a restricted DSH agent. */
 export interface StudyStructuredTaskOptions<T> {
     workspace: string;
     sessionId?: string | undefined;
@@ -13,14 +13,10 @@ export interface StudyStructuredTaskOptions<T> {
     title: string;
     sectionName?: string | undefined;
     instructions: string;
-    paseoInstructions?: string | undefined;
-    nativeInstructions?: string | undefined;
-    prepareContent: (isPaseo: boolean) => Promise<AttachmentAdmissionPart[]> | AttachmentAdmissionPart[];
+    prepareContent: () => Promise<AttachmentAdmissionPart[]> | AttachmentAdmissionPart[];
     admitAttachments?: boolean | undefined;
-    timeoutMs: number;
-    applyTimeoutToNative?: boolean | undefined;
+    timeoutMs?: number | undefined;
     maxTokens?: number | undefined;
-    thinking?: 'low' | 'medium' | 'high' | undefined;
     requireImageModality?: (() => Error) | undefined;
     tool?: {
         name: string;
@@ -32,16 +28,17 @@ export interface StudyStructuredTaskOptions<T> {
     customTool?: ((submit: (raw: unknown) => Promise<Record<string, string | number | boolean>>) => ReturnType<typeof defineTool>) | undefined;
     parse(value: unknown): T;
     onAccepted?: ((value: NoInfer<T>) => Promise<void>) | undefined;
-    onPaseoComplete?: ((value: NoInfer<T>, actualRoute: {
-        provider: string;
-        model: string;
-    }) => void) | undefined;
     onTurnError?: ((error: {
         message: string;
     }) => string | undefined) | undefined;
     missingResultError: (turnError?: string) => Error;
 }
-/** Run one structured analysis/extraction task via Paseo or a restricted native DSH agent with unified lifecycle handling. */
+/** Run a restricted task and accept only a validated tool submission.
+ * @param ctx - Host owning the worker and attachments.
+ * @param options - Captured model, input and submission tool.
+ * @param signal - Caller cancellation.
+ * @returns The accepted submission after the worker finishes.
+ */
 export declare function runStudyStructuredTask<T>(ctx: Context, options: StudyStructuredTaskOptions<T>, signal: AbortSignal): Promise<T>;
 /** Run one user-requested assistance task and validate its sole result.
  * @param ctx - Native model, attachment and task owners.
@@ -55,10 +52,6 @@ export declare function assist<T>(ctx: Context, agent: Agent, input: {
     instructions: string;
     content: AttachmentAdmissionPart[];
     timeoutMs: number;
-    route?: {
-        provider: string;
-        model: string;
-    } | undefined;
     parse(value: unknown): T;
 }, signal: AbortSignal): Promise<T>;
 //# sourceMappingURL=assist.d.ts.map

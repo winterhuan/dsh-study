@@ -8,7 +8,7 @@ import { knowledgeLinks } from '../knowledge/links.ts'
 import { TextbookError, textbookId } from '../textbooks/schema.ts'
 import { mistakeCommandSchema, mistakeLinkKey, mistakeSchema, captureSchema, missing, type MistakeCommand, type MistakeLink, type MistakeReply } from './schema.ts'
 import { buildSubjectConceptCatalog, mergeDiagnosisNote, resolveConceptLinks, type ConceptCatalogEntry } from './diagnosis.ts'
-import { resolveStudyModel } from '../fast-model/service.ts'
+import { mainModel } from '../task-sessions.ts'
 import { recognizeMistakes } from './parser.ts'
 import type { MistakeStore } from './store.ts'
 const hash = (value: string | Buffer) => createHash('sha256').update(value).digest('hex')
@@ -103,8 +103,8 @@ export class StudentMistakes extends Service {
         if (!batch.pages.every(page => page.requestId === command.operationId)) {
           if (batch.closed || batch.pages.some(page => page.state === 'running')) throw new TextbookError('conflict', '整份试卷正在识别或录入已结束，请刷新后核对')
           const previous = store.recognitionCandidates(batch.id)
-          const route = resolveStudyModel(this.ctx, agent, 'vision')
-          if (!route) throw new TextbookError('unavailable', '请先在 Student 选择视觉模型')
+          const route = mainModel(agent)
+          if (!route) throw new TextbookError('unavailable', '请先在学习会话中选择支持图片的主模型')
           const sessionId = `mistake-${randomUUID()}`, startedAt = Date.now()
           batch.pages = pageIds.map(id => ({ ...batch.pages.find(page => page.id === id)!, state: 'running', error: '', requestId: command.operationId, sessionId, startedAt, model: route }))
           store.write('batch/' + batch.id, command.revision, command.operationId, command, () => batch)

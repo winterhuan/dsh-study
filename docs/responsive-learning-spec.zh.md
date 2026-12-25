@@ -1,5 +1,5 @@
 ---
-description: "学习动作三层分流、对话去串行往返、本地确定性练习器、快慢模型路由与多步微题包规格。"
+description: "学习动作三层分流、对话去串行往返、本地确定性练习器、变式题预取与多步微题包规格。"
 ---
 
 # 极速响应学习链路规格
@@ -15,7 +15,7 @@ description: "学习动作三层分流、对话去串行往返、本地确定性
 - [质量红线与三层分流](#tiers)
 - [对话链路去串行往返](#dialogue-latency)
 - [本地确定性练习器与证据直写](#local-practice)
-- [后台预取与快慢模型路由](#fast-model-prefetch)
+- [后台预取变式题](#variant-prefetch)
 - [多步微练习包](#practice-pack)
 - [验收](#acceptance)
 - [延伸阅读](#further-exploration)
@@ -35,7 +35,7 @@ description: "学习动作三层分流、对话去串行往返、本地确定性
 
 - **A 类（零模型启动与逐句自查）**：`audio`（听读）与 `recitation`（语文／英语朗读与阶梯背诵）直接在工作台本地练习态打开并提交记录，不再为了显示卡片而触发主对话开场白；遇到难点可一键带当前句转入对话请老师讲解。
 - **B 类（本地原生确定性练习器 + 按需升格 AI）**：英语生词（听音拼读、看义拼写）、语文字词（认读辨析、语境听写）、数学方法本（遮结论自测）以及单题／分组错题的首轮独立重做，直接在本地秒开、分级提示、确定性核对并直写学习证据。英语造句、语文造句仿用、数学辨析找错与情境套用，以及答错、附带演算草稿图或主动点击「请老师讲这题」的题目，自动携带精准上下文升格至主对话由模型接管。
-- **C 类（低延迟模型引导）**：`passage`（课文伴学与针对练习）、`math-example`（例题步步推）、`math-variant`（变式一练）、`roleplay`（分角色对话）、`writing`（写话与写句仿写）继续使用主对话辅导，通过砍掉串行往返、按需附图、可选快模型与多步微练习包压缩等待时间。
+- **C 类（低延迟模型引导）**：`passage`（课文伴学与针对练习）、`math-example`（例题步步推）、`math-variant`（变式一练）、`roleplay`（分角色对话）、`writing`（写话与写句仿写）继续使用主对话辅导，通过减少对话往返、按需附图和多步微练习包缩短等待时间。
 
 <a id="dialogue-latency"></a>
 ## 对话链路去串行往返
@@ -63,12 +63,10 @@ Host 在 `studentRecords` SQLite 中新增 `practice_attempts` 表与受控 Remo
 - 数学方法本提供遮结论自测、算式等价核对与逐步提示；
 - 错题重做展示已确认题干、按需裁图、竖式作答与草稿图工具；有确定性答案时答对秒切下一题或即时挑战预取好的同类变式题，答错、开放题或附带演算图一键带当前作答升格至主对话；整组结束后汇总错题，支持一键请老师集中补讲。
 
-<a id="fast-model-prefetch"></a>
-## 后台预取与快慢模型路由
+<a id="variant-prefetch"></a>
+## 后台预取变式题
 
-「插件 → 内置插件配置 → Study」新增可选且热生效的「快速互动模型」配置（`fastModel.provider` 与 `fastModel.model`，均使用现有 DSH Provider 与凭据，不引入外部审核服务）。留空或仅填一项时自动回退当前学习会话的主模型，无需重启即可生效。
-
-快模型仅用于低延迟轻量任务：错题后台同类变式题预取、以及练习器中的轻量即时提示与初审。手写演算图多模态诊断、复杂数学例题推导、看图写话与作文修改、整卷出题与纸面识别仍严格使用主会话所选强模型。
+重做错题时，Study 可在后台使用当前学习会话的主模型生成同类变式题。结果仅在内存中缓存 15 分钟，最多保留 32 道。只有提交实际作答后，系统才写入学习记录。
 
 <a id="practice-pack"></a>
 ## 多步微练习包
@@ -83,7 +81,7 @@ Host 在 `studentRecords` SQLite 中新增 `practice_attempts` 表与受控 Remo
 - 对话模式下提交一次练习作答，确认消息内联了允许的 `concepts` 与 `targets`，模型单次调用 `study_learning_feedback` 即可写入记录，不再出现先检查再写入的两步往返；旧消息仅传 `attemptId` 的检查路径仍可用。
 - 在工作台打开听读、朗读背诵、英语生词（拼写／听音）、语文字词（认读／听写）、数学方法本（遮结论自测）及错题重做，确认无需等待模型响应即可开始与切题，提交后在学习档案「即时练习」与成长探险册中出现对应真实证据；使用本地提示后答对准确记录 `hint: 'assisted'`，仅录音记录 `outcome: 'unknown'`。
 - 在本地错题重做中答错或点击「请老师讲这题」，确认一键携带原题、当前错答与关联课页进入主对话；答对后预取命中的同类变式题可立即作答。
-- 在 Study 设置页保存或清空 `fastModel` 配置，确认热生效且未配置时自动回退主模型。
+- 切换学习会话的主模型，确认新启动的错题识别和课本解析任务使用新模型。
 - 渲染 `study_practice_pack` 多题卡片，确认逐题解锁不泄底、本地提示零等待、客观题秒判并留存证据。
 - 在 `plugins/dsh-study` 运行 `pnpm run typecheck`、`pnpm run build`、`pnpm test`，并在父仓库运行 `pnpm run doc-sync` 与 `pnpm run hygiene`。
 
@@ -98,4 +96,4 @@ Host 在 `studentRecords` SQLite 中新增 `practice_attempts` 表与受控 Remo
 <a id="dev-note"></a>
 ## 开发备注
 
-Host 侧实现位于 `src/student/practice/`、`src/student/fast-model/`、`src/student/remote-service.ts`、`src/student/profile/` 与 `src/practice-pack.ts`；Client 侧实现位于 `src/student/client/practice-runner.tsx`、`src/student/client/fast-model-settings.tsx`、`src/student/client/workbench.tsx` 与 `src/client/PracticePackCard.tsx`。
+Host 侧实现位于 `src/student/practice/`、`src/student/remote-service.ts`、`src/student/profile/` 与 `src/practice-pack.ts`；Client 侧实现位于 `src/student/client/practice-runner.tsx`、`src/student/client/workbench.tsx` 与 `src/client/PracticePackCard.tsx`。

@@ -3,7 +3,6 @@ import type { Context } from '@deepseek-ai/cordis';
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots';
 import type { OpenmaicCredentialField, OpenmaicCredentialSettings } from '../openmaic/settings.ts';
 import type { VideoDoctorReport } from '../video/schema.ts';
-import type { AvailableStudyModel } from '../fast-model/config.ts';
 import { NS } from './openmaic-settings-copy.ts';
 declare module '@deepseek-ai/dsh-client-ui-slots' {
     interface ResourceProtocolMap {
@@ -14,7 +13,6 @@ type Actions = {
     save: (field: OpenmaicCredentialField, ref: string, value: string) => Promise<boolean>;
     notify: (saved: boolean) => void;
     videoDoctor?: ((signal: AbortSignal) => Promise<VideoDoctorReport>) | undefined;
-    listModels?: ((signal: AbortSignal) => Promise<AvailableStudyModel[]>) | undefined;
 };
 type CardProps = PropsRuntime<'plugins.item'> & PropsLocale<typeof NS> & Actions;
 /** Render write-only credentials with local drafts that disappear when the page closes.

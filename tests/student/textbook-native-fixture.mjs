@@ -37,10 +37,12 @@ export function apply(ctx, config) {
   const calls = []
   let failParse = false, autoFailures = 0
   const activeBatch = new Set(), batchSessions = new Set()
+  ctx.on('agent/disposed', ({ agent }) => { activeBatch.delete(agent.id) })
   let maxBatch = 0
   const batchGate = Promise.withResolvers()
   class Fixture extends LlmAdapter {
-    async listModels(provider) { return [{ provider, id: 'textbook-fixture', name: 'Textbook fixture', inputModalities: ['text', 'image'], contextWindow: 128000, maxTokens: 8000 }] }
+    async listModels(provider) { return [await this.resolveModel(provider, provider)] }
+    async resolveModel(provider, model) { return { provider, id: model, name: 'Textbook fixture', inputModalities: ['text', 'image'], context: { contextWindow: 128000 } } }
     async *stream(options) {
       if (options.system?.startsWith('Read this photographed exercise')) {
         const output = JSON.stringify({ questions: [{ number: '12', stem: '27 + 8 = ?', answer: '34', judgment: 'wrong', region: { x: 0.1, y: 0.1, width: 0.8, height: 0.6 } }] })
@@ -87,7 +89,7 @@ export function apply(ctx, config) {
       if (recognizer) assert.deepEqual(names, ['mistake_submit'])
       if (generator) { assert.deepEqual(names, ['textbook_knowledge_submit']); assert.match(JSON.stringify(options.messages.filter(message => message.role === 'system')), /Ignore reward stickers and illegible handwriting/u) }
       if (!parser && !generator && !recognizer && !adjudicator && !organizer && !config.ui) assert.ok(names.includes('verify_textbooks'), `Missing verification tool; service ready: ${!!ctx.studentTextbooks}; tools: ${names.join(',')}`)
-      calls.push({ parser, generator, recognizer, adjudicator, organizer, sessionId: options.sessionId, tools: names })
+      calls.push({ parser, generator, recognizer, adjudicator, organizer, sessionId: options.sessionId, provider: options.provider, model: options.model, tools: names })
       if (organizer) {
         assert.deepEqual(names, ['textbook_organization_submit', 'textbook_photos'])
         const input = JSON.parse(options.messages.filter(message => message.role === 'user').flatMap(message => message.content).find(part => part.type === 'text' && part.text.startsWith('{"title":')).text)
@@ -114,16 +116,13 @@ export function apply(ctx, config) {
         if (ctx.sessionTitle.get(ctx.agents.get(options.sessionId).session).title.includes('自动完成课本') && autoFailures++ === 0) throw new Error('Temporary provider overload')
       }
       if (parser && ctx.sessionTitle.get(ctx.agents.get(options.sessionId).session).title.includes('并发课本')) {
-        if (options.messages.at(-1)?.role === 'tool') activeBatch.delete(options.sessionId)
-        else {
-          batchSessions.add(options.sessionId); activeBatch.add(options.sessionId); maxBatch = Math.max(maxBatch, activeBatch.size)
-          if (batchSessions.size === 3) batchGate.resolve()
-          await batchGate.promise
-          if (ctx.sessionTitle.get(ctx.agents.get(options.sessionId).session).title.endsWith('第 2 张')) { activeBatch.delete(options.sessionId); throw new Error('One failed photo') }
-        }
+        batchSessions.add(options.sessionId); activeBatch.add(options.sessionId); maxBatch = Math.max(maxBatch, activeBatch.size)
+        if (batchSessions.size === 3) batchGate.resolve()
+        await batchGate.promise
+        if (ctx.sessionTitle.get(ctx.agents.get(options.sessionId).session).title.endsWith('第 2 张')) throw new Error('One failed photo')
       }
       if (config.ui && !parser && !generator && !recognizer && !adjudicator && options.sessionId) { const agent = ctx.agents.get(options.sessionId); if (agent && !agent.session.header.parentSession) await seedMistakeWeb(ctx, agent) }
-      if (options.messages.at(-1)?.role === 'tool' || config.ui && !parser && !generator && !recognizer && !adjudicator) {
+      if (options.messages.some(message => message.role === 'tool') || config.ui && !parser && !generator && !recognizer && !adjudicator) {
         yield { type: 'block-start', index: 0, blockType: 'text' }
         yield { type: 'text-delta', index: 0, text: 'Saved.' }
         yield { type: 'block-end', index: 0, block: { type: 'text', text: 'Saved.' } }
@@ -224,7 +223,7 @@ export function apply(ctx, config) {
       assert.equal(ctx.agents.get(firstSession), undefined)
       const restored = await new ApiSessionAgentController(ctx).resolveAgent(firstSession)
       if (restored.error) throw restored.error
-      assert.deepEqual(ctx.tools.definitions(restored.agent).map(tool => tool.name), [], 'Restored import records have no tools')
+      assert.deepEqual(ctx.tools.getAll(restored.agent).map(tool => tool.name), [], 'Restored import records have no tools')
       const callsBefore = calls.length
       restored.agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'Continue processing' }] }))
       await restored.agent.whenIdle()
@@ -255,12 +254,19 @@ export function apply(ctx, config) {
       let book = (await command({ action: 'book', bookId: 'book' })).book
       book = (await command({ action: 'configure', bookId: book.id, revision: book.revision, title: book.title, expectedPages: 1 })).book
       assert.ok((await command({ action: 'complete', bookId: 'book', revision: book.revision })).book.confirmedAt)
+      const selected = { provider: 'textbook-alternate', model: 'textbook-alternate' }
+      agent.model.select(selected)
       await verifyMistakes(ctx, agent, http, photo, calls)
       await command({ action: 'queue', bookId: 'book', pageId: 'page-1', revision: result.page.revision, requestId: 'parse-again' })
       result = await waitFor('review')
       assert.equal(result.markdown, '# 人工校对后的完整课文')
       assert.match(result.candidateMarkdown, /完整课文/u)
       assert.notEqual(result.page.job.sessionId, firstSession)
+      assert.deepEqual(result.page.job.model, selected)
+      for (const call of [calls.find(item => item.recognizer), calls.find(item => item.sessionId === result.page.job.sessionId)]) {
+        assert.equal(call.provider, selected.provider)
+        assert.equal(call.model, selected.model)
+      }
       failParse = true
       await command({ action: 'queue', bookId: 'book', pageId: 'page-1', revision: result.page.revision, requestId: 'parse-offline' })
       result = await waitFor('queued', page => !!page.job.retryAt)
@@ -326,11 +332,11 @@ export function apply(ctx, config) {
       assert.equal((await http('/command', { action: 'list' })).status, 401)
       const evidence = { ok: true, parsingCalls: calls.filter(call => call.parser).length, parserTools: calls.find(call => call.parser).tools, assertions: ['TLS authentication', 'one-time pairing and retry', 'origin rejection', 'workspace isolation', 'durable image upload and parsing intent', 'three concurrent pages', 'one page failure does not block the book', 'offline upload and queue retries do not rerun', 'native restricted parsing', 'separate background parsing and recognition records', 'native read-only history without model calls', 'restored records have no tools and reject model steps', 'failed attempt session retained', 'Markdown and crops', 'idempotent jobs', 'revision conflicts', 'human correction preservation', 'provider failure with durable retry', 'automatic source repair', 'automatic candidate repair', 'upload to confirmed book without extra commands', 'device revocation', 'mistake permission isolation', 'native mistake recognition', 'human mistake confirmation', 'current textbook links', 'intake cleanup without history'] }
       evidence.organizationCalls = calls.filter(call => call.organizer).length
-      evidence.assertions.push('native visual page organization', 'whole selection committed atomically', 'out-of-order pages and partial duplicate selection', 'excluded originals retained', 'phone upload replay preserves exclusions')
+      evidence.assertions.push('mistake and textbook workers follow a main model switch', 'native visual page organization', 'whole selection committed atomically', 'out-of-order pages and partial duplicate selection', 'excluded originals retained', 'phone upload replay preserves exclusions')
       await writeFile(config.result, JSON.stringify(evidence, null, 2))
       return evidence
     },
   })))
-  ctx.effect(() => ctx.llm.registerAdapter(['textbook-fixture'], new Fixture()))
+  ctx.effect(() => ctx.llm.registerAdapter(['textbook-fixture', 'textbook-alternate'], new Fixture()))
   ctx.provide('textbookAcceptanceReady', true)
 }
