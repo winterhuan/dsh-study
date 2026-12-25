@@ -73,10 +73,10 @@ export function orderPaseoCandidatesByHealth(candidates: readonly PaseoTarget[],
 /** Clear cached Paseo catalog, runner workspace ID, and short-term circuit breaker state (for isolated unit tests). */
 export function resetPaseoBridgeCachesForTest(): void { cachedCatalog = undefined; cachedRunnerWorkspace = undefined; circuitBreaker.clear() }
 
-/** True when a Study route should be executed through the local Paseo daemon instead of DSH's native LLM adapters. */
+/** True for Study's legacy failover pool route, which still uses the CLI bridge. */
 export function isPaseoRoute(route?: { provider?: string; model?: string } | null): boolean {
   const provider = route?.provider?.trim() ?? ''
-  return provider === PASEO_POOL_PROVIDER || provider.startsWith(PASEO_PROVIDER_PREFIX)
+  return provider === PASEO_POOL_PROVIDER
 }
 
 /** Heuristic capability check matching verified Paseo models. */
@@ -151,20 +151,18 @@ export async function listPaseoStudyModels(signal?: AbortSignal): Promise<Availa
     if (!liveProviders.length) return []
 
     const providerModels = new Map<string, string[]>()
-    const listed = await Promise.all(liveProviders.map(async providerId => {
+    await Promise.all(liveProviders.map(async providerId => {
       try {
         const items = JSON.parse((await execPaseo(['provider', 'models', '--json', providerId], 5000, signal)).stdout) as Array<{ id?: string; model?: string; name?: string }>
-        if (!Array.isArray(items)) return [] as AvailableStudyModel[]
-        const validIds: string[] = [], out: AvailableStudyModel[] = []
+        if (!Array.isArray(items)) return
+        const validIds: string[] = []
         for (const item of items) {
           if (typeof item.id !== 'string' || !item.id.trim()) continue
           const id = item.id.trim()
           validIds.push(id)
-          out.push({ provider: `${PASEO_PROVIDER_PREFIX}${providerId}`, providerName: `Paseo · ${providerId}`, model: id, modelName: (item.model ?? item.name ?? id).trim(), supportsImage: paseoModelSupportsImage(id) })
         }
         providerModels.set(providerId, validIds)
-        return out
-      } catch { return [] as AvailableStudyModel[] }
+      } catch { /* an unavailable provider simply contributes no pool targets */ }
     }))
 
     const liveSet = new Set(liveProviders), models: AvailableStudyModel[] = []
@@ -172,19 +170,13 @@ export async function listPaseoStudyModels(signal?: AbortSignal): Promise<Availa
       const targets = resolvePoolTargets(pool, liveSet, providerModels, true)
       if (targets.length > 0) models.push({ provider: PASEO_POOL_PROVIDER, providerName: 'Paseo 容灾池', model: pool.id, modelName: `${pool.label} · ${targets.length}站`, supportsImage: pool.supportsImage })
     }
-    for (const group of listed) models.push(...group)
     cachedCatalog = { expiresAt: Date.now() + CATALOG_TTL_MS, models, liveProviders, providerModels }
     return models
   } catch { return [] }
 }
 
-/** Resolve a `paseo:<provider>` or `paseo-pool` route into an ordered list of concrete Paseo targets. */
+/** Resolve the legacy `paseo-pool` route into an ordered list of concrete Paseo targets. */
 export async function resolvePaseoCandidates(route: ResolvedFastModel, signal?: AbortSignal): Promise<PaseoTarget[]> {
-  if (route.provider.startsWith(PASEO_PROVIDER_PREFIX)) {
-    const provider = route.provider.slice(PASEO_PROVIDER_PREFIX.length).trim()
-    if (!provider || !route.model.trim()) throw new Error('Paseo 模型配置不完整')
-    return [{ provider, model: route.model.trim() }]
-  }
   if (route.provider === PASEO_POOL_PROVIDER) {
     const pool = BUILTIN_POOLS.find(item => item.id === route.model)
     if (!pool) throw new Error(`未知的 Paseo 容灾池：${route.model}`)

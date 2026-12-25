@@ -23,7 +23,7 @@ export declare function orderPaseoCandidatesByHealth(candidates: readonly PaseoT
 };
 /** Clear cached Paseo catalog, runner workspace ID, and short-term circuit breaker state (for isolated unit tests). */
 export declare function resetPaseoBridgeCachesForTest(): void;
-/** True when a Study route should be executed through the local Paseo daemon instead of DSH's native LLM adapters. */
+/** True for Study's legacy failover pool route, which still uses the CLI bridge. */
 export declare function isPaseoRoute(route?: {
     provider?: string;
     model?: string;
@@ -36,7 +36,7 @@ export declare function resolvePaseoBin(): string;
 export declare function readPstackPoolProviders(poolKey: 'codex-pool' | 'codebuddy-pool'): string[];
 /** Fetch live available Paseo providers and models for Study Settings pickers; gracefully returns [] if Paseo is unavailable. */
 export declare function listPaseoStudyModels(signal?: AbortSignal): Promise<AvailableStudyModel[]>;
-/** Resolve a `paseo:<provider>` or `paseo-pool` route into an ordered list of concrete Paseo targets. */
+/** Resolve the legacy `paseo-pool` route into an ordered list of concrete Paseo targets. */
 export declare function resolvePaseoCandidates(route: ResolvedFastModel, signal?: AbortSignal): Promise<PaseoTarget[]>;
 /** Extract the first complete JSON object or array from an assistant response (handling fenced blocks or prose wrappers). */
 export declare function extractJsonPayload(raw: string): unknown;

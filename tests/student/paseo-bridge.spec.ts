@@ -40,7 +40,7 @@ describe('paseo bridge helpers', () => {
   it('detects paseo routes and image capabilities accurately', () => {
     expect(isPaseoRoute({ provider: 'deepseek', model: 'deepseek-chat' })).toBe(false)
     expect(isPaseoRoute({ provider: PASEO_POOL_PROVIDER, model: 'codex-vision' })).toBe(true)
-    expect(isPaseoRoute({ provider: 'paseo:codex-dafeiyu', model: 'gpt-6-luna' })).toBe(true)
+    expect(isPaseoRoute({ provider: 'paseo:codex-dafeiyu', model: 'gpt-6-luna' })).toBe(false)
     expect(isPaseoRoute(undefined)).toBe(false)
 
     expect(paseoModelSupportsImage('gpt-6.1-sol')).toBe(true)
@@ -173,9 +173,7 @@ process.exit(1)
     const flashPool = catalog.find(m => m.provider === PASEO_POOL_PROVIDER && m.model === 'codebuddy-flash')
     expect(flashPool?.supportsImage).toBe(true)
     expect(flashPool?.modelName).toContain('2站')
-    expect(catalog.some(m => m.provider === 'paseo:raccoon' && m.model === 'sn-deepseek-v4-1-flash-1214' && m.supportsImage)).toBe(true)
-    expect(catalog.some(m => m.provider === 'paseo:codex-dafeiyu' && m.model === 'gpt-6.1-sol' && m.supportsImage)).toBe(true)
-    expect(catalog.some(m => m.provider === 'paseo:codex-666' && m.model === 'gpt-6.2-sol' && !m.supportsImage)).toBe(true)
+    expect(catalog.every(m => m.provider === PASEO_POOL_PROVIDER)).toBe(true)
 
     const warn = vi.fn()
     const result = await runPaseoStructuredTask({
