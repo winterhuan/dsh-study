@@ -18,10 +18,10 @@ export declare function MistakePreview({ session, batch, q, useResource, active,
     q: Mistake;
 }): import("react").JSX.Element;
 /** Read each stored region in its original orientation without rewriting source bytes. */
-export declare function MistakeSources({ session, batch, regions, examSource, onRegion, useResource, active, t }: SourceProps & {
+export declare function MistakeSources({ session, batch, regions, examSource, onRegions, useResource, active, t }: SourceProps & {
     regions: Mistake['regions'];
     examSource?: Mistake['examSource'];
-    onRegion?: ((index: number, region: Mistake['regions'][number]) => void) | undefined;
+    onRegions?: ((regions: Mistake['regions']) => void) | undefined;
 }): import("react").JSX.Element;
 export {};
 //# sourceMappingURL=mistakes-source.d.ts.map

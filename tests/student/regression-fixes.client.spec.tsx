@@ -199,15 +199,15 @@ it('renders MistakePreview and MistakeSources with zoom and whole-photo crop act
   const batch = { id: 'b1', title: 'Unit 1 Quiz', subject: 'math' as const, date: '2026-12-12', closed: false, pages: [{ id: 'p1', sha256: 'a'.repeat(64), mediaType: 'image/png' as const, width: 400, height: 600, state: 'ready' as const, error: '', requestId: '' }] }
   const q = { id: 'q1', batchId: 'b1', number: '1', stem: '2+2', answer: '5', reference: '4', note: '', judgment: 'wrong' as const, grading: 'parent' as const, confirmed: false, regions: [{ pageId: 'p1', x: 0.1, y: 0.1, width: 0.5, height: 0.3 }], links: [] }
   const useResource = vi.fn(() => ({ status: 'live' as const, value: { rows: [], links: [], image: { data: 'AAAA', mediaType: 'image/png' } } }))
-  const onRegion = vi.fn()
+  const onRegions = vi.fn()
   const mt = (key: keyof typeof mistakeEn) => mistakeEn[key]
 
   render(<>
     <MistakePreview session={session} batch={batch} q={q} useResource={useResource as never} active={true} t={mt} />
-    <MistakeSources session={session} batch={batch} regions={q.regions} onRegion={onRegion} useResource={useResource as never} active={true} t={mt} />
+    <MistakeSources session={session} batch={batch} regions={q.regions} onRegions={onRegions} useResource={useResource as never} active={true} t={mt} />
   </>)
   fireEvent.click(screen.getByRole('button', { name: mistakeEn.wholePhoto }))
-  expect(onRegion).toHaveBeenCalledWith(0, { pageId: 'p1', x: 0, y: 0, width: 1, height: 1 })
+  expect(onRegions).toHaveBeenCalledWith([{ pageId: 'p1', x: 0, y: 0, width: 1, height: 1 }])
 })
 
 it('shows configured state after saving Jev and TTS API keys', async () => {

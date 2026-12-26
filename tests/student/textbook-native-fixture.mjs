@@ -138,14 +138,18 @@ export function apply(ctx, config) {
       }
       if (recognizer) {
         const parts = options.messages.filter(message => message.role === 'user').flatMap(message => message.content)
-        const input = JSON.parse(parts.find(part => part.type === 'text' && part.text.startsWith('{"title":')).text)
-        assert.equal(parts.filter(part => part.type === 'image').length, input.pages.length)
-        if (input.title.includes('数学练习')) assert.equal(input.pages.length, 4, 'A whole paper reaches one model request')
-        calls.at(-1).paperPageIds = input.pages.map(page => page.pageId)
-        args.json = JSON.stringify({ questions: [{ number: '12', stem: '27 + 8 = ?', answer: '34', judgment: 'wrong', regions: input.pages.map(page => ({ pageId: page.pageId, x: 0.1, y: 0.1, width: 0.8, height: 0.6 })) }] })
-        const title = ctx.sessionTitle.get(ctx.agents.get(options.sessionId).session).title
-        if (title.includes('Interrupted')) { yield { type: 'finish', reason: { kind: 'max-tokens' } }; return }
-        if (title.includes('Malformed')) args.json = '{"questions":[{}]}'
+        const checks = parts.filter(part => part.type === 'text' && part.text.startsWith('{"id":')).map(part => ({ id: JSON.parse(part.text).id, matches: true }))
+        if (checks.length) args.json = JSON.stringify({ checks })
+        else {
+          const input = JSON.parse(parts.find(part => part.type === 'text' && part.text.startsWith('{"title":')).text)
+          assert.equal(parts.filter(part => part.type === 'image').length, input.pages.length)
+          if (input.title.includes('数学练习')) assert.equal(input.pages.length, 4, 'A whole paper reaches one model request')
+          calls.at(-1).paperPageIds = input.pages.map(page => page.pageId)
+          args.json = JSON.stringify({ questions: [{ number: '12', stem: '27 + 8 = ?', answer: '34', judgment: 'wrong', regions: input.pages.map(page => ({ pageId: page.pageId, x: 0.1, y: 0.1, width: 0.8, height: 0.6 })) }] })
+          const title = ctx.sessionTitle.get(ctx.agents.get(options.sessionId).session).title
+          if (title.includes('Interrupted')) { yield { type: 'finish', reason: { kind: 'max-tokens' } }; return }
+          if (title.includes('Malformed')) args.json = '{"questions":[{}]}'
+        }
       }
       if (parser && ctx.sessionTitle.get(ctx.agents.get(options.sessionId).session).title.includes('自动完成课本')) {
         const correcting = options.messages.some(message => JSON.stringify(message.content).includes('Recheck this draft'))

@@ -17,6 +17,13 @@ export declare const zh: {
     readonly selectedRegion: "查看题目区域";
     readonly fullOriginal: "查看完整原图";
     readonly zoom: "放大";
+    readonly duplicateRegion: "来源区域重复，请重新框选或移除重复区域";
+    readonly entire: "整张照片";
+    readonly addRegion: "添加区域";
+    readonly removeRegion: "移除区域";
+    readonly earlier: "前移";
+    readonly later: "后移";
+    readonly checkedSource: "已核对所有区域，题干、材料与作答完整对应";
     readonly fit: "适应视口";
     readonly sourceRegion: "来源区域";
     readonly selectSource: "请选择原题来源";
@@ -170,6 +177,7 @@ export declare const zh: {
     readonly collectAll: "一键全部收录";
     readonly dismissShort: "不是错题";
     readonly pendingSection: "待确认错题";
+    readonly checkRegions: "请逐题核对原图和选区";
     readonly needsFixHint: "需先补全题干或核对结论";
     readonly autoFinished: "已全部收录并结束本次录入";
     readonly weakConceptsTitle: "薄弱知识点诊断";

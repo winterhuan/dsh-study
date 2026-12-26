@@ -71,9 +71,9 @@ function LinkedPage({ session, link, active, useResource, t }: { session: Studen
   </> : <p>{resource.failure?.message ?? t('noText')}</p>)}</details>
 }
 
-function QuestionSources({ q, batch, sessionId, active, useResource, onOpenAttempt, onRegion, t }: {
+function QuestionSources({ q, batch, sessionId, active, useResource, onOpenAttempt, onRegions, t }: {
   q: Mistake; batch?: Capture; sessionId: StudentSessionId; active: boolean; useResource: (address: string) => ResourceSnapshot<MistakeResource>
-  onOpenAttempt?: (attemptId: string) => void; onRegion?: (index: number, region: Mistake['regions'][number]) => void; t: Translate
+  onOpenAttempt?: (attemptId: string) => void; onRegions?: (regions: Mistake['regions']) => void; t: Translate
 }) {
   if (q.examSource) {
     const fallback: Capture = batch ?? { id: q.batchId, title: q.examSource.paperId, subject: 'other', date: '', closed: true, pages: [] }
@@ -83,7 +83,7 @@ function QuestionSources({ q, batch, sessionId, active, useResource, onOpenAttem
       <MistakeSources key={q.id} session={sessionId} batch={fallback} regions={q.regions} examSource={q.examSource} useResource={useResource} active={active} t={t} />
     </section>
   }
-  return batch ? <MistakeSources key={q.id} session={sessionId} batch={batch} regions={q.regions} {...(onRegion ? { onRegion } : {})} useResource={useResource} active={active} t={t} /> : null
+  return batch ? <MistakeSources key={q.id} session={sessionId} batch={batch} regions={q.regions} {...(onRegions && !q.schoolSource && !q.workbookSource ? { onRegions } : {})} useResource={useResource} active={active} t={t} /> : null
 }
 
 /** Subject browsing remains mounted behind intake and question dialogs. */
@@ -138,7 +138,8 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, mistakeSta
   }
   const clearEditor = () => { setEdit(undefined); setSaved(undefined); setError('') }
   const close = () => { if (busy) return; if (dirty) { setLeaving('close'); return }; clearEditor(); setId(undefined); setQueue([]); setIntakeId(undefined) }
-  const start = (q: Mistake, revision: number) => { setId(q.id); setEdit({ q: structuredClone(q), revision, original: JSON.stringify(q) }); setSearch(''); setSaved(undefined); setDetailsOpen(false); setLinkOpen(q.links.length > 0); setError('') }
+  const [checkedSource, setCheckedSource] = useState(false)
+  const start = (q: Mistake, revision: number) => { setCheckedSource(false); setId(q.id); setEdit({ q: structuredClone(q), revision, original: JSON.stringify(q) }); setSearch(''); setSaved(undefined); setDetailsOpen(false); setLinkOpen(q.links.length > 0); setError('') }
   const openBatchManager = (batchId: string) => { clearEditor(); setIntakeId(batchId); setQueue([]); setId(batchId); setSelectedIds([]) }
   const openCandidateReview = (batchId: string, list: Array<MistakeRow & { value: Mistake }>, target: MistakeRow & { value: Mistake }) => { setIntakeId(batchId); setQueue(list.map(i => i.value.id)); start(target.value, target.revision) }
   const openQuestion = (q: Mistake, revision: number, editing: boolean) => { setQueue([]); setIntakeId(undefined); if (editing) start(q, revision); else { clearEditor(); setId(q.id) } }
@@ -153,7 +154,8 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, mistakeSta
     await api.command({ action: 'finish', id: batchRow.value.id, revision: batchRow.revision, operationId: crypto.randomUUID() })
     clearEditor(); setId(undefined); setQueue([]); setIntakeId(undefined); api.notify?.(t('finished'), true)
   })
-  const canQuickCollect = (q: Mistake) => Boolean(q.stem.trim() && q.judgment !== 'unknown' && (q.regions.length > 0 || q.examSource) && (!catalogReady || q.links.every(link => linkKeySet.has(mistakeLinkKey(link)))))
+  const needsReview = (q: Mistake) => !q.confirmed && q.regions.some(r => r.pageId !== q.regions[0]?.pageId || (r.width === 1 && r.height === 1))
+  const canQuickCollect = (q: Mistake) => Boolean(!needsReview(q) && q.stem.trim() && q.judgment !== 'unknown' && (q.regions.length > 0 || q.examSource) && (!catalogReady || q.links.every(link => linkKeySet.has(mistakeLinkKey(link)))))
   const latestBatchRevision = (reply: MistakeReply | undefined, batchId: string, fallback: number) => reply?.rows?.find(row => row.key === `batch/${batchId}`)?.revision ?? fallback
   async function maybeAutoFinishBatch(batchRow: MistakeRow & { value: Capture }, batchRev: number, shouldFinish: boolean, fallbackKey?: Parameters<Translate>[0]): Promise<boolean> {
     if (shouldFinish) { await api.command({ action: 'finish', id: batchRow.value.id, revision: batchRev, operationId: crypto.randomUUID() }); api.notify?.(t('autoFinished'), true); return true }
@@ -193,12 +195,17 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, mistakeSta
   }
   const create = (source: Capture, pageId: string) => { setIntakeId(source.id); start({ id: crypto.randomUUID(), batchId: source.id, number: '', stem: '', answer: '', reference: '', note: '', judgment: 'unknown', errorTags: [], grading: 'parent', confirmed: false, links: [], regions: [{ pageId, x: 0, y: 0, width: 1, height: 1 }] }, 0) }
   const changed = edit && (selected ? selected.revision !== edit.revision : edit.revision !== 0)
-  const update = (next: Partial<Mistake>) => edit && setEdit({ ...edit, q: { ...edit.q, ...next } })
+  const update = (next: Partial<Mistake>) => {
+    if (next.regions) setCheckedSource(false)
+    if (edit) setEdit({ ...edit, q: { ...edit.q, ...next } })
+  }
   const invalid = (message: string, field: string) => { if (field === 'regions' || field === 'note' || field === 'number') setDetailsOpen(true); setError(message); setFocusField(field) }
   function validate(confirmed: boolean) {
     if (!edit) return false
     if (confirmed && !edit.q.stem.trim()) { invalid(t('validationStem'), 'stem'); return false }
     if (confirmed && edit.q.judgment === 'unknown') { invalid(t('validationJudgment'), 'judgment'); return false }
+    if (confirmed && needsReview(edit.q) && !checkedSource) { setError(t('checkRegions')); return false }
+    if (new Set(edit.q.regions.map(r => JSON.stringify(r))).size !== edit.q.regions.length) { invalid(t('duplicateRegion'), 'regions'); return false }
     if (!edit.q.regions.length && !edit.q.examSource || edit.q.regions.some(r => r.width <= 0 || r.height <= 0 || r.x < 0 || r.y < 0 || r.x + r.width > 1.001 || r.y + r.height > 1.001)) { invalid(t('validationSource'), 'regions'); return false }
     return true
   }
@@ -354,7 +361,7 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, mistakeSta
                   <div className={css.stemExcerpt}><Text text={qRow.value.stem.slice(0, 300)} t={t} /></div>
                   {qRow.value.answer && <div className={css.inlineAnswer}>{t('answer')} · {qRow.value.answer.slice(0, 140)}</div>}
                   {qRow.value.note && <div className={css.inlineAnswer}>{qRow.value.note.slice(0, 160)}</div>}
-                  <div className={css.metadata}>{qRow.value.number && <span>{qRow.value.number}</span>}<span data-tone={judgmentTone}>{t(qRow.value.judgment)}</span>{qRow.value.links.filter(l => l.conceptId).map((link, idx) => <span data-tone="info" key={`${link.conceptId}:${idx}`}>{link.label.split(' · ').at(-1)}</span>)}{qRow.value.errorTags.map(tag => <span key={tag}>{t(ERROR_TAG_KEYS[tag])}</span>)}{!ok && <span data-tone="warn">{t('needsFixHint')}</span>}</div>
+                  <div className={css.metadata}>{qRow.value.number && <span>{qRow.value.number}</span>}<span data-tone={judgmentTone}>{t(qRow.value.judgment)}</span>{qRow.value.links.filter(l => l.conceptId).map((link, idx) => <span data-tone="info" key={`${link.conceptId}:${idx}`}>{link.label.split(' · ').at(-1)}</span>)}{qRow.value.errorTags.map(tag => <span key={tag}>{t(ERROR_TAG_KEYS[tag])}</span>)}{!ok && <span data-tone="warn">{t(needsReview(qRow.value) ? 'checkRegions' : 'needsFixHint')}</span>}</div>
                 </div>
                 <div className={css.rowActions}>
                   <Button size="sm" disabled={busy} onClick={() => quickCollectOne(qRow, row)}>{t(ok ? 'collectOne' : 'edit')}</Button>
@@ -459,8 +466,9 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, mistakeSta
           {batch && <div className={css.reviewHeader}><strong>{batch.value.title}{edit.q.number ? ` · ${edit.q.number}` : ''}</strong>{queueIndex > 0 && <span className={css.reviewProgress}>{queueIndex} / {queue.length}</span>}</div>}
           {changed && <div role="alert"><p>{t('changed')}</p>{selected && <details open><summary>{t('useCurrent')}</summary>{(['stem', 'answer', 'reference', 'note'] as const).map(field => <section key={field}><h3>{t(field)}</h3><Text text={selected.value[field]} t={t} /></section>)}</details>}<Button variant="outline" onClick={() => setEdit(undefined)}>{t('useCurrent')}</Button>{selected && <Button variant="outline" onClick={() => setEdit({ ...edit, revision: selected.revision })}>{t('useDraft')}</Button>}</div>}
           <div className={css.compare}>
-            <QuestionSources q={edit.q} {...(batch ? { batch: batch.value } : {})} sessionId={sessionId} active={active} useResource={useResource<'student-mistakes'>} {...(api.openExamAttempt ? { onOpenAttempt: api.openExamAttempt } : {})} onRegion={(index, region) => update({ regions: edit.q.regions.map((r, n) => n === index ? region : r) })} t={t} />
+            <QuestionSources q={edit.q} {...(batch ? { batch: batch.value } : {})} sessionId={sessionId} active={active} useResource={useResource<'student-mistakes'>} {...(api.openExamAttempt ? { onOpenAttempt: api.openExamAttempt } : {})} onRegions={regions => update({ regions })} t={t} />
             <div className={css.fields}>
+              {needsReview(edit.q) && <label><span><input type="checkbox" checked={checkedSource} onChange={e => setCheckedSource(e.target.checked)} /> {t('checkedSource')}</span></label>}
               <label>{t('stem')}<textarea data-field="stem" rows={4} maxLength={8000} value={edit.q.stem} onChange={e => update({ stem: e.target.value })} /></label>
               <label>{t('answer')}<textarea data-field="answer" rows={2} maxLength={8000} value={edit.q.answer} onChange={e => update({ answer: e.target.value })} /></label>
               {edit.q.responseEvidence && <section className={css.notice}>
@@ -489,8 +497,7 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, mistakeSta
                   </div>
                   <label>{t('reference')}<textarea data-field="reference" rows={2} maxLength={8000} value={edit.q.reference} onChange={e => update({ reference: e.target.value })} /></label>
                   <label>{t('note')}<textarea data-field="note" rows={2} maxLength={8000} value={edit.q.note} onChange={e => update({ note: e.target.value })} /></label>
-                  <fieldset data-field="regions" tabIndex={-1}><legend>{t('regions')}</legend>{batch?.value.pages.map((page, index) => <label key={page.id}><span><input type="checkbox" checked={edit.q.regions.some(r => r.pageId === page.id)} onChange={e => update({ regions: e.target.checked ? [...edit.q.regions, { pageId: page.id, x: 0, y: 0, width: 1, height: 1 }] : edit.q.regions.filter(r => r.pageId !== page.id) })} /> {t('photo')} {index + 1}</span></label>)}</fieldset>
-                  <details><summary>{t('preciseCrop')}</summary>{edit.q.regions.map((region, index) => <fieldset key={`${region.pageId}:${index}`}><legend>{t('sourceRegion')} {index + 1}</legend>{(['x', 'y', 'width', 'height'] as const).map(axis => <label key={axis}>{t(axis)}<input type="number" min={axis === 'width' || axis === 'height' ? .001 : 0} max={1} step={.01} value={region[axis]} onChange={e => update({ regions: edit.q.regions.map((r, n) => n === index ? { ...r, [axis]: Number(e.target.value) } : r) })} /></label>)}</fieldset>)}</details>
+                  {!edit.q.workbookSource && !edit.q.schoolSource && !edit.q.examSource && <details data-field="regions"><summary>{t('preciseCrop')}</summary>{edit.q.regions.map((region, index) => <fieldset key={`${region.pageId}:${index}`}><legend>{t('sourceRegion')} {index + 1}</legend>{(['x', 'y', 'width', 'height'] as const).map(axis => <label key={axis}>{t(axis)}<input type="number" min={axis === 'width' || axis === 'height' ? .001 : 0} max={1} step={.01} value={region[axis]} onChange={e => update({ regions: edit.q.regions.map((r, n) => n === index ? { ...r, [axis]: Number(e.target.value) } : r) })} /></label>)}</fieldset>)}</details>}
                 </div>
               </details>
             </div>
