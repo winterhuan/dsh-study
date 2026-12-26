@@ -11,6 +11,7 @@
 .stack { display: grid; gap: 16px; }
 .section { display: grid; gap: 10px; }
 .card, .continueCard, .onboardingCard { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-xl); }
+.card { corner-shape: round; }
 .continueCard { background: var(--dsw-alias-bg-layer-2); }
 .onboardingCard { border-color: var(--dsw-alias-state-business-primary); background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 7%, var(--dsw-alias-bg-layer-2)); }
 .onboardingSteps { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 12px; color: var(--dsw-alias-label-secondary); }
