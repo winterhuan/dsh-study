@@ -11,7 +11,7 @@ import { recommendedTopic } from '../profile/derive.ts'
 import { knowledgeAddress, studentResourceAddress } from './resource.ts'
 import { profileAddress } from './profile-resource.ts'
 import { useResumeUpdates } from './resume-storage.ts'
-import { LearningContentView, classroomAnswersSchema, openOrPrepareCourse, type ClassroomAnswers, type Playback } from './learning-content.tsx'
+import { LearningContentView, COURSE_STATUS_KEYS, classroomAnswersSchema, openOrPrepareCourse, type ClassroomAnswers, type Playback } from './learning-content.tsx'
 import { LearningPanel } from './learning-panel.tsx'
 import { LearningRewards } from './learning-rewards.tsx'
 import { LearningProfile, activityLabel, statusLabel } from './learning-profile.tsx'
@@ -92,9 +92,12 @@ function Workbench(props: Props) {
   const lessons = data?.catalog.lessons.filter(row => row.learnerId === data.learnerId && row.termId === data.termId) ?? []
   const activeCourses = lessons.filter(row => row.status === 'ready' && profile?.profile.courseProgress?.[row.id] === 'active')
   const course = activeCourses.sort((a, b) => (profile?.profile.courseOpenedAt?.[b.id] ?? 0) - (profile?.profile.courseOpenedAt?.[a.id] ?? 0))[0]
+  const pendingCourses = profile ? lessons.filter(row => row.status === 'ready' && !profile.profile.courseProgress?.[row.id])
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)) : []
+  const preparingCourses = lessons.filter(row => row.status === 'generating' || row.status === 'failed' || row.status === 'unknown')
   const topic = profile && recommendedTopic(profile.topics, profile.profile.fields)
   const reviews = profile?.cadence?.periods.daily.mistakes.filter(item => !item.reviewedInWindow) ?? []
-  async function courseProgress(id: string, state: 'active' | 'done' | 'clear') {
+  async function courseProgress(id: string, state: 'done' | 'clear') {
     if (!profileAvailable || !profile) throw new Error(t('wbProfileFailed'))
     await props.profileActions.update(sessionId, { action: 'course-progress', id, state, revision: profile.profile.revision })
     setCourseMessage(''); setRefresh(value => value + 1); props.notify(t('wbSaved'), true)
@@ -352,7 +355,6 @@ function Workbench(props: Props) {
           <div className={css.filters}>
             {inlineAction !== 'course' && <Button variant="primary" disabled={!available || busy} onClick={() => void run(openPrimaryCourse)}><IconPlayOutlineRegular />{t('wbResume')}</Button>}
             <Button size="sm" variant="outline" disabled={!profileAvailable || busy} onClick={() => void run(() => courseProgress(course.id, 'done'))}>{t('wbCourseDone')}</Button>
-            <Button size="sm" variant="ghost" disabled={!profileAvailable || busy} onClick={() => void run(() => courseProgress(course.id, 'clear'))}>{t('wbRemoveActive')}</Button>
             {props.readResult && <Button size="sm" variant="outline" disabled={busy} onClick={() => void run(async () => {
               setCourseMessage('')
               const { answers, cached } = classroomAnswersSchema.parse(await props.readResult!(sessionId, course.id))
@@ -371,6 +373,18 @@ function Workbench(props: Props) {
         </article>}
       </section>}
 
+      {!!(pendingCourses.length || preparingCourses.length) && <section className={css.section}><h3>{t('contentCourses')}</h3>
+        {[...pendingCourses, ...preparingCourses].map(item => <article key={item.id} className={css.card}>
+          <div className={css.between}><strong>{item.title}</strong><span className={css.badge}>{t(item.status === 'ready' ? 'wbUnmarked' : COURSE_STATUS_KEYS[item.status])}</span></div>
+          {item.error && <p role="alert">{item.error}</p>}{item.warning && <p role="status">{item.warning}</p>}
+          {item.status === 'unknown' || (item.status === 'failed' && !item.retryable)
+            ? <Button size="sm" variant="outline" onClick={() => showCourse(item.id)}>{t('wbCourses')}</Button>
+            : <Button size="sm" variant={item.status === 'ready' ? 'primary' : 'outline'} disabled={!available || busy} onClick={() => void run(async () => {
+              if (await openOrPrepareCourse(item, props, sessionId, t)) setRefresh(value => value + 1)
+            })}>{t(item.status === 'ready' ? 'wbStartCourse' : item.status === 'failed' ? 'contentRetryStep' : 'openmaicQuery')}</Button>}
+        </article>)}
+      </section>}
+
       {!!plan.length && <section className={css.section}><h3>{t('wbPlanTitle')}</h3>
         {plan.map(({ lesson, reason }) => <article className={css.card} key={lesson.id}>
           <small>{lesson.textbook?.title} · {t(reason === 'assigned' ? 'wbAssigned' : reason === 'school' ? 'wbProgressSuggestionTitle' : 'wbNextLesson')}</small>
@@ -380,7 +394,6 @@ function Workbench(props: Props) {
             {lesson.selection?.kind === 'passage' && props.openKnowledgeLesson && <Button size="sm" variant="ghost" onClick={() => {
               if (lesson.selection?.kind === 'passage') props.openKnowledgeLesson?.(sessionId, lesson.selection.bookId, lesson.selection.lessonId)
             }}>{t('wbMaterials')}</Button>}
-            {lessons.filter(item => item.status === 'ready' && !profile?.profile.courseProgress?.[item.id] && lesson.textbook?.courses.includes(item.id)).map(item => <Button key={item.id} size="sm" variant="outline" onClick={() => showCourse(item.id)}>{item.title}</Button>)}
             {lesson.textbook && profile && <Button size="sm" variant="ghost" disabled={!profileAvailable || busy} onClick={() => void run(async () => {
               await props.profileActions.update(sessionId, { action: 'lesson-progress', revision: profile.profile.revision, id: lesson.id, subject: lesson.subject, state: 'done' })
               setRefresh(value => value + 1); props.notify(t('wbSaved'), true)
@@ -433,7 +446,7 @@ function Workbench(props: Props) {
       </section>
     </div>}
 
-    {isCoursesTop && <><h2>{t('wbCourses')}</h2><LearningContentView {...props} profile={profile?.profile} onProgress={courseProgress} data={data && activeCourseFilterId ? { ...data, catalog: { ...data.catalog, lessons: lessons.filter(row => row.id === activeCourseFilterId) } } : data} available={available} working={working} showEvidence={id => dispatch({ type: 'ENTER_PARENT', scope: { kind: 'course', id } })} /></>}
+    {isCoursesTop && <><h2>{t('wbCourses')}</h2><LearningContentView {...props} profile={profile?.profile} onProgress={courseProgress} onOpened={() => setRefresh(value => value + 1)} data={data && activeCourseFilterId ? { ...data, catalog: { ...data.catalog, lessons: lessons.filter(row => row.id === activeCourseFilterId) } } : data} available={available} working={working} showEvidence={id => dispatch({ type: 'ENTER_PARENT', scope: { kind: 'course', id } })} /></>}
 
     {isCadenceTop && profile?.cadence && <Suspense fallback={loadingFallback}><LazyCadencePanel
       key={nav.cadencePeriod ?? profile.cadence.recommendedPeriod} sessionId={sessionId} data={profile.cadence} learnerGrade={profile.profile.fields.grade}

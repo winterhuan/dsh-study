@@ -141,9 +141,9 @@ export declare const workbenchZh: {
     wbCompleted: string;
     wbActive: string;
     wbCourseDone: string;
-    wbSetActive: string;
+    wbStartCourse: string;
     wbUnmarked: string;
-    wbRemoveActive: string;
+    wbReplay: string;
     wbSyncPractice: string;
     wbSyncRemaining: string;
     wbDueMistakes: string;

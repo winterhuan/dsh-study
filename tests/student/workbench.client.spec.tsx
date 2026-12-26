@@ -21,7 +21,7 @@ const dossier: LearningProfileView = {
 const lesson = { id: 'course', learnerId: 'student', termId: 'term', title: 'Existing classroom', status: 'ready', createdAt: '2026-12-10T00:00:00Z', updatedAt: '2026-12-10T00:00:00Z', requirement: 'Subtraction' }
 const catalog = { kind: 'catalog', books: [{ book: { id: 'book', title: 'Math book', subject: 'math' }, indexState: 'current', pages: [{ id: 'page', status: 'confirmed', hasContent: true }], index: { review: { candidateSha256: selection.indexSha256 }, lessons: [{ id: 'lesson', title: 'Subtraction', pageIds: ['page'], supplemental: false }], concepts: [] }, courses: [{ id: 'course', chapterId: 'lesson', title: 'Existing classroom', state: 'ready' }], audio: [] }] }
 const click = (name: string) => fireEvent.click(screen.getByRole('button', { name, exact: true }))
-function show(viewData = dossier) {
+function show(viewData = dossier, lessons: (typeof lesson & { retryable?: boolean })[] = [lesson]) {
   const actions = {
     rewardCommand: vi.fn(), startTutoring: vi.fn(async () => {}), submitCourse: vi.fn(async () => {}), notify: vi.fn(),
     openLesson: vi.fn(async () => ({ status: 'opened' })), prepareLesson: vi.fn(async () => {}),
@@ -34,7 +34,7 @@ function show(viewData = dossier) {
     if (address.includes('student-profile')) return { status: 'live', value: viewData }
     if (address.includes('student-knowledge')) return { status: 'live', value: catalog }
     if (address.includes('student-mistakes')) return { status: 'live', value: { rows: [] } }
-    return { status: 'live', value: { status: 'valid', data: { learnerId: 'student', termId: 'term', catalog: { lessons: [lesson] } } } }
+    return { status: 'live', value: { status: 'valid', data: { learnerId: 'student', termId: 'term', catalog: { lessons } } } }
   }
   const props = { sessionId, visible: true, pending: false, running: false, t, useResource: resource, ...actions }
   const view = render(<LearningSidebar {...props} />)
@@ -196,18 +196,25 @@ it('shows profile overview stats, filters topics by focus state, filters records
   expect(nameInput.value).toBe('Qiqi')
 })
 
-it('keeps opened and completed courses in the catalog without assigning either to Today', async () => {
-  for (const courseProgress of [{}, { course: 'done' as const }]) {
-    const f = show({ ...dossier, profile: { ...dossier.profile, courseOpenedAt: { course: 10 }, courseProgress } })
-    expect(screen.queryByText(en.wbContinue)).toBeNull()
-    expect(screen.queryByText('Existing classroom')).toBeNull()
-    click(en.wbCourses + ' · 1')
-    expect(screen.getByText('Existing classroom')).toBeTruthy()
-    click(en.wbSetActive)
-    await waitFor(() => expect(f.profileActions.update).toHaveBeenCalledWith(sessionId, { action: 'course-progress', id: 'course', state: 'active', revision: 1 }))
-    expect(f.openLesson).not.toHaveBeenCalled()
-    cleanup()
-  }
+it('offers new classrooms newest first alongside the active one and keeps generation actions separate', async () => {
+  const f = show(dossier, [lesson, { ...lesson, id: 'old', title: 'Old' }, { ...lesson, id: 'new', title: 'New', createdAt: '2026-12-26T01:00:00Z' },
+    { ...lesson, id: 'job', title: 'Job', status: 'generating' }, { ...lesson, id: 'retry', title: 'Retry', status: 'failed', retryable: true }])
+  expect(screen.getByText(en.wbContinue)).toBeTruthy()
+  fireEvent.click(screen.getAllByRole('button', { name: en.wbStartCourse })[0]!)
+  await waitFor(() => expect(f.openLesson).toHaveBeenCalledWith(sessionId, 'new'))
+  click(en.openmaicQuery)
+  await waitFor(() => expect(f.prepareLesson).toHaveBeenCalledWith(sessionId, 'job', false))
+  click(en.contentRetryStep)
+  await waitFor(() => expect(f.prepareLesson).toHaveBeenCalledWith(sessionId, 'retry', true))
+  expect(f.profileActions.update).not.toHaveBeenCalled()
+})
+it('keeps completed classrooms available for review only in the catalog', async () => {
+  const f = show({ ...dossier, profile: { ...dossier.profile, courseProgress: { course: 'done' } } })
+  expect(screen.queryByText('Existing classroom')).toBeNull()
+  click(en.wbCourses + ' · 1')
+  click(en.wbReplay)
+  await waitFor(() => expect(f.openLesson).toHaveBeenCalledWith(sessionId, 'course'))
+  expect(f.profileActions.update).not.toHaveBeenCalled()
 })
 it('finishes the active classroom without marking its lesson or reading official results', async () => {
   const f = show()

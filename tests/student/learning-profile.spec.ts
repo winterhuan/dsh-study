@@ -92,7 +92,7 @@ it('merges legacy term-settings profile into learning_profiles once without over
     revision: 4,
     fields: { name: '琪琪', grade: '上海市 · 五四学制 · 二年级上册', progress: '第3单元', goal: '' },
     notes: [{ id: 'n1', text: '认真听讲', at: now }],
-    lastCourseId: 'course-1',
+    lastCourseId: 'course-1', courseProgress: { 'course-1': 'active' },
   })
   store.verifyIntegrity()
 

@@ -36,7 +36,7 @@ The sidebar's Choose how to learn step clearly distinguishes everyday conversati
 
 The knowledge library's lesson inspector mirrors this hierarchy: Learn this lesson is the single primary button with concise recommendation copy, while OpenMAIC course generation sits in a clearly labeled secondary block ("Or generate a full classroom (OpenMAIC)") that retains page selection, demonstration audio selection and optional teaching instructions.
 
-Ready courses marked in progress in the workbench home's Continue learning card provide direct result return controls: alongside the primary Continue classroom button, the card exposes View learning results and Discuss this course. Selecting View learning results loads and renders official results directly in place—preserving cached-result notices, ungraded versus empty states, per-question Discuss actions and profile evidence links—without navigating into the All courses subview first.
+Courses in progress in the workbench home's Continue learning card provide direct result return controls: alongside the primary Continue classroom button, the card exposes View learning results and Discuss this course. Selecting View learning results loads and renders official results directly in place—preserving cached-result notices, ungraded versus empty states, per-question Discuss actions and profile evidence links—without navigating into the All courses subview first.
 
 <a id="lightweight-listening"></a>
 ## Lightweight sentence listening

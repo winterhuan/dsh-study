@@ -64,7 +64,7 @@ export async function openOrPrepareCourse(
 }
 
 /** Interactive course catalog list with subject filtering, playback launch and answer inspection. */
-export function LearningContentView({ sessionId, profile, onProgress, data, available, working, t, openLesson, prepareLesson, readResult, draftTutoring, notify, showEvidence }: Playback & { sessionId: StudentSessionId; data: LearningContent | undefined; available: boolean; working: boolean; t: Translate; profile?: LearningProfileView['profile'] | undefined; onProgress?: (id: string, state: 'active' | 'done' | 'clear') => Promise<void>; showEvidence?: (courseId: string) => void }) {
+export function LearningContentView({ sessionId, profile, onProgress, onOpened, data, available, working, t, openLesson, prepareLesson, readResult, draftTutoring, notify, showEvidence }: Playback & { sessionId: StudentSessionId; data: LearningContent | undefined; available: boolean; working: boolean; t: Translate; profile?: LearningProfileView['profile'] | undefined; onOpened?: () => void; onProgress?: (id: string, state: 'done' | 'clear') => Promise<void>; showEvidence?: (courseId: string) => void }) {
   const [busy, setBusy] = useState(false), [message, setMessage] = useState(''), [error, setError] = useState('')
   const [subject, setSubject] = useState<'all' | 'chinese' | 'math' | 'english'>('all')
   const lock = useRef(false)
@@ -92,13 +92,12 @@ export function LearningContentView({ sessionId, profile, onProgress, data, avai
         <p>{[t(COURSE_STATUS_KEYS[lesson.status]), lesson.subject ? t(lesson.subject) : '', lesson.audioTitles?.length ? t('wbCourseAudio').replace('{n}', String(lesson.audioTitles.length)) : ''].filter(Boolean).join(' · ')}</p>
         {ready && profile && onProgress && <div className={css.actions}>
           <small>{t(progress === 'done' ? 'wbCompleted' : progress === 'active' ? 'wbActive' : 'wbUnmarked')}</small>
-          {progress !== 'active' && <Button size="sm" variant="outline" disabled={busy || !available} onClick={() => void run(() => onProgress(lesson.id, 'active'))}>{t('wbSetActive')}</Button>}
           {progress !== 'done' && <Button size="sm" variant="outline" disabled={busy || !available} onClick={() => void run(() => onProgress(lesson.id, 'done'))}>{t('wbCourseDone')}</Button>}
-          {progress && <Button size="sm" variant="ghost" disabled={busy || !available} onClick={() => void run(() => onProgress(lesson.id, 'clear'))}>{t(progress === 'active' ? 'wbRemoveActive' : 'wbClearProgress')}</Button>}
+          {progress === 'done' && <Button size="sm" variant="ghost" disabled={busy || !available} onClick={() => void run(() => onProgress(lesson.id, 'clear'))}>{t('wbClearProgress')}</Button>}
         </div>}
         {lesson.warning && <p role="status">{lesson.warning}</p>}
         {lesson.error && <p role="alert">{lesson.error}</p>}
-        <div className={css.actions}><Button disabled={!available || busy || (lesson.status === 'failed' && lesson.retryable === false)} onClick={() => void run(async () => { await openOrPrepareCourse(lesson, { openLesson, prepareLesson, notify }, sessionId, t) })}>{t(ready ? 'contentOpenCourse' : lesson.retryable && lesson.status === 'failed' ? 'contentRetryStep' : lesson.status === 'generating' ? 'openmaicQuery' : 'contentPrepare')}</Button>
+        <div className={css.actions}><Button disabled={!available || busy || (lesson.status === 'failed' && lesson.retryable === false)} onClick={() => void run(async () => { if (await openOrPrepareCourse(lesson, { openLesson, prepareLesson, notify }, sessionId, t)) onOpened?.() })}>{t(ready ? progress === 'done' ? 'wbReplay' : profile && !progress ? 'wbStartCourse' : 'contentOpenCourse' : lesson.retryable && lesson.status === 'failed' ? 'contentRetryStep' : lesson.status === 'generating' ? 'openmaicQuery' : 'contentPrepare')}</Button>
         {ready && readResult && <Button variant="outline" disabled={busy} onClick={() => void run(async () => {
           const { answers, cached } = classroomAnswersSchema.parse(await readResult(sessionId, lesson.id))
           setResults(previous => ({ ...previous, [lesson.id]: answers }))

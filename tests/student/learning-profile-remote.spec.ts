@@ -200,7 +200,7 @@ it('computes sparse vocabulary states from all authorized evidence before mixed-
   expect(second.english?.vocabularyStates).toEqual(first.english?.vocabularyStates)
 })
 
-it('persists explicit progress separately from opens, results and grades, with owner and version checks', async () => {
+it('starts progress on open and preserves completion independently of results and grades, with owner and version checks', async () => {
   const { ctx, cwd, session, signal, books } = await fixture()
   const { book } = await import('./english-p1-fixtures.ts')
   const { todayLessons } = await import('../../src/student/profile/today.ts')
@@ -216,7 +216,7 @@ it('persists explicit progress separately from opens, results and grades, with o
   store.learningProfile.synced(key, id)
   const read = () => ctx.studentProfile.read(session.id, {}, signal)
   const before = await read()
-  expect(before.profile.courseProgress).toBeUndefined()
+  expect(before.profile.courseProgress).toEqual({ course: 'active' })
   expect(todayLessons(before).plan).toEqual([])
   const fruit = before.topics.find(row => row.title === 'Fruit')!
   expect(fruit.textbook?.courses).toEqual([id])

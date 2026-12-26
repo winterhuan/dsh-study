@@ -8,7 +8,13 @@ export class LearningProfileStore {
   }
   read(owner: string): PersonalProfile {
     const row = this.db.prepare('SELECT revision,body FROM learning_profiles WHERE owner=?').get(owner)
-    return row ? personalProfileSchema.parse({ ...JSON.parse(String(row.body)), revision: row.revision }) : { revision: 0, fields: { name: '', grade: '', progress: '', goal: '' }, notes: [], lastCourseId: null }
+    if (!row) return { revision: 0, fields: { name: '', grade: '', progress: '', goal: '' }, notes: [], lastCourseId: null }
+    const profile = personalProfileSchema.parse({ ...JSON.parse(String(row.body)), revision: row.revision })
+    // Recover older launches without overwriting completions or counting result reads.
+    const opened = Object.keys(profile.courseOpenedAt ?? {})
+    if (profile.lastCourseId) opened.push(profile.lastCourseId)
+    for (const id of opened) (profile.courseProgress ??= {})[id] ??= 'active'
+    return profile
   }
   private write(owner: string, value: PersonalProfile, edit = true): PersonalProfile {
     const saved = { ...value, revision: edit ? value.revision + 1 : value.revision }
@@ -47,6 +53,7 @@ export class LearningProfileStore {
   private touchCourse(owner: string, key: 'courseOpenedAt' | 'courseSyncedAt', id: string, extra?: Partial<PersonalProfile>): void {
     const current = this.read(owner)
     const map = Object.fromEntries(Object.entries({ ...(current[key] ?? {}), [id]: Date.now() }).sort((a, b) => b[1] - a[1]).slice(0, 50))
+    if (key === 'courseOpenedAt') (current.courseProgress ??= {})[id] ??= 'active'
     this.write(owner, { ...current, ...extra, [key]: map }, false)
   }
   opened(owner: string, id: string): void { this.touchCourse(owner, 'courseOpenedAt', id, { lastCourseId: id }) }

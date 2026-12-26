@@ -49,7 +49,7 @@ Listening and recitation restore the position and completed segments from the cu
 
 Profile reads reuse the existing cross-session native projection and exam store under per-session authorization to return recent conversational activities (with direct original-session links), in-progress and awaiting-review exam summaries, and classroom open versus result-sync timestamps. Workbench home surfaces active exams, listening or recitation resume, active classrooms with a non-automatic "results pending review" reminder when opened after the last result read, recent conversational activities and focused practice with clear primary actions.
 
-Companion idle guidance places onboarding and active learning tasks ahead of pending reward claims: cold-start textbook import ranks first, followed by in-progress exams, listening or recitation resume, classrooms marked in progress, focused practice and finally pending growth marks.
+Companion idle guidance places onboarding and active learning tasks ahead of pending reward claims: cold-start textbook import ranks first, followed by in-progress exams, listening or recitation resume, classrooms in progress, focused practice and finally pending growth marks.
 
 The knowledge library and sidebar listening list aggregate workspace audio files missing reviewed transcripts (none, draft or stale), and the library provides a consolidated pending-transcripts list that jumps straight to the target lesson and expands the transcript editor directly.
 
