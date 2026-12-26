@@ -99,12 +99,14 @@ export function deriveCadenceView(input: DeriveCadenceInput): CadenceView {
     if (!topic.conceptId && !topic.activityKind && topic.selection?.kind === 'passage') topicByLesson.set(lessonKey(topic.selection.bookId, topic.selection.lessonId), topic)
   }
 
+  const revisions = new Map(mistakes.map(item => [item.question.id, item.revision]))
   const evidenceByLesson = new Map<string, LearningEvidence[]>(), evidenceByMistake = new Map<string, LearningEvidence[]>()
   for (const row of evidence) {
     const ref = evidenceLessonRef(row)
     if (ref) pushMap(evidenceByLesson, lessonKey(ref.bookId, ref.lessonId), row)
-    const mistakeId = row.selection?.kind === 'mistake' ? row.selection.mistakeId : row.selection?.kind === 'mistakes' ? row.targetId : undefined
-    if (mistakeId) pushMap(evidenceByMistake, mistakeId, row)
+    const source = row.selection
+    const refMistake = row.mistakeRef ?? (source?.kind === 'mistake' ? source : source?.kind === 'mistakes' ? source.questions.find(item => item.mistakeId === row.targetId) : undefined)
+    if (refMistake && revisions.get(refMistake.mistakeId) === refMistake.revision) pushMap(evidenceByMistake, refMistake.mistakeId, row)
   }
 
   const wbBookById = new Map(workbooks.filter(w => !w.archived).map(w => [w.id, w]))
@@ -176,7 +178,7 @@ export function deriveCadenceView(input: DeriveCadenceInput): CadenceView {
       const evidenceInWindow = rows.some(r => r.at !== null && r.at >= win.startMs && r.at <= win.endMs)
       const needsConsolidation = status === 'unknown' || status === 'weak' || status === 'assisted' || status === 'review' || retention.due
       const include = period === 'daily'
-        ? (linksPeriodLesson && needsConsolidation) || batchInWindow || evidenceInWindow
+        ? retention.due || (linksPeriodLesson && needsConsolidation) || batchInWindow || evidenceInWindow
         : period === 'weekly'
           ? (linksPeriodLesson && needsConsolidation) || batchInWindow || evidenceInWindow || status === 'weak' || status === 'review'
           : linksPeriodLesson || batchInWindow || evidenceInWindow || needsConsolidation

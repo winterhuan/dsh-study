@@ -23,12 +23,37 @@ export declare const personalProfileSchema: z.ZodObject<{
         at: z.ZodNumber;
     }, z.core.$strip>>;
     lastCourseId: z.ZodNullable<z.ZodString>;
+    courseProgress: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodEnum<{
+        done: "done";
+        active: "active";
+    }>>>;
+    currentLessons: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
+    completedLessons: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodNumber>>;
     courseOpenedAt: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodNumber>>;
     courseSyncedAt: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodNumber>>;
 }, z.core.$strip>;
 /** Explicit learner details and observations, isolated by workspace owner. */
 export type PersonalProfile = z.infer<typeof personalProfileSchema>;
 export declare const profileCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
+    action: z.ZodLiteral<"course-progress">;
+    revision: z.ZodNumber;
+    id: z.ZodString;
+    state: z.ZodEnum<{
+        clear: "clear";
+        done: "done";
+        active: "active";
+    }>;
+}, z.core.$strict>, z.ZodObject<{
+    action: z.ZodLiteral<"lesson-progress">;
+    revision: z.ZodNumber;
+    id: z.ZodString;
+    subject: z.ZodString;
+    state: z.ZodEnum<{
+        clear: "clear";
+        done: "done";
+        active: "active";
+    }>;
+}, z.core.$strict>, z.ZodObject<{
     action: z.ZodLiteral<"save">;
     revision: z.ZodNumber;
     fields: z.ZodObject<{
@@ -265,6 +290,12 @@ export interface LearningTopic {
     conceptId?: string;
     activityKind?: LearningActivityKind;
     audioOnlyUnknown?: boolean;
+    textbook?: {
+        title: string;
+        order: number;
+        remaining: number;
+        courses: string[];
+    };
     prerequisites?: LearningPrerequisite[];
 }
 /** One recent authorized conversational learning entry for cross-session continuity. */

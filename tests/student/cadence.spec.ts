@@ -133,7 +133,7 @@ describe('CadenceStore persistence & deriveCadenceView from Study records', () =
         ],
       }
 
-      const view = deriveCadenceView({
+      const input = {
         now,
         books: [book],
         topics,
@@ -149,7 +149,13 @@ describe('CadenceStore persistence & deriveCadenceView from Study records', () =
         workbooks: [wb],
         workbookPages: [wbPage],
         notebookDue: { english: 3, chinese: 2, math: 1 },
-      })
+      } as const
+      const view = deriveCadenceView(input)
+      const overdue = { ...evidence[1]!, outcome: 'correct' as const, mistakeRef: { mistakeId: 'm1', revision: 1, mode: 'redo' as const } }
+      const detached = { ...input, mistakes: [{ question: { ...mistake, links: [] }, revision: 1 }], batches: [{ ...batch, date: '' }], evidence: [overdue] }
+      expect(deriveCadenceView(detached).periods.daily.mistakes).toMatchObject([{ mistakeId: 'm1', reviewedInWindow: false }])
+      expect(deriveCadenceView({ ...detached, evidence: [{ ...overdue, mistakeRef: { ...overdue.mistakeRef, revision: 2 } }] }).periods.daily.mistakes).toEqual([])
+      expect(deriveCadenceView({ ...detached, evidence: [{ ...overdue, at: now }] }).periods.daily.mistakes[0]?.reviewedInWindow).toBe(true)
 
       expect(view.recommendedPeriod).toBe('weekly')
       expect(view.periods.daily.lessons.some(l => l.lessonId === 'book-math-l1' && l.sources.includes('evidence'))).toBe(true)

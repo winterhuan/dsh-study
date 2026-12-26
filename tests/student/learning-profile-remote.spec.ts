@@ -199,3 +199,68 @@ it('computes sparse vocabulary states from all authorized evidence before mixed-
   const second = await ctx.studentProfile.read(session.id, { offset: 30 }, signal)
   expect(second.english?.vocabularyStates).toEqual(first.english?.vocabularyStates)
 })
+
+it('persists explicit progress separately from opens, results and grades, with owner and version checks', async () => {
+  const { ctx, cwd, session, signal, books } = await fixture()
+  const { book } = await import('./english-p1-fixtures.ts')
+  const { todayLessons } = await import('../../src/student/profile/today.ts')
+  const textbook = book()
+  textbook.index!.lessons.push({ ...textbook.index!.lessons[0]!, id: 'next', title: 'Animals' })
+  books.push(textbook)
+  const store = ctx.studentRecords.current(cwd), owner = store.courseOwner(), key = JSON.stringify(owner)
+  const id = 'course', stamp = '2026-12-12T00:00:00Z'
+  const admission = { id, requestId: id, hash: id, sessionId: session.id, ...owner, selection: { bookId: 'english', indexSha256: 'a'.repeat(64), mode: 'course', target: { lessonId: 'lesson' } }, title: id, subject: 'english', sourcePath: 'source', sourceHash: 'hash', createdAt: 1 }
+  const lesson = { ...owner, id, title: id, status: 'ready', base: 'https://example.org', requirement: 'Fruit', createdAt: stamp, updatedAt: stamp, classroomId: 'room', learnerKey: 'student' }
+  store.admitInteractive(id, admission, '', lesson)
+  store.learningProfile.opened(key, id)
+  store.learningProfile.synced(key, id)
+  const read = () => ctx.studentProfile.read(session.id, {}, signal)
+  const before = await read()
+  expect(before.profile.courseProgress).toBeUndefined()
+  expect(todayLessons(before).plan).toEqual([])
+  const fruit = before.topics.find(row => row.title === 'Fruit')!
+  expect(fruit.textbook?.courses).toEqual([id])
+  const course = { action: 'course-progress', id, revision: 0, state: 'active' } as const
+  store.saveInteractive(id, 'lesson', { ...lesson, termId: 'other' })
+  await expect(ctx.studentProfile.update(session.id, course, signal)).rejects.toThrow()
+  store.saveInteractive(id, 'lesson', lesson)
+  await ctx.studentProfile.update(session.id, course, signal)
+  await expect(ctx.studentProfile.update(session.id, course, signal)).rejects.toThrow('已更新')
+  await ctx.studentProfile.update(session.id, { ...course, state: 'done', revision: 1 }, signal)
+  store.learningProfile.opened(key, id)
+  const current = { action: 'lesson-progress', id: fruit.id, subject: fruit.subject, revision: 2, state: 'active' } as const
+  await ctx.studentProfile.update(session.id, current, signal)
+  expect(todayLessons(await read()).plan[0]).toMatchObject({ reason: 'assigned', lesson: { title: 'Fruit' } })
+  await ctx.studentProfile.update(session.id, { ...current, state: 'done', revision: 3 }, signal)
+  const after = await read()
+  expect(after.profile.courseProgress).toEqual({ course: 'done' })
+  expect(after.total).toBe(0)
+  expect(todayLessons(after).plan[0]).toMatchObject({ reason: 'next', lesson: { title: 'Animals' } })
+  expect(store.learningProfile.read('other').completedLessons).toBeUndefined()
+  textbook.indexState = 'stale'
+  await expect(ctx.studentProfile.update(session.id, { ...current, revision: 4 }, signal)).rejects.toThrow('目录')
+  expect(todayLessons(await read()).plan).toEqual([])
+})
+
+it('counts only current workbook rounds and uses a matching listening position to offer practice', async () => {
+  const { ctx, cwd, session, signal, books } = await fixture()
+  const { book, source } = await import('./english-p1-fixtures.ts')
+  const { todayLessons } = await import('../../src/student/profile/today.ts')
+  const { default: sharp } = await import('sharp')
+  books.push(book())
+  const store = ctx.studentRecords.current(cwd), key = JSON.stringify(store.courseOwner())
+  const call = (command: import('../../src/student/workbooks/schema.ts').WorkbookCommand) => store.workbooks.command(key, session.id, command, books)
+  await call({ action: 'create', id: 'wb', bookId: 'english', title: 'Fruit' })
+  const data = (await sharp({ create: { width: 10, height: 10, channels: 3, background: 'white' } }).png().toBuffer()).toString('base64')
+  const page = (await call({ action: 'upload', workbookId: 'wb', number: 1, data })).page!
+  const ready = (await call({ action: 'save', pageId: page.id, revision: page.revision, number: 1, title: 'Fruit', date: '', indexHash: source.indexSha256!, lessons: ['lesson'], confirm: true,
+    questions: ['apple', ''].map((response, i) => ({ number: String(i + 1), prompt: 'Fruit ' + i, reference: '', teacher: 'none', response, status: response ? 'correct' : 'blank' })),
+  })).page!
+  const read = async () => todayLessons(await ctx.studentProfile.read(session.id, {}, signal), [source]).workbooks
+  expect(await read()).toMatchObject([{ title: 'Fruit', textbook: { remaining: 1 } }])
+  await call({ action: 'archive', workbookId: 'wb', archived: true })
+  expect(await read()).toEqual([])
+  await call({ action: 'archive', workbookId: 'wb', archived: false })
+  await call({ action: 'answer', pageId: page.id, revision: ready.revision, answers: ['', 'pear'], submit: true })
+  expect(await read()).toEqual([])
+})

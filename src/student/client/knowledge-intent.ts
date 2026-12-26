@@ -4,7 +4,7 @@ import { createIntentChannel } from './client-utils.tsx'
 /** Top-level tab identifier in the knowledge library panel. */
 export type KnowledgeSection = 'shelf' | 'mistakes' | 'manage' | 'reading'
 /** One-shot request to open a specific textbook lesson and optionally expand a demonstration recording transcript editor. */
-export interface KnowledgeIntent { sessionId: string; bookId: string; lessonId: string; audioId?: string | undefined; sequence: number }
+export interface KnowledgeIntent { sessionId: string; bookId: string; lessonId: string; audioId?: string | undefined; workbook?: boolean; sequence: number }
 /** One-shot request to switch top-level knowledge library tabs. */
 export interface KnowledgeSectionIntent { section: KnowledgeSection; sequence: number }
 
@@ -12,8 +12,8 @@ const lessonChannel = createIntentChannel<Omit<KnowledgeIntent, 'sequence'>>()
 const sectionChannel = createIntentChannel<Omit<KnowledgeSectionIntent, 'sequence'>>()
 
 /** Request opening a specific textbook lesson (and optionally focusing one audio transcript editor). */
-export function requestKnowledgeLesson(sessionId: string, bookId: string, lessonId: string, audioId?: string): void {
-  lessonChannel.publish({ sessionId, bookId, lessonId, ...(audioId ? { audioId } : {}) })
+export function requestKnowledgeLesson(sessionId: string, bookId: string, lessonId: string, audioId?: string, workbook = false): void {
+  lessonChannel.publish({ sessionId, bookId, lessonId, ...(audioId ? { audioId } : {}), ...(workbook ? { workbook } : {}) })
   sectionChannel.publish({ section: 'shelf' })
 }
 /** Request switching to one of the top-level knowledge library tabs. */

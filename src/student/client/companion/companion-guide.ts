@@ -67,8 +67,8 @@ export function deriveCompanionGuide(input: CompanionGuideInput, t: Translate): 
   if (input.inProgressExamTitle) return act('exam', t('compExam').replace('{title}', input.inProgressExamTitle), 'compActExam')
   if (input.resumeListeningSentence !== undefined) return act('listening', t('compResumeListening').replace('{n}', String(input.resumeListeningSentence)), 'compActListening')
   if (input.resumeRecitationSentence !== undefined) return act('recitation', t('compResumeRecitation').replace('{n}', String(input.resumeRecitationSentence)), 'compActRecitation')
-  if (input.recommendedTopicTitle) return act('practice', t('compPractice').replace('{title}', input.recommendedTopicTitle), 'compActPractice')
   if (input.readyCourseTitle) return act('course', t('compCourse').replace('{title}', input.readyCourseTitle), 'compActCourse')
+  if (input.recommendedTopicTitle) return act('practice', t('compPractice').replace('{title}', input.recommendedTopicTitle), 'compActPractice')
   if (input.pendingRewards > 0) return act('rewards', t('compPendingRewards').replace('{n}', String(input.pendingRewards)), 'compActRewards')
   return act('library', t(IDLE_GREETING[input.character ?? 'teacher']), 'compActLibrary')
 }

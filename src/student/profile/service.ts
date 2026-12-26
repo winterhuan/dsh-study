@@ -7,12 +7,14 @@ import { z } from 'zod'
 import type { StudentSessionId, StudentTransportConfig } from '../types.ts'
 import { profileCommandSchema, type ProfileCommand, type PersonalProfile, type LearningProfileView, type LearningEvidence, type RecentLearningActivity, type ExamPendingSummary, type PendingAudioSummary } from './schema.ts'
 import { rewardCommandSchema, type RewardCommand, type RewardResult } from '../rewards/schema.ts'
-import { courseEvidence } from '../records/courses.ts'
+import { settled } from '../workbooks/schema.ts'
+import { lessonSchema } from '../openmaic.ts'
+import { courseEvidence, courseRequests } from '../records/courses.ts'
 import { learningSessions } from '../learning-sessions.ts'
 import { isStudentTaskSession } from '../task-session.ts'
 import { practiceContext, weeklyReview } from './review.ts'
 import type { TutoringSelection } from '../tutoring/schema.ts'
-import { ACTIVITY_KINDS, learningTopics, evidenceForTopic, mistakeConsolidationStates } from './derive.ts'
+import { ACTIVITY_KINDS, lessonTopicKey, learningTopics, evidenceForTopic, mistakeConsolidationStates } from './derive.ts'
 import { vocabularyReviewStates } from '../vocabulary/review-state.ts'
 import { chineseWordReviewStates } from '../chinese-wordbook/review-state.ts'
 import { deriveWritingPortfolio } from '../tutoring/writing-archive.ts'
@@ -265,6 +267,21 @@ export class StudentProfile extends TypertRemoteService {
       pendingTextbookPages, pendingAudioTranscripts: pendingAudio.length, unassessedAttempts: unassessedCount, pendingAudio: pendingAudio.slice(0, 20),
     }
     const cadenceWindows = calendarWindows(now), wbSnap = store.workbooks.snapshot(ownerKey)
+    const lessonTopics = new Map(topics.filter(topic => topic.textbook).map(topic => [topic.id, topic]))
+    for (const { id, selection } of courseRequests(store)) {
+      if (!('lessonId' in selection.target)) continue
+      lessonTopics.get(lessonTopicKey(selection.bookId, selection.indexSha256, selection.target.lessonId))?.textbook?.courses.push(id)
+    }
+    const workbookBooks = new Map(wbSnap.books.filter(book => !book.archived).map(book => [book.id, book.bookId]))
+    for (const page of wbSnap.pages) {
+      const bookId = workbookBooks.get(page.workbookId)
+      if (!bookId || page.archived || (page.state !== 'ready' && page.state !== 'draft')) continue
+      const remaining = page.questions.length - settled(page).size
+      for (const lessonId of page.lessons) {
+        const info = lessonTopics.get(lessonTopicKey(bookId, page.indexHash, lessonId))?.textbook
+        if (info && remaining > 0) info.remaining += remaining
+      }
+    }
     const cadence = deriveCadenceView({
       now, books, topics, evidence: authorized,
       checkIns: {
@@ -324,10 +341,20 @@ export class StudentProfile extends TypertRemoteService {
   @Remote({ resources: { session: sessionId => sessionId } })
   async update(sessionId: StudentSessionId, command: ProfileCommand, signal: AbortSignal): Promise<PersonalProfile> {
     const input = profileCommandSchema.parse(command), agent = await this.agent(sessionId, signal)
+    if (input.action === 'lesson-progress') {
+      const catalog = await this.ctx.student.knowledge(sessionId, { kind: 'catalog' }, signal)
+      if (catalog.kind !== 'catalog' || !learningTopics(catalog.books, [], Date.now()).some(topic => topic.textbook && topic.id === input.id && topic.subject === input.subject)) throw new Error('课本目录已变化，请刷新后再选择课文')
+    }
     return this.ctx.studentRecords.run(agent.session.header.cwd!, async () => {
       signal.throwIfAborted()
       const store = this.ctx.studentRecords.ensure({ agent, signal })
-      return store.learningProfile.command(JSON.stringify(store.courseOwner()), input)
+      const owner = store.courseOwner()
+      if (input.action === 'course-progress') {
+        const row = store.interactive(input.id)
+        const lesson = row && lessonSchema.parse(JSON.parse(String(row.lesson)))
+        if (!lesson || lesson.id !== input.id || lesson.learnerId !== owner.learnerId || lesson.termId !== owner.termId || lesson.status !== 'ready') throw new Error('课程不可用，请刷新课程列表')
+      }
+      return store.learningProfile.command(JSON.stringify(owner), input)
     })
   }
 

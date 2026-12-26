@@ -64,7 +64,7 @@ export async function openOrPrepareCourse(
 }
 
 /** Interactive course catalog list with subject filtering, playback launch and answer inspection. */
-export function LearningContentView({ sessionId, data, available, working, t, openLesson, prepareLesson, readResult, draftTutoring, notify, showEvidence }: Playback & { sessionId: StudentSessionId; data: LearningContent | undefined; available: boolean; working: boolean; t: Translate; showEvidence?: (courseId: string) => void }) {
+export function LearningContentView({ sessionId, profile, onProgress, data, available, working, t, openLesson, prepareLesson, readResult, draftTutoring, notify, showEvidence }: Playback & { sessionId: StudentSessionId; data: LearningContent | undefined; available: boolean; working: boolean; t: Translate; profile?: LearningProfileView['profile'] | undefined; onProgress?: (id: string, state: 'active' | 'done' | 'clear') => Promise<void>; showEvidence?: (courseId: string) => void }) {
   const [busy, setBusy] = useState(false), [message, setMessage] = useState(''), [error, setError] = useState('')
   const [subject, setSubject] = useState<'all' | 'chinese' | 'math' | 'english'>('all')
   const lock = useRef(false)
@@ -86,9 +86,16 @@ export function LearningContentView({ sessionId, data, available, working, t, op
     {!lessons.length && data && !working && <p>{t('contentEmpty')}</p>}
     {!!lessons.length && <section><h3>{t('contentCourses')}</h3>{subjects.length > 1 && <div className={css.actions} role="group" aria-label={t('wbFilters')}>{(['all', 'chinese', 'math', 'english'] as const).filter(value => value === 'all' || subjects.includes(value)).map(value => <Button key={value} size="sm" variant={subject === value ? 'primary' : 'outline'} aria-pressed={subject === value} onClick={() => setSubject(value)}>{t(value === 'all' ? 'wbAll' : value)}</Button>)}</div>}<div className={css.catalog}>{visible.map(lesson => {
       const ready = lesson.status === 'ready'
+      const progress = profile?.courseProgress?.[lesson.id]
       return <article key={lesson.id}>
         <h3>{lesson.title}</h3>
         <p>{[t(COURSE_STATUS_KEYS[lesson.status]), lesson.subject ? t(lesson.subject) : '', lesson.audioTitles?.length ? t('wbCourseAudio').replace('{n}', String(lesson.audioTitles.length)) : ''].filter(Boolean).join(' · ')}</p>
+        {ready && profile && onProgress && <div className={css.actions}>
+          <small>{t(progress === 'done' ? 'wbCompleted' : progress === 'active' ? 'wbActive' : 'wbUnmarked')}</small>
+          {progress !== 'active' && <Button size="sm" variant="outline" disabled={busy || !available} onClick={() => void run(() => onProgress(lesson.id, 'active'))}>{t('wbSetActive')}</Button>}
+          {progress !== 'done' && <Button size="sm" variant="outline" disabled={busy || !available} onClick={() => void run(() => onProgress(lesson.id, 'done'))}>{t('wbCourseDone')}</Button>}
+          {progress && <Button size="sm" variant="ghost" disabled={busy || !available} onClick={() => void run(() => onProgress(lesson.id, 'clear'))}>{t(progress === 'active' ? 'wbRemoveActive' : 'wbClearProgress')}</Button>}
+        </div>}
         {lesson.warning && <p role="status">{lesson.warning}</p>}
         {lesson.error && <p role="alert">{lesson.error}</p>}
         <div className={css.actions}><Button disabled={!available || busy || (lesson.status === 'failed' && lesson.retryable === false)} onClick={() => void run(async () => { await openOrPrepareCourse(lesson, { openLesson, prepareLesson, notify }, sessionId, t) })}>{t(ready ? 'contentOpenCourse' : lesson.retryable && lesson.status === 'failed' ? 'contentRetryStep' : lesson.status === 'generating' ? 'openmaicQuery' : 'contentPrepare')}</Button>

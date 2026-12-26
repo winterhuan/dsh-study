@@ -32,7 +32,7 @@ Imported book, page, directory and file metadata retain their existing tables. O
 
 The saved job binds the original Student owner, official account and service origin. Accepted jobs resume by polling. A definite refusal permits an explicit retry on the same course. A lost submission response retains an unknown outcome and prevents another submission. Question captures preserve original classroom identity.
 
-Results retain each provider response ID, question text and options, raw answer, official grade and feedback. Repeated reads merge by response ID and reject changed original answers. Later official feedback can fill an ungraded answer; a read without that review does not erase a saved grade. There is no independent Student grading, mastery calculation, completion marker or separate retake record.
+Results retain each provider response ID, question text and options, raw answer, official grade and feedback. Repeated reads merge by response ID and reject changed original answers. Later official feedback can fill an ungraded answer; a read without that review does not erase a saved grade. Student does not grade independently, compute mastery or create a separate retake record. The learning profile stores manual classroom and lesson progress. Older profiles start unmarked.
 
 <a id="learning-data"></a>
 ## Learning records and exams

@@ -64,6 +64,7 @@ export declare function KnowledgeContent(props: ReadProps & {
         bookId: string;
         lessonId: string;
         audioId?: string | undefined;
+        workbook?: boolean;
         sequence?: number;
     } | undefined;
     navigation?: {

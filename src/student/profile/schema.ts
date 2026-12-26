@@ -12,12 +12,17 @@ export const personalProfileSchema = z.object({
   revision: z.number().int().nonnegative(), fields: profileFieldsSchema,
   notes: z.array(z.object({ id: z.string(), text: z.string(), at: z.number() })),
   lastCourseId: z.string().nullable(),
+  courseProgress: z.record(z.string(), z.enum(['active', 'done'])).optional(),
+  currentLessons: z.record(z.string(), z.string()).optional(),
+  completedLessons: z.record(z.string(), z.number()).optional(),
   courseOpenedAt: z.record(z.string(), z.number()).optional(),
   courseSyncedAt: z.record(z.string(), z.number()).optional(),
 })
 /** Explicit learner details and observations, isolated by workspace owner. */
 export type PersonalProfile = z.infer<typeof personalProfileSchema>
 export const profileCommandSchema = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('course-progress'), revision: z.number().int().nonnegative(), id: z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/u), state: z.enum(['active', 'done', 'clear']) }).strict(),
+  z.object({ action: z.literal('lesson-progress'), revision: z.number().int().nonnegative(), id: z.string().min(1).max(512), subject: z.string().min(1).max(80), state: z.enum(['active', 'done', 'clear']) }).strict(),
   z.object({ action: z.literal('save'), revision: z.number().int().nonnegative(), fields: profileFieldsSchema }).strict(),
   z.object({ action: z.literal('note'), id: z.string().regex(/^[a-zA-Z0-9_-]{1,160}$/u), text: z.string().trim().min(1).max(1000) }).strict(),
 ])
@@ -59,6 +64,7 @@ export interface LearningTopic {
   id: string; title: string; lessonTitle: string; subject: string; status: LearningStatus
   evidenceCount: number; latestAt: number | null; selection: TutoringSelection | null; conceptId?: string
   activityKind?: LearningActivityKind; audioOnlyUnknown?: boolean
+  textbook?: { title: string; order: number; remaining: number; courses: string[] }
   prerequisites?: LearningPrerequisite[]
 }
 /** One recent authorized conversational learning entry for cross-session continuity. */

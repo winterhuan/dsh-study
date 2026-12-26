@@ -62,7 +62,7 @@ it('mounts VocabularyPanel from the workbench, filters, edits, deletes and start
   const startTutoring = vi.fn(async () => {})
   saveListeningResume({ sessionId, bookId: 'en-book', lessonId: 'u1', indexSha256: indexSha, audioId: 'aud1', sha256: 'f'.repeat(64), title: 'At the zoo', revision: 1, index: 2, updatedAt: 100 })
   const dossier: LearningProfileView = {
-    profile: { revision: 1, fields: { name: 'Qiqi', grade: '3', progress: '', goal: '' }, notes: [], lastCourseId: 'en-course' },
+    profile: { revision: 1, fields: { name: 'Qiqi', grade: '3', progress: '', goal: '' }, notes: [], lastCourseId: 'en-course', courseProgress: { 'en-course': 'active' } },
     topics: [], evidence: [], total: 0, offset: 0, partial: false,
     rewards: { settings: { revision: 0, theme: null, startedAt: null, agreement: null }, count: 0, receipts: [], pending: [], pendingTotal: 0, total: 0, offset: 0, agreementProgress: 0 },
     english: { listeningAttempts: 4, listeningLessons: 2, vocabulary: 2 },

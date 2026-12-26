@@ -6,6 +6,7 @@ export interface KnowledgeIntent {
     bookId: string;
     lessonId: string;
     audioId?: string | undefined;
+    workbook?: boolean;
     sequence: number;
 }
 /** One-shot request to switch top-level knowledge library tabs. */
@@ -14,7 +15,7 @@ export interface KnowledgeSectionIntent {
     sequence: number;
 }
 /** Request opening a specific textbook lesson (and optionally focusing one audio transcript editor). */
-export declare function requestKnowledgeLesson(sessionId: string, bookId: string, lessonId: string, audioId?: string): void;
+export declare function requestKnowledgeLesson(sessionId: string, bookId: string, lessonId: string, audioId?: string, workbook?: boolean): void;
 /** Request switching to one of the top-level knowledge library tabs. */
 export declare function requestKnowledgeSection(section: KnowledgeSection): void;
 /** Read the pending lesson navigation intent, if any. */

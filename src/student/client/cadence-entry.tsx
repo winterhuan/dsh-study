@@ -58,9 +58,9 @@ export function CadenceStrip({ data, open, t }: { data: CadenceView; open(period
   const recommended = data.periods[data.recommendedPeriod]
   return <button type="button" className={css.cadenceStrip} aria-label={t('cadTitle')} onClick={() => open(data.recommendedPeriod)}>
     <div className={css.between}>
-      <strong>{t('wbCadenceGlance')} · {recommended.doneItems}/{recommended.totalItems}</strong>
+      <strong>{t(PERIOD_TITLE_KEYS[data.recommendedPeriod])}{recommended.totalItems > 0 && ' · ' + recommended.doneItems + '/' + recommended.totalItems}</strong>
       <small>{t('wbCadenceOpen')}</small>
     </div>
-    <CadenceSummaryBody data={data} t={t} />
+    {recommended.totalItems > 0 && <CadenceSummaryBody data={data} t={t} />}
   </button>
 }

@@ -62,12 +62,15 @@ export function LearningProfile({ sessionId, data, available, actions, topicId, 
   const [outcomeFilter, setOutcomeFilter] = useState<'all' | LearningEvidence['outcome'] | 'unassessed'>('all')
   useEffect(() => { if (recordsEntry) { setTab('records'); setSourceFilter('all'); setOutcomeFilter('all') } }, [recordsEntry])
   const [draft, setDraft] = useState<{ fields: PersonalProfile['fields']; revision: number } | undefined>(undefined)
+  const [lessonId, setLessonId] = useState('')
   const [saved, setSaved] = useState<PersonalProfile | undefined>(undefined), [note, setNote] = useState('')
   const noteRequest = useRef<{ text: string; id: string } | undefined>(undefined), lock = useRef(false)
   const [busy, setBusy] = useState(false), [error, setError] = useState('')
   if (!data) return <div className={css.loading} aria-busy="true" aria-label={t('wbProfile')}><span /></div>
 
   const profile = saved && saved.revision > data.profile.revision ? saved : data.profile
+  const lessons = data.topics.filter(row => row.textbook).sort((a, b) => a.textbook!.title.localeCompare(b.textbook!.title) || a.textbook!.order - b.textbook!.order)
+  const selectedLesson = lessons.find(row => row.id === lessonId)
   const fields = draft?.fields ?? profile.fields
   const topic = data.topics.find(item => item.id === topicId)
   const conflict = draft && draft.revision !== profile.revision
@@ -178,6 +181,17 @@ export function LearningProfile({ sessionId, data, available, actions, topicId, 
           {dirty && <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setDraft(undefined)}>{t('wbDiscardChanges')}</Button>}
         </div>
       </form>
+      {!!lessons.length && <section className={css.section}>
+        <label>{t('wbLessonPlan')}<select className={css.input} value={selectedLesson?.id ?? ''} onChange={event => setLessonId(event.target.value)}>
+          <option value="">{t('wbSelectLesson')}</option>
+          {lessons.map(row => <option key={row.id} value={row.id}>{row.textbook!.title} · {row.title}{profile.completedLessons?.[row.id] ? ' · ' + t('wbCompleted') : profile.currentLessons?.[row.subject] === row.id ? ' · ' + t('wbAssigned') : ''}</option>)}
+        </select></label>
+        <small>{t('wbAssignmentHelp')}</small>
+        {selectedLesson && <div className={css.filters}>{(['active', 'done', 'clear'] as const).map(state => <Button key={state} size="sm" variant="outline" disabled={!available || busy || dirty} onClick={() => void run(async () => {
+          setSaved(await actions.update(sessionId, { action: 'lesson-progress', revision: profile.revision, id: selectedLesson.id, subject: selectedLesson.subject, state }))
+          notify(t('wbSaved'), true)
+        })}>{t(state === 'active' ? 'wbSetCurrent' : state === 'done' ? 'wbLessonDone' : 'wbClearProgress')}</Button>)}</div>}
+      </section>}
 
       <section className={css.stack}>
         <div className={css.between}><h3>{t('wbNotes')}</h3><small>{t('wbNotesCount').replace('{n}', String(profile.notes.length))}</small></div>

@@ -150,7 +150,7 @@ it('renders session summary, exam todos, classroom sync reminder, recent activit
   const startTutoring = vi.fn(async () => {})
   const selection = { kind: 'passage' as const, bookId: 'b1', lessonId: 'l2', indexSha256: hashA }
   const dossier: LearningProfileView = {
-    profile: { revision: 1, fields: { name: 'Leo', grade: 'Grade 3', progress: 'Unit 2 Animals', goal: '' }, notes: [], lastCourseId: 'c1', courseOpenedAt: { c1: 500 }, courseSyncedAt: { c1: 100 } },
+    profile: { revision: 1, fields: { name: 'Leo', grade: 'Grade 3', progress: 'Unit 2 Animals', goal: '' }, notes: [], lastCourseId: 'c1', courseProgress: { c1: 'active' }, courseOpenedAt: { c1: 500 }, courseSyncedAt: { c1: 100 } },
     topics: [{ id: 't2', title: 'Unit 2 Animals', lessonTitle: 'Unit 2 Animals', subject: 'english', status: 'unknown', evidenceCount: 0, latestAt: null, selection }],
     evidence: [{ id: `${s1}/e1`, at: 100, sessionId: s1, title: 'Unit 1', question: 'Q1', answer: 'A', feedback: 'Good', recording: false, source: 'conversation', outcome: 'correct', hint: 'independent', assessed: true }],
     total: 1, offset: 0, partial: false,

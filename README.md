@@ -60,7 +60,7 @@ Focused practice uses up to three valid answers for the same material and concep
 3. Use the course card to check generation, retry a failed request or open the ready classroom. Later visits reopen the same classroom. An upload failure or definite submission refusal can be retried on the same record; an unknown submission outcome blocks resubmission to avoid duplicate classrooms.
 4. After submitting answers in the classroom, choose View learning results. Student reads and saves original questions, answers, feedback and official grades. Ungraded answers and no submissions have separate displays. Repeated reads retain previous answers and update available official feedback.
 
-No Student CLI, DSH address, draft file, manual synchronization or completion marker is required. Student does not calculate mastery or grade answers independently.
+In Today → All courses, choose Mark in progress to resume a classroom from Home. Choose Finish classroom when done. It stays available for replay. Parents can select the current lesson under Learning profile → Personal details → Textbook progress. Classroom and lesson progress are separate and neither changes grades. See [home recommendations](docs/learning-profile-spec.md).
 
 ### Use demonstration audio
 

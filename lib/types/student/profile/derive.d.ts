@@ -5,6 +5,8 @@ import type { TutoringSelection } from '../tutoring/schema.ts';
 import type { LearningActivityKind, LearningEvidence, LearningStatus, LearningTopic, PersonalProfile } from './schema.ts';
 /** Activities with a separate history when no explicit concept was assessed. */
 export declare const ACTIVITY_KINDS: Readonly<Partial<Record<TutoringSelection['kind'], LearningActivityKind>>>;
+/** Revision-specific identity shared by progress, activities and linked resources. */
+export declare const lessonTopicKey: (book: string, revision: string, lesson: string, concept?: string) => string;
 /** Recent independent performance must span distinct questions and at least a day. */
 export declare function learningStatus(rows: LearningEvidence[], now: number): LearningStatus;
 /** Resolve the deterministic topic identity for one evidence row. */

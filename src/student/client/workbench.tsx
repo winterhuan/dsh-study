@@ -6,11 +6,12 @@ import type { StudentJsonValue, StudentSessionId } from '../types.ts'
 import type { LearningContent } from '../openmaic.ts'
 import type { LearningProfileView, LearningTopic } from '../profile/schema.ts'
 import type { TutoringSelection } from '../tutoring/schema.ts'
-import { progressSuggestedTopic, recommendedTopic } from '../profile/derive.ts'
+import { todayLessons } from '../profile/today.ts'
+import { recommendedTopic } from '../profile/derive.ts'
 import { knowledgeAddress, studentResourceAddress } from './resource.ts'
 import { profileAddress } from './profile-resource.ts'
 import { useResumeUpdates } from './resume-storage.ts'
-import { COURSE_STATUS_KEYS, LearningContentView, classroomAnswersSchema, openOrPrepareCourse, type ClassroomAnswers, type Playback } from './learning-content.tsx'
+import { LearningContentView, classroomAnswersSchema, openOrPrepareCourse, type ClassroomAnswers, type Playback } from './learning-content.tsx'
 import { LearningPanel } from './learning-panel.tsx'
 import { LearningRewards } from './learning-rewards.tsx'
 import { LearningProfile, activityLabel, statusLabel } from './learning-profile.tsx'
@@ -19,7 +20,7 @@ import { CadenceStrip } from './cadence-entry.tsx'
 import type { CadenceActions } from './cadence-panel.tsx'
 import { readListeningResume } from './listening-resume.ts'
 import { readRecitationResume } from './recitation-resume.ts'
-import { requestKnowledgeSection } from './knowledge-intent.ts'
+import { requestKnowledgeLesson, requestKnowledgeSection } from './knowledge-intent.ts'
 import { clearWorkbenchRouteIntent, readWorkbenchRouteIntent, subscribeWorkbenchRouteIntent } from './workbench-intent.ts'
 import { createInitialWorkbenchNavState, currentOverlayFrame, isRewardsSurfaceActive, mapRouteIntentToAction, workbenchNavReducer, type LearnerTab, type WordbookTab } from './workbench-nav.ts'
 import { nextResume, type CompanionActionKind } from './companion/companion-guide.ts'
@@ -89,9 +90,15 @@ function Workbench(props: Props) {
   const available = courseResource.status === 'live' && !!data && !data.catalog.error
   const profileAvailable = profileResource.status === 'live' && !!profile
   const lessons = data?.catalog.lessons.filter(row => row.learnerId === data.learnerId && row.termId === data.termId) ?? []
-  const course = lessons.find(row => row.id === profile?.profile.lastCourseId) ?? lessons.find(row => row.status === 'ready') ?? lessons[0]
+  const activeCourses = lessons.filter(row => row.status === 'ready' && profile?.profile.courseProgress?.[row.id] === 'active')
+  const course = activeCourses.sort((a, b) => (profile?.profile.courseOpenedAt?.[b.id] ?? 0) - (profile?.profile.courseOpenedAt?.[a.id] ?? 0))[0]
   const topic = profile && recommendedTopic(profile.topics, profile.profile.fields)
-  const progressTopic = !topic && profile ? progressSuggestedTopic(profile.topics, profile.profile.fields) : undefined
+  const reviews = profile?.cadence?.periods.daily.mistakes.filter(item => !item.reviewedInWindow) ?? []
+  async function courseProgress(id: string, state: 'active' | 'done' | 'clear') {
+    if (!profileAvailable || !profile) throw new Error(t('wbProfileFailed'))
+    await props.profileActions.update(sessionId, { action: 'course-progress', id, state, revision: profile.profile.revision })
+    setCourseMessage(''); setRefresh(value => value + 1); props.notify(t('wbSaved'), true)
+  }
   const inProgressExams = profile?.examSummary?.inProgress ?? []
   const awaitingExams = profile?.examSummary?.awaitingReview ?? []
   const primaryExam = inProgressExams[0]
@@ -105,6 +112,7 @@ function Workbench(props: Props) {
   useResumeUpdates()
   const resumeListening = readListeningResume(sessionId, props.workspace)
   const resumeRecitation = readRecitationResume(sessionId, props.workspace)
+  const { plan, workbooks } = profile ? todayLessons(profile, [...(resumeListening ? [resumeListening] : []), ...(resumeRecitation ? [resumeRecitation] : [])]) : { plan: [], workbooks: [] }
   const resume = props.startTutoring ? nextResume(sessionId, resumeListening, resumeRecitation) : undefined
   const [resumeFailed, setResumeFailed] = useState(false), [inlineAction, setInlineAction] = useState<CompanionActionKind>()
   const embedded = visible && isToday && (companionPlacement === 'sidebar' || companionPlacement === 'auto')
@@ -334,8 +342,64 @@ function Workbench(props: Props) {
         </article>)}
       </section>}
 
-      <section className={css.section}><header className={css.between}><h3>{t('wbTarget')}</h3><small>{t('wbFromProfile')}</small></header>
-        {topic ? <article className={css.card}>{topic.lessonTitle !== topic.title && <small>{topic.lessonTitle}</small>}<div className={css.between}><h2>{topic.title}</h2>{topic.activityKind && <span className={css.badge}>{activityLabel(topic.activityKind, t)}</span>}</div><span className={css.badge}>{statusLabel(topic.status, t)}</span><p>{t(topic.audioOnlyUnknown ? 'wbReasonAudioOnly' : topic.status === 'weak' ? 'wbReasonWeak' : topic.status === 'assisted' ? 'wbReasonAssisted' : topic.status === 'review' ? 'wbReasonReview' : 'wbReasonUncertain')}</p>
+      {(course || (resume && inlineAction !== resume.kind) || (resumeListening?.indexSha256 && resumeRecitation && props.startTutoring)) && <section className={css.section}><h3>{t('wbContinue')}</h3>
+        {inlineAction !== 'listening' && resumeListening && props.startTutoring && resumeListening.indexSha256 && <Button variant="outline" className={css.choice} disabled={busy || working} onClick={() => void run(() => startResume('listening'))}><strong>{t('listeningResume').replace('{n}', String(resumeListening.index + 1))}</strong>{resumeListening.title && <small>{resumeListening.title}</small>}</Button>}
+        {inlineAction !== 'recitation' && resumeRecitation && props.startTutoring && <Button variant="outline" className={css.choice} disabled={busy || working} onClick={() => void run(() => startResume('recitation'))}><strong>{t('reciteResume').replace('{n}', String(resumeRecitation.index + 1))}</strong>{resumeRecitation.title && <small>{resumeRecitation.title}</small>}</Button>}
+        {course && <article className={css.continueCard}><div className={css.between}><small>{t('contentCourses')}{course.subject ? ' · ' + t(course.subject) : ''}</small><span className={css.badge}>{t('wbActive')}</span></div><h2>{course.title}</h2>
+          {course.audioTitles?.length ? <small>{t('wbCourseAudio').replace('{n}', String(course.audioTitles.length))}</small> : null}
+          {courseNeedsResultSync && <p className={css.notice} role="status">{t('wbCourseResultsPending')}</p>}
+          {course.error && <p role="alert">{course.error}</p>}{course.warning && <p role="status">{course.warning}</p>}
+          <div className={css.filters}>
+            {inlineAction !== 'course' && <Button variant="primary" disabled={!available || busy} onClick={() => void run(openPrimaryCourse)}><IconPlayOutlineRegular />{t('wbResume')}</Button>}
+            <Button size="sm" variant="outline" disabled={!profileAvailable || busy} onClick={() => void run(() => courseProgress(course.id, 'done'))}>{t('wbCourseDone')}</Button>
+            <Button size="sm" variant="ghost" disabled={!profileAvailable || busy} onClick={() => void run(() => courseProgress(course.id, 'clear'))}>{t('wbRemoveActive')}</Button>
+            {props.readResult && <Button size="sm" variant="outline" disabled={busy} onClick={() => void run(async () => {
+              setCourseMessage('')
+              const { answers, cached } = classroomAnswersSchema.parse(await props.readResult!(sessionId, course.id))
+              setHomeResults(previous => ({ ...previous, [course.id]: answers }))
+              if (cached) setCourseMessage(t('contentCached'))
+            })}>{t('contentAnswers')}</Button>}
+            <Button size="sm" variant="ghost" disabled={!available || busy} onClick={() => props.draftTutoring(sessionId, tutoringPrompt(t, course))}>{t('tutorCourseAction')}</Button>
+          </div>
+          {props.readResult && !homeResults[course.id] && !courseNeedsResultSync && <small>{t('wbCourseResultsHint')}</small>}
+          {courseMessage && <p role="status">{courseMessage}</p>}
+          {homeResults[course.id] && <div className={css.section}>
+            <Button size="sm" variant="ghost" onClick={() => dispatch({ type: 'ENTER_PARENT', scope: { kind: 'course', id: course.id } })}>{t('wbEvidence')}</Button>
+            {homeResults[course.id]!.length === 0 && <p>{t('contentNoResults')}</p>}
+            {homeResults[course.id]!.map(answer => <div className={css.evidence} key={answer.id}><p>{answer.question}</p><small>{t('contentAnswer')}: {Array.isArray(answer.answer) ? answer.answer.join(', ') : answer.answer}</small><small>{t('contentScore')}: {answer.grade ?? t('contentPending')}{answer.feedback && ' · ' + answer.feedback}</small><Button variant="outline" size="sm" disabled={!available || busy} onClick={() => props.draftTutoring(sessionId, tutoringPrompt(t, course, answer))}>{t('tutorQuestionAction')}</Button></div>)}
+          </div>}
+        </article>}
+      </section>}
+
+      {!!plan.length && <section className={css.section}><h3>{t('wbPlanTitle')}</h3>
+        {plan.map(({ lesson, reason }) => <article className={css.card} key={lesson.id}>
+          <small>{lesson.textbook?.title} · {t(reason === 'assigned' ? 'wbAssigned' : reason === 'school' ? 'wbProgressSuggestionTitle' : 'wbNextLesson')}</small>
+          <h2>{lesson.title}</h2>
+          <div className={css.filters}>
+            <Button variant="outline" disabled={!profileAvailable || busy || working} onClick={() => void run(() => practice(lesson, true))}>{t('wbStartLessonAction')}</Button>
+            {lesson.selection?.kind === 'passage' && props.openKnowledgeLesson && <Button size="sm" variant="ghost" onClick={() => {
+              if (lesson.selection?.kind === 'passage') props.openKnowledgeLesson?.(sessionId, lesson.selection.bookId, lesson.selection.lessonId)
+            }}>{t('wbMaterials')}</Button>}
+            {lessons.filter(item => item.status === 'ready' && !profile?.profile.courseProgress?.[item.id] && lesson.textbook?.courses.includes(item.id)).map(item => <Button key={item.id} size="sm" variant="outline" onClick={() => showCourse(item.id)}>{item.title}</Button>)}
+            {lesson.textbook && profile && <Button size="sm" variant="ghost" disabled={!profileAvailable || busy} onClick={() => void run(async () => {
+              await props.profileActions.update(sessionId, { action: 'lesson-progress', revision: profile.profile.revision, id: lesson.id, subject: lesson.subject, state: 'done' })
+              setRefresh(value => value + 1); props.notify(t('wbSaved'), true)
+            })}>{t('wbLessonDone')}</Button>}
+          </div>
+        </article>)}
+      </section>}
+      {!!workbooks.length && <section className={css.section}><h3>{t('wbSyncPractice')}</h3>
+        {workbooks.map(row => <Button key={row.id} className={css.choice} variant="outline" onClick={() => {
+          if (row.selection?.kind !== 'passage') return
+          requestKnowledgeLesson(sessionId, row.selection.bookId, row.selection.lessonId, undefined, true)
+          props.openKnowledge()
+        }}><strong>{row.title}</strong><small>{t('wbSyncRemaining').replace('{n}', String(row.textbook?.remaining))}</small></Button>)}
+      </section>}
+      {!!reviews.length && <section className={css.section}><h3>{t('wbDueMistakes').replace('{n}', String(reviews.length))}</h3>
+        <Button variant="outline" onClick={() => dispatch({ type: 'PUSH_OVERLAY', frame: { kind: 'cadence', period: 'daily' } })}>{t('cadDaily')}</Button>
+      </section>}
+      {topic && <section className={css.section}><header className={css.between}><h3>{t('wbTarget')}</h3><small>{t('wbFromProfile')}</small></header>
+        <article className={css.card}>{topic.lessonTitle !== topic.title && <small>{topic.lessonTitle}</small>}<div className={css.between}><h2>{topic.title}</h2>{topic.activityKind && <span className={css.badge}>{activityLabel(topic.activityKind, t)}</span>}</div><span className={css.badge}>{statusLabel(topic.status, t)}</span><p>{t(topic.audioOnlyUnknown ? 'wbReasonAudioOnly' : topic.status === 'weak' ? 'wbReasonWeak' : topic.status === 'assisted' ? 'wbReasonAssisted' : topic.status === 'review' ? 'wbReasonReview' : 'wbReasonUncertain')}</p>
           {topic.prerequisites && topic.prerequisites.length > 0 && <div className={css.section}>
             <small>{t('wbPrereqTitle')}：{topic.prerequisites.map(pre => `${pre.title}（${statusLabel(pre.status, t)}）`).join(' · ')}</small>
             {topic.prerequisites.filter(pre => pre.selectable).slice(0, 1).map(pre => {
@@ -344,35 +408,10 @@ function Workbench(props: Props) {
             })}
           </div>}
           <div className={css.between}>{inlineAction !== 'practice' && <Button variant="outline" disabled={!profileAvailable || busy || working} onClick={() => void run(() => practice(topic))}>{t('wbPractice')}</Button>}<Button size="sm" variant="ghost" onClick={() => dispatch({ type: 'ENTER_PARENT', scope: { kind: 'topic', id: topic.id } })}>{t('wbEvidence')} · {topic.evidenceCount}</Button></div>
-        </article> : progressTopic ? <article className={css.card}>
-          <small>{t('wbProgressSuggestionTitle')}</small><h2>{progressTopic.title}</h2><p>{t('wbProgressSuggestionHelp')}</p>
-          <Button variant="outline" disabled={!profileAvailable || busy || working} onClick={() => void run(() => practice(progressTopic, true))}>{t('wbStartLessonAction')}</Button>
-        </article> : profile && <p className={css.notice}>{t('wbNoRecommendation')}</p>}
-      </section>
-
-      <section className={css.section}><header className={css.between}><h3>{t('wbContinue')}</h3><Button size="sm" variant="ghost" onClick={() => dispatch({ type: 'PUSH_OVERLAY', frame: { kind: 'courses' } })}>{t('wbCourses')} · {lessons.length}</Button></header>
-        {course ? <article className={css.continueCard}><div className={css.between}><small>{t('contentCourses')}{course.subject ? ' · ' + t(course.subject) : ''}</small><span className={css.badge}>{t(COURSE_STATUS_KEYS[course.status])}</span></div><h2>{course.title}</h2>
-          {course.audioTitles?.length ? <small>{t('wbCourseAudio').replace('{n}', String(course.audioTitles.length))}</small> : null}
-          {courseNeedsResultSync && <p className={css.notice} role="status">{t('wbCourseResultsPending')}</p>}
-          {course.error && <p role="alert">{course.error}</p>}{course.warning && <p role="status">{course.warning}</p>}
-          <div className={css.filters}>
-            {inlineAction !== 'course' && <Button variant="primary" disabled={!available || busy || course.status === 'failed' && course.retryable === false} onClick={() => void run(openPrimaryCourse)}><IconPlayOutlineRegular />{t(course.status === 'ready' ? 'wbResume' : course.status === 'generating' ? 'openmaicQuery' : course.status === 'failed' && course.retryable ? 'contentRetryStep' : 'contentPrepare')}</Button>}
-            {course.status === 'ready' && props.readResult && <Button size="sm" variant="outline" disabled={busy} onClick={() => void run(async () => {
-              setCourseMessage('')
-              const { answers, cached } = classroomAnswersSchema.parse(await props.readResult!(sessionId, course.id))
-              setHomeResults(previous => ({ ...previous, [course.id]: answers }))
-              if (cached) setCourseMessage(t('contentCached'))
-            })}>{t('contentAnswers')}</Button>}
-            {course.status === 'ready' && <Button size="sm" variant="ghost" disabled={!available || busy} onClick={() => props.draftTutoring(sessionId, tutoringPrompt(t, course))}>{t('tutorCourseAction')}</Button>}
-          </div>
-          {course.status === 'ready' && props.readResult && !homeResults[course.id] && !courseNeedsResultSync && <small>{t('wbCourseResultsHint')}</small>}
-          {courseMessage && <p role="status">{courseMessage}</p>}
-          {homeResults[course.id] && <div className={css.section}>
-            <Button size="sm" variant="ghost" onClick={() => dispatch({ type: 'ENTER_PARENT', scope: { kind: 'course', id: course.id } })}>{t('wbEvidence')}</Button>
-            {homeResults[course.id]!.length === 0 && <p>{t('contentNoResults')}</p>}
-            {homeResults[course.id]!.map(answer => <div className={css.evidence} key={answer.id}><p>{answer.question}</p><small>{t('contentAnswer')}: {Array.isArray(answer.answer) ? answer.answer.join(', ') : answer.answer}</small><small>{t('contentScore')}: {answer.grade ?? t('contentPending')}{answer.feedback && ' · ' + answer.feedback}</small><Button variant="outline" size="sm" disabled={!available || busy} onClick={() => props.draftTutoring(sessionId, tutoringPrompt(t, course, answer))}>{t('tutorQuestionAction')}</Button></div>)}
-          </div>}
-        </article> : data && <p className={css.notice}>{t('wbNoCourse')}</p>}
+        </article>
+      </section>}
+      <section className={css.section}>
+        <Button size="sm" variant="ghost" onClick={() => dispatch({ type: 'PUSH_OVERLAY', frame: { kind: 'courses' } })}>{t('wbCourses')} · {lessons.length}</Button>
         {recentActivities.length > 0 && <div className={css.section}>
           <small>{t('wbRecentActivities')}</small>
           {recentActivities.map(item => <div className={css.between} key={item.id}>
@@ -385,18 +424,16 @@ function Workbench(props: Props) {
 
       {profile?.cadence && <CadenceStrip data={profile.cadence} open={period => dispatch({ type: 'PUSH_OVERLAY', frame: { kind: 'cadence', period } })} t={t} />}
 
-      {inlineAction !== 'library' && <section className={css.section}><h3>{t('wbSelf')}</h3>
-        {inlineAction !== 'listening' && resumeListening && props.startTutoring && resumeListening.indexSha256 && <Button variant="outline" className={css.choice} disabled={busy || working} onClick={() => void run(() => startResume('listening'))}><strong>{t('listeningResume').replace('{n}', String(resumeListening.index + 1))}</strong>{resumeListening.title && <small>{resumeListening.title}</small>}</Button>}
-        {inlineAction !== 'recitation' && resumeRecitation && props.startTutoring && <Button variant="outline" className={css.choice} disabled={busy || working} onClick={() => void run(() => startResume('recitation'))}><strong>{t('reciteResume').replace('{n}', String(resumeRecitation.index + 1))}</strong>{resumeRecitation.title && <small>{resumeRecitation.title}</small>}</Button>}
+      <section className={css.section}><h3>{t('wbSelf')}</h3>
         <div className={css.exploreGrid}>
-          <Button variant="outline" className={css.choice} onClick={() => dispatch({ type: 'PUSH_OVERLAY', frame: { kind: 'library' } })}><span><IconLayersOutlineRegular /> {t('wbLibrary')}</span><small>{t('wbMaterials')}</small></Button>
+          {inlineAction !== 'library' && <Button variant="outline" className={css.choice} onClick={() => dispatch({ type: 'PUSH_OVERLAY', frame: { kind: 'library' } })}><span><IconLayersOutlineRegular /> {t('wbLibrary')}</span><small>{t('wbMaterials')}</small></Button>}
           {props.openExams && <Button variant="outline" className={css.choice} onClick={() => props.openExams?.()}><strong>{t('wbExams')}</strong><small>{t('wbExamsHelp')}</small></Button>}
           {props.openReadingLibrary && <Button variant="outline" className={css.choice} onClick={() => props.openReadingLibrary?.()}><strong>{t('wbReadingShort')}</strong><small>{t('cadChineseOpenLibrary')}</small></Button>}
         </div>
-      </section>}
+      </section>
     </div>}
 
-    {isCoursesTop && <><h2>{t('wbCourses')}</h2><LearningContentView {...props} data={data && activeCourseFilterId ? { ...data, catalog: { ...data.catalog, lessons: lessons.filter(row => row.id === activeCourseFilterId) } } : data} available={available} working={working} showEvidence={id => dispatch({ type: 'ENTER_PARENT', scope: { kind: 'course', id } })} /></>}
+    {isCoursesTop && <><h2>{t('wbCourses')}</h2><LearningContentView {...props} profile={profile?.profile} onProgress={courseProgress} data={data && activeCourseFilterId ? { ...data, catalog: { ...data.catalog, lessons: lessons.filter(row => row.id === activeCourseFilterId) } } : data} available={available} working={working} showEvidence={id => dispatch({ type: 'ENTER_PARENT', scope: { kind: 'course', id } })} /></>}
 
     {isCadenceTop && profile?.cadence && <Suspense fallback={loadingFallback}><LazyCadencePanel
       key={nav.cadencePeriod ?? profile.cadence.recommendedPeriod} sessionId={sessionId} data={profile.cadence} learnerGrade={profile.profile.fields.grade}

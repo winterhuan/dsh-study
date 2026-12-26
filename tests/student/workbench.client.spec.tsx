@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within, waitFor } from '@testing-li
 import { afterEach, expect, it, vi } from 'vitest'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { LearningSidebar } from '../../src/student/client/workbench.tsx'
-import { clearKnowledgeSectionIntent, readKnowledgeSectionIntent } from '../../src/student/client/knowledge-intent.ts'
+import { clearKnowledgeIntent, readKnowledgeIntent, clearKnowledgeSectionIntent, readKnowledgeSectionIntent } from '../../src/student/client/knowledge-intent.ts'
 import { requestWorkbenchRoute } from '../../src/student/client/workbench-intent.ts'
 import { LearningProfile } from '../../src/student/client/learning-profile.tsx'
 import { en } from '../../src/student/client/locales.ts'
@@ -13,7 +13,7 @@ afterEach(cleanup)
 const t = (key: keyof typeof en) => en[key], sessionId = SessionId('main')
 const selection = { kind: 'passage' as const, bookId: 'book', lessonId: 'lesson', indexSha256: 'a'.repeat(64) }
 const dossier: LearningProfileView = {
-  profile: { revision: 1, fields: { name: 'Student', grade: '2', progress: '', goal: '' }, notes: [], lastCourseId: 'course' },
+  profile: { revision: 1, fields: { name: 'Student', grade: '2', progress: '', goal: '' }, notes: [], lastCourseId: 'course', courseProgress: { course: 'active' } },
   topics: [{ id: 'topic', title: 'Borrowing', lessonTitle: 'Subtraction', subject: 'math', status: 'weak', evidenceCount: 1, latestAt: 1, selection }],
   evidence: [{ id: 'answer', at: 1, sessionId, title: 'Subtraction', question: '43 − 17?', answer: '36', feedback: 'Check tens', recording: false, outcome: 'incorrect', hint: 'unknown', source: 'conversation', selection }],
   total: 1, offset: 0, partial: false, rewards: { settings: { revision: 0, theme: null, startedAt: null, agreement: null }, count: 0, receipts: [], pending: [], pendingTotal: 0, total: 0, offset: 0, agreementProgress: 0 },
@@ -21,7 +21,7 @@ const dossier: LearningProfileView = {
 const lesson = { id: 'course', learnerId: 'student', termId: 'term', title: 'Existing classroom', status: 'ready', createdAt: '2026-12-10T00:00:00Z', updatedAt: '2026-12-10T00:00:00Z', requirement: 'Subtraction' }
 const catalog = { kind: 'catalog', books: [{ book: { id: 'book', title: 'Math book', subject: 'math' }, indexState: 'current', pages: [{ id: 'page', status: 'confirmed', hasContent: true }], index: { review: { candidateSha256: selection.indexSha256 }, lessons: [{ id: 'lesson', title: 'Subtraction', pageIds: ['page'], supplemental: false }], concepts: [] }, courses: [{ id: 'course', chapterId: 'lesson', title: 'Existing classroom', state: 'ready' }], audio: [] }] }
 const click = (name: string) => fireEvent.click(screen.getByRole('button', { name, exact: true }))
-function show() {
+function show(viewData = dossier) {
   const actions = {
     rewardCommand: vi.fn(), startTutoring: vi.fn(async () => {}), submitCourse: vi.fn(async () => {}), notify: vi.fn(),
     openLesson: vi.fn(async () => ({ status: 'opened' })), prepareLesson: vi.fn(async () => {}),
@@ -31,7 +31,7 @@ function show() {
   const resource = (address: string) => {
     addresses.push(address)
     if (!address) return { status: 'pending' }
-    if (address.includes('student-profile')) return { status: 'live', value: dossier }
+    if (address.includes('student-profile')) return { status: 'live', value: viewData }
     if (address.includes('student-knowledge')) return { status: 'live', value: catalog }
     if (address.includes('student-mistakes')) return { status: 'live', value: { rows: [] } }
     return { status: 'live', value: { status: 'valid', data: { learnerId: 'student', termId: 'term', catalog: { lessons: [lesson] } } } }
@@ -40,7 +40,7 @@ function show() {
   const view = render(<LearningSidebar {...props} />)
   return { ...actions, addresses, update: (id = sessionId, visible = true) => view.rerender(<LearningSidebar {...props} sessionId={id} visible={visible} />) }
 }
-it('shows only three home paths, preserves existing courses, and enters focused practice with source identity', async () => {
+it('prioritizes explicitly active courses, preserves existing courses, and enters focused practice with source identity', async () => {
   const f = show()
   expect(screen.getByText(en.wbContinue)).toBeTruthy()
   expect(screen.getByText(en.wbTarget)).toBeTruthy()
@@ -48,7 +48,7 @@ it('shows only three home paths, preserves existing courses, and enters focused 
   expect(screen.queryByText(en.wbGenerate)).toBeNull()
   click(en.wbResume)
   await waitFor(() => expect(f.openLesson).toHaveBeenCalledWith(sessionId, 'course'))
-  click(en.compActPractice)
+  click(en.wbPractice)
   await waitFor(() => expect(f.startTutoring).toHaveBeenCalledWith(sessionId, { ...selection, practice: {} }, expect.any(String)))
   click(en.wbCourses + ' · 1')
   expect(screen.getByText('Existing classroom')).toBeTruthy()
@@ -71,9 +71,9 @@ it('defers modes until a lesson is selected and preserves the generation draft t
 it('reuses an uncertain request identity and clears navigation on session changes', async () => {
   const f = show()
   f.startTutoring.mockRejectedValueOnce(new Error('Connection interrupted'))
-  click(en.compActPractice)
+  click(en.wbPractice)
   await screen.findByRole('alert')
-  click(en.compActPractice)
+  click(en.wbPractice)
   await waitFor(() => expect(f.startTutoring).toHaveBeenCalledTimes(2))
   expect(f.startTutoring.mock.calls[0]?.[2]).toBe(f.startTutoring.mock.calls[1]?.[2])
   click(en.wbProfile)
@@ -194,4 +194,54 @@ it('shows profile overview stats, filters topics by focus state, filters records
   fireEvent.change(nameInput, { target: { value: 'Changed' } })
   fireEvent.click(screen.getByRole('button', { name: en.wbDiscardChanges }))
   expect(nameInput.value).toBe('Qiqi')
+})
+
+it('keeps opened and completed courses in the catalog without assigning either to Today', async () => {
+  for (const courseProgress of [{}, { course: 'done' as const }]) {
+    const f = show({ ...dossier, profile: { ...dossier.profile, courseOpenedAt: { course: 10 }, courseProgress } })
+    expect(screen.queryByText(en.wbContinue)).toBeNull()
+    expect(screen.queryByText('Existing classroom')).toBeNull()
+    click(en.wbCourses + ' · 1')
+    expect(screen.getByText('Existing classroom')).toBeTruthy()
+    click(en.wbSetActive)
+    await waitFor(() => expect(f.profileActions.update).toHaveBeenCalledWith(sessionId, { action: 'course-progress', id: 'course', state: 'active', revision: 1 }))
+    expect(f.openLesson).not.toHaveBeenCalled()
+    cleanup()
+  }
+})
+it('finishes the active classroom without marking its lesson or reading official results', async () => {
+  const f = show()
+  click(en.wbCourseDone)
+  await waitFor(() => expect(f.profileActions.update).toHaveBeenCalledWith(sessionId, { action: 'course-progress', id: 'course', state: 'done', revision: 1 }))
+  expect(f.openLesson).not.toHaveBeenCalled()
+})
+
+it('shows a parent choice alongside focused practice and opens the linked workbook tab', async () => {
+  const source = { ...dossier.topics[0]!, textbook: { title: 'Math book', order: 0, remaining: 3, courses: [] } }
+  const f = show({ ...dossier, topics: [source], profile: { ...dossier.profile, currentLessons: { math: source.id } } })
+  expect(screen.getByText(en.wbPlanTitle)).toBeTruthy()
+  expect(screen.getByText(en.wbTarget)).toBeTruthy()
+  fireEvent.click(screen.getByText(en.wbSyncRemaining.replace('{n}', '3')))
+  expect(f.openKnowledge).toHaveBeenCalledOnce()
+  const intent = readKnowledgeIntent()
+  expect(intent).toMatchObject({ sessionId, bookId: 'book', lessonId: 'lesson', workbook: true })
+  if (intent) clearKnowledgeIntent(intent)
+  const section = readKnowledgeSectionIntent()
+  if (section) clearKnowledgeSectionIntent(section)
+  click(en.wbLessonDone)
+  await waitFor(() => expect(f.profileActions.update).toHaveBeenCalledWith(sessionId, { action: 'lesson-progress', subject: 'math', id: source.id, state: 'done', revision: 1 }))
+})
+
+it('lets a parent assign a reviewed lesson from personal details and undo the choice', async () => {
+  const source = { ...dossier.topics[0]!, textbook: { title: 'Math book', order: 0, remaining: 0, courses: [] } }
+  const f = show({ ...dossier, topics: [source] })
+  f.profileActions.update.mockResolvedValueOnce({ ...dossier.profile, revision: 2, currentLessons: { math: source.id } })
+  click(en.wbProfile)
+  fireEvent.click(screen.getByRole('tab', { name: en.wbBasic }))
+  fireEvent.change(screen.getByRole('combobox', { name: en.wbLessonPlan }), { target: { value: source.id } })
+  click(en.wbSetCurrent)
+  await screen.findByRole('option', { name: 'Math book · Borrowing · ' + en.wbAssigned })
+  expect(f.profileActions.update).toHaveBeenCalledWith(sessionId, { action: 'lesson-progress', subject: 'math', id: source.id, state: 'active', revision: 1 })
+  click(en.wbClearProgress)
+  await waitFor(() => expect(f.profileActions.update).toHaveBeenLastCalledWith(sessionId, { action: 'lesson-progress', subject: 'math', id: source.id, state: 'clear', revision: 2 }))
 })

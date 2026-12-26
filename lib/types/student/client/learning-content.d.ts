@@ -5,6 +5,7 @@ import type { TutoringSelection } from '../tutoring/schema.ts';
 import { z } from 'zod';
 import type { PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots';
 import type { LearningContent } from '../openmaic.ts';
+import type { LearningProfileView } from '../profile/schema.ts';
 import type { StudentJsonValue, StudentSessionId } from '../types.ts';
 import type { OpenmaicPlaybackResult } from '../openmaic/playback.ts';
 import type { Translate } from './locales.ts';
@@ -57,12 +58,14 @@ export declare function openOrPrepareCourse(course: {
     retryable?: boolean | undefined;
 }, actions: Pick<Playback, 'openLesson' | 'prepareLesson' | 'notify'>, sessionId: StudentSessionId, t: Translate): Promise<boolean>;
 /** Interactive course catalog list with subject filtering, playback launch and answer inspection. */
-export declare function LearningContentView({ sessionId, data, available, working, t, openLesson, prepareLesson, readResult, draftTutoring, notify, showEvidence }: Playback & {
+export declare function LearningContentView({ sessionId, profile, onProgress, data, available, working, t, openLesson, prepareLesson, readResult, draftTutoring, notify, showEvidence }: Playback & {
     sessionId: StudentSessionId;
     data: LearningContent | undefined;
     available: boolean;
     working: boolean;
     t: Translate;
+    profile?: LearningProfileView['profile'] | undefined;
+    onProgress?: (id: string, state: 'active' | 'done' | 'clear') => Promise<void>;
     showEvidence?: (courseId: string) => void;
 }): import("react").JSX.Element;
 /** Browse textbooks, subject notebooks, extracurricular reading and textbook management in the knowledge library. */
