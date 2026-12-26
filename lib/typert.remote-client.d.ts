@@ -52,6 +52,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     textbookImage: (sessionId: StudentSessionId, bookId: string, pageId: string, kind: 'original' | 'asset', index: number, candidate: boolean, revision: number, signal?: AbortSignal) => Promise<RemoteResult<{ data: string; mediaType: string; }>>
     textbookPair: (sessionId: StudentSessionId, signal?: AbortSignal) => Promise<RemoteResult<TextbookPairing>>
     textbooks: (sessionId: StudentSessionId, request: TextbookCommand, signal?: AbortSignal) => Promise<RemoteResult<TextbookReply>>
+    textbookTaskSessions: (sessionId: StudentSessionId, signal?: AbortSignal) => Promise<RemoteResult<{ id: string; title: string; createdAt: number; }[]>>
     textbookUpload: (sessionId: StudentSessionId, request: { bookId: string; pageId: string; position: number; printedPage: string; requestId?: string; data: string; }, signal?: AbortSignal) => Promise<RemoteResult<TextbookReply>>
     tutoringReceipt: (sessionId: StudentSessionId, requestId: string, signal?: AbortSignal) => Promise<RemoteResult<boolean>>
     vocabulary: (sessionId: StudentSessionId, request: VocabularyCommand, signal?: AbortSignal) => Promise<RemoteResult<VocabularyReply>>
@@ -115,6 +116,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'student/textbookImage': (sessionId: StudentSessionId, bookId: string, pageId: string, kind: 'original' | 'asset', index: number, candidate: boolean, revision: number, signal?: AbortSignal) => Promise<RemoteResult<{ data: string; mediaType: string; }>>
     'student/textbookPair': (sessionId: StudentSessionId, signal?: AbortSignal) => Promise<RemoteResult<TextbookPairing>>
     'student/textbooks': (sessionId: StudentSessionId, request: TextbookCommand, signal?: AbortSignal) => Promise<RemoteResult<TextbookReply>>
+    'student/textbookTaskSessions': (sessionId: StudentSessionId, signal?: AbortSignal) => Promise<RemoteResult<{ id: string; title: string; createdAt: number; }[]>>
     'student/textbookUpload': (sessionId: StudentSessionId, request: { bookId: string; pageId: string; position: number; printedPage: string; requestId?: string; data: string; }, signal?: AbortSignal) => Promise<RemoteResult<TextbookReply>>
     'student/tutoringReceipt': (sessionId: StudentSessionId, requestId: string, signal?: AbortSignal) => Promise<RemoteResult<boolean>>
     'student/vocabulary': (sessionId: StudentSessionId, request: VocabularyCommand, signal?: AbortSignal) => Promise<RemoteResult<VocabularyReply>>
@@ -180,6 +182,7 @@ export declare const TYPERT_REMOTE: TypertRemoteInfo<{
   readonly 'student/textbookImage': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'bookId': string; readonly 'pageId': string; readonly 'kind': 'original' | 'asset'; readonly 'index': number; readonly 'candidate': boolean; readonly 'revision': number }, { data: string; mediaType: string; }>
   readonly 'student/textbookPair': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId }, TextbookPairing>
   readonly 'student/textbooks': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': TextbookCommand }, TextbookReply>
+  readonly 'student/textbookTaskSessions': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId }, { id: string; title: string; createdAt: number; }[]>
   readonly 'student/textbookUpload': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': { bookId: string; pageId: string; position: number; printedPage: string; requestId?: string; data: string; } }, TextbookReply>
   readonly 'student/tutoringReceipt': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'requestId': string }, boolean>
   readonly 'student/vocabulary': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': VocabularyCommand }, VocabularyReply>

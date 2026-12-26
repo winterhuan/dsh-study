@@ -125,6 +125,16 @@ export declare class StudentRemote extends TypertRemoteService {
      * @returns Persisted library state after the operation.
      */
     textbooks(sessionId: StudentSessionId, request: TextbookCommand, signal: AbortSignal): Promise<TextbookReply>;
+    /** List retained Student worker sessions for the authorized learning workspace.
+     * @param sessionId - Main Session that owns the task directory.
+     * @param signal - Cancels session indexing and title reads.
+     * @returns Recent task records without exposing another workspace's sessions.
+     */
+    textbookTaskSessions(sessionId: StudentSessionId, signal: AbortSignal): Promise<{
+        id: string;
+        title: string;
+        createdAt: number;
+    }[]>;
     /** Issue a one-time phone pairing grant; this never reveals the DSH management credential.
      * @param sessionId - Authorized main Session.
      * @param signal - Cancellation while resolving the Session.

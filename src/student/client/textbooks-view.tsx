@@ -9,6 +9,7 @@ import css from './textbooks.module.css'
 /** Session-bound callbacks; the view never receives management credentials or filesystem paths to mutate. */
 export interface TextbookActions {
   openSession(id: string): Promise<void>
+  taskSessions(): Promise<{ id: string; title: string; createdAt: number }[]>
   command(input: TextbookCommand): Promise<TextbookReply>
   devices(revoke?: string): Promise<TextbookDevice[]>
   upload(input: { bookId: string; pageId: string; position: number; printedPage: string; requestId?: string; data: string }): Promise<TextbookReply>
@@ -45,6 +46,7 @@ export function TextbookLibrary({ api, t, scope, pairing, hiddenBookIds = noHidd
   const book = loadedBook && !hiddenBookIds.includes(loadedBook.id) ? loadedBook : undefined
   const [pages, setPages] = useState<TextbookPage[]>([])
   const [processing, setProcessing] = useState<TextbookProcessing | undefined>(undefined)
+  const [taskSessions, setTaskSessions] = useState<{ id: string; title: string; createdAt: number }[] | undefined>(undefined)
   const [selected, setSelected] = useState<TextbookReply | undefined>(undefined)
   const [draft, setDraft] = useState('')
   const [position, setPosition] = useState(1)
@@ -78,6 +80,10 @@ export function TextbookLibrary({ api, t, scope, pairing, hiddenBookIds = noHidd
   async function refreshDevices(revoke?: string) {
     const current = ++devicesGeneration.current, next = await api.devices(revoke)
     if (current === devicesGeneration.current) setIfChanged(lastDevicesJson, next, () => setDevices(next))
+  }
+  async function refreshTaskSessions() {
+    const next = await api.taskSessions()
+    setTaskSessions(next)
   }
   async function refresh(bookId = book?.id) {
     const current = ++refreshGeneration.current, catalog = await api.command({ action: 'list' })
@@ -170,6 +176,10 @@ export function TextbookLibrary({ api, t, scope, pairing, hiddenBookIds = noHidd
       <details><summary>{t('tbProcessingDetails')}</summary><p>{t('tbProcessingHelp')}</p>
       <p role="status">{Object.entries(statusKeys).map(([status, key]) => `${t(key)} ${pages.filter(item => !item.excluded && item.status === status).length}`).join(' · ')}</p>
       <p>{t('tbSessionHelp')}</p>
+      <details onToggle={event => { if (event.currentTarget.open && taskSessions === undefined) void run(refreshTaskSessions) }}><summary>{t('tbTaskHistory')}</summary>
+        {taskSessions?.length ? <ol className={css.pages}>{taskSessions.map(task => <li key={task.id}><Button size="sm" variant="outline" onClick={() => { void run(() => api.openSession(task.id)) }}>{task.title || task.id}</Button><small>{new Date(task.createdAt).toLocaleString()}</small></li>)}</ol> : taskSessions ? <p>{t('tbNoTaskHistory')}</p> : busy ? <div className={css.loading} aria-busy="true"><span /></div> : null}
+        <Button size="sm" variant="ghost" disabled={busy} onClick={() => { void run(refreshTaskSessions) }}>{t('tbRefresh')}</Button>
+      </details>
       {book.organization && <p role="status">{book.organization.message}</p>}
       {processing && <p role="status">{t(processingKeys[processing.state])} · {processing.completedPages} / {processing.totalPages}{processing.message && ` · ${processing.message}`}</p>}
       {processing?.sessionId && <Button size="sm" variant="outline" onClick={() => { void run(() => api.openSession(processing.sessionId!)) }}>{t('tbKnowledgeSession')} · {t('tbPage')} {processing.pagePosition}</Button>}

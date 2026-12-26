@@ -82,8 +82,8 @@ export function apply(ctx, config) {
       }
       if (parser || generator || recognizer || adjudicator || organizer) {
         const active = ctx.agents.get(options.sessionId)
-        assert.match(active.session.header.cwd, /student-imports/u, 'Import workers must use a separate background project')
-        if (config.ui) assert.ok((await ctx.get('workspaceRegistry').resolveByPath(active.session.header.cwd)).sessionIds.includes(active.id))
+        assert.match(active.session.header.cwd, /student-imports/u, 'Import workers must use a separate background directory')
+        if (config.ui) assert.equal(await ctx.get('workspaceRegistry').resolveByPath(active.session.header.cwd), undefined)
         assert.match(ctx.sessionTitle.get(active.session).title, /^(?:(课本解析|课本知识|课本复核) · .+ · 第 \d+ 张|(?:课本整理|错题识别) · .+)$/u)
       }
       if (recognizer) assert.deepEqual(names, ['mistake_submit'])

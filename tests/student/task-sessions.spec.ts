@@ -17,11 +17,21 @@ it('archives only legacy import records and makes restored workers unable to run
   const ordinary = 'learning-session'
   const background = 'textbook-33333333-3333-3333-3333-333333333333'
   const archiveSession = vi.fn(async () => { archived.resolve() })
-  ctx.provide('workspaceRegistry', { archivedSessionIds: [], archiveSession } as Context['workspaceRegistry'])
+  const deleteWorkspace = vi.fn(async () => true)
+  ctx.provide('workspaceRegistry', {
+    archivedSessionIds: [], archiveSession, delete: deleteWorkspace,
+    list: () => [
+      { id: 'student-imports', path: `/records/student-imports/${'a'.repeat(64)}`, title: 'Renamed import workspace' },
+      { id: 'ordinary', path: '/records/project', title: '课本后台处理 · unrelated' },
+      { id: 'lookalike', path: `/unrelated/student-imports/${'b'.repeat(64)}`, title: '课本后台处理 · other' },
+    ],
+  } as Context['workspaceRegistry'])
+  ctx.provide('studentRecords', { root: '/records' } as Context['studentRecords'])
   ctx.provide('sessionPersistence', { list: async () => [{ header: { id: background, cwd: `/records/student-imports/${'a'.repeat(64)}` } }, { header: { id: ordinary } }, { header: { id: hidden, origin: 'subagent' } }, { header: { id } }] } as Context['sessionPersistence'])
   ctx.provide('sessionQuery', { readTitle: async () => ({ title: '课本解析 · 英语 · 第 1 张' }) } as Context['sessionQuery'])
   registerTaskSessions(ctx)
   await archived.promise
+  expect(deleteWorkspace).toHaveBeenCalledExactlyOnceWith('student-imports')
   expect(archiveSession).toHaveBeenCalledExactlyOnceWith(id)
   const restrict = vi.fn(() => () => {}), on = vi.fn(), effect = (fn: () => unknown) => fn()
   const agent = { id, ctx: { effect, on, tools: { restrict } } } as Agent

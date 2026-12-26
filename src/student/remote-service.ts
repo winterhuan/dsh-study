@@ -1,5 +1,7 @@
 /** Student Remote methods retain native Session authorization and shared official-file ownership. */
 import { createHash } from 'node:crypto'
+import { realpath } from 'node:fs/promises'
+import { join } from 'node:path'
 import { setTimeout } from 'node:timers/promises'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
@@ -276,6 +278,33 @@ export class StudentRemote extends TypertRemoteService {
   @Remote({ resources: { session: sessionId => sessionId } })
   async textbooks(sessionId: StudentSessionId, request: TextbookCommand, signal: AbortSignal): Promise<TextbookReply> {
     return this.ctx.studentTextbooks.command(await this.textbookAgent(sessionId, signal), request)
+  }
+
+  /** List retained Student worker sessions for the authorized learning workspace.
+   * @param sessionId - Main Session that owns the task directory.
+   * @param signal - Cancels session indexing and title reads.
+   * @returns Recent task records without exposing another workspace's sessions.
+   */
+  @Remote({ resources: { session: sessionId => sessionId } })
+  async textbookTaskSessions(sessionId: StudentSessionId, signal: AbortSignal): Promise<{ id: string; title: string; createdAt: number }[]> {
+    const header = await this.resolveMainSessionHeader(sessionId, '请选择一个学习工作区')
+    const directory = join(this.ctx.studentRecords.root, 'student-imports', createHash('sha256').update(header.cwd!).digest('hex'))
+    let cwd: string
+    try { cwd = await realpath(directory) }
+    catch (error) {
+      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return []
+      throw error
+    }
+    const records = (await this.ctx.sessionQuery.listSessions(signal))
+      .filter(record => record.header.cwd === cwd && isStudentTaskSession(record.header.id) && !record.header.parentSession && record.header.origin !== 'subagent')
+      .sort((left, right) => right.header.createdAt - left.header.createdAt)
+      .slice(0, 100)
+    const titles = await this.ctx.sessionQuery.readTitleSnapshots(records.map(record => record.header.id), signal)
+    return this.wire(records.map(({ header: task }, index) => ({
+      id: task.id,
+      title: titles[index]?.status === 'fulfilled' ? titles[index].value.title?.title ?? '' : '',
+      createdAt: task.createdAt,
+    })))
   }
 
   /** Issue a one-time phone pairing grant; this never reveals the DSH management credential.

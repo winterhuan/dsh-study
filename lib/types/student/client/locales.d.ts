@@ -293,6 +293,8 @@ export declare const zh: {
     tbStarted: string;
     tbLegacySession: string;
     tbSessionHelp: string;
+    tbTaskHistory: string;
+    tbNoTaskHistory: string;
     tbManageHint: string;
     other: string;
     tbMyBooks: string;

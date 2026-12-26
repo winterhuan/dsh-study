@@ -2,7 +2,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent, AgentHandle, CreateAgentOptions } from '@deepseek-ai/dsh-agent'
 import { createHash } from 'node:crypto'
 import { mkdir, realpath } from 'node:fs/promises'
-import { join, basename } from 'node:path'
+import { join, sep } from 'node:path'
 import type {} from '@deepseek-ai/dsh-session-persistence'
 import type {} from '@deepseek-ai/dsh-session-query'
 import type {} from '@deepseek-ai/dsh-session-title'
@@ -23,12 +23,7 @@ export async function createImportAgent(ctx: Context, workspace: string, options
   const directory = join(ctx.studentRecords.root, 'student-imports', createHash('sha256').update(workspace).digest('hex'))
   await mkdir(directory, { recursive: true, mode: 0o700 })
   const cwd = await realpath(directory)
-  const registry = ctx.get('workspaceRegistry')
-  const project = await registry?.create(cwd, `课本后台处理 · ${basename(workspace)}`)
-  const handle = await ctx.agents.create({ ...options, meta: { cwd } })
-  try { await project?.attachSession(handle.agent.id) }
-  catch (error) { await handle.dispose(); throw error }
-  return handle
+  return ctx.agents.create({ ...options, meta: { cwd } })
 }
 
 /** Hide legacy import records without deleting them or resuming their temporary tools. */
@@ -38,7 +33,13 @@ export function registerTaskSessions(ctx: Context): void {
     agent.ctx.effect(() => agent.ctx.tools.restrict({ allow: [] }))
     agent.ctx.on('agent/pre-step', async () => ({ kind: 'reject' }))
   })
-  ctx.inject(['workspaceRegistry', 'sessionPersistence', 'sessionQuery'], async scope => {
+  ctx.inject(['workspaceRegistry', 'sessionPersistence', 'sessionQuery', 'studentRecords'], async scope => {
+    const legacyRoot = join(scope.studentRecords.root, 'student-imports') + sep
+    for (const workspace of scope.workspaceRegistry.list()) {
+      if (!workspace.path.startsWith(legacyRoot) || !isStudentTaskWorkspace(workspace.path)) continue
+      try { await scope.workspaceRegistry.delete(workspace.id) }
+      catch (error) { scope.logger.warn('Student background workspace could not be removed: %s', error) }
+    }
     for (const { header } of await scope.sessionPersistence.list()) {
       if (!isStudentTaskSession(header.id) || isStudentTaskWorkspace(header.cwd) || header.origin === 'subagent' || scope.workspaceRegistry.archivedSessionIds.includes(header.id)) continue
       try {

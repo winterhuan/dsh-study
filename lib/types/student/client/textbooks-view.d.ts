@@ -5,6 +5,11 @@ import type { Translate } from './locales.ts';
 /** Session-bound callbacks; the view never receives management credentials or filesystem paths to mutate. */
 export interface TextbookActions {
     openSession(id: string): Promise<void>;
+    taskSessions(): Promise<{
+        id: string;
+        title: string;
+        createdAt: number;
+    }[]>;
     command(input: TextbookCommand): Promise<TextbookReply>;
     devices(revoke?: string): Promise<TextbookDevice[]>;
     upload(input: {

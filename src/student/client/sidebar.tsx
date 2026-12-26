@@ -171,6 +171,7 @@ function studentCallbacks(
     }),
     textbookActions: (sessionId: StudentSessionId): TextbookActions => ({
       openSession,
+      taskSessions: () => unwrapRemote(remote.textbookTaskSessions(sessionId, sig())),
       command: request => unwrapRemote(remote.textbooks(sessionId, request, sig())),
       devices: revoke => unwrapRemote(remote.textbookDevices(sessionId, revoke, sig())),
       upload: request => unwrapRemote(remote.textbookUpload(sessionId, request, sig())),
