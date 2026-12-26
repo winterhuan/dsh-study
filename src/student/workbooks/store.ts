@@ -103,7 +103,10 @@ export class WorkbookStore {
     const page = this.editablePage(owner, id, revision)
     if (page.state !== 'edit' || page.results.length) throw stale()
     if (page.questions.length && (page.questions.length !== patch.questions.length || page.questions.some((q, i) => q.number !== patch.questions[i]!.number))) throw new Error('自动修正不能改变题目数量或顺序')
-    return this.save({ ...page, ...patch, questions: patch.questions.map((question, i) => ({ ...question, response: page.questions[i]?.response ?? question.response, teacher: page.questions[i]?.teacher ?? question.teacher })), state: 'edit' }, revision).page
+    return this.save({ ...page, ...patch, questions: patch.questions.map((question, i) => {
+      const prior = page.questions[i]
+      return prior ? { ...prior, prompt: question.prompt, reference: question.reference } : question
+    }), state: 'edit' }, revision).page
   }
   /** Late model output must still name the exact unedited source revision. */
   candidate(owner: string, id: string, revision: number, patch: Pick<WorkbookPage, 'questions' | 'title' | 'lessons' | 'indexHash'>) {
@@ -303,6 +306,8 @@ export class WorkbookStore {
       if (!['draft','ready'].includes(p.state)||c.answers.length!==p.questions.length) throw stale()
       p.questions.forEach((q,i)=>{
         if(done.has(i))return
+        delete q.responseEvidence
+        q.teacher='none'
         q.response=c.answers[i]!
         q.status=q.response.trim()?'pending':'blank'
       })
@@ -313,7 +318,7 @@ export class WorkbookStore {
       pageLinks(book,p)
       if(p.state!=='complete')throw stale()
       p.round++
-      p.questions=p.questions.map(q=>({...q,response:'',teacher:'none',status:'blank'}))
+      p.questions=p.questions.map(({ responseEvidence: _evidence, ...q })=>({...q,response:'',teacher:'none',status:'blank'}))
       p.state='ready';p.date='';p.submitted=null
     } else if(c.action==='save'){
       if(p.state==='draft')throw stale()
@@ -321,6 +326,7 @@ export class WorkbookStore {
       if(p.results.length||p.state==='review'){
         if(c.questions.length!==p.questions.length||c.questions.some((q,i)=>q.number!==p.questions[i]!.number||q.prompt!==p.questions[i]!.prompt||done.has(i)&&JSON.stringify(q)!==JSON.stringify(p.questions[i]))) throw stale()
       }
+      for (const q of c.questions) if (q.responseEvidence) q.responseEvidence.marking = q.teacher
       Object.assign(p,{lessons:c.lessons,indexHash:c.indexHash,number:c.number,questions:c.questions,title:c.title,date:c.date})
       const links=pageLinks(book,p)
       if(!c.confirm){
@@ -344,18 +350,13 @@ export class WorkbookStore {
     const id=randomUUID(),photoId=randomUUID()
     const photo=await this.mistakes.retainPhoto(photoId,(await this.image(p,p.sourceId)).bytes,id)
     const batch=captureSchema.parse({id,title:w.title+' · 第 '+p.number+' 页',subject:w.subject,date:wrong[0]!.online?'':p.date,closed:true,pages:[{...photo,state:'ready'}]})
-    const put=(key:string,record:unknown)=>{
-      this.db.exec('UPDATE mistake_clock SET value=value+1 WHERE id=1')
-      const body=JSON.stringify(record)
-      this.db.prepare('INSERT INTO mistake_current SELECT ?,value,?,?,? FROM mistake_clock WHERE id=1').run(key,'workbook-'+id,hash(body),body)
-    }
     return runImmediateTransaction(this.db, () => {
       const saved = this.save(p, p.revision)
-      put('batch/' + id, batch)
+      this.mistakes.writeSourceInTransaction('batch/' + id, 'workbook-' + id, batch, batch)
       for (const row of wrong) {
         const q = row.question
-        const m = mistakeSchema.parse({ id: randomUUID(), batchId: id, number: q.number, stem: q.prompt, answer: q.response, reference: q.reference, note: batch.title, judgment: 'wrong', grading: q.teacher === 'wrong' ? 'teacher' : 'parent', confirmed: true, regions: [{ pageId: photo.id, x: 0, y: 0, width: 1, height: 1 }], links: row.links })
-        put('question/' + m.id, m)
+        const m = mistakeSchema.parse({ id: hash(JSON.stringify(['workbook', w.id, p.id, row.round, row.index])).slice(0, 40), batchId: id, workbookSource: { workbookId: w.id, pageId: p.id, sourceId: row.sourceId, round: row.round, index: row.index }, number: q.number, stem: q.prompt, answer: q.response, ...(q.responseEvidence ? { responseEvidence: q.responseEvidence } : {}), reference: q.reference, note: batch.title, judgment: 'wrong', grading: q.teacher === 'wrong' ? 'teacher' : 'parent', confirmed: true, regions: [{ pageId: photo.id, x: 0, y: 0, width: 1, height: 1 }], links: row.links })
+        this.mistakes.writeSourceInTransaction('question/' + m.id, 'workbook-' + id, m, m)
       }
       return saved
     })

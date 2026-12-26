@@ -32,18 +32,62 @@ export declare const errorTagSchema: z.ZodEnum<{
     vocabulary: "vocabulary";
     listening: "listening";
     concept: "concept";
-    calculation: "calculation";
     spelling: "spelling";
     grammar: "grammar";
     comprehension: "comprehension";
     typo: "typo";
     "word-usage": "word-usage";
+    calculation: "calculation";
     "reading-condition": "reading-condition";
     modeling: "modeling";
     "unit-format": "unit-format";
     "geometry-visual": "geometry-visual";
     verification: "verification";
 }>;
+/** Evidence separating the first visible response from a later correction. */
+export declare const responseEvidenceSchema: z.ZodObject<{
+    firstResponseStatus: z.ZodEnum<{
+        visible: "visible";
+        "not-recorded": "not-recorded";
+        unclear: "unclear";
+    }>;
+    firstResponse: z.ZodNullable<z.ZodString>;
+    correctedResponse: z.ZodNullable<z.ZodString>;
+    marking: z.ZodOptional<z.ZodEnum<{
+        none: "none";
+        unclear: "unclear";
+        correct: "correct";
+        wrong: "wrong";
+    }>>;
+}, z.core.$strict>;
+/** Independently reviewed printed blanks and subquestions in reading order. */
+export declare const responsePartsSchema: z.ZodArray<z.ZodObject<{
+    prompt: z.ZodString;
+    answer: z.ZodString;
+    reference: z.ZodString;
+    judgment: z.ZodEnum<{
+        unknown: "unknown";
+        blank: "blank";
+        correct: "correct";
+        wrong: "wrong";
+        partial: "partial";
+    }>;
+    responseEvidence: z.ZodOptional<z.ZodObject<{
+        firstResponseStatus: z.ZodEnum<{
+            visible: "visible";
+            "not-recorded": "not-recorded";
+            unclear: "unclear";
+        }>;
+        firstResponse: z.ZodNullable<z.ZodString>;
+        correctedResponse: z.ZodNullable<z.ZodString>;
+        marking: z.ZodOptional<z.ZodEnum<{
+            none: "none";
+            unclear: "unclear";
+            correct: "correct";
+            wrong: "wrong";
+        }>>;
+    }, z.core.$strict>>;
+}, z.core.$strict>>;
 /** One parent-confirmed error category tag. */
 export type ErrorTag = z.infer<typeof errorTagSchema>;
 /** One parent-confirmed English error category tag. */
@@ -58,12 +102,66 @@ export declare const mistakeSchema: z.ZodObject<{
     number: z.ZodString;
     stem: z.ZodString;
     answer: z.ZodString;
+    schoolSource: z.ZodOptional<z.ZodObject<{
+        paperId: z.ZodString;
+        questionId: z.ZodString;
+        pageId: z.ZodString;
+    }, z.core.$strict>>;
+    workbookSource: z.ZodOptional<z.ZodObject<{
+        workbookId: z.ZodString;
+        pageId: z.ZodString;
+        sourceId: z.ZodString;
+        round: z.ZodNumber;
+        index: z.ZodNumber;
+    }, z.core.$strict>>;
+    parts: z.ZodOptional<z.ZodArray<z.ZodObject<{
+        prompt: z.ZodString;
+        answer: z.ZodString;
+        reference: z.ZodString;
+        judgment: z.ZodEnum<{
+            unknown: "unknown";
+            blank: "blank";
+            correct: "correct";
+            wrong: "wrong";
+            partial: "partial";
+        }>;
+        responseEvidence: z.ZodOptional<z.ZodObject<{
+            firstResponseStatus: z.ZodEnum<{
+                visible: "visible";
+                "not-recorded": "not-recorded";
+                unclear: "unclear";
+            }>;
+            firstResponse: z.ZodNullable<z.ZodString>;
+            correctedResponse: z.ZodNullable<z.ZodString>;
+            marking: z.ZodOptional<z.ZodEnum<{
+                none: "none";
+                unclear: "unclear";
+                correct: "correct";
+                wrong: "wrong";
+            }>>;
+        }, z.core.$strict>>;
+    }, z.core.$strict>>>;
+    responseEvidence: z.ZodOptional<z.ZodObject<{
+        firstResponseStatus: z.ZodEnum<{
+            visible: "visible";
+            "not-recorded": "not-recorded";
+            unclear: "unclear";
+        }>;
+        firstResponse: z.ZodNullable<z.ZodString>;
+        correctedResponse: z.ZodNullable<z.ZodString>;
+        marking: z.ZodOptional<z.ZodEnum<{
+            none: "none";
+            unclear: "unclear";
+            correct: "correct";
+            wrong: "wrong";
+        }>>;
+    }, z.core.$strict>>;
     reference: z.ZodString;
     note: z.ZodString;
     judgment: z.ZodEnum<{
         unknown: "unknown";
-        partial: "partial";
         wrong: "wrong";
+        partial: "partial";
     }>;
     grading: z.ZodEnum<{
         parent: "parent";
@@ -80,12 +178,12 @@ export declare const mistakeSchema: z.ZodObject<{
         vocabulary: "vocabulary";
         listening: "listening";
         concept: "concept";
-        calculation: "calculation";
         spelling: "spelling";
         grammar: "grammar";
         comprehension: "comprehension";
         typo: "typo";
         "word-usage": "word-usage";
+        calculation: "calculation";
         "reading-condition": "reading-condition";
         modeling: "modeling";
         "unit-format": "unit-format";
@@ -156,6 +254,7 @@ export declare const captureSchema: z.ZodObject<{
     }>;
     date: z.ZodString;
     closed: z.ZodBoolean;
+    schoolPaper: z.ZodOptional<z.ZodLiteral<true>>;
     pages: z.ZodArray<z.ZodObject<{
         id: z.ZodString;
         sha256: z.ZodString;
@@ -219,12 +318,66 @@ export declare const mistakeCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject<
         number: z.ZodString;
         stem: z.ZodString;
         answer: z.ZodString;
+        schoolSource: z.ZodOptional<z.ZodObject<{
+            paperId: z.ZodString;
+            questionId: z.ZodString;
+            pageId: z.ZodString;
+        }, z.core.$strict>>;
+        workbookSource: z.ZodOptional<z.ZodObject<{
+            workbookId: z.ZodString;
+            pageId: z.ZodString;
+            sourceId: z.ZodString;
+            round: z.ZodNumber;
+            index: z.ZodNumber;
+        }, z.core.$strict>>;
+        parts: z.ZodOptional<z.ZodArray<z.ZodObject<{
+            prompt: z.ZodString;
+            answer: z.ZodString;
+            reference: z.ZodString;
+            judgment: z.ZodEnum<{
+                unknown: "unknown";
+                blank: "blank";
+                correct: "correct";
+                wrong: "wrong";
+                partial: "partial";
+            }>;
+            responseEvidence: z.ZodOptional<z.ZodObject<{
+                firstResponseStatus: z.ZodEnum<{
+                    visible: "visible";
+                    "not-recorded": "not-recorded";
+                    unclear: "unclear";
+                }>;
+                firstResponse: z.ZodNullable<z.ZodString>;
+                correctedResponse: z.ZodNullable<z.ZodString>;
+                marking: z.ZodOptional<z.ZodEnum<{
+                    none: "none";
+                    unclear: "unclear";
+                    correct: "correct";
+                    wrong: "wrong";
+                }>>;
+            }, z.core.$strict>>;
+        }, z.core.$strict>>>;
+        responseEvidence: z.ZodOptional<z.ZodObject<{
+            firstResponseStatus: z.ZodEnum<{
+                visible: "visible";
+                "not-recorded": "not-recorded";
+                unclear: "unclear";
+            }>;
+            firstResponse: z.ZodNullable<z.ZodString>;
+            correctedResponse: z.ZodNullable<z.ZodString>;
+            marking: z.ZodOptional<z.ZodEnum<{
+                none: "none";
+                unclear: "unclear";
+                correct: "correct";
+                wrong: "wrong";
+            }>>;
+        }, z.core.$strict>>;
         reference: z.ZodString;
         note: z.ZodString;
         judgment: z.ZodEnum<{
             unknown: "unknown";
-            partial: "partial";
             wrong: "wrong";
+            partial: "partial";
         }>;
         grading: z.ZodEnum<{
             parent: "parent";
@@ -241,12 +394,12 @@ export declare const mistakeCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject<
             vocabulary: "vocabulary";
             listening: "listening";
             concept: "concept";
-            calculation: "calculation";
             spelling: "spelling";
             grammar: "grammar";
             comprehension: "comprehension";
             typo: "typo";
             "word-usage": "word-usage";
+            calculation: "calculation";
             "reading-condition": "reading-condition";
             modeling: "modeling";
             "unit-format": "unit-format";
@@ -321,6 +474,8 @@ export interface MistakeReply {
     linksCursor?: number;
     linksMore?: boolean;
 }
+/** Runtime shape check for the JSON reply from a mistake command. */
+export declare const mistakeReplySchema: z.ZodCustom<MistakeReply, MistakeReply>;
 /** Reject unknown entity identities with the same transport error contract as textbooks. */
 export declare function missing(): never;
 export declare const mistakeLinkKey: (link: MistakeLink) => string;

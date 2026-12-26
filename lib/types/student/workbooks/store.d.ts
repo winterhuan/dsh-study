@@ -49,8 +49,14 @@ export declare class WorkbookStore {
             prompt: string;
             reference: string;
             response: string;
-            teacher: "none" | "correct" | "wrong" | "unclear";
-            status: "blank" | "pending" | "correct" | "wrong" | "unclear";
+            teacher: "none" | "unclear" | "correct" | "wrong";
+            status: "blank" | "pending" | "unclear" | "correct" | "wrong";
+            responseEvidence?: {
+                firstResponseStatus: "visible" | "not-recorded" | "unclear";
+                firstResponse: string | null;
+                correctedResponse: string | null;
+                marking?: "none" | "unclear" | "correct" | "wrong" | undefined;
+            } | undefined;
         }[];
         results: {
             index: number;
@@ -60,8 +66,14 @@ export declare class WorkbookStore {
                 prompt: string;
                 reference: string;
                 response: string;
-                teacher: "none" | "correct" | "wrong" | "unclear";
-                status: "blank" | "pending" | "correct" | "wrong" | "unclear";
+                teacher: "none" | "unclear" | "correct" | "wrong";
+                status: "blank" | "pending" | "unclear" | "correct" | "wrong";
+                responseEvidence?: {
+                    firstResponseStatus: "visible" | "not-recorded" | "unclear";
+                    firstResponse: string | null;
+                    correctedResponse: string | null;
+                    marking?: "none" | "unclear" | "correct" | "wrong" | undefined;
+                } | undefined;
             };
             at: number | null;
             sessionId: string;
@@ -124,8 +136,14 @@ export declare class WorkbookStore {
             prompt: string;
             reference: string;
             response: string;
-            teacher: "none" | "correct" | "wrong" | "unclear";
-            status: "blank" | "pending" | "correct" | "wrong" | "unclear";
+            teacher: "none" | "unclear" | "correct" | "wrong";
+            status: "blank" | "pending" | "unclear" | "correct" | "wrong";
+            responseEvidence?: {
+                firstResponseStatus: "visible" | "not-recorded" | "unclear";
+                firstResponse: string | null;
+                correctedResponse: string | null;
+                marking?: "none" | "unclear" | "correct" | "wrong" | undefined;
+            } | undefined;
         }[];
         results: {
             index: number;
@@ -135,8 +153,14 @@ export declare class WorkbookStore {
                 prompt: string;
                 reference: string;
                 response: string;
-                teacher: "none" | "correct" | "wrong" | "unclear";
-                status: "blank" | "pending" | "correct" | "wrong" | "unclear";
+                teacher: "none" | "unclear" | "correct" | "wrong";
+                status: "blank" | "pending" | "unclear" | "correct" | "wrong";
+                responseEvidence?: {
+                    firstResponseStatus: "visible" | "not-recorded" | "unclear";
+                    firstResponse: string | null;
+                    correctedResponse: string | null;
+                    marking?: "none" | "unclear" | "correct" | "wrong" | undefined;
+                } | undefined;
             };
             at: number | null;
             sessionId: string;
@@ -191,8 +215,14 @@ export declare class WorkbookStore {
                 prompt: string;
                 reference: string;
                 response: string;
-                teacher: "none" | "correct" | "wrong" | "unclear";
-                status: "blank" | "pending" | "correct" | "wrong" | "unclear";
+                teacher: "none" | "unclear" | "correct" | "wrong";
+                status: "blank" | "pending" | "unclear" | "correct" | "wrong";
+                responseEvidence?: {
+                    firstResponseStatus: "visible" | "not-recorded" | "unclear";
+                    firstResponse: string | null;
+                    correctedResponse: string | null;
+                    marking?: "none" | "unclear" | "correct" | "wrong" | undefined;
+                } | undefined;
             }[];
             results: {
                 index: number;
@@ -202,8 +232,14 @@ export declare class WorkbookStore {
                     prompt: string;
                     reference: string;
                     response: string;
-                    teacher: "none" | "correct" | "wrong" | "unclear";
-                    status: "blank" | "pending" | "correct" | "wrong" | "unclear";
+                    teacher: "none" | "unclear" | "correct" | "wrong";
+                    status: "blank" | "pending" | "unclear" | "correct" | "wrong";
+                    responseEvidence?: {
+                        firstResponseStatus: "visible" | "not-recorded" | "unclear";
+                        firstResponse: string | null;
+                        correctedResponse: string | null;
+                        marking?: "none" | "unclear" | "correct" | "wrong" | undefined;
+                    } | undefined;
                 };
                 at: number | null;
                 sessionId: string;

@@ -1,5 +1,6 @@
 export declare const EXAM_NS = "studentExams";
 export declare const examZh: {
+    readonly unlinkedQuestion: "未关联知识点";
     readonly listeningSlow: "慢速朗读";
     readonly listeningOptional: "听力音频（可选）";
     readonly listeningKind: "音频类型";
@@ -220,7 +221,10 @@ export declare const examZh: {
     readonly noPhoto: "尚未收到照片";
     readonly reviewTitle: "逐题核验";
     readonly sourceImage: "卷面照片";
-    readonly response: "孩子的答案";
+    readonly response: "当前可见答案";
+    readonly firstResponse: "首次作答";
+    readonly correctedResponse: "订正答案";
+    readonly firstResponseUnknown: "首次作答未记录或无法确认";
     readonly status: "核验结果";
     readonly score: "本题得分";
     readonly reason: "核验说明";
@@ -288,6 +292,26 @@ export declare const examZh: {
     readonly viewUploads: "查看收卷";
     readonly saveReview: "保存核验进度";
     readonly paperStats: "{n} 题 · {p} 分";
+    readonly schoolImport: "导入学校试卷";
+    readonly schoolTitle: "试卷名称";
+    readonly schoolSubject: "科目";
+    readonly schoolDate: "作答日期";
+    readonly schoolChoosePages: "选择试卷页面";
+    readonly schoolStartImport: "开始导入";
+    readonly schoolPapers: "学校试卷";
+    readonly schoolOpen: "打开核对";
+    readonly schoolRecognize: "识别本页";
+    readonly schoolSave: "保存本页核对";
+    readonly schoolAddQuestion: "添加漏识别题目";
+    readonly schoolJudgment: "判定";
+    readonly schoolUnknown: "待核对";
+    readonly schoolWrong: "错题";
+    readonly schoolPartial: "部分正确";
+    readonly schoolCorrect: "正确";
+    readonly schoolBlank: "空白";
+    readonly schoolNoQuestions: "本页没有识别题目";
+    readonly schoolPage: "页";
+    readonly schoolAdded: "学校试卷已导入";
 };
 export declare const examEn: Record<keyof typeof examZh, string>;
 declare module '@deepseek-ai/dsh-client-ui-slots' {

@@ -1,7 +1,7 @@
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots';
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store';
 import type { StudentSessionId } from '../types.ts';
-import type { ChineseDictationPaperRequest, ChineseWordEntry, EnglishDictationPaperRequest, ExamCommand, ExamCommandResult, ExamGenerationRequest, ExamAttemptView, ExamVersionReceipt, RecitationSegment, TextbookPairing, VocabularyEntry } from '../types.ts';
+import type { ChineseDictationPaperRequest, ChineseWordEntry, EnglishDictationPaperRequest, ExamCommand, ExamCommandResult, ExamGenerationRequest, ExamAttemptView, ExamVersionReceipt, RecitationSegment, TextbookPairing, VocabularyEntry, SchoolCommand, SchoolReply } from '../types.ts';
 import { EXAM_NS } from './exams-copy.ts';
 import type { AudioActions } from './knowledge/audio.tsx';
 import type { SpeakEnglish } from './english-speech.ts';
@@ -27,6 +27,7 @@ export interface ExamActions {
         data: string;
         mediaType: string;
     }>;
+    schoolPapers?(sessionId: StudentSessionId, request: SchoolCommand): Promise<SchoolReply>;
 }
 type ExamNavigation = {
     sequence: number;

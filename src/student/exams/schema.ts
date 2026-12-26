@@ -2,6 +2,7 @@
 import { z } from 'zod'
 import { textbookId } from '../textbooks/schema.ts'
 import { mathDiagramSchema, type MathDiagram } from './math-diagram.ts'
+import { responseEvidenceSchema } from '../mistakes/schema.ts'
 
 export { mathDiagramSchema, type MathDiagram }
 
@@ -146,14 +147,15 @@ export const examQuestionSchema = z.object({
   hint: z.string().trim().max(2000).default(''), normalizeSpaces: z.boolean().default(true), caseSensitive: z.boolean().default(false),
   answerRules: answerRulesSchema.optional(), audio: examQuestionAudioSchema.optional(), audioPrompt: examAudioPromptSchema.optional(),
   chineseSheet: chineseSheetMetaSchema.optional(), englishSheet: englishSheetMetaSchema.optional(), passageId: id.optional(),
+  mistakeRef: z.object({ mistakeId: textbookId, revision: z.number().int().positive(), mode: z.enum(['redo', 'variant']) }).strict().optional(),
   mathDiagram: mathDiagramSchema.optional(), textbookAsset: examTextbookAssetSchema.optional(), workbookRef: examWorkbookRefSchema.optional(),
   subItems: z.array(mentalMathSubItemSchema).min(1).max(30).optional(), rubricSteps: z.array(rubricStepSchema).min(1).max(8).optional(),
-  rubric: text, concepts: z.array(conceptSchema).min(1).max(1),
+  rubric: text, concepts: z.array(conceptSchema).max(1).default([]),
 }).strict().superRefine((q, ctx) => {
   if (q.kind === 'single-choice' && q.options.length < 2) ctx.addIssue({ code: 'custom', message: '单选题至少需要两个选项' })
   if (q.kind !== 'single-choice' && q.options.length) ctx.addIssue({ code: 'custom', message: '只有单选题可以包含选项' })
   if (q.kind === 'single-choice' && q.acceptedAnswers.some(answer => !q.options.includes(answer))) ctx.addIssue({ code: 'custom', message: '单选题标准答案必须来自选项' })
-  if (q.subItems && q.kind !== 'mental-math') ctx.addIssue({ code: 'custom', message: '只有口算题组可以包含口算小题' })
+  if (q.subItems && q.kind !== 'mental-math' && q.kind !== 'fill') ctx.addIssue({ code: 'custom', message: '只有口算题组或多空填空题可以包含分项答案' })
   if (q.chineseSheet && q.kind !== 'dictation' && q.kind !== 'recitation') ctx.addIssue({ code: 'custom', message: '只有语文听写或默写题可以配置田字格样式' })
   if (q.englishSheet && q.kind !== 'dictation' && q.kind !== 'recitation') ctx.addIssue({ code: 'custom', message: '只有英语听写或默写题可以配置英语格样式' })
   if (q.rubricSteps && Math.abs(q.rubricSteps.reduce((acc, s) => acc + s.points, 0) - q.maxPoints) > 0.01) ctx.addIssue({ code: 'custom', message: '分项评分要点分值之和须等于本题分值' })
@@ -213,7 +215,7 @@ export type ExamAnswerInput = z.infer<typeof answerInputSchema>
 /** Review status enum for one exam answer. */
 export const answerStatusSchema = z.enum(['correct', 'incorrect', 'partial', 'blank', 'unreadable', 'pending'])
 /** Reviewed answer entry schema with score and reason. */
-export const reviewedAnswerSchema = z.object({ questionId: id, response: z.string().max(8000), status: answerStatusSchema, score: z.number().min(0).max(1000).nullable(), reason: z.string().trim().max(2000) }).strict()
+export const reviewedAnswerSchema = z.object({ questionId: id, response: z.string().max(8000), responseEvidence: responseEvidenceSchema.optional(), status: answerStatusSchema, score: z.number().min(0).max(1000).nullable(), reason: z.string().trim().max(2000) }).strict()
 /** One transcribed or online response with its current review status and score. */
 export type ReviewedAnswer = z.infer<typeof reviewedAnswerSchema>
 
@@ -375,3 +377,8 @@ export type ExamCommandResult =
   | ExamVersionReceipt
   | ExamAttemptView
   | ExamHintReceipt
+
+/** Runtime check for the JSON result variants returned by the Exam command endpoint. */
+export const examCommandResultSchema = z.custom<ExamCommandResult>(value => {
+  return !!value && typeof value === 'object' && !Array.isArray(value) && ['papers', 'version', 'id', 'hintCount'].some(key => key in value)
+})

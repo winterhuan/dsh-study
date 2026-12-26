@@ -106,8 +106,8 @@ export function scoreExamAnswer(question: ExamQuestion, response: string): Revie
   if (question.kind === 'short-answer') {
     return { questionId: question.id, response, status: 'pending', score: null, reason: '简答／仿写题需由家长对照参考答案与采分要点核验打分' }
   }
-  if (question.kind === 'mental-math' && question.subItems?.length) {
-    const parts = response.split(/\r?\n|[,，;；]+/u).map(item => item.trim()).filter(Boolean)
+  if ((question.kind === 'mental-math' || question.kind === 'fill') && question.subItems?.length) {
+    const parts = response.split(/\r?\n|[,，;；、]+/u).map(item => item.trim()).filter(Boolean)
     let matched = 0
     for (let index = 0; index < question.subItems.length; index += 1) {
       const sub = question.subItems[index]!
@@ -115,12 +115,12 @@ export function scoreExamAnswer(question: ExamQuestion, response: string): Revie
       if (learner && sub.acceptedAnswers.some(expected => normalizedAnswer(question, expected) === normalizedAnswer(question, learner))) matched += 1
     }
     const total = question.subItems.length
-    if (matched === total) return { questionId: question.id, response, status: 'correct', score: question.maxPoints, reason: `口算题组全部 ${total} 小题均匹配固定版本答案` }
+    if (matched === total) return { questionId: question.id, response, status: 'correct', score: question.maxPoints, reason: `全部 ${total} 个分项均匹配固定版本答案` }
     if (matched > 0) {
       const partialScore = Math.round((question.maxPoints * matched / total) * 100) / 100
-      return { questionId: question.id, response, status: 'partial', score: partialScore, reason: `口算题组匹配 ${matched} / ${total} 小题，请核对` }
+      return { questionId: question.id, response, status: 'partial', score: partialScore, reason: `匹配 ${matched} / ${total} 个分项，请核对` }
     }
-    return { questionId: question.id, response, status: 'incorrect', score: 0, reason: `口算题组匹配 0 / ${total} 小题，请核对` }
+    return { questionId: question.id, response, status: 'incorrect', score: 0, reason: `匹配 0 / ${total} 个分项，请核对` }
   }
   const matches = question.acceptedAnswers.some(value => normalizedAnswer(question, value) === normalizedAnswer(question, response))
   return {

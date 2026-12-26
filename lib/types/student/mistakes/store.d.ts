@@ -31,6 +31,8 @@ export declare class MistakeStore {
     };
     /** One transaction covers the latest content and the retry receipt, never old content. */
     write(key: string, revision: number, operationId: string, input: unknown, change: () => Capture | Mistake | null): MistakeRow;
+    /** Write a source-owned mistake projection inside the caller's existing SQLite transaction. */
+    writeSourceInTransaction(key: string, operationId: string, input: unknown, value: Capture | Mistake | null): MistakeRow;
     /** Close a reviewed intake or remove an empty one, checking current content in the write transaction.
      * @param command - Revision-checked close or empty cleanup request.
      * @returns The resulting current row, including the deletion marker for empty intakes.

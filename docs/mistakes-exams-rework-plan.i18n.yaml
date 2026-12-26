@@ -1,0 +1,49 @@
+# Bilingual-pair consistency record for mistakes-exams-rework-plan.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/mistakes-exams-rework-plan.md
+/mistake-notebook-exams-and-synchronized-practice-rework-plan:
+  en: b5178358db00298a
+  zh: bb6c9bc7ecbaba7d
+/mistake-notebook-exams-and-synchronized-practice-rework-plan/goal:
+  en: 9c0b22335f7a1723
+  zh: a235687ace5997de
+/mistake-notebook-exams-and-synchronized-practice-rework-plan/confirmed-product-decisions:
+  en: 639b8c2492181e0c
+  zh: fc6463f15b7a2aca
+/mistake-notebook-exams-and-synchronized-practice-rework-plan/current-boundaries-and-problems:
+  en: c012bb9d0d57c5dd
+  zh: fdbe829eaca12e2e
+/mistake-notebook-exams-and-synchronized-practice-rework-plan/proposed-domain-model:
+  en: bd2444f445b30b3a
+  zh: 5124d4eb04cc9ea6
+/mistake-notebook-exams-and-synchronized-practice-rework-plan/intake-and-review-flow:
+  en: eccfbcf58eae0421
+  zh: 1aeaa28db9525201
+/mistake-notebook-exams-and-synchronized-practice-rework-plan/responsibility-by-module:
+  en: b68f1e44d94efba3
+  zh: 5ee7f474e8ab6d29
+/mistake-notebook-exams-and-synchronized-practice-rework-plan/implementation-phases:
+  en: 2101d6350568221e
+  zh: 4299b02de12fcd5c
+/mistake-notebook-exams-and-synchronized-practice-rework-plan/implementation-phases/phase-1-unify-the-mistake-write-boundary:
+  en: e9be16f1bfd57bb3
+  zh: bd46cc017fcb99b5
+/mistake-notebook-exams-and-synchronized-practice-rework-plan/implementation-phases/phase-2-preserve-answer-and-correction-meaning:
+  en: bda18bf7ba9fab17
+  zh: f194f397aa65a089
+/mistake-notebook-exams-and-synchronized-practice-rework-plan/implementation-phases/phase-3-import-school-papers-as-exams:
+  en: e1c9bf2ecd9aa3b0
+  zh: 64090c37e0d96eaa
+/mistake-notebook-exams-and-synchronized-practice-rework-plan/implementation-phases/phase-4-complete-the-notebook-learning-loop:
+  en: 2032e76b84efcc18
+  zh: 8bb1a3d613a48b99
+/mistake-notebook-exams-and-synchronized-practice-rework-plan/implementation-phases/phase-5-compatibility-and-cleanup:
+  en: dc5f383899b9ace4
+  zh: 2f5173b344c2db9d
+/mistake-notebook-exams-and-synchronized-practice-rework-plan/acceptance-criteria:
+  en: dbc98b9c2d9ef2bc
+  zh: 825e0a08a7a848c4
+/mistake-notebook-exams-and-synchronized-practice-rework-plan/risks-and-items-to-verify:
+  en: 2c4b9b46b74ca890
+  zh: 6dbda2a72cd37a0a

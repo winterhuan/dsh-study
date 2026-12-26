@@ -4,6 +4,7 @@ import { LearningProfileStore } from '../profile/store.ts';
 import type { StudyFiles } from '../files/read.ts';
 import { MistakeStore } from '../mistakes/store.ts';
 import { LessonAudioStore } from '../knowledge/audio-store.ts';
+import { SchoolPaperStore } from '../exams/school-store.ts';
 import { ExamStore } from '../exams/store.ts';
 import { WorkbookStore } from '../workbooks/store.ts';
 import { VocabularyStore } from '../vocabulary/store.ts';
@@ -35,6 +36,7 @@ export declare class StudentRecordStore {
     readonly audio: LessonAudioStore;
     readonly learningProfile: LearningProfileStore;
     readonly learningRewards: LearningRewardStore;
+    readonly school: SchoolPaperStore;
     readonly exams: ExamStore;
     readonly workbooks: WorkbookStore;
     readonly vocabulary: VocabularyStore;

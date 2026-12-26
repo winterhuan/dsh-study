@@ -6,9 +6,11 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { z } from 'zod'
 import type { StudentSessionId } from '../types.ts'
 import type { ExamAttemptView, ExamPaperCard, ExamVersionReceipt } from '../exams/schema.ts'
+import { examCommandResultSchema } from '../exams/schema.ts'
 import { pollWhileVisible } from './polling-resource.ts'
 
 export interface ExamResource { papers?: ExamPaperCard[]; attempts?: ExamAttemptView[]; workspaceId?: string; version?: ExamVersionReceipt; attempt?: ExamAttemptView; image?: { data: string; mediaType: string } }
+type ExamRemoteResult = { ok: true; value: import('../exams/schema.ts').ExamCommandResult } | Extract<Awaited<ReturnType<Context['remote']['student']['exams']>>, { ok: false }>
 const querySchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('list') }), z.object({ kind: z.literal('version'), id: z.string() }),
   z.object({ kind: z.literal('attempt'), id: z.string() }), z.object({ kind: z.literal('image'), id: z.string(), photoId: z.string() }),
@@ -18,6 +20,10 @@ declare module '@deepseek-ai/dsh-client-ui-slots' { interface ResourceProtocolMa
 /** Address one authorized paper, attempt or retained image. */
 export function examAddress(session: StudentSessionId, query: Query, refresh = 0): string {
   return `dsh-resource://student-exams/${encodeURIComponent(session)}?query=${encodeURIComponent(JSON.stringify(query))}&refresh=${refresh}`
+}
+async function examRequest(remote: Pick<Context['remote']['student'], 'exams'>, session: StudentSessionId, request: object, signal: AbortSignal): Promise<ExamRemoteResult> {
+  const result = await remote.exams(session, JSON.parse(JSON.stringify(request)), signal)
+  return result.ok ? { ok: true, value: examCommandResultSchema.parse(result.value) } : result
 }
 /** Poll records while visible, skipping duplicate yields and reusing immutable version receipts. */
 export function examProvider(remote: Pick<Context['remote']['student'], 'exams' | 'examImage'>): ResourceProvider<'student-exams'> {
@@ -32,8 +38,8 @@ export function examProvider(remote: Pick<Context['remote']['student'], 'exams' 
         return
       }
       if (query.kind === 'version') {
-        const result = await remote.exams(session, { action: 'get-version', versionId: query.id }, signal)
-        if (!signal.aborted) yield result.ok && 'version' in result.value ? { ok: true, value: { version: result.value } } : result.ok ? { ok: false, error: new RemoteError('student/unavailable', 'Exams unavailable', {}) } : result
+        const result = await examRequest(remote, session, { action: 'get-version', versionId: query.id }, signal)
+        if (!signal.aborted) yield result.ok && 'version' in result.value ? { ok: true, value: { version: result.value as ExamVersionReceipt } } : result.ok ? { ok: false, error: new RemoteError('student/unavailable', 'Exams unavailable', {}) } : result
         return
       }
       let cachedVersion: ExamVersionReceipt | undefined
@@ -42,12 +48,13 @@ export function examProvider(remote: Pick<Context['remote']['student'], 'exams' 
         signal,
         unavailableMessage: 'Exams unavailable',
         poll: async () => {
-          const result = await remote.exams(session, query.kind === 'list' ? { action: 'list' } : { action: 'get-attempt', attemptId: query.id }, signal)
+          const request = query.kind === 'list' ? { action: 'list' } : { action: 'get-attempt', attemptId: query.id }
+          const result = await examRequest(remote, session, request, signal)
           if (!result.ok) return result
           if ('papers' in result.value) return { ok: true, value: result.value }
           if ('answers' in result.value) {
             if (!cachedVersion || cachedVersion.versionId !== result.value.versionId) {
-              const version = await remote.exams(session, { action: 'get-version', versionId: result.value.versionId }, signal)
+              const version = await examRequest(remote, session, { action: 'get-version', versionId: result.value.versionId }, signal)
               if (!version.ok) return version
               if ('version' in version.value) cachedVersion = version.value
             }

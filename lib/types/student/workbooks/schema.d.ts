@@ -8,16 +8,31 @@ declare const question: z.ZodObject<{
     response: z.ZodString;
     teacher: z.ZodEnum<{
         none: "none";
+        unclear: "unclear";
         correct: "correct";
         wrong: "wrong";
-        unclear: "unclear";
     }>;
+    responseEvidence: z.ZodOptional<z.ZodObject<{
+        firstResponseStatus: z.ZodEnum<{
+            visible: "visible";
+            "not-recorded": "not-recorded";
+            unclear: "unclear";
+        }>;
+        firstResponse: z.ZodNullable<z.ZodString>;
+        correctedResponse: z.ZodNullable<z.ZodString>;
+        marking: z.ZodOptional<z.ZodEnum<{
+            none: "none";
+            unclear: "unclear";
+            correct: "correct";
+            wrong: "wrong";
+        }>>;
+    }, z.core.$strict>>;
     status: z.ZodEnum<{
         blank: "blank";
         pending: "pending";
+        unclear: "unclear";
         correct: "correct";
         wrong: "wrong";
-        unclear: "unclear";
     }>;
 }, z.core.$strict>;
 export declare const pageSchema: z.ZodObject<{
@@ -70,16 +85,31 @@ export declare const pageSchema: z.ZodObject<{
         response: z.ZodString;
         teacher: z.ZodEnum<{
             none: "none";
+            unclear: "unclear";
             correct: "correct";
             wrong: "wrong";
-            unclear: "unclear";
         }>;
+        responseEvidence: z.ZodOptional<z.ZodObject<{
+            firstResponseStatus: z.ZodEnum<{
+                visible: "visible";
+                "not-recorded": "not-recorded";
+                unclear: "unclear";
+            }>;
+            firstResponse: z.ZodNullable<z.ZodString>;
+            correctedResponse: z.ZodNullable<z.ZodString>;
+            marking: z.ZodOptional<z.ZodEnum<{
+                none: "none";
+                unclear: "unclear";
+                correct: "correct";
+                wrong: "wrong";
+            }>>;
+        }, z.core.$strict>>;
         status: z.ZodEnum<{
             blank: "blank";
             pending: "pending";
+            unclear: "unclear";
             correct: "correct";
             wrong: "wrong";
-            unclear: "unclear";
         }>;
     }, z.core.$strict>>;
     results: z.ZodArray<z.ZodObject<{
@@ -92,16 +122,31 @@ export declare const pageSchema: z.ZodObject<{
             response: z.ZodString;
             teacher: z.ZodEnum<{
                 none: "none";
+                unclear: "unclear";
                 correct: "correct";
                 wrong: "wrong";
-                unclear: "unclear";
             }>;
+            responseEvidence: z.ZodOptional<z.ZodObject<{
+                firstResponseStatus: z.ZodEnum<{
+                    visible: "visible";
+                    "not-recorded": "not-recorded";
+                    unclear: "unclear";
+                }>;
+                firstResponse: z.ZodNullable<z.ZodString>;
+                correctedResponse: z.ZodNullable<z.ZodString>;
+                marking: z.ZodOptional<z.ZodEnum<{
+                    none: "none";
+                    unclear: "unclear";
+                    correct: "correct";
+                    wrong: "wrong";
+                }>>;
+            }, z.core.$strict>>;
             status: z.ZodEnum<{
                 blank: "blank";
                 pending: "pending";
+                unclear: "unclear";
                 correct: "correct";
                 wrong: "wrong";
-                unclear: "unclear";
             }>;
         }, z.core.$strict>;
         at: z.ZodNullable<z.ZodNumber>;
@@ -174,16 +219,31 @@ export declare const commandSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
         response: z.ZodString;
         teacher: z.ZodEnum<{
             none: "none";
+            unclear: "unclear";
             correct: "correct";
             wrong: "wrong";
-            unclear: "unclear";
         }>;
+        responseEvidence: z.ZodOptional<z.ZodObject<{
+            firstResponseStatus: z.ZodEnum<{
+                visible: "visible";
+                "not-recorded": "not-recorded";
+                unclear: "unclear";
+            }>;
+            firstResponse: z.ZodNullable<z.ZodString>;
+            correctedResponse: z.ZodNullable<z.ZodString>;
+            marking: z.ZodOptional<z.ZodEnum<{
+                none: "none";
+                unclear: "unclear";
+                correct: "correct";
+                wrong: "wrong";
+            }>>;
+        }, z.core.$strict>>;
         status: z.ZodEnum<{
             blank: "blank";
             pending: "pending";
+            unclear: "unclear";
             correct: "correct";
             wrong: "wrong";
-            unclear: "unclear";
         }>;
     }, z.core.$strict>>;
     date: z.ZodUnion<[z.ZodString, z.ZodLiteral<"">]>;
@@ -262,13 +322,13 @@ export declare const commandSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
         }, z.core.$strict>>;
         handwriting: z.ZodEnum<{
             none: "none";
-            present: "present";
             unclear: "unclear";
+            present: "present";
         }>;
         marks: z.ZodEnum<{
             none: "none";
-            present: "present";
             unclear: "unclear";
+            present: "present";
         }>;
         issues: z.ZodArray<z.ZodEnum<{
             number: "number";

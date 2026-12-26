@@ -304,6 +304,29 @@ describe('math v2 enhancements: mistake redo papers, diagrams, column diagnosis,
     expect(draft.questions[0]!.acceptedAnswers).toEqual(['44'])
   })
 
+  it('keeps a mistake without a reliable textbook link unlinked in a redo paper', () => {
+    const mistake = mistakeSchema.parse({
+      id: 'mk-unlinked', batchId: 'b1', number: '2', stem: '8 × 7 =', answer: '54', reference: '56', note: '',
+      judgment: 'wrong', grading: 'parent', confirmed: true, errorTags: [],
+      regions: [{ pageId: 'p1', x: 0, y: 0, width: 1, height: 1 }], links: [],
+    })
+    const draft = buildMistakeRedoDraft({
+      requestId: 'req-unlinked', paperId: 'paper-unlinked', title: '错题重做', mode: 'redo', firstMode: 'paper',
+      rules: { kind: 'quiz', feedback: 'per-question', timeLimitMinutes: null, hintsAllowed: true },
+      mistakeIds: ['mk-unlinked'], pointsPerQuestion: 10,
+    }, [{ mistake, bookId: 'book', sourceTitle: '学校试卷' }])
+    expect(draft.bookId).toBe('book')
+    expect(draft.questions[0]?.concepts).toEqual([])
+  })
+
+  it('scores accepted spelling variants and each blank independently in a mistake redo', () => {
+    const alternatives = { ...makeMathQuestion({ acceptedAnswers: ['color'], kind: 'fill' }), subItems: [{ id: 'p1', prompt: '第 1 空', acceptedAnswers: ['color', 'colour'] }] }
+    expect(scoreExamAnswer(alternatives, 'colour')).toMatchObject({ status: 'correct' })
+    const blanks = { ...makeMathQuestion({ acceptedAnswers: ['3'], kind: 'fill' }), subItems: [{ id: 'p1', prompt: '第 1 空', acceptedAnswers: ['3'] }, { id: 'p2', prompt: '第 2 空', acceptedAnswers: ['18'] }] }
+    expect(scoreExamAnswer(blanks, '3, 18')).toMatchObject({ status: 'correct' })
+    expect(scoreExamAnswer(blanks, '3、17')).toMatchObject({ status: 'partial', score: 5 })
+  })
+
   it('validates all six deterministic math SVG diagram presets', () => {
     for (const preset of Object.values(MATH_DIAGRAM_PRESETS)) {
       expect(mathDiagramSchema.parse(preset)).toEqual(preset)

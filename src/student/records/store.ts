@@ -12,6 +12,7 @@ import type { StudyFiles } from '../files/read.ts'
 import { StudentDocuments } from './documents.ts'
 import { MistakeStore } from '../mistakes/store.ts'
 import { LessonAudioStore } from '../knowledge/audio-store.ts'
+import { SchoolPaperStore } from '../exams/school-store.ts'
 import { ExamStore } from '../exams/store.ts'
 import { WorkbookStore } from '../workbooks/store.ts'
 import { VocabularyStore } from '../vocabulary/store.ts'
@@ -54,6 +55,7 @@ export class StudentRecordStore {
   readonly audio: LessonAudioStore
   readonly learningProfile: LearningProfileStore
   readonly learningRewards: LearningRewardStore
+  readonly school: SchoolPaperStore
   readonly exams: ExamStore
   readonly workbooks: WorkbookStore
   readonly vocabulary: VocabularyStore
@@ -84,7 +86,8 @@ export class StudentRecordStore {
     this.audio = new LessonAudioStore(this.db, workspace)
     this.learningProfile = new LearningProfileStore(this.db)
     this.learningRewards = new LearningRewardStore(this.db)
-    this.exams = new ExamStore(this.db, workspace)
+    this.school = new SchoolPaperStore(this.db, this.mistakes)
+    this.exams = new ExamStore(this.db, workspace, this.mistakes)
     this.workbooks = new WorkbookStore(this.db, this.mistakes)
     this.vocabulary = new VocabularyStore(this.db)
     this.chineseWordbook = new ChineseWordbookStore(this.db)

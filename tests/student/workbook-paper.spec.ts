@@ -110,6 +110,14 @@ describe('buildWorkbookPaper', () => {
     expect(fallback.questions[0]!.acceptedAnswers).toEqual(['cat'])
   })
 
+  it('leaves workbook questions unlinked when no reviewed concept has a source for the lesson', () => {
+    const book = sampleBook()
+    book.index!.concepts = []
+    const paper = buildWorkbookPaper(request(), book, workbook, [page('wp-unlinked', 1, [q('1', 'Write the word: ____', 'apple')])])
+    expect(paper.bookId).toBe(book.book.id)
+    expect(paper.questions[0]?.concepts).toEqual([])
+  })
+
   it('sorts pages by number, uses the title override and throws clear errors for unusable sources', () => {
     const p2 = page('wp-2', 2, [q('1', 'Write the word: ____', 'dog')])
     const p1 = page('wp-1', 1, [q('1', 'Write the word: ____', 'cat')])

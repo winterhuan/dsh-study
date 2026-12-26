@@ -4,9 +4,11 @@ import type { ResourceProvider } from '@deepseek-ai/dsh-client-resources/client'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import type { StudentSessionId, MistakeRow, MistakeLink } from '../types.ts'
 import { pollWhileVisible } from './polling-resource.ts'
+import { mistakeReplySchema } from '../mistakes/schema.ts'
 
 /** Resource payload for student mistake notebook rows and on-demand page/photo images. */
 export interface MistakeResource { rows: MistakeRow[]; links: MistakeLink[]; image?: { data: string; mediaType: string } }
+type MistakeRemoteResult = { ok: true; value: Pick<import('../mistakes/schema.ts').MistakeReply, 'rows' | 'cursor' | 'more'> } | Extract<Awaited<ReturnType<Context['remote']['student']['mistakes']>>, { ok: false }>
 declare module '@deepseek-ai/dsh-client-ui-slots' { interface ResourceProtocolMap { 'student-mistakes': MistakeResource } }
 type MistakeImageRequest = { batchId: string; pageId: string; preview?: string } | { examAttemptId: string; photoId: string }
 
@@ -42,7 +44,8 @@ export function mistakeProvider(remote: Pick<Context['remote']['student'], 'mist
         async poll() {
           let more = true
           while (more) {
-            const result = await remote.mistakes(session, { action: 'changes', after: cursor }, signal)
+            const wire = await remote.mistakes(session, { action: 'changes', after: cursor }, signal)
+            const result: MistakeRemoteResult = wire.ok ? { ok: true, value: mistakeReplySchema.parse(wire.value) } : wire
             if (signal.aborted || !result.ok) return result.ok ? { ok: true, value: { rows: [], links: [] } } : result
             if (result.value.rows.length > 0) version += 1
             for (const row of result.value.rows) { if (row.value) rows.set(row.key, row); else rows.delete(row.key) }

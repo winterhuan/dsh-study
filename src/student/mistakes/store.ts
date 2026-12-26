@@ -70,6 +70,20 @@ export class MistakeStore {
       this.db.exec('COMMIT'); return this.row(key)!
     } catch (error) { this.db.exec('ROLLBACK'); throw error }
   }
+  /** Write a source-owned mistake projection inside the caller's existing SQLite transaction. */
+  writeSourceInTransaction(key: string, operationId: string, input: unknown, value: Capture | Mistake | null): MistakeRow {
+    const fingerprint = hash(JSON.stringify(input))
+    const old = this.db.prepare('SELECT * FROM mistake_current WHERE key=?').get(key) as Record<string, unknown> | undefined
+    if (old?.operation_id === operationId) {
+      if (old.operation_hash !== fingerprint) throw new TextbookError('conflict', '相同来源请求不能更改内容')
+      return this.decode(old)
+    }
+    this.db.exec('UPDATE mistake_clock SET value=value+1 WHERE id=1')
+    const revision = Number(this.db.prepare('SELECT value FROM mistake_clock WHERE id=1').get()!.value)
+    this.db.prepare('INSERT INTO mistake_current VALUES(?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET revision=excluded.revision,operation_id=excluded.operation_id,operation_hash=excluded.operation_hash,body=excluded.body')
+      .run(key, revision, operationId, fingerprint, value === null ? null : JSON.stringify(value))
+    return this.row(key)!
+  }
   /** Close a reviewed intake or remove an empty one, checking current content in the write transaction.
    * @param command - Revision-checked close or empty cleanup request.
    * @returns The resulting current row, including the deletion marker for empty intakes.
@@ -77,6 +91,7 @@ export class MistakeStore {
   endIntake(command: Extract<MistakeCommand, { action: 'finish' | 'clean-empty' }>): MistakeRow {
     const result = this.write('batch/' + command.id, command.revision, command.operationId, command, () => {
       const batch = this.batch(command.id), questions = this.questions(batch.id)
+      if (batch.schoolPaper) throw new TextbookError('conflict', '学校试卷请在原卷核对')
       if (command.action === 'clean-empty') {
         if (batch.pages.length || questions.length) throw new TextbookError('conflict', '录入已有照片或题目，请刷新后继续核对')
         return null
@@ -195,7 +210,7 @@ export class MistakeStore {
     const row = this.row('batch/' + textbookId.parse(batchId))
     if (!row) return
     const batch = row.value ? captureSchema.parse(row.value) : null
-    if (batch && !batch.closed) return
+    if (batch && (!batch.closed || batch.schoolPaper)) return
     let currentBatch: Capture | null = batch
     if (batch) {
       const initialQuestions = preloadedQuestions ?? this.questions(batchId)

@@ -71,6 +71,16 @@ it('rejects unconfirmed facts as confirmed records and compares links independen
   expect(mistakeLinkKey(link)).toBe(mistakeLinkKey({ label: '书', contentSha256: link.contentSha256, pageId: 'p', bookId: 'b' }))
   expect(recognitionSchema.safeParse({ questions: [{ number: '', stem: '', answer: '', judgment: 'wrong', regions: [{ pageId: 'page', x: .9, y: 0, width: .2, height: 1 }] }] }).success).toBe(false)
 })
+it('keeps an unknown first response separate from a visible correction', () => {
+  const question = mistakeSchema.parse({
+    id: 'corrected', batchId: 'batch', number: '3', stem: '3 + 6 + 9 = □ × 6 = □',
+    answer: '3、18', reference: '3、18', note: '老师已判错，学生后来订正', judgment: 'wrong', grading: 'teacher', confirmed: true,
+    responseEvidence: { firstResponseStatus: 'not-recorded', firstResponse: null, correctedResponse: '3、18' },
+    regions: [{ pageId: 'page', x: 0, y: 0, width: 1, height: 1 }], links: [],
+  })
+  expect(question.responseEvidence).toEqual({ firstResponseStatus: 'not-recorded', firstResponse: null, correctedResponse: '3、18' })
+  expect(mistakeSchema.safeParse({ ...question, responseEvidence: { ...question.responseEvidence, firstResponse: '2、12' } }).success).toBe(false)
+})
 it('rejects malformed candidate submissions before they reach intake storage', () => {
   expect(recognitionSchema.safeParse({ questions: [{}] }).success).toBe(false)
   expect(recognitionSchema.safeParse({ questions: [] }).success).toBe(true)

@@ -56,13 +56,13 @@ export declare const organizationSchema: z.ZodObject<{
     }, z.core.$strict>>;
     handwriting: z.ZodEnum<{
         none: "none";
-        present: "present";
         unclear: "unclear";
+        present: "present";
     }>;
     marks: z.ZodEnum<{
         none: "none";
-        present: "present";
         unclear: "unclear";
+        present: "present";
     }>;
     issues: z.ZodArray<z.ZodEnum<{
         number: "number";
@@ -158,13 +158,13 @@ export declare const intakeSchema: z.ZodObject<{
         }, z.core.$strict>>;
         handwriting: z.ZodEnum<{
             none: "none";
-            present: "present";
             unclear: "unclear";
+            present: "present";
         }>;
         marks: z.ZodEnum<{
             none: "none";
-            present: "present";
             unclear: "unclear";
+            present: "present";
         }>;
         issues: z.ZodArray<z.ZodEnum<{
             number: "number";

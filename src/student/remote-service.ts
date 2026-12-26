@@ -28,7 +28,7 @@ import { mainModel } from './task-sessions.ts'
 import { linkCandidates, parseSuggestions, type LinkSuggestion } from './mistakes/suggestions.ts'
 import { buildSubjectConceptCatalog, parseBatchDiagnosis, subjectErrorTags, type MistakeBatchDiagnosisItem } from './mistakes/diagnosis.ts'
 import { knowledgeLinks } from './knowledge/links.ts'
-import { mistakeSchema, mistakeLinkKey, type Mistake, type MistakeCommand, type MistakeLink, type MistakeReply } from './mistakes/schema.ts'
+import { mistakeCommandSchema, mistakeSchema, mistakeLinkKey, type Mistake, type MistakeLink } from './mistakes/schema.ts'
 import type { RecentEntry } from './tutoring/recent.ts'
 import { tutoringAnswerSchema, tutoringAnswerContent, listeningSource, recitationSource, type TutoringAnswer } from './tutoring/answer.ts'
 import { splitChinesePassages, type RecitationSegment } from './tutoring/recitation.ts'
@@ -44,11 +44,13 @@ import { canonical } from './learning/shared.ts'
 import { panelIntentSchema, panelDisplay, type PanelIntent } from './panel-intent.ts'
 import type { TextbookCommand, TextbookReply } from './textbooks/schema.ts'
 import type { TextbookDevice, TextbookPairing } from './textbooks/service.ts'
-import { chineseDictationPaperRequestSchema, englishDictationPaperRequestSchema, examCommandSchema, examGenerationSchema, mistakeExamRequestSchema, workbookPaperRequestSchema, type ChineseDictationPaperRequest, type EnglishDictationPaperRequest, type ExamAttemptView, type ExamCommand, type ExamCommandResult, type ExamConcept, type ExamGenerationRequest, type ExamVersion, type ExamVersionReceipt, type MistakeExamRequest, type WorkbookPaperReply, type WorkbookPaperRequest } from './exams/schema.ts'
+import { chineseDictationPaperRequestSchema, englishDictationPaperRequestSchema, examCommandSchema, examGenerationSchema, mistakeExamRequestSchema, workbookPaperRequestSchema, type ChineseDictationPaperRequest, type EnglishDictationPaperRequest, type ExamAttemptView, type ExamConcept, type ExamGenerationRequest, type ExamVersion, type ExamVersionReceipt, type MistakeExamRequest, type WorkbookPaperReply, type WorkbookPaperRequest } from './exams/schema.ts'
 import { buildWorkbookPaper } from './exams/workbook-paper.ts'
 import { buildChineseDictationDraft } from './exams/chinese-dictation.ts'
 import { buildEnglishDictationDraft } from './exams/english-dictation.ts'
 import { buildMistakeRedoDraft, generateMistakeVariantDraft, type MistakePaperItem } from './exams/mistake-paper.ts'
+import { schoolCommandSchema } from './exams/school-schema.ts'
+import { transcribeSchoolPage } from './exams/school-recognize.ts'
 import { recognizeExam } from './exams/recognize.ts'
 import { generateExamQuestions } from './exams/generate.ts'
 import { commandSchema as workbookCommand, type WorkbookCommand, type WorkbookReply } from './workbooks/schema.ts'
@@ -350,6 +352,44 @@ export class StudentRemote extends TypertRemoteService {
     return { data: result.bytes.toString('base64'), mediaType: result.mediaType }
   }
 
+  /** Import and review one school paper with authorized workspace access.
+   * @param sessionId - Active study session.
+   * @param request - Page or manifest command.
+   * @param signal - Cancels transcription before commit.
+   * @returns Paper metadata or one reviewed page.
+   */
+  @Remote({ resources: { session: sessionId => sessionId } })
+  async schoolPapers(sessionId: StudentSessionId, request: StudentJsonValue, signal: AbortSignal): Promise<StudentJsonValue> {
+    const c = schoolCommandSchema.parse(request)
+    if (c.action === 'transcribe') {
+      const { agent, owner, batch, image } = await this.withRecords(sessionId, signal, async ({ store, ownerKey, agent }) => {
+        const page = store.school.page(ownerKey, c.id, c.pageId)
+        if (page.reviewed || page.revision !== c.revision) throw badRequest('本页已有核对记录或已更新')
+        return { agent, owner: ownerKey, batch: store.mistakes.batch(c.id), image: await store.mistakes.imageAsync(c.id, c.pageId) }
+      })
+      const questions = await this.trackJob(transcribeSchoolPage(this.ctx, agent, batch, c.pageId, image.bytes, AbortSignal.any([signal, this.shutdown.signal])))
+      return this.withRecords(sessionId, signal, ({ store, ownerKey }) => {
+        if (owner !== ownerKey) throw badRequest('学习档案已切换，请刷新')
+        const page = store.school.save(owner, sessionId, { ...c, action: 'review', operationId: crypto.randomUUID(), questions }, false, this.config.maxWireBytes)
+        return this.wireJson({ page, paper: store.school.paper(owner, c.id) })
+      })
+    }
+    return this.withRecords<StudentJsonValue>(sessionId, signal, async ({ store, ownerKey }) => {
+      const school = store.school
+      if (c.action === 'list') return this.wireJson({ papers: school.list(ownerKey) })
+      if (c.action === 'create' || c.action === 'adopt') return this.wireJson({ paper: school.create(ownerKey, c) })
+      if (c.action === 'upload') return this.wireJson({ paper: await school.upload(ownerKey, c.id, c.pageId, Buffer.from(c.data, 'base64')) })
+      if (c.action === 'image') {
+        school.paper(ownerKey, c.id)
+        const image = await store.mistakes.imageAsync(c.id, c.pageId)
+        // Originals have the same upload limit and digest checks as mistakeImage.
+        return { image: { data: image.bytes.toString('base64'), mediaType: image.mediaType } }
+      }
+      const page = c.action === 'page' ? school.page(ownerKey, c.id, c.pageId) : school.save(ownerKey, sessionId, c, true, this.config.maxWireBytes)
+      return this.wireJson({ page, paper: school.paper(ownerKey, c.id) })
+    })
+  }
+
   /** Current mistake operations share the phone validation and storage owner.
    * @param sessionId - Authorized main Session.
    * @param request - Validated operation, including observed revision for mutations.
@@ -357,8 +397,9 @@ export class StudentRemote extends TypertRemoteService {
    * @returns Current records and pagination cursors; stale mutations reject.
    */
   @Remote({ resources: { session: sessionId => sessionId } })
-  async mistakes(sessionId: StudentSessionId, request: MistakeCommand, signal: AbortSignal): Promise<MistakeReply> {
-    return this.wire(await this.ctx.studentMistakes.command(await this.textbookAgent(sessionId, signal), request))
+  async mistakes(sessionId: StudentSessionId, request: StudentJsonValue, signal: AbortSignal): Promise<StudentJsonValue> {
+    const command = mistakeCommandSchema.parse(request)
+    return this.wireJson(await this.ctx.studentMistakes.command(await this.textbookAgent(sessionId, signal), command))
   }
   /** Explicitly grants textbook and mistake access to a newly paired phone.
    * @param sessionId - Authorized main Session.
@@ -456,9 +497,9 @@ export class StudentRemote extends TypertRemoteService {
    * @returns The requested paper data, attempt state, hint receipt or updated record.
    */
   @Remote({ resources: { session: sessionId => sessionId } })
-  async exams(sessionId: StudentSessionId, request: ExamCommand, signal: AbortSignal): Promise<ExamCommandResult> {
+  async exams(sessionId: StudentSessionId, request: StudentJsonValue, signal: AbortSignal): Promise<StudentJsonValue> {
     const command = examCommandSchema.parse(request)
-    return this.withRecords(sessionId, signal, async ({ workspace, store, owner, ownerKey }) => {
+    return this.withRecords<StudentJsonValue>(sessionId, signal, async ({ workspace, store, owner, ownerKey }) => {
       if (command.action === 'save-draft' || command.action === 'seal') {
         const version = command.action === 'save-draft' ? command.version : store.exams.getVersion(command.versionId, ownerKey).version
         const book = (await this.readCatalog(sessionId, signal)).books.find(item => item.book.id === version.bookId)
@@ -490,7 +531,7 @@ export class StudentRemote extends TypertRemoteService {
       }
       const result = store.exams.command(ownerKey, owner.learnerId, owner.termId, sessionId, sessionId, command)
       signal.throwIfAborted()
-      return this.wire(command.action === 'list' || 'id' in result ? { ...result, workspaceId: sha256(workspace) } : result)
+      return this.wireJson(command.action === 'list' || 'id' in result ? { ...result, workspaceId: sha256(workspace) } : result)
     })
   }
 
@@ -729,9 +770,7 @@ export class StudentRemote extends TypertRemoteService {
       const subjectBooks = catalog.books.filter(book => isCurrentBook(book, targetSubject))
       if (!subjectBooks.length) throw badRequest(`请先启用已确认的${subjectLabel}课本后再生成错题试卷`)
 
-      const fallbackBook = subjectBooks[0]!, fallbackConcept = fallbackBook.index.concepts[0], fallbackSource = fallbackConcept?.sources[0]
-      const fallbackPage = fallbackBook.pages.find(p => p.id === fallbackSource?.pageId)
-      if (!fallbackConcept || !fallbackSource) throw badRequest(`${subjectLabel}课本暂无已审核知识点`)
+      const fallbackBook = subjectBooks[0]!
 
       const resolved: MistakePaperItem[] = []
       let targetBookId: string | undefined
@@ -746,21 +785,17 @@ export class StudentRemote extends TypertRemoteService {
         for (const link of question.links) {
           const book = subjectBooks.find(b => b.book.id === link.bookId && (!targetBookId || b.book.id === targetBookId))
           if (!book) continue
-          const concept = book.index.concepts.find(c => c.id === link.conceptId) ?? book.index.concepts.find(c => c.sources.some(s => s.lessonId === link.lessonId || s.pageId === link.pageId)) ?? book.index.concepts[0]
-          const src = concept?.sources.find(s => s.pageId === link.pageId) ?? concept?.sources[0]
+          if (!link.conceptId || link.indexSha256 && link.indexSha256 !== book.index.review.candidateSha256) continue
+          const concept = book.index.concepts.find(c => c.id === link.conceptId)
+          const src = concept?.sources.find(s => s.pageId === link.pageId && (!link.lessonId || s.lessonId === link.lessonId))
+          if (!book.pages.some(page => page.id === link.pageId && page.contentSha256 === link.contentSha256)) continue
           if (concept && src) {
             targetBookId ??= book.book.id
             matchedConcept = toExamConcept(book, concept, src, book.pages.find(p => p.id === (src.pageId ?? link.pageId)))
             break
           }
         }
-        if (!matchedConcept) {
-          const book = subjectBooks.find(b => b.book.id === targetBookId) ?? fallbackBook
-          const concept = book.index.concepts[0]!, src = concept.sources[0]!
-          targetBookId ??= book.book.id
-          matchedConcept = toExamConcept(book, concept, src, book.pages.find(p => p.id === src.pageId) ?? fallbackPage)
-        }
-        resolved.push({ mistake: question, concept: matchedConcept, sourceTitle: batch.title })
+        resolved.push({ mistake: question, revision: row.revision, ...(matchedConcept ? { concept: matchedConcept } : {}), bookId: matchedConcept?.bookId ?? targetBookId ?? fallbackBook.book.id, sourceTitle: batch.title })
       }
       return { owner, ownerKey, items: resolved, subject: targetSubject }
     })
@@ -1599,9 +1634,10 @@ export class StudentRemote extends TypertRemoteService {
       if (result.kind === 'page') candidates.push({ link, text: result.markdown.slice(0, 8000) })
     }
     if (!candidates.length) return []
+    const actualResponse = question.responseEvidence?.firstResponseStatus === 'visible' ? question.responseEvidence.firstResponse : undefined
     const result = await assist(this.ctx, agent, { title: '错题关联 · ' + question.number, timeoutMs: this.assistanceTimeoutMs,
       instructions: 'Suggest up to three textbook links for the mistake by inspecting BOTH the question stem and the learner’s actual wrong answer. Return JSON {suggestions:[{candidate,quote,reason}]}. candidate is the zero-based source number; quote must be a verbatim excerpt from its supplied text, reason explains which specific knowledge point the learner missed and how it connects to the mistake. Prefer the specific concept over a broad lesson. Return an empty list when evidence is insufficient. Do not solve or grade the question.',
-      content: [{ type: 'text', text: JSON.stringify({ question: question.stem, answer: question.answer, judgment: question.judgment, candidates }) }], parse: value => parseSuggestions(value, candidates),
+      content: [{ type: 'text', text: JSON.stringify({ question: question.stem, ...(actualResponse ? { actualWrongAnswer: actualResponse } : {}), judgment: question.judgment, candidates }) }], parse: value => parseSuggestions(value, candidates),
     }, signal)
     unchanged()
     const current = await this.knowledge(sessionId, { kind: 'catalog' }, signal)
@@ -1627,14 +1663,15 @@ export class StudentRemote extends TypertRemoteService {
     const store = agent.ctx.get('studentRecords')!.current(agent.session.header.cwd!)
     const catalog = await this.readCatalog(sessionId, signal, '请重新加载课本目录', false)
     const batchById = new Map(store.mistakes.batches().map(batch => [batch.id, batch] as const))
-    const bySubject = new Map<string, Array<{ id: string; revision: number; subject: string; number: string; stem: string; answer: string; judgment: string; existingNote: string }>>()
+    const bySubject = new Map<string, Array<{ id: string; revision: number; subject: string; number: string; stem: string; actualWrongAnswer?: string; judgment: string; existingNote: string }>>()
     for (const id of mistakeIds) {
       const row = store.mistakes.row('question/' + id)
       if (!row?.value || !('stem' in row.value) || !row.value.confirmed) continue
       const subject = batchById.get(row.value.batchId)?.subject ?? 'other'
       if (subject === 'other') continue
       const list = bySubject.get(subject) ?? []
-      list.push({ id: row.value.id, revision: row.revision, subject, number: row.value.number, stem: row.value.stem.slice(0, 1200), answer: row.value.answer.slice(0, 400), judgment: row.value.judgment, existingNote: row.value.note.slice(0, 300) })
+      const actualWrongAnswer = row.value.responseEvidence?.firstResponseStatus === 'visible' ? row.value.responseEvidence.firstResponse?.slice(0, 400) : undefined
+      list.push({ id: row.value.id, revision: row.revision, subject, number: row.value.number, stem: row.value.stem.slice(0, 1200), ...(actualWrongAnswer ? { actualWrongAnswer } : {}), judgment: row.value.judgment, existingNote: row.value.note.slice(0, 300) })
       bySubject.set(subject, list)
     }
     const items: MistakeBatchDiagnosisItem[] = []
@@ -1660,6 +1697,10 @@ export class StudentRemote extends TypertRemoteService {
   private wire<T>(value: T): T {
     if (Buffer.byteLength(JSON.stringify(value)) > this.config.maxWireBytes) throw badRequest('Student JSON exceeds the configured limit; request fewer fields or a smaller projection.')
     return value
+  }
+
+  private wireJson(value: object): StudentJsonValue {
+    return JSON.parse(JSON.stringify(this.wire(value)))
   }
 
   private async textbookAgent(sessionId: StudentSessionId, signal: AbortSignal): Promise<Agent> {

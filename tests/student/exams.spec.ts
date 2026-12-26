@@ -83,10 +83,10 @@ it('scores matching online and paper answers with one source-photo receipt and b
   const transcription = f.store.beginTranscription(f.owner, 'transcribe-paper', paper.id, prepared.rowRevision)
   const answers: ReviewedAnswer[] = [
     { questionId: 'q1', response: '35', status: 'correct', score: 5, reason: 'Checked against the page.' },
-    { questionId: 'q2', response: '', status: 'blank', score: 0, reason: 'The full answer area is empty.' },
+    { questionId: 'q2', response: '15', responseEvidence: { firstResponseStatus: 'not-recorded', firstResponse: null, correctedResponse: '15' }, status: 'incorrect', score: 0, reason: 'Teacher marked incorrect, then learner corrected it. The first answer is not recorded.' },
   ]
   const reviewed = f.store.saveTranscription(f.owner, 'transcribe-paper', paper.id, prepared.rowRevision, answers)
-  expect(reviewed.review.map(row => [row.status, row.score])).toEqual([['correct', 5], ['blank', 0]])
+  expect(reviewed.review.map(row => [row.status, row.score])).toEqual([['correct', 5], ['incorrect', 0]])
   const pending = { ...reviewed.review[1]!, status: 'unreadable' as const, score: null, reason: 'Cannot read.' }
   const incomplete = [reviewed.review[0]!, pending]
   const saved = f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'review', requestId: 'save-incomplete', attemptId: paper.id, revision: reviewed.rowRevision, answers: incomplete }) as typeof reviewed
@@ -97,10 +97,11 @@ it('scores matching online and paper answers with one source-photo receipt and b
   expect(confirmed.result?.score).toBe(5)
   expect(confirmed.actualDate).toBe('2026-12-09')
   expect(f.record.mistakes.questions()[0]?.examSource?.photos).toEqual(['photo-one'])
-  expect(f.store.validateMistakeSource(f.owner, { paperId: 'paper', versionId: draft.versionId, attemptId: paper.id, questionId: 'q2', photos: ['photo-one'] }).answer.status).toBe('blank')
+  expect(f.record.mistakes.questions()[0]?.responseEvidence).toEqual({ firstResponseStatus: 'not-recorded', firstResponse: null, correctedResponse: '15' })
+  expect(f.store.validateMistakeSource(f.owner, { paperId: 'paper', versionId: draft.versionId, attemptId: paper.id, questionId: 'q2', photos: ['photo-one'] }).answer.status).toBe('incorrect')
   expect(() => f.store.validateMistakeSource(f.owner, { paperId: 'paper', versionId: draft.versionId, attemptId: paper.id, questionId: 'q2', photos: [] })).toThrow('照片')
   const completedRetry = f.store.beginTranscription(f.owner, 'transcribe-paper-retry', paper.id, reviewed.rowRevision)
-  expect(completedRetry.cached?.review.map(row => [row.status, row.score])).toEqual([['correct', 5], ['blank', 0]])
+  expect(completedRetry.cached?.review.map(row => [row.status, row.score])).toEqual([['correct', 5], ['incorrect', 0]])
 
   const evidence = examEvidence(f.store, f.owner)
   const topics = learningTopics([], evidence, Date.now())
@@ -109,6 +110,22 @@ it('scores matching online and paper answers with one source-photo receipt and b
   expect(evidence.every(item => item.exam?.bookId === 'book' && item.exam.paperId === 'paper')).toBe(true)
   const attempts = f.store.list(f.owner).attempts
   expect(attempts.filter(item => item.paperId === 'paper')).toHaveLength(1)
+})
+
+it('recreates an exam batch when an all-correct attempt is regraded as wrong after recovery', async () => {
+  const f = await fixture()
+  const draft = f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'save-draft', requestId: 'batch-draft', version: f.version }) as { versionId: string; revision: number }
+  f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'seal', requestId: 'batch-seal', paperId: 'paper', versionId: draft.versionId, revision: draft.revision })
+  const started = f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'start', requestId: 'batch-start', paperId: 'paper', versionId: draft.versionId, mode: 'online' }) as { id: string }
+  f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'answer', requestId: 'batch-a1', attemptId: started.id, answer: { questionId: 'q1', response: '35', hintCount: 0, updatedAt: 1 } })
+  f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'answer', requestId: 'batch-a2', attemptId: started.id, answer: { questionId: 'q2', response: '15', hintCount: 0, updatedAt: 2 } })
+  const submitted = f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'submit', requestId: 'batch-submit', attemptId: started.id }) as { rowRevision: number }
+  const confirmed = f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'confirm', requestId: 'batch-confirm', attemptId: started.id, revision: submitted.rowRevision }) as { rowRevision: number }
+  f.record.mistakes.recover()
+  const result = f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'correct', requestId: 'batch-correct', attemptId: started.id, revision: confirmed.rowRevision, question: { questionId: 'q2', response: '14', status: 'incorrect', score: 0, reason: 'Rechecked as wrong.' } })
+  expect(result).toMatchObject({ id: started.id })
+  expect(f.record.mistakes.batch(started.id)).toMatchObject({ id: started.id, closed: true })
+  expect(f.record.mistakes.questions(started.id)).toHaveLength(1)
 })
 
 it('rejects a transcription result after the selected page revision changes', async () => {

@@ -9,17 +9,20 @@ export function examEvidence(store: ExamStore, owner: string): LearningEvidence[
     const hinted = new Set(attempt.hintedQuestionIds)
     const questionById = new Map(version.questions.map(item => [item.id, item] as const))
     return attempt.review.map(answer => {
-      const question = questionById.get(answer.questionId)!, concept = question.concepts[0]!
+      const question = questionById.get(answer.questionId)!, concept = question.concepts[0]
       const at = attempt.mode === 'online' ? attempt.submittedAt ?? null : attempt.actualDate ? Date.parse(attempt.actualDate + 'T12:00:00') : null
       const usedHint = hinted.has(answer.questionId) || attempt.answers.some(item => item.questionId === answer.questionId && item.hintCount > 0)
       const wordbookEntryId = question.chineseSheet?.wordbookEntryId ?? question.englishSheet?.wordbookEntryId
       return {
-        id: 'exam/' + attempt.id + '/' + question.id, at, sessionId: SessionId(sourceSessionId), title: concept.conceptTitle,
+        id: 'exam/' + attempt.id + '/' + question.id, at, sessionId: SessionId(sourceSessionId), title: concept?.conceptTitle ?? version.title,
         question: question.prompt, answer: answer.response, feedback: answer.reason, recording: false, source: 'exam',
         outcome: answer.status === 'correct' ? 'correct' : answer.status === 'partial' || answer.status === 'unreadable' ? 'unknown' : 'incorrect',
         hint: usedHint ? 'assisted' : attempt.mode === 'online' ? 'independent' : 'unknown',
-        grade: answer.score, exam: { attemptId: attempt.id, questionId: question.id, versionId: attempt.versionId, paperId: attempt.paperId, bookId: concept.bookId, ...(concept.pageId ? { pageId: concept.pageId } : {}), ...(concept.contentSha256 ? { contentSha256: concept.contentSha256 } : {}), ...(wordbookEntryId ? { wordbookEntryId } : {}), code: attempt.code, maxPoints: question.maxPoints, conceptId: concept.conceptId, lessonId: concept.lessonId, indexSha256: concept.indexSha256, conceptTitle: concept.conceptTitle },
-        conceptId: concept.conceptId, selection: { kind: 'passage', bookId: concept.bookId, lessonId: concept.lessonId, indexSha256: concept.indexSha256 },
+        grade: answer.score,
+        ...(question.mistakeRef ? { mistakeRef: question.mistakeRef } : {}),
+        examAttempt: { attemptId: attempt.id, questionId: question.id, versionId: attempt.versionId, paperId: attempt.paperId, code: attempt.code, maxPoints: question.maxPoints },
+        ...(concept ? { exam: { attemptId: attempt.id, questionId: question.id, versionId: attempt.versionId, paperId: attempt.paperId, bookId: concept.bookId, ...(concept.pageId ? { pageId: concept.pageId } : {}), ...(concept.contentSha256 ? { contentSha256: concept.contentSha256 } : {}), ...(wordbookEntryId ? { wordbookEntryId } : {}), code: attempt.code, maxPoints: question.maxPoints, conceptId: concept.conceptId, lessonId: concept.lessonId, indexSha256: concept.indexSha256, conceptTitle: concept.conceptTitle } } : {}),
+        ...(concept ? { conceptId: concept.conceptId, selection: { kind: 'passage' as const, bookId: concept.bookId, lessonId: concept.lessonId, indexSha256: concept.indexSha256 } } : question.mistakeRef ? { selection: { kind: 'mistake' as const, mistakeId: question.mistakeRef.mistakeId, revision: question.mistakeRef.revision } } : {}),
       } satisfies LearningEvidence
     })
   })

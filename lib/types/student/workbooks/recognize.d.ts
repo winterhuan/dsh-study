@@ -14,8 +14,14 @@ export declare function parseWorkbook(value: unknown, book: KnowledgeBook, hasKe
         prompt: string;
         reference: string;
         response: string;
-        teacher: "none" | "correct" | "wrong" | "unclear";
-        status: "blank" | "pending" | "correct" | "wrong" | "unclear";
+        teacher: "none" | "unclear" | "correct" | "wrong";
+        status: "blank" | "pending" | "unclear" | "correct" | "wrong";
+        responseEvidence?: {
+            firstResponseStatus: "visible" | "not-recorded" | "unclear";
+            firstResponse: string | null;
+            correctedResponse: string | null;
+            marking?: "none" | "unclear" | "correct" | "wrong" | undefined;
+        } | undefined;
     }[];
 };
 /** Ask the learning session model for transcription only. The second image is an optional answer key. */
@@ -31,8 +37,14 @@ export declare function recognizeWorkbook(ctx: Context, agent: Agent, store: Wor
         prompt: string;
         reference: string;
         response: string;
-        teacher: "none" | "correct" | "wrong" | "unclear";
-        status: "blank" | "pending" | "correct" | "wrong" | "unclear";
+        teacher: "none" | "unclear" | "correct" | "wrong";
+        status: "blank" | "pending" | "unclear" | "correct" | "wrong";
+        responseEvidence?: {
+            firstResponseStatus: "visible" | "not-recorded" | "unclear";
+            firstResponse: string | null;
+            correctedResponse: string | null;
+            marking?: "none" | "unclear" | "correct" | "wrong" | undefined;
+        } | undefined;
     }[];
 }>;
 //# sourceMappingURL=recognize.d.ts.map

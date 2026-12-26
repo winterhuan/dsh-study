@@ -50,6 +50,16 @@ async function fixture(maxWireBytes = 1_048_576, child = false, refreshIntervalM
   return { cwd, ctx, id, agent, get, resolve, signal: new AbortController().signal }
 }
 
+async function protectedFixture(maxWireBytes = 1_048_576) {
+  const privateRoot = await mkdtemp(join(homedir(), '.cache', 'study-transport-records-'))
+  onTestFinished(() => rm(privateRoot, { recursive: true, force: true }))
+  const result = await fixture(maxWireBytes, false, 3000, true, privateRoot)
+  const { agent, cwd } = result
+  const get = agent.ctx.get.bind(agent.ctx)
+  vi.spyOn(agent.ctx, 'get').mockImplementation((name: string) => name === 'sandboxPolicy' ? { resolve: () => ({ mode: 'workspace-write', workspaceRoot: cwd }) } : get(name))
+  return result
+}
+
 function peerFor(ctx: Context): Peer {
   const peer = new Peer(ctx, { principal: { kind: 'owner' } })
   onTestFinished(() => peer.dispose())
@@ -105,6 +115,18 @@ it('independently reads learning content through the real Remote invocation cont
   const { ctx, id } = await fixture()
   const peer = peerFor(ctx)
   await expect(ctx.typertGateway.invoke({ peer, namespace: 'student', method: 'query', args: { sessionId: id, request: { kind: 'learning-content' } } })).resolves.toMatchObject({ status: 'valid', data: { termId: 'default', catalog: { lessons: [] } } })
+})
+
+it('reads retained school photos independently of the smaller review JSON budget', async () => {
+  const { ctx, id, signal } = await protectedFixture(1024)
+  const sharp = (await import('sharp')).default
+  const image = await sharp({ create: { width: 512, height: 512, channels: 3, background: '#fff' } }).png().toBuffer()
+  const data = image.toString('base64')
+  expect(data.length).toBeGreaterThan(1024)
+  const page = { id: 'paper', pageId: 'page' }
+  await ctx.student.schoolPapers(id, { action: 'create', id: page.id, title: 'Math', date: '', subject: 'math', pageIds: [page.pageId] }, signal)
+  await ctx.student.schoolPapers(id, { action: 'upload', ...page, data }, signal)
+  await expect(ctx.student.schoolPapers(id, { action: 'image', ...page }, signal)).resolves.toEqual({ image: { data, mediaType: 'image/png' } })
 })
 
 it('invokes textbook commands through the authorized Remote service context', async () => {
@@ -252,11 +274,7 @@ it('admits historical practice through the gateway without a circular required p
 })
 
 it('validates P2 recording identities again at both draft save and seal', async () => {
-  const privateRoot = await mkdtemp(join(homedir(), '.cache', 'study-p2-records-'))
-  const { ctx, id, signal, agent, cwd } = await fixture(1_048_576, false, 3000, true, privateRoot)
-  onTestFinished(async () => { await ctx.fiber.dispose(); await rm(privateRoot, { recursive: true, force: true }) })
-  const get = agent.ctx.get.bind(agent.ctx)
-  vi.spyOn(agent.ctx, 'get').mockImplementation((name: string) => name === 'sandboxPolicy' ? { resolve: () => ({ mode: 'workspace-write', workspaceRoot: cwd }) } : get(name))
+  const { ctx, id, signal } = await protectedFixture()
   const { book, source, recording } = await import('./english-p1-fixtures.ts')
   const current = { ...book(), audio: [recording('one')] }
   current.index!.concepts = [{ id: 'c1', name: 'Words', definition: '', examples: [], sources: [{ lessonId: source.lessonId, pageId: source.pageId }] }] as never

@@ -291,7 +291,7 @@ export function ExamDraftEditor({ version, book, change, t, disabled = false, se
     {mathWarnings.length > 0 && <div className={css.mathWarn} role="alert"><strong>{t('mathDraftWarnTitle')} ({mathWarnings.length})</strong>{mathWarnings.map(item => <p key={item.questionId}>{item.questionId}: {item.message}</p>)}</div>}
     <label>{t('titleLabel')}<input disabled={disabled} maxLength={200} value={version.title} onChange={e => change({ ...version, title: e.target.value })} /></label>
     {version.questions.map((question, index) => {
-      const rules = questionAnswerRules(question), warn = warningsByQuestion.get(question.id), reference = question.concepts[0]!, selectedOption = options.findIndex(o => sameConcept(o, reference))
+      const rules = questionAnswerRules(question), warn = warningsByQuestion.get(question.id), reference = question.concepts[0], selectedOption = reference ? options.findIndex(o => sameConcept(o, reference)) : -1
       return <article className={css.question} key={question.id}>
         <h3>{t('question')} {index + 1} · {t(examKindKeys[question.kind])}</h3>
         {warn && <p className={css.mathWarn} role="alert">{warn.message}</p>}
@@ -308,7 +308,7 @@ export function ExamDraftEditor({ version, book, change, t, disabled = false, se
         </div><small className={css.note}>{t('answerRulesHelp')}</small></fieldset>
         <label>{t('rubric')}<textarea disabled={disabled} rows={2} value={question.rubric} onChange={e => update({ ...question, rubric: e.target.value })} /></label><label>{t('hint')}<textarea disabled={disabled} rows={2} value={question.hint} onChange={e => update({ ...question, hint: e.target.value })} /></label>
         <label>{t('concept')}<select disabled={disabled} value={selectedOption} onChange={e => { const o = options[Number(e.target.value)]; if (o) update({ ...question, concepts: [o] }) }}>
-          {selectedOption < 0 && <option value={-1} disabled>{reference.conceptTitle} · {disabled ? reference.lessonId : t('rebindConcept')}</option>}
+          {selectedOption < 0 && <option value={-1} disabled>{reference ? reference.conceptTitle + ' · ' + (disabled ? reference.lessonId : t('rebindConcept')) : t('unlinkedQuestion')}</option>}
           {optionLabels.map((label, number) => <option key={number} value={number}>{label}</option>)}
         </select></label>
       </article>

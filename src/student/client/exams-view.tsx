@@ -1,5 +1,5 @@
 /** Study paper authoring, attempts and parent review inside DSH's existing main panel. */
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
 import { Button, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
@@ -19,7 +19,7 @@ import { diagnoseColumnWork, parseColumnArithmetic, parseColumnWorkAnswer } from
 import { examQuestionCropRect, type ExamQuestionCrop } from '../exams/crop.ts'
 import { examQuestionPage } from '../exams/schema.ts'
 import { WORKBOOK_ORAL_DONE_ANSWER, WORKBOOK_VISUAL_DONE_ANSWER } from '../exams/workbook-paper.ts'
-import type { ChineseDictationPaperRequest, ChineseWordEntry, EnglishDictationPaperRequest, ExamCommand, ExamCommandResult, ExamGenerationRequest, ExamAttemptView, ExamPaperCard, ExamVersion, ExamVersionReceipt, ExamQuestion, RecitationSegment, ReviewedAnswer, TextbookPairing, VocabularyEntry } from '../types.ts'
+import type { ChineseDictationPaperRequest, ChineseWordEntry, EnglishDictationPaperRequest, ExamCommand, ExamCommandResult, ExamGenerationRequest, ExamAttemptView, ExamPaperCard, ExamVersion, ExamVersionReceipt, ExamQuestion, RecitationSegment, ReviewedAnswer, TextbookPairing, VocabularyEntry, SchoolCommand, SchoolReply } from '../types.ts'
 import { EXAM_NS, type ExamTranslate } from './exams-copy.ts'
 import { setCompanionExamQuiet } from './companion/companion-bus.ts'
 import { ExamListeningPrompt } from './exams-audio.tsx'
@@ -47,6 +47,7 @@ export interface ExamActions {
   image(sessionId: StudentSessionId, attemptId: string, photoId: string): Promise<{ data: string; mediaType: string }>
   recognize(sessionId: StudentSessionId, attemptId: string, requestId: string, revision: number, allowRetry: boolean): Promise<ExamAttemptView>
   workbookImage?(sessionId: StudentSessionId, pageId: string, photoId: string): Promise<{ data: string; mediaType: string }>
+  schoolPapers?(sessionId: StudentSessionId, request: SchoolCommand): Promise<SchoolReply>
 }
 type Translate = ExamTranslate
 type ExamNavigation = { sequence: number; sessionId?: StudentSessionId; attemptId?: string; versionId?: string }
@@ -54,6 +55,7 @@ type ExamNavigationFace = { hooks: { navigation: SnapshotStore<ExamNavigation> }
 type Props = PropsRuntime<'main'> & PropsLocale<typeof EXAM_NS> & InjectFace<ExamNavigationFace> & { examActions: ExamActions; initialAttemptId?: string; notify?: (message: string, success: boolean) => void; onProfile(): void; onMistakes(): void; onManageBooks?: () => void }
 type Model = { papers: ExamPaperCard[]; attempts: ExamAttemptView[]; workspaceId?: string }
 type View = 'list' | 'setup' | 'paper' | 'attempt' | 'review' | 'result' | 'print'
+const SchoolPaperManager = lazy(() => import('./school-papers-view.tsx').then(module => ({ default: module.SchoolPaperManager })))
 
 function isVersion(value: ExamCommandResult): value is ExamVersionReceipt { return 'version' in value }
 function isAttempt(value: ExamCommandResult): value is ExamAttemptView { return 'id' in value }
@@ -341,6 +343,7 @@ function ExamsWorkspace({ props, session, workspaces, selectWorkspace, initialAt
     {error && <p className={css.error} role="alert">{error}</p>}
     {records.status === 'failed' && <p className={css.error} role="alert">{records.failure?.message ?? t('failed')}</p>}
     {view === 'list' && <section className={css.stack}>
+      <Suspense fallback={null}><SchoolPaperManager key={session.id} sessionId={session.id} actions={examActions} t={t} run={run} busy={busy} /></Suspense>
       <section><span className={css.roleTag}>{t('studentSection')}</span><h2>{t('attempts')}</h2>{records.status !== 'failed' && !model.attempts.length && <p className={css.note}>{t('none')}</p>}
         {model.attempts.map(item => <article className={css.row} key={item.id}><div><strong>{item.title}</strong><small>{item.code} · v{item.versionNumber} · {t(item.mode)}</small></div><span className={css.state}>{t(({ 'in-progress': 'inProgress', 'awaiting-pages': 'awaitingPages', review: 'review', confirmed: 'confirmed', submitted: 'submitted' } as const)[item.state])}</span>{item.result && <b>{item.result.score} / {item.result.totalPoints}</b>}<Button size="sm" variant="outline" disabled={busy} onClick={() => void run(() => loadAttempt(item.id))}>{t(item.state === 'confirmed' ? 'result' : item.state === 'in-progress' ? item.mode === 'online' ? 'continueAnswering' : 'reprint' : item.state === 'awaiting-pages' ? 'viewUploads' : 'manualReview')}</Button>{item.mode === 'paper' && item.state !== 'in-progress' && <Button size="sm" variant="ghost" onClick={() => void run(async () => { await loadAttempt(item.id); setView('print') })}>{t('reprint')}</Button>}</article>)}
       </section>
@@ -439,6 +442,7 @@ function ExamsWorkspace({ props, session, workspaces, selectWorkspace, initialAt
         {(question.kind === 'dictation' || question.kind === 'recitation') && <small className={css.note}>{t('sheetSuggestedTag').replace('{tag}', t(version.subject === 'english' ? 'enSheetTagSpelling' : question.kind === 'dictation' ? 'sheetTagTypo' : 'sheetTagRecitation'))}</small>}
         {showDictationDiff && <div className={css.reviewDiff} aria-label={t(version.subject === 'chinese' ? 'sheetReviewDiff' : 'enSheetReviewDiff')}><small className={css.note}>{t(version.subject === 'chinese' ? 'sheetReviewDiff' : 'enSheetReviewDiff')}</small><div><TextDiffView parts={version.subject === 'chinese' ? diffLearnerText(expected, answer.response, { ignorePunctuation: questionAnswerRules(question).ignorePunctuation }) : diffEnglishSpelling(expected, answer.response, { caseSensitive: questionAnswerRules(question).caseSensitive })} /></div></div>}
         {attempt.mode === 'paper' && photoByPage.get(photoPage) && <ExamImage actions={examActions} sessionId={session.id} attemptId={attempt.id} photoId={photoByPage.get(photoPage)!.id} {...(cropRect ? { cropRect } : {})} t={t} />}
+        {answer.responseEvidence && <div className={css.note}><strong>{t('firstResponse')}:</strong> {answer.responseEvidence.firstResponseStatus === 'visible' ? answer.responseEvidence.firstResponse : t('firstResponseUnknown')}{answer.responseEvidence.correctedResponse && <> · <strong>{t('correctedResponse')}:</strong> {answer.responseEvidence.correctedResponse}</>}</div>}
         <div className={css.fields}><label>{t('response')}<textarea rows={2} value={answer.response} onChange={e => updateReviewRow(question.id, row => ({ ...row, response: e.target.value, status: 'pending', score: null }))} /></label><label>{t('status')}<select value={answer.status} onChange={e => { const status = e.target.value as ReviewedAnswer['status']; updateReviewRow(question.id, row => ({ ...row, status, score: status === 'correct' ? question.maxPoints : status === 'incorrect' || status === 'blank' ? 0 : null, response: status === 'blank' ? '' : row.response })) }}>{(['pending', 'unreadable', 'correct', 'incorrect', 'partial', 'blank'] as const).map(status => <option key={status} value={status}>{t(status)}</option>)}</select></label><label>{t('score')}<input type="number" min={0} max={question.maxPoints} step={0.5} value={answer.score ?? ''} onChange={e => updateReviewRow(question.id, row => ({ ...row, score: e.target.value === '' ? null : Number(e.target.value) }))} /></label></div>
         <label>{t('reason')}<textarea rows={2} value={answer.reason} onChange={e => updateReviewRow(question.id, row => ({ ...row, reason: e.target.value }))} /></label>
       </article>})}

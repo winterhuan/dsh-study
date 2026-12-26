@@ -83,4 +83,5 @@ export type { PracticeCommand, PracticeReply, PracticePrepared, PracticePrepared
 export type { CadencePeriod, RetentionStage, MathMasteryStage, ReadingCategory, CadenceCheckIn, ReadingEntry, EnglishTouch, CadenceCommand, CadencePaperRequest, CadenceLessonSource, CadenceLessonItem, CadenceMistakeItem, MathMasteryItem, MathMasterySummary, EnglishDayDot, EnglishStreakSummary, ChineseReadingPassage, ChineseReadingSummary, CadenceDisciplines, CadencePeriodSummary, CadenceView } from './cadence/schema.ts';
 export type { ReadingGenre, ShelfBook, ReadingPassage, RecommendedBook, ReadingCommand, ReadingGenreBalance, ReadingReply } from './reading/schema.ts';
 export type { VideoDependencyStatus, VideoDoctorReport, RenderExplainerMp4Request, RenderExplainerMp4Reply } from './video/schema.ts';
+export type { SchoolCommand, SchoolReply, SchoolPage, SchoolPaper, SchoolQuestion } from './exams/school-schema.ts';
 //# sourceMappingURL=types.d.ts.map

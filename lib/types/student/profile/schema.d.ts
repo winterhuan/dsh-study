@@ -189,6 +189,11 @@ export declare const assessmentSchema: z.ZodObject<{
 export type LearningAssessment = z.infer<typeof assessmentSchema>;
 /** Original submission and its known assessment; missing times and help stay unknown. */
 export interface LearningEvidence {
+    mistakeRef?: {
+        mistakeId: string;
+        revision: number;
+        mode: 'redo' | 'variant';
+    };
     id: string;
     at: number | null;
     sessionId: StudentSessionId;
@@ -210,6 +215,14 @@ export interface LearningEvidence {
     };
     courseId?: string;
     grade?: number | null;
+    examAttempt?: {
+        attemptId: string;
+        questionId: string;
+        versionId: string;
+        paperId: string;
+        code: string;
+        maxPoints: number;
+    };
     exam?: {
         attemptId: string;
         questionId: string;

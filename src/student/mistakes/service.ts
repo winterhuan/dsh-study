@@ -6,7 +6,7 @@ import { applicationStudyFiles } from '../files/application.ts'
 import { readKnowledge } from '../knowledge/read.ts'
 import { knowledgeLinks } from '../knowledge/links.ts'
 import { TextbookError, textbookId } from '../textbooks/schema.ts'
-import { mistakeCommandSchema, mistakeLinkKey, mistakeSchema, captureSchema, missing, type MistakeCommand, type MistakeLink, type MistakeReply } from './schema.ts'
+import { mistakeCommandSchema, mistakeLinkKey, mistakeSchema, captureSchema, missing, type Mistake, type MistakeCommand, type MistakeLink, type MistakeReply } from './schema.ts'
 import { buildSubjectConceptCatalog, mergeDiagnosisNote, resolveConceptLinks, type ConceptCatalogEntry } from './diagnosis.ts'
 import { mainModel } from '../task-sessions.ts'
 import { recognizeMistakes } from './parser.ts'
@@ -64,6 +64,12 @@ export class StudentMistakes extends Service {
       }
       if (command.action === 'save') {
         const q = command.question, old = store.row('question/' + q.id), batch = store.batch(q.batchId)
+        const prior = old?.value ? mistakeSchema.parse(old.value) : undefined
+        if (JSON.stringify([prior?.schoolSource, prior?.workbookSource, prior?.examSource]) !== JSON.stringify([q.schoolSource, q.workbookSource, q.examSource])) throw new TextbookError('invalid', '不能更换错题来源')
+        if (batch.schoolPaper || q.workbookSource || q.examSource) {
+          const facts = (item: Mistake) => [item.number, item.stem, item.answer, item.responseEvidence, item.parts, item.judgment, item.grading, item.regions]
+          if (!prior || JSON.stringify(facts(prior)) !== JSON.stringify(facts(q))) throw new TextbookError('invalid', '请在原始作答中修改核对结果')
+        }
         if (q.examSource) {
           if (q.batchId !== q.examSource.attemptId) throw new TextbookError('invalid', '试卷错题必须保留原作答编号')
           const source = records.exams.validateMistakeSource(owner, q.examSource)
@@ -90,6 +96,7 @@ export class StudentMistakes extends Service {
       if (command.action === 'delete') {
         const row = store.row('question/' + command.id)
         const q = row?.value ? mistakeSchema.parse(row.value) : null
+        if (q?.schoolSource) throw new TextbookError('invalid', '请在学校试卷中改判')
         store.write('question/' + command.id, command.revision, command.operationId, command, () => null)
         if (q) store.cleanup(q.batchId)
       }

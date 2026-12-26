@@ -25,13 +25,11 @@ export function classifyWorkbookActivity(prompt: string, reference = ''): ExamWo
   return 'written'
 }
 
-function resolveConcept(book: KnowledgeBook, lessonId?: string, pageId?: string): ExamConcept {
+function resolveConcept(book: KnowledgeBook, lessonId?: string, pageId?: string): ExamConcept | undefined {
   const index = book.index!
   const concept: KnowledgeConcept | undefined = (lessonId ? index.concepts.find(c => c.sources.some(s => s.lessonId === lessonId)) : undefined)
     ?? (pageId ? index.concepts.find(c => c.sources.some(s => s.pageId === pageId)) : undefined)
-    ?? index.concepts.find(c => c.sources.length > 0)
-    ?? index.concepts[0]
-  if (!concept || !concept.sources.length) throw new Error('教材暂无已审核知识点，无法生成同步练习纸')
+  if (!concept) return undefined
   const src = (lessonId ? concept.sources.find(s => s.lessonId === lessonId) : undefined)
     ?? (pageId ? concept.sources.find(s => s.pageId === pageId) : undefined)
     ?? concept.sources[0]!
@@ -91,7 +89,7 @@ export function buildWorkbookPaper(
         normalizeSpaces: true, caseSensitive: false, answerRules: rules,
         rubric: `${mode === 'oral' ? '口语表达练习' : '看图连线／口头描述练习'}，完成后一键打卡确认。${ref ? ` 参考答案：${ref}。` : ''}来源：${workbook.title} · 第 ${page.number} 页 ${question.number}`.slice(0, 2000),
         workbookRef,
-        concepts: [concept],
+        concepts: concept ? [concept] : [],
       }
     }
     return {
@@ -101,7 +99,7 @@ export function buildWorkbookPaper(
       normalizeSpaces: true, caseSensitive: false, answerRules: rules,
       rubric: `${ref ? `参考答案：${ref}。` : '来自配套练习册原题，请家长按需核对标准答案。'}来源：${workbook.title} · 第 ${page.number} 页 ${question.number}`.slice(0, 2000),
       workbookRef,
-      concepts: [concept],
+      concepts: concept ? [concept] : [],
     }
   })
 

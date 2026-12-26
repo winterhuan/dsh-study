@@ -4,14 +4,60 @@ import { z } from 'zod';
 import type { ConceptCatalogEntry } from './diagnosis.ts';
 /** Schema validating candidate mistakes recognized from paper photos. */
 export declare const recognitionSchema: z.ZodObject<{
+    pageReview: z.ZodOptional<z.ZodArray<z.ZodObject<{
+        pageId: z.ZodString;
+        questionCount: z.ZodNumber;
+    }, z.core.$strict>>>;
     questions: z.ZodArray<z.ZodObject<{
         number: z.ZodString;
         stem: z.ZodString;
         answer: z.ZodString;
+        responseEvidence: z.ZodOptional<z.ZodObject<{
+            firstResponseStatus: z.ZodEnum<{
+                visible: "visible";
+                "not-recorded": "not-recorded";
+                unclear: "unclear";
+            }>;
+            firstResponse: z.ZodNullable<z.ZodString>;
+            correctedResponse: z.ZodNullable<z.ZodString>;
+            marking: z.ZodOptional<z.ZodEnum<{
+                none: "none";
+                unclear: "unclear";
+                correct: "correct";
+                wrong: "wrong";
+            }>>;
+        }, z.core.$strict>>;
+        parts: z.ZodOptional<z.ZodArray<z.ZodObject<{
+            prompt: z.ZodString;
+            answer: z.ZodString;
+            reference: z.ZodString;
+            judgment: z.ZodEnum<{
+                unknown: "unknown";
+                blank: "blank";
+                correct: "correct";
+                wrong: "wrong";
+                partial: "partial";
+            }>;
+            responseEvidence: z.ZodOptional<z.ZodObject<{
+                firstResponseStatus: z.ZodEnum<{
+                    visible: "visible";
+                    "not-recorded": "not-recorded";
+                    unclear: "unclear";
+                }>;
+                firstResponse: z.ZodNullable<z.ZodString>;
+                correctedResponse: z.ZodNullable<z.ZodString>;
+                marking: z.ZodOptional<z.ZodEnum<{
+                    none: "none";
+                    unclear: "unclear";
+                    correct: "correct";
+                    wrong: "wrong";
+                }>>;
+            }, z.core.$strict>>;
+        }, z.core.$strict>>>;
         judgment: z.ZodEnum<{
             unknown: "unknown";
-            partial: "partial";
             wrong: "wrong";
+            partial: "partial";
         }>;
         errorTags: z.ZodDefault<z.ZodArray<z.ZodEnum<{
             polyphone: "polyphone";
@@ -22,12 +68,12 @@ export declare const recognitionSchema: z.ZodObject<{
             vocabulary: "vocabulary";
             listening: "listening";
             concept: "concept";
-            calculation: "calculation";
             spelling: "spelling";
             grammar: "grammar";
             comprehension: "comprehension";
             typo: "typo";
             "word-usage": "word-usage";
+            calculation: "calculation";
             "reading-condition": "reading-condition";
             modeling: "modeling";
             "unit-format": "unit-format";
@@ -56,8 +102,8 @@ export declare function recognizeMistakes(ctx: Context, workspace: string, sessi
     number: string;
     stem: string;
     answer: string;
-    judgment: "unknown" | "partial" | "wrong";
-    errorTags: ("polyphone" | "sentence" | "pinyin" | "reading" | "recitation" | "vocabulary" | "listening" | "concept" | "calculation" | "spelling" | "grammar" | "comprehension" | "typo" | "word-usage" | "reading-condition" | "modeling" | "unit-format" | "geometry-visual" | "verification")[];
+    judgment: "unknown" | "wrong" | "partial";
+    errorTags: ("polyphone" | "sentence" | "pinyin" | "reading" | "recitation" | "vocabulary" | "listening" | "concept" | "spelling" | "grammar" | "comprehension" | "typo" | "word-usage" | "calculation" | "reading-condition" | "modeling" | "unit-format" | "geometry-visual" | "verification")[];
     conceptIds: string[];
     diagnosis: string;
     regions: {
@@ -67,5 +113,23 @@ export declare function recognizeMistakes(ctx: Context, workspace: string, sessi
         width: number;
         height: number;
     }[];
+    responseEvidence?: {
+        firstResponseStatus: "visible" | "not-recorded" | "unclear";
+        firstResponse: string | null;
+        correctedResponse: string | null;
+        marking?: "none" | "unclear" | "correct" | "wrong" | undefined;
+    } | undefined;
+    parts?: {
+        prompt: string;
+        answer: string;
+        reference: string;
+        judgment: "unknown" | "blank" | "correct" | "wrong" | "partial";
+        responseEvidence?: {
+            firstResponseStatus: "visible" | "not-recorded" | "unclear";
+            firstResponse: string | null;
+            correctedResponse: string | null;
+            marking?: "none" | "unclear" | "correct" | "wrong" | undefined;
+        } | undefined;
+    }[] | undefined;
 }[]>;
 //# sourceMappingURL=parser.d.ts.map

@@ -8,8 +8,9 @@ import { assist } from '../tutoring/assist.ts'
 import { EXAM_PAPER_ANNOTATION_RULE, hasAmbiguousTranscriptionMarker, subjectHandwritingGuidance } from '../vision-rules.ts'
 import { examPageRanges, type ExamPhoto, type ExamVersion, type ReviewedAnswer } from './schema.ts'
 import { scoreExamAnswer } from './scoring.ts'
+import { responseEvidenceSchema } from '../mistakes/schema.ts'
 
-const transcriptionSchema = z.object({ answers: z.array(z.object({ questionId: z.string(), response: z.string().max(8000), visibility: z.enum(['readable', 'blank', 'unreadable']), reason: z.string().max(2000) }).strict()).min(1).max(100) }).strict()
+const transcriptionSchema = z.object({ answers: z.array(z.object({ questionId: z.string(), response: z.string().max(8000), visibility: z.enum(['readable', 'blank', 'unreadable']), responseEvidence: responseEvidenceSchema.optional(), reason: z.string().max(2000) }).strict()).min(1).max(100) }).strict()
 /** Reject missing/foreign items and keep illegible or ambiguous responses unscored. */
 export function parseExamTranscription(value: unknown, version: ExamVersion): ReviewedAnswer[] {
   const { answers } = transcriptionSchema.parse(value)
@@ -17,14 +18,28 @@ export function parseExamTranscription(value: unknown, version: ExamVersion): Re
   return version.questions.map(question => {
     const answer = answers.find(item => item.questionId === question.id)!
     if (
-      answer.visibility === 'unreadable'
+      answer.responseEvidence?.marking === 'unclear'
+      || (answer.responseEvidence?.correctedResponse && answer.responseEvidence.marking !== 'wrong')
+      || answer.visibility === 'unreadable'
       || (answer.visibility === 'readable' && !answer.response.trim())
       || (answer.visibility === 'blank' && answer.response.trim())
       || hasAmbiguousTranscriptionMarker(answer.response)
     ) {
-      return { questionId: question.id, response: answer.response, status: 'unreadable', score: null, reason: answer.reason || '请对照原图核验' }
+      return { questionId: question.id, response: answer.response, ...(answer.responseEvidence ? { responseEvidence: answer.responseEvidence } : {}), status: 'unreadable', score: null, reason: answer.reason || '请对照原图核验' }
     }
-    return { ...scoreExamAnswer(question, answer.response), reason: answer.reason || question.rubric }
+    if (answer.responseEvidence?.marking === 'wrong') {
+      return {
+        questionId: question.id, response: answer.response,
+        ...(answer.responseEvidence ? { responseEvidence: answer.responseEvidence } : {}),
+        status: 'pending', score: null,
+        reason: answer.reason || '原卷批改痕迹表明该题曾判错，请核对后确认',
+      }
+    }
+    const suggestion = scoreExamAnswer(question, answer.response)
+    if (answer.responseEvidence?.marking === 'correct' && suggestion.status !== 'correct') {
+      return { ...suggestion, responseEvidence: answer.responseEvidence, status: 'pending', score: null, reason: answer.reason || '批改与答案不一致，请核对' }
+    }
+    return { ...suggestion, ...(answer.responseEvidence ? { responseEvidence: answer.responseEvidence } : {}), reason: answer.reason || question.rubric }
   })
 }
 /** Transcribe selected pages through a restricted native session without showing accepted answers to the model. */
@@ -42,7 +57,7 @@ export async function recognizeExam(ctx: Context, agent: Agent, version: ExamVer
   }
   const subjectGuidance = subjectHandwritingGuidance(version.subject, 'exam')
   return assist(ctx, agent, { title: `试卷转写 · ${version.title}`, timeoutMs,
-    instructions: 'Transcribe the learner response for every supplied question ID from the selected paper photos. Do not solve questions or infer answers. Locate the printed question number and its answer area. Return JSON {answers:[{questionId,response,visibility,reason}]}, exactly one item per question. visibility is readable, blank or unreadable. Blank requires the whole answer area to be clearly visible and empty; a missing, cropped, covered, uncertain or illegible area is unreadable. For a clearly marked choice, transcribe the selected option text. Keep the actual response even if incorrect. ' + EXAM_PAPER_ANNOTATION_RULE + subjectGuidance + ' No scores or judgments. Explain uncertain visibility briefly.',
+    instructions: 'Transcribe every supplied question from the selected paper photos. Do not solve questions or infer answers. Return JSON {answers:[{questionId,response,visibility,responseEvidence:{firstResponseStatus,firstResponse,correctedResponse,marking},reason}]}, exactly one item per question. response is the current learner answer, excluding teacher-written corrections. responseEvidence must distinguish a clearly visible original answer from a later correction. Set firstResponseStatus to visible only when the original answer itself can be read, not-recorded when a correction is visible but the original answer is absent, and unclear when the original cannot be determined. Set firstResponse to the exact original answer only for visible, otherwise null. Set correctedResponse only when a later learner correction is visible, otherwise null. Never infer an absent first answer from the corrected answer or marking. marking is wrong for evidence that the teacher marked this question originally wrong, correct for a clear first-pass correct mark, none when there is no teacher mark, and unclear when the mark or its relation to this question cannot be determined. visibility is readable, blank or unreadable. Blank requires the whole answer area to be clearly visible and empty; a missing, cropped, covered, uncertain or illegible area is unreadable. For a clearly marked choice, transcribe the selected option text. Keep the actual current learner response even if incorrect. ' + EXAM_PAPER_ANNOTATION_RULE + subjectGuidance + ' No scores or judgments. Explain uncertain visibility briefly.',
     content: parts, parse: value => parseExamTranscription(value, version),
   }, signal)
 }

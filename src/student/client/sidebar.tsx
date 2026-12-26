@@ -45,6 +45,9 @@ import type { TutoringSelection } from '../tutoring/schema.ts'
 import { knowledgeGenerationPrompt } from './prompts.ts'
 import { isStudentTaskSession } from '../task-session.ts'
 import type { ExamActions } from './exams-view.tsx'
+import { examCommandResultSchema } from '../exams/schema.ts'
+import { schoolReplySchema } from '../exams/school-schema.ts'
+import { mistakeReplySchema } from '../mistakes/schema.ts'
 import { EXAM_NS, examEn, examZh } from './exams-copy.ts'
 import type { ReadingActions } from './reading-library.tsx'
 import { READING_NS, readingEn, readingZh } from './reading-copy.ts'
@@ -164,7 +167,7 @@ function studentCallbacks(
       diagnoseBatch: (mistakeIds, signal) => unwrapRemote(remote.diagnoseMistakes(sessionId, { mistakeIds }, signal)),
       practice: (id, revision, requestId) => startLearning(sessionId, { kind: 'mistake', mistakeId: id, revision }, requestId),
       explainMistake: (id, revision, requestId) => startLearning(sessionId, { kind: 'mistake', mistakeId: id, revision, explainMode: 'explainer' }, requestId),
-      command: request => unwrapRemote(remote.mistakes(sessionId, request, sig())),
+      command: async request => { const result = await remote.mistakes(sessionId, request as import('../types.ts').StudentJsonValue, sig()); if (!result.ok) throw result.error; return mistakeReplySchema.parse(result.value) },
     }),
     textbookActions: (sessionId: StudentSessionId): TextbookActions => ({
       openSession,
@@ -249,7 +252,7 @@ export async function apply(context: Context): Promise<void> {
     const examActions: ExamActions = {
       synthesizeSpeech,
       transcript,
-      command: (sessionId, command) => unwrapRemote(remote.exams(sessionId, command, sig())),
+      command: async (sessionId, command) => { const result = await remote.exams(sessionId, command as import('../types.ts').StudentJsonValue, sig()); if (!result.ok) throw result.error; return examCommandResultSchema.parse(result.value) },
       generate: (sessionId, request) => unwrapRemote(remote.generateExam(sessionId, request, sig())),
       createChineseSheet: (sessionId, request) => unwrapRemote(remote.createChineseDictationPaper(sessionId, request, sig())),
       listChineseWordbook: async (sessionId, bookId) => (await unwrapRemote(remote.chineseWordbook(sessionId, { action: 'list', bookId }, sig()))).entries ?? [],
@@ -266,6 +269,7 @@ export async function apply(context: Context): Promise<void> {
         return reply.image
       },
       recognize: (sessionId, attemptId, requestId, revision, allowRetry) => unwrapRemote(remote.recognizeExam(sessionId, attemptId, requestId, revision, allowRetry, sig())),
+      schoolPapers: async (sessionId, request) => schoolReplySchema.parse(await unwrapRemote(remote.schoolPapers(sessionId, request as import('../types.ts').StudentJsonValue, sig()))),
     }
     const openKnowledgeSection = (section: import('./knowledge-intent.ts').KnowledgeSection) => {
       requestKnowledgeSection(section)

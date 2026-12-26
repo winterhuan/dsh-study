@@ -28,7 +28,7 @@ Generate a paper from a confirmed textbook directory, preview its student questi
 
 Open Exams and quizzes from the DSH global navigation (`student-exams`) or the right-side Learning Workbench. The workflow opens in the main panel so paper editing and answer review have room to show the complete question set.
 
-The first release generates papers from a currently confirmed Study textbook directory. The parent chooses a learner's subject, book, chapter or concepts, quiz or exam rules, question kinds, count, total score and first attempt mode. Supported question kinds are single choice, true or false, fill-in and simple calculation. Essay, drawing, complex process scoring and school-paper import are outside this release.
+Study generates papers from a confirmed textbook directory. The parent chooses a learner's subject, book, chapter or concepts, quiz or exam rules, question kinds, count, total score and first attempt mode. Study supports single choice, true or false, fill-in and simple calculation, but not essays, drawings or complex step-by-step scoring. For completed school papers, see [External papers](#external-papers).
 
 Each generated question includes its stable ID, prompt, maximum score, accepted answers, scoring guide and explicit textbook concept references. The parent reviews both the student paper and the separate answer guide. A draft does not produce an attempt. Confirming it creates a sealed version; edits create a new version and never alter any version already used by an attempt.
 
@@ -91,7 +91,11 @@ Study assessment results remain separate from OpenMAIC course answers and offici
 <a id="external-papers"></a>
 ## External papers
 
-A school paper is a paper supplied by a school or teacher, such as a unit quiz or term test. Import is deferred until the parent can enter and verify its complete questions, point values, accepted answers, scoring rules and concept links. A photo of a few missed questions continues through ordinary mistake entry and cannot be treated as a complete exam.
+In **Exams and quizzes**, a parent imports photos of a completed school paper in page order, checks the transcription against each original and adds missed questions manually. To save a page, keep every transcribed question and mark each one correct, wrong, partial or blank. Wrong and partial answers enter the mistake book. Changing a judgment to correct or blank removes the corresponding mistake link but retains the review history. Study does not calculate a total score for school papers.
+
+Paper transcriptions distinguish the visible answer from evidence of a correction. Record the first response only when it is legible in the original. If only a correction is visible, mark the first response as missing or unclear. Teacher marks, the visible answer and the parent's judgment remain separate. A correction matching the reference answer does not automatically reverse an error. Confirmed errors enter the mistake book with a link to their source.
+
+When a mistake has no reliable concept link, a paper built from it leaves the question unlinked. The paper's textbook does not imply a link to any of its concepts.
 
 <a id="acceptance"></a>
 ## Acceptance
@@ -110,4 +114,4 @@ A school paper is a paper supplied by a school or teacher, such as a unit quiz o
 <a id="dev-note"></a>
 ## Dev Note
 
-Implemented in `src/student/exams/`, `src/student/client/exams-*.tsx` and the paired `phone/` app. School-paper import remains deferred until full question and rubric verification is supported.
+Exam logic lives in `src/student/exams/`. The Web client imports school papers in `src/student/client/school-papers-view.tsx`. The paired `phone/` app returns printed Study papers.

@@ -99,9 +99,9 @@ export declare const examQuestionAudioSchema: z.ZodObject<{
 export declare const examQuestionKindSchema: z.ZodEnum<{
     fill: "fill";
     recitation: "recitation";
+    calculation: "calculation";
     "single-choice": "single-choice";
     "true-false": "true-false";
-    calculation: "calculation";
     "mental-math": "mental-math";
     "written-calculation": "written-calculation";
     "word-problem": "word-problem";
@@ -220,9 +220,9 @@ export declare const examQuestionSchema: z.ZodObject<{
     kind: z.ZodEnum<{
         fill: "fill";
         recitation: "recitation";
+        calculation: "calculation";
         "single-choice": "single-choice";
         "true-false": "true-false";
-        calculation: "calculation";
         "mental-math": "mental-math";
         "written-calculation": "written-calculation";
         "word-problem": "word-problem";
@@ -294,6 +294,14 @@ export declare const examQuestionSchema: z.ZodObject<{
         wordbookEntryId: z.ZodOptional<z.ZodString>;
     }, z.core.$strict>>;
     passageId: z.ZodOptional<z.ZodString>;
+    mistakeRef: z.ZodOptional<z.ZodObject<{
+        mistakeId: z.ZodString;
+        revision: z.ZodNumber;
+        mode: z.ZodEnum<{
+            redo: "redo";
+            variant: "variant";
+        }>;
+    }, z.core.$strict>>;
     mathDiagram: z.ZodOptional<z.ZodDiscriminatedUnion<[z.ZodObject<{
         kind: z.ZodLiteral<"clock">;
         hour: z.ZodNumber;
@@ -386,7 +394,7 @@ export declare const examQuestionSchema: z.ZodObject<{
         points: z.ZodNumber;
     }, z.core.$strict>>>;
     rubric: z.ZodString;
-    concepts: z.ZodArray<z.ZodObject<{
+    concepts: z.ZodDefault<z.ZodArray<z.ZodObject<{
         bookId: z.ZodString;
         indexSha256: z.ZodString;
         lessonId: z.ZodString;
@@ -394,7 +402,7 @@ export declare const examQuestionSchema: z.ZodObject<{
         conceptTitle: z.ZodString;
         pageId: z.ZodOptional<z.ZodString>;
         contentSha256: z.ZodOptional<z.ZodString>;
-    }, z.core.$strict>>;
+    }, z.core.$strict>>>;
 }, z.core.$strict>;
 /** One paper question with scoring rules and references to reviewed textbook concepts. */
 export type ExamQuestion = z.infer<typeof examQuestionSchema>;
@@ -462,9 +470,9 @@ export declare const examVersionSchema: z.ZodObject<{
         kind: z.ZodEnum<{
             fill: "fill";
             recitation: "recitation";
+            calculation: "calculation";
             "single-choice": "single-choice";
             "true-false": "true-false";
-            calculation: "calculation";
             "mental-math": "mental-math";
             "written-calculation": "written-calculation";
             "word-problem": "word-problem";
@@ -536,6 +544,14 @@ export declare const examVersionSchema: z.ZodObject<{
             wordbookEntryId: z.ZodOptional<z.ZodString>;
         }, z.core.$strict>>;
         passageId: z.ZodOptional<z.ZodString>;
+        mistakeRef: z.ZodOptional<z.ZodObject<{
+            mistakeId: z.ZodString;
+            revision: z.ZodNumber;
+            mode: z.ZodEnum<{
+                redo: "redo";
+                variant: "variant";
+            }>;
+        }, z.core.$strict>>;
         mathDiagram: z.ZodOptional<z.ZodDiscriminatedUnion<[z.ZodObject<{
             kind: z.ZodLiteral<"clock">;
             hour: z.ZodNumber;
@@ -628,7 +644,7 @@ export declare const examVersionSchema: z.ZodObject<{
             points: z.ZodNumber;
         }, z.core.$strict>>>;
         rubric: z.ZodString;
-        concepts: z.ZodArray<z.ZodObject<{
+        concepts: z.ZodDefault<z.ZodArray<z.ZodObject<{
             bookId: z.ZodString;
             indexSha256: z.ZodString;
             lessonId: z.ZodString;
@@ -636,7 +652,7 @@ export declare const examVersionSchema: z.ZodObject<{
             conceptTitle: z.ZodString;
             pageId: z.ZodOptional<z.ZodString>;
             contentSha256: z.ZodOptional<z.ZodString>;
-        }, z.core.$strict>>;
+        }, z.core.$strict>>>;
     }, z.core.$strict>>;
     pageRanges: z.ZodOptional<z.ZodArray<z.ZodObject<{
         start: z.ZodNumber;
@@ -660,20 +676,35 @@ export declare const answerStatusSchema: z.ZodEnum<{
     blank: "blank";
     pending: "pending";
     correct: "correct";
-    incorrect: "incorrect";
     partial: "partial";
+    incorrect: "incorrect";
     unreadable: "unreadable";
 }>;
 /** Reviewed answer entry schema with score and reason. */
 export declare const reviewedAnswerSchema: z.ZodObject<{
     questionId: z.ZodString;
     response: z.ZodString;
+    responseEvidence: z.ZodOptional<z.ZodObject<{
+        firstResponseStatus: z.ZodEnum<{
+            visible: "visible";
+            "not-recorded": "not-recorded";
+            unclear: "unclear";
+        }>;
+        firstResponse: z.ZodNullable<z.ZodString>;
+        correctedResponse: z.ZodNullable<z.ZodString>;
+        marking: z.ZodOptional<z.ZodEnum<{
+            none: "none";
+            unclear: "unclear";
+            correct: "correct";
+            wrong: "wrong";
+        }>>;
+    }, z.core.$strict>>;
     status: z.ZodEnum<{
         blank: "blank";
         pending: "pending";
         correct: "correct";
-        incorrect: "incorrect";
         partial: "partial";
+        incorrect: "incorrect";
         unreadable: "unreadable";
     }>;
     score: z.ZodNullable<z.ZodNumber>;
@@ -797,9 +828,9 @@ export declare const examCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
             kind: z.ZodEnum<{
                 fill: "fill";
                 recitation: "recitation";
+                calculation: "calculation";
                 "single-choice": "single-choice";
                 "true-false": "true-false";
-                calculation: "calculation";
                 "mental-math": "mental-math";
                 "written-calculation": "written-calculation";
                 "word-problem": "word-problem";
@@ -871,6 +902,14 @@ export declare const examCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
                 wordbookEntryId: z.ZodOptional<z.ZodString>;
             }, z.core.$strict>>;
             passageId: z.ZodOptional<z.ZodString>;
+            mistakeRef: z.ZodOptional<z.ZodObject<{
+                mistakeId: z.ZodString;
+                revision: z.ZodNumber;
+                mode: z.ZodEnum<{
+                    redo: "redo";
+                    variant: "variant";
+                }>;
+            }, z.core.$strict>>;
             mathDiagram: z.ZodOptional<z.ZodDiscriminatedUnion<[z.ZodObject<{
                 kind: z.ZodLiteral<"clock">;
                 hour: z.ZodNumber;
@@ -963,7 +1002,7 @@ export declare const examCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
                 points: z.ZodNumber;
             }, z.core.$strict>>>;
             rubric: z.ZodString;
-            concepts: z.ZodArray<z.ZodObject<{
+            concepts: z.ZodDefault<z.ZodArray<z.ZodObject<{
                 bookId: z.ZodString;
                 indexSha256: z.ZodString;
                 lessonId: z.ZodString;
@@ -971,7 +1010,7 @@ export declare const examCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
                 conceptTitle: z.ZodString;
                 pageId: z.ZodOptional<z.ZodString>;
                 contentSha256: z.ZodOptional<z.ZodString>;
-            }, z.core.$strict>>;
+            }, z.core.$strict>>>;
         }, z.core.$strict>>;
         pageRanges: z.ZodOptional<z.ZodArray<z.ZodObject<{
             start: z.ZodNumber;
@@ -1030,12 +1069,27 @@ export declare const examCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
     answers: z.ZodArray<z.ZodObject<{
         questionId: z.ZodString;
         response: z.ZodString;
+        responseEvidence: z.ZodOptional<z.ZodObject<{
+            firstResponseStatus: z.ZodEnum<{
+                visible: "visible";
+                "not-recorded": "not-recorded";
+                unclear: "unclear";
+            }>;
+            firstResponse: z.ZodNullable<z.ZodString>;
+            correctedResponse: z.ZodNullable<z.ZodString>;
+            marking: z.ZodOptional<z.ZodEnum<{
+                none: "none";
+                unclear: "unclear";
+                correct: "correct";
+                wrong: "wrong";
+            }>>;
+        }, z.core.$strict>>;
         status: z.ZodEnum<{
             blank: "blank";
             pending: "pending";
             correct: "correct";
-            incorrect: "incorrect";
             partial: "partial";
+            incorrect: "incorrect";
             unreadable: "unreadable";
         }>;
         score: z.ZodNullable<z.ZodNumber>;
@@ -1053,12 +1107,27 @@ export declare const examCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
     question: z.ZodObject<{
         questionId: z.ZodString;
         response: z.ZodString;
+        responseEvidence: z.ZodOptional<z.ZodObject<{
+            firstResponseStatus: z.ZodEnum<{
+                visible: "visible";
+                "not-recorded": "not-recorded";
+                unclear: "unclear";
+            }>;
+            firstResponse: z.ZodNullable<z.ZodString>;
+            correctedResponse: z.ZodNullable<z.ZodString>;
+            marking: z.ZodOptional<z.ZodEnum<{
+                none: "none";
+                unclear: "unclear";
+                correct: "correct";
+                wrong: "wrong";
+            }>>;
+        }, z.core.$strict>>;
         status: z.ZodEnum<{
             blank: "blank";
             pending: "pending";
             correct: "correct";
-            incorrect: "incorrect";
             partial: "partial";
+            incorrect: "incorrect";
             unreadable: "unreadable";
         }>;
         score: z.ZodNullable<z.ZodNumber>;
@@ -1114,9 +1183,9 @@ export declare const examGenerationSchema: z.ZodObject<{
     questionKinds: z.ZodArray<z.ZodEnum<{
         fill: "fill";
         recitation: "recitation";
+        calculation: "calculation";
         "single-choice": "single-choice";
         "true-false": "true-false";
-        calculation: "calculation";
         "mental-math": "mental-math";
         "written-calculation": "written-calculation";
         "word-problem": "word-problem";
@@ -1280,4 +1349,6 @@ export type ExamCommandResult = {
     attempts: ExamAttemptView[];
     workspaceId?: string;
 } | ExamVersionReceipt | ExamAttemptView | ExamHintReceipt;
+/** Runtime check for the JSON result variants returned by the Exam command endpoint. */
+export declare const examCommandResultSchema: z.ZodCustom<ExamCommandResult, ExamCommandResult>;
 //# sourceMappingURL=schema.d.ts.map

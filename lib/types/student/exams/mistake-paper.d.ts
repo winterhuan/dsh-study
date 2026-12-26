@@ -5,8 +5,11 @@ import type { Mistake } from '../mistakes/schema.ts';
 import { type ExamConcept, type ExamVersion, type MistakeExamRequest } from './schema.ts';
 /** One confirmed mistake paired with its resolved current textbook concept reference. */
 export interface MistakePaperItem {
+    revision?: number;
     mistake: Mistake;
-    concept: ExamConcept;
+    concept?: ExamConcept;
+    /** Active subject book used as the paper context when the mistake has no reliable concept link. */
+    bookId?: string;
     sourceTitle: string;
 }
 /** Build a zero-LLM redo paper draft directly from confirmed math or English mistakes while hiding prior wrong answers.

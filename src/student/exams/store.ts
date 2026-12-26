@@ -9,6 +9,7 @@ import { runImmediateTransaction } from '../shared-io.ts'
 import { textbookId } from '../textbooks/schema.ts'
 import { scoreExamAnswer } from './scoring.ts'
 import { captureSchema, mistakeSchema, type Capture, type Mistake } from '../mistakes/schema.ts'
+import { MistakeStore } from '../mistakes/store.ts'
 import {
   examCommandSchema, examPageRanges, examPhotoSchema, examQuestionPage, examVersionSchema,
   type ExamAnswerInput, type ExamAttemptView, type ExamCommand, type ExamCommandResult,
@@ -19,7 +20,7 @@ function requireSheetReferences(version: ExamVersion) {
   for (const question of version.questions) {
     if (!question.chineseSheet && !question.englishSheet) continue
     const reference = question.concepts[0]!
-    if (!reference.pageId || !reference.contentSha256) throw new ExamError('invalid', '请先为听写题关联来源课页')
+    if (!reference?.pageId || !reference.contentSha256) throw new ExamError('invalid', '请先为听写题关联来源课页')
   }
 }
 
@@ -34,7 +35,7 @@ const unresolved = (answer: ReviewedAnswer) => answer.status === 'unreadable' ||
 
 /** Durable SQLite store for Study exam versions, attempts, photos, reviews, hints, and mistake links. */
 export class ExamStore {
-  constructor(private readonly db: DatabaseSync, readonly workspace: string) {
+  constructor(private readonly db: DatabaseSync, readonly workspace: string, private readonly mistakes = new MistakeStore(db, workspace)) {
     db.exec([
       'CREATE TABLE IF NOT EXISTS exam_papers (paper_id TEXT PRIMARY KEY, owner TEXT NOT NULL, title TEXT NOT NULL, subject TEXT NOT NULL, book_id TEXT NOT NULL, latest_version_id TEXT, row_revision INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL) STRICT;',
       'CREATE INDEX IF NOT EXISTS exam_papers_owner_updated ON exam_papers(owner, updated_at DESC);',
@@ -543,27 +544,21 @@ export class ExamStore {
       if (item.status === 'partial' && !(item.score > 0 && item.score < question.maxPoints)) throw new ExamError('invalid', '部分正确的得分必须介于 0 和满分之间')
     }
   }
-  private bumpMistakeClock(): number {
-    this.db.exec('UPDATE mistake_clock SET value=value+1 WHERE id=1')
-    return Number((this.db.prepare('SELECT value FROM mistake_clock WHERE id=1').get() as Record<string, unknown>).value)
-  }
   private writeMistakeAssociations(attemptId: string, version: ExamVersion, answers: ReviewedAnswer[], at: number, onlyQuestionId?: string) {
     const attempt = this.attemptRow(attemptId)
     const selectedPhotos = String(attempt.mode) === 'paper' ? this.photos(attemptId).filter(p => p.state === 'selected') : []
     const batch: Capture = captureSchema.parse({ id: attemptId, title: version.title, subject: version.subject, date: String(attempt.actual_date ?? ''), closed: true, pages: [] })
     const batchKey = 'batch/' + attemptId
-    if (!this.db.prepare('SELECT 1 FROM mistake_current WHERE key=?').get(batchKey)) {
-      this.db.prepare('INSERT INTO mistake_current VALUES(?,?,?,?,?)').run(batchKey, this.bumpMistakeClock(), 'exam-' + attemptId, hash(json(batch)), json(batch))
-    }
+    const batchRow = this.mistakes.row(batchKey)
+    if (!batchRow?.value) this.mistakes.writeSourceInTransaction(batchKey, `exam-${attemptId}-${(batchRow?.revision ?? 0) + 1}`, batch, batch)
     const active = new Set<string>()
     for (const answer of answers.filter(item => ['incorrect', 'partial', 'blank'].includes(item.status))) {
       const question = version.questions.find(item => item.id === answer.questionId)!, qIndex = version.questions.indexOf(question)
       const mistakeId = hash(attemptId + '/' + question.id).slice(0, 40), key = 'question/' + mistakeId
       active.add(mistakeId)
       if (onlyQuestionId && question.id !== onlyQuestionId) continue
-      const existingRow = this.db.prepare('SELECT body FROM mistake_current WHERE key=? AND body IS NOT NULL').get(key) as { body: string } | undefined
-      let existing: Mistake | undefined
-      if (existingRow) { try { existing = mistakeSchema.parse(JSON.parse(existingRow.body)) } catch { /* replace malformed body */ } }
+      const existing = this.mistakes.row(key)?.value
+      if (existing && !('stem' in existing)) throw new ExamError('invalid', '错题来源不匹配')
       const defaultLinks = question.concepts.flatMap(c => c.pageId && c.contentSha256 ? [{ bookId: c.bookId, pageId: c.pageId, lessonId: c.lessonId, conceptId: c.conceptId, indexSha256: c.indexSha256, contentSha256: c.contentSha256, label: c.conceptTitle }] : [])
       const mergedLinks = existing?.links.length
         ? [...existing.links, ...defaultLinks.filter(l => !existing.links.some(old => old.bookId === l.bookId && old.pageId === l.pageId && old.lessonId === l.lessonId && old.conceptId === l.conceptId))].slice(0, 20)
@@ -571,22 +566,19 @@ export class ExamStore {
       const defaultChineseTags = version.subject === 'chinese' ? (question.kind === 'dictation' ? ['typo' as const] : question.kind === 'recitation' ? ['recitation' as const] : []) : []
       const mistake: Mistake = mistakeSchema.parse({
         id: mistakeId, batchId: attemptId, number: String(qIndex + 1), stem: question.prompt,
-        answer: answer.response, reference: question.acceptedAnswers.join(' / '), note: (answer.status === 'blank' ? '确认未作答 · ' : '') + answer.reason,
+        answer: answer.response, ...(answer.responseEvidence ? { responseEvidence: answer.responseEvidence } : {}), reference: question.acceptedAnswers.join(' / '), note: (answer.status === 'blank' ? '确认未作答 · ' : '') + answer.reason,
         ...(existing?.errorTags?.length ? { errorTags: existing.errorTags } : defaultChineseTags.length ? { errorTags: defaultChineseTags } : {}),
         judgment: answer.status === 'partial' ? 'partial' : 'wrong', grading: 'parent', confirmed: true, regions: existing?.regions ?? [],
         examSource: { paperId: version.paperId, versionId: String(attempt.version_id), attemptId, questionId: question.id, photos: selectedPhotos.filter(p => p.pageNumber === examQuestionPage(version, qIndex)).map(p => p.id) },
         links: mergedLinks,
       })
-      this.db.prepare('INSERT INTO mistake_current VALUES(?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET revision=excluded.revision,operation_id=excluded.operation_id,operation_hash=excluded.operation_hash,body=excluded.body')
-        .run(key, this.bumpMistakeClock(), 'exam-result-' + attemptId, hash(json(mistake)), json(mistake))
+      this.mistakes.writeSourceInTransaction(key, 'exam-result-' + attemptId + '-' + hash(json(mistake)).slice(0, 16), mistake, mistake)
     }
-    for (const old of this.db.prepare("SELECT key,body FROM mistake_current WHERE key LIKE 'question/%' AND body IS NOT NULL").all()) {
-      try {
-        const value = JSON.parse(String(old.body)) as Mistake
-        if (value.examSource?.attemptId !== attemptId || active.has(value.id)) continue
-        if (onlyQuestionId && value.examSource.questionId !== onlyQuestionId) continue
-        this.db.prepare('UPDATE mistake_current SET revision=?,operation_id=?,operation_hash=?,body=NULL WHERE key=?').run(this.bumpMistakeClock(), 'exam-result-' + attemptId, hash(json({ deleted: value.id, at })), String(old.key))
-      } catch { /* Keep unrelated mistake records even if another schema version is present. */ }
+    for (const value of this.mistakes.questions(attemptId)) {
+      if (value.examSource?.attemptId !== attemptId || active.has(value.id)) continue
+      if (onlyQuestionId && value.examSource.questionId !== onlyQuestionId) continue
+      const removal = { deleted: value.id, at }
+      this.mistakes.writeSourceInTransaction('question/' + value.id, 'exam-result-' + attemptId + '-' + hash(json(removal)).slice(0, 16), removal, null)
     }
   }
   private ensureColumn(table: string, column: string, definition: string) {

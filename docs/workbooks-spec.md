@@ -88,3 +88,5 @@ Parents correct the transcript against the original and confirm each response as
 ## Dev Note
 
 Intake assets, logical pages, recognition candidates, Jev receipts, learner responses and parent confirmations stay separate. Imports, vision models and Jev never change learner mastery or publish mistakes by themselves.
+
+A teacher-marked page may show only the learner's correction. Recognition separates the currently visible answer, evidence of the first response and the corrected answer. When the first response is uncertain, leave it unknown instead of inferring it from the correction. Only confirmed errors enter the mistake book.

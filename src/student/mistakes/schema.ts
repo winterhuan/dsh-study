@@ -12,6 +12,21 @@ export const CHINESE_ERROR_TAGS = ['pinyin', 'typo', 'polyphone', 'word-usage', 
 export const MATH_ERROR_TAGS = ['calculation', 'concept', 'reading-condition', 'modeling', 'unit-format', 'geometry-visual', 'verification'] as const
 /** Optional parent-confirmed English, Chinese or Math error categories; never inferred as a grade. */
 export const errorTagSchema = z.enum([...ENGLISH_ERROR_TAGS, ...CHINESE_ERROR_TAGS, ...MATH_ERROR_TAGS])
+/** Evidence separating the first visible response from a later correction. */
+export const responseEvidenceSchema = z.object({
+  firstResponseStatus: z.enum(['visible', 'not-recorded', 'unclear']),
+  firstResponse: text.nullable(),
+  correctedResponse: text.nullable(),
+  marking: z.enum(['none', 'correct', 'wrong', 'unclear']).optional(),
+}).strict().superRefine((evidence, ctx) => {
+  if (evidence.firstResponseStatus === 'visible' ? !evidence.firstResponse?.trim() : evidence.firstResponse !== null) ctx.addIssue({ code: 'custom', message: '首次作答可见状态必须与保存的首次答案一致' })
+})
+/** Independently reviewed printed blanks and subquestions in reading order. */
+export const responsePartsSchema = z.array(z.object({
+  prompt: text, answer: text, reference: text,
+  judgment: z.enum(['unknown', 'correct', 'wrong', 'partial', 'blank']),
+  responseEvidence: responseEvidenceSchema.optional(),
+}).strict()).min(1).max(40)
 /** One parent-confirmed error category tag. */
 export type ErrorTag = z.infer<typeof errorTagSchema>
 /** One parent-confirmed English error category tag. */
@@ -20,7 +35,11 @@ export type EnglishErrorTag = (typeof ENGLISH_ERROR_TAGS)[number]
 export type ChineseErrorTag = (typeof CHINESE_ERROR_TAGS)[number]
 /** One parent-confirmed Math error category tag. */
 export type MathErrorTag = (typeof MATH_ERROR_TAGS)[number]
-export const mistakeSchema = z.object({ id: textbookId, batchId: textbookId, number: z.string().max(40), stem: text, answer: text, reference: text, note: text, judgment: z.enum(['unknown', 'wrong', 'partial']), grading: z.enum(['teacher', 'parent', 'self']), confirmed: z.boolean(), errorTags: z.array(errorTagSchema).max(5).default([]), regions: z.array(regionSchema).max(20).default([]), examSource: z.object({ paperId: textbookId, versionId: textbookId, attemptId: textbookId, questionId: textbookId, photos: z.array(textbookId).max(20).default([]) }).strict().optional(), links: z.array(mistakeLinkSchema).max(20) }).strict().superRefine((q, ctx) => {
+export const mistakeSchema = z.object({ id: textbookId, batchId: textbookId, number: z.string().max(40), stem: text, answer: text,
+  schoolSource: z.object({ paperId: textbookId, questionId: textbookId, pageId: textbookId }).strict().optional(),
+  workbookSource: z.object({ workbookId: textbookId, pageId: textbookId, sourceId: textbookId, round: z.number().int().nonnegative(), index: z.number().int().nonnegative() }).strict().optional(),
+  parts: responsePartsSchema.optional(), responseEvidence: responseEvidenceSchema.optional(), reference: text, note: text, judgment: z.enum(['unknown', 'wrong', 'partial']), grading: z.enum(['teacher', 'parent', 'self']), confirmed: z.boolean(), errorTags: z.array(errorTagSchema).max(5).default([]), regions: z.array(regionSchema).max(20).default([]), examSource: z.object({ paperId: textbookId, versionId: textbookId, attemptId: textbookId, questionId: textbookId, photos: z.array(textbookId).max(20).default([]) }).strict().optional(), links: z.array(mistakeLinkSchema).max(20) }).strict().superRefine((q, ctx) => {
+  if ([q.examSource, q.schoolSource, q.workbookSource].filter(Boolean).length > 1 || q.schoolSource && (q.schoolSource.paperId !== q.batchId || q.schoolSource.pageId !== q.regions[0]?.pageId)) ctx.addIssue({ code: 'custom', message: '请保留原题出处' })
   if (q.examSource && q.examSource.attemptId !== q.batchId) ctx.addIssue({ code: 'custom', message: '试卷错题必须属于其来源作答' })
   if (q.confirmed && (!q.stem.trim() || q.judgment === 'unknown')) ctx.addIssue({ code: 'custom', message: '请核对题干并确认错题或半对' })
   if (!q.regions.length && !q.examSource) ctx.addIssue({ code: 'custom', message: '没有照片区域的错题必须引用结构化试卷题目' })
@@ -30,7 +49,7 @@ export type Mistake = z.infer<typeof mistakeSchema>
 /** Confirmed textbook destination and source digests used to detect changes. */
 export type MistakeLink = z.infer<typeof mistakeLinkSchema>
 export const sourcePageSchema = z.object({ id: textbookId, sha256: z.string().regex(/^[a-f0-9]{64}$/u), mediaType: z.enum(['image/jpeg', 'image/png', 'image/webp']), width: z.number().int().positive(), height: z.number().int().positive(), state: z.enum(['received', 'running', 'ready', 'failed']), error: z.string(), requestId: z.string(), sessionId: textbookId.optional(), startedAt: z.number().optional(), model: modelSchema.optional() }).strict()
-export const captureSchema = z.object({ id: textbookId, title: z.string().min(1).max(200), subject: z.enum(['math', 'chinese', 'english', 'other']), date: z.string().max(40), closed: z.boolean(), pages: z.array(sourcePageSchema).max(40) }).strict()
+export const captureSchema = z.object({ id: textbookId, title: z.string().min(1).max(200), subject: z.enum(['math', 'chinese', 'english', 'other']), date: z.string().max(40), closed: z.boolean(), schoolPaper: z.literal(true).optional(), pages: z.array(sourcePageSchema).max(40) }).strict()
 /** Intake metadata retaining only sources referenced after the intake closes. */
 export type Capture = z.infer<typeof captureSchema>
 /** Retained original image and current recognition status. */
@@ -53,6 +72,8 @@ export const mistakeCommandSchema = z.discriminatedUnion('action', [
 export type MistakeCommand = z.infer<typeof mistakeCommandSchema>
 /** Workspace-scoped current values and pagination cursors, never revision history. */
 export interface MistakeReply { workspaceId: string; rows: MistakeRow[]; cursor: number; more: boolean; saved?: MistakeRow; links?: MistakeLink[]; linksCursor?: number; linksMore?: boolean }
+/** Runtime shape check for the JSON reply from a mistake command. */
+export const mistakeReplySchema = z.custom<MistakeReply>(value => !!value && typeof value === 'object' && 'rows' in value && 'cursor' in value)
 /** Reject unknown entity identities with the same transport error contract as textbooks. */
 export function missing(): never { throw new TextbookError('missing', '资料已移除，请同步后重试') }
 

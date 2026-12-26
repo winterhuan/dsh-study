@@ -1,5 +1,6 @@
 /** Protected SQLite owner for Study papers, attempts, source photos and corrections. */
 import type { DatabaseSync } from 'node:sqlite';
+import { MistakeStore } from '../mistakes/store.ts';
 import { type ExamAttemptView, type ExamCommand, type ExamCommandResult, type ExamPaperCard, type ExamPhoto, type ExamVersion, type ExamVersionReceipt, type ReviewedAnswer } from './schema.ts';
 /** Structured domain error raised by ExamStore for invalid, missing, conflicting, or unavailable operations. */
 export declare class ExamError extends Error {
@@ -10,7 +11,8 @@ export declare class ExamError extends Error {
 export declare class ExamStore {
     private readonly db;
     readonly workspace: string;
-    constructor(db: DatabaseSync, workspace: string);
+    private readonly mistakes;
+    constructor(db: DatabaseSync, workspace: string, mistakes?: MistakeStore);
     private transaction;
     private run;
     private version;
@@ -72,7 +74,7 @@ export declare class ExamStore {
             };
             questions: {
                 id: string;
-                kind: "fill" | "recitation" | "single-choice" | "true-false" | "calculation" | "mental-math" | "written-calculation" | "word-problem" | "dictation" | "short-answer";
+                kind: "fill" | "recitation" | "calculation" | "single-choice" | "true-false" | "mental-math" | "written-calculation" | "word-problem" | "dictation" | "short-answer";
                 prompt: string;
                 options: string[];
                 maxPoints: number;
@@ -134,6 +136,11 @@ export declare class ExamStore {
                     wordbookEntryId?: string | undefined;
                 } | undefined;
                 passageId?: string | undefined;
+                mistakeRef?: {
+                    mistakeId: string;
+                    revision: number;
+                    mode: "redo" | "variant";
+                } | undefined;
                 mathDiagram?: {
                     kind: "number-line";
                     min: number;
@@ -287,7 +294,7 @@ export declare class ExamStore {
         attempt: ExamAttemptView;
         question: {
             id: string;
-            kind: "fill" | "recitation" | "single-choice" | "true-false" | "calculation" | "mental-math" | "written-calculation" | "word-problem" | "dictation" | "short-answer";
+            kind: "fill" | "recitation" | "calculation" | "single-choice" | "true-false" | "mental-math" | "written-calculation" | "word-problem" | "dictation" | "short-answer";
             prompt: string;
             options: string[];
             maxPoints: number;
@@ -349,6 +356,11 @@ export declare class ExamStore {
                 wordbookEntryId?: string | undefined;
             } | undefined;
             passageId?: string | undefined;
+            mistakeRef?: {
+                mistakeId: string;
+                revision: number;
+                mode: "redo" | "variant";
+            } | undefined;
             mathDiagram?: {
                 kind: "number-line";
                 min: number;
@@ -434,16 +446,21 @@ export declare class ExamStore {
         answer: {
             questionId: string;
             response: string;
-            status: "blank" | "pending" | "correct" | "incorrect" | "partial" | "unreadable";
+            status: "blank" | "pending" | "correct" | "partial" | "incorrect" | "unreadable";
             score: number | null;
             reason: string;
+            responseEvidence?: {
+                firstResponseStatus: "visible" | "not-recorded" | "unclear";
+                firstResponse: string | null;
+                correctedResponse: string | null;
+                marking?: "none" | "unclear" | "correct" | "wrong" | undefined;
+            } | undefined;
         };
         number: string;
     };
     photos(attemptId: string): ExamPhoto[];
     pageCount(version: ExamVersion): number;
     private assertReview;
-    private bumpMistakeClock;
     private writeMistakeAssociations;
     private ensureColumn;
     private migrateSchemas;

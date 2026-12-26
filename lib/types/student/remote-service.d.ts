@@ -7,7 +7,7 @@ import type { TtsReply, TtsRequest } from './tts/config.ts';
 import type { RenderExplainerMp4Reply, RenderExplainerMp4Request } from './video/schema.ts';
 import { type LinkSuggestion } from './mistakes/suggestions.ts';
 import { type MistakeBatchDiagnosisItem } from './mistakes/diagnosis.ts';
-import { type Mistake, type MistakeCommand, type MistakeReply } from './mistakes/schema.ts';
+import { type Mistake } from './mistakes/schema.ts';
 import type { RecentEntry } from './tutoring/recent.ts';
 import { type TutoringAnswer } from './tutoring/answer.ts';
 import { type RecitationSegment } from './tutoring/recitation.ts';
@@ -17,7 +17,7 @@ import { type CourseCommand } from './records/courses.ts';
 import { type PanelIntent } from './panel-intent.ts';
 import type { TextbookCommand, TextbookReply } from './textbooks/schema.ts';
 import type { TextbookDevice, TextbookPairing } from './textbooks/service.ts';
-import { type ChineseDictationPaperRequest, type EnglishDictationPaperRequest, type ExamAttemptView, type ExamCommand, type ExamCommandResult, type ExamGenerationRequest, type ExamVersionReceipt, type MistakeExamRequest, type WorkbookPaperReply, type WorkbookPaperRequest } from './exams/schema.ts';
+import { type ChineseDictationPaperRequest, type EnglishDictationPaperRequest, type ExamAttemptView, type ExamGenerationRequest, type ExamVersionReceipt, type MistakeExamRequest, type WorkbookPaperReply, type WorkbookPaperRequest } from './exams/schema.ts';
 import { type WorkbookCommand, type WorkbookReply } from './workbooks/schema.ts';
 import { type CadenceCommand, type CadencePaperRequest, type CadenceCheckIn, type EnglishTouch, type ReadingEntry } from './cadence/schema.ts';
 import { type ReadingCommand, type ReadingReply } from './reading/schema.ts';
@@ -181,13 +181,20 @@ export declare class StudentRemote extends TypertRemoteService {
         data: string;
         mediaType: string;
     }>;
+    /** Import and review one school paper with authorized workspace access.
+     * @param sessionId - Active study session.
+     * @param request - Page or manifest command.
+     * @param signal - Cancels transcription before commit.
+     * @returns Paper metadata or one reviewed page.
+     */
+    schoolPapers(sessionId: StudentSessionId, request: StudentJsonValue, signal: AbortSignal): Promise<StudentJsonValue>;
     /** Current mistake operations share the phone validation and storage owner.
      * @param sessionId - Authorized main Session.
      * @param request - Validated operation, including observed revision for mutations.
      * @param signal - Cancellation while resolving the Session.
      * @returns Current records and pagination cursors; stale mutations reject.
      */
-    mistakes(sessionId: StudentSessionId, request: MistakeCommand, signal: AbortSignal): Promise<MistakeReply>;
+    mistakes(sessionId: StudentSessionId, request: StudentJsonValue, signal: AbortSignal): Promise<StudentJsonValue>;
     /** Explicitly grants textbook and mistake access to a newly paired phone.
      * @param sessionId - Authorized main Session.
      * @param signal - Cancellation while resolving the Session.
@@ -213,7 +220,7 @@ export declare class StudentRemote extends TypertRemoteService {
      * @param signal - Cancellation while resolving the Session or before returning the result.
      * @returns The requested paper data, attempt state, hint receipt or updated record.
      */
-    exams(sessionId: StudentSessionId, request: ExamCommand, signal: AbortSignal): Promise<ExamCommandResult>;
+    exams(sessionId: StudentSessionId, request: StudentJsonValue, signal: AbortSignal): Promise<StudentJsonValue>;
     /** Generate a reviewable draft from exact, currently confirmed textbook sources.
      * @param sessionId - Authorized main Session whose selected model generates the questions.
      * @param request - Idempotent request tied to the current textbook index and selected concepts.
@@ -476,6 +483,7 @@ export declare class StudentRemote extends TypertRemoteService {
     }, signal: AbortSignal): Promise<MistakeBatchDiagnosisItem[]>;
     private runBatchDiagnosis;
     private wire;
+    private wireJson;
     private textbookAgent;
     private mainAgent;
 }

@@ -1,14 +1,14 @@
 /** The host stores original photos separately from editable transcription and confirmed work. */
 import { z } from 'zod'
 import { textbookId as id } from '../textbooks/schema.ts'
-import { sourcePageSchema, mistakeLinkSchema } from '../mistakes/schema.ts'
+import { sourcePageSchema, mistakeLinkSchema, responseEvidenceSchema } from '../mistakes/schema.ts'
 import { organizationSchema, type WorkbookIntakeSummary, type WorkbookJob, type WorkbookPlan, type WorkbookProblem, type WorkbookRecapture, workbookRecaptureReason } from './intake-schema.ts'
 
 const text = z.string().max(8000)
 const number = z.number().int().min(1).max(9999)
 const question = z.object({
   number: z.string().trim().min(1).max(40), prompt: text, reference: text, response: text,
-  teacher: z.enum(['none', 'correct', 'wrong', 'unclear']),
+  teacher: z.enum(['none', 'correct', 'wrong', 'unclear']), responseEvidence: responseEvidenceSchema.optional(),
   status: z.enum(['blank', 'unclear', 'pending', 'correct', 'wrong']),
 }).strict()
 const items = z.array(question).max(100)

@@ -2,7 +2,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-slots'
 
 export const EXAM_NS = 'studentExams'
 export const examZh = {
-  listeningSlow: '慢速朗读', listeningOptional: '听力音频（可选）', listeningKind: '音频类型', listeningTts: 'TTS 朗读文本', listeningRecording: '课本录音', listeningStart: '开始秒数', listeningEnd: '结束秒数', listeningText: '朗读文本', listeningShowText: '对学生显示朗读文本', listeningMarker: '[听力题]',
+  unlinkedQuestion: '未关联知识点', listeningSlow: '慢速朗读', listeningOptional: '听力音频（可选）', listeningKind: '音频类型', listeningTts: 'TTS 朗读文本', listeningRecording: '课本录音', listeningStart: '开始秒数', listeningEnd: '结束秒数', listeningText: '朗读文本', listeningShowText: '对学生显示朗读文本', listeningMarker: '[听力题]',
   listeningMaterial: '听力材料', listeningBind: '绑定示范音频', listeningNone: '不绑定音频', listeningSegment: '已核对分句', listeningWhole: '整段音频', listeningPlay: '播放听力', listeningPause: '暂停听力', listeningReplay: '重听', listeningSpeed: '听力速度', listeningLoadFailed: '无法加载听力音频或分句，请检查教材音频后重试',
   selectPhoto: '选用这张照片', manualReview: '手动核验', transcribe: '识别答案草稿', saved: '已保存', choose: '请选择', workspace: '学习工作区', close: '返回学习会话', copy: '复制', copied: '已复制', footnotes: '注释', result: '查看结果', restore: '放弃修改并载入已存版本', unsaved: '有未保存的修改，请先保存', paperName: '姓名：____________　日期：____________', printHelp: '打开系统打印对话框，选择 A4；打开对话框不表示已经出纸', printLong: '题目内容超出卷面，请另存新版本并缩短题干或选项后打印',
   chinese: '语文', math: '数学', english: '英语', other: '其他', retryGeneration: '重新生成（可能再次调用模型）',
@@ -63,7 +63,7 @@ export const examZh = {
   answerInput: '我的答案', submit: '交卷并查看待核验结果', useHint: '查看提示',
   uploadState: 'Phone 回收状态', missingPages: '仍缺 {n} 页；缺页不能确认为空白。',
   prepareReview: '确认收齐并开始核验', noPhoto: '尚未收到照片', reviewTitle: '逐题核验', sourceImage: '卷面照片',
-  response: '孩子的答案', status: '核验结果', score: '本题得分', reason: '核验说明', correct: '答对', incorrect: '答错', partial: '部分正确', blank: '确认未作答', unreadable: '字迹无法辨认', pending: '待核对',
+  response: '当前可见答案', firstResponse: '首次作答', correctedResponse: '订正答案', firstResponseUnknown: '首次作答未记录或无法确认', status: '核验结果', score: '本题得分', reason: '核验说明', correct: '答对', incorrect: '答错', partial: '部分正确', blank: '确认未作答', unreadable: '字迹无法辨认', pending: '待核对',
   unresolved: '还有 {n} 题未完成核验；未核验的题目不会计入正式成绩。', verifiedScore: '已核验分数', confirm: '确认并保存本次结果', finalScore: '本次成绩',
   resultSaved: '成绩已保存，并已关联错题本与学习档案。', openMistakes: '查看错题本', openProfile: '查看学习档案', original: '查看本次作答', reprint: '补打这份试卷', workspaceQrPending: '正在读取学习工作区编号，稍后再打印以包含可用的 Phone 定位码', retryTranscription: '明确重新发起答案转写',
   correction: '更正结果', corrected: '已保存更正', regrade: '保存更正',
@@ -79,8 +79,10 @@ export const examZh = {
   rebindConcept: '请重新关联课文、课页和知识点', restoredAnswers: '已恢复本机未保存的答案', focusExitHint: '离开会自动保存当前已填答案', studentSection: '学生作答与成绩', parentSection: '家长出卷与管理', openManageBooks: '去知识库导入或确认教材',
   confirmStart: '确认新建作答', cancel: '取消', viewUploads: '查看收卷', saveReview: '保存核验进度',
   paperStats: '{n} 题 · {p} 分',
+  schoolImport: '导入学校试卷', schoolTitle: '试卷名称', schoolSubject: '科目', schoolDate: '作答日期', schoolChoosePages: '选择试卷页面', schoolStartImport: '开始导入', schoolPapers: '学校试卷', schoolOpen: '打开核对', schoolRecognize: '识别本页', schoolSave: '保存本页核对', schoolAddQuestion: '添加漏识别题目', schoolJudgment: '判定', schoolUnknown: '待核对', schoolWrong: '错题', schoolPartial: '部分正确', schoolCorrect: '正确', schoolBlank: '空白', schoolNoQuestions: '本页没有识别题目', schoolPage: '页', schoolAdded: '学校试卷已导入',
 } as const
 export const examEn: Record<keyof typeof examZh, string> = {
+  unlinkedQuestion: 'No linked concept',
   listeningSlow: 'Read slowly', listeningOptional: 'Listening audio (optional)', listeningKind: 'Audio type', listeningTts: 'Text to speech', listeningRecording: 'Textbook recording', listeningStart: 'Start seconds', listeningEnd: 'End seconds', listeningText: 'Read-aloud text', listeningShowText: 'Show read-aloud text to students', listeningMarker: '[Listening question]',
   listeningMaterial: 'Listening material', listeningBind: 'Bind demonstration audio', listeningNone: 'No audio', listeningSegment: 'Reviewed sentence', listeningWhole: 'Whole recording', listeningPlay: 'Play listening audio', listeningPause: 'Pause listening audio', listeningReplay: 'Listen again', listeningSpeed: 'Listening speed', listeningLoadFailed: 'Unable to load listening audio or sentences. Check the textbook recording and retry.',
   selectPhoto: 'Use this photo', manualReview: 'Review manually', transcribe: 'Transcribe answer draft', saved: 'Saved', choose: 'Choose', workspace: 'Learning workspace', close: 'Back to learning session', copy: 'Copy', copied: 'Copied', footnotes: 'Notes', result: 'View result', restore: 'Discard edits and load saved version', unsaved: 'Save your changes first', paperName: 'Name: ____________　Date: ____________', printHelp: 'Open the system print dialog and choose A4. Opening the dialog does not mean pages were printed.', printLong: 'Questions overflow the paper. Create a new version with shorter prompts or options before printing.',
@@ -142,7 +144,7 @@ export const examEn: Record<keyof typeof examZh, string> = {
   answerInput: 'My answer', submit: 'Submit for review', useHint: 'Show hint',
   uploadState: 'Phone return status', missingPages: '{n} pages are missing. A missing page cannot be confirmed blank.',
   prepareReview: 'Confirm pages and start review', noPhoto: 'No photo received yet', reviewTitle: 'Review each question', sourceImage: 'Paper photo',
-  response: 'Learner answer', status: 'Review status', score: 'Points', reason: 'Review note', correct: 'Correct', incorrect: 'Incorrect', partial: 'Partly correct', blank: 'Confirmed blank', unreadable: 'Unreadable', pending: 'Pending review',
+  response: 'Learner answer', firstResponse: 'First response', correctedResponse: 'Corrected answer', firstResponseUnknown: 'First response was not recorded or cannot be confirmed', status: 'Review status', score: 'Points', reason: 'Review note', correct: 'Correct', incorrect: 'Incorrect', partial: 'Partly correct', blank: 'Confirmed blank', unreadable: 'Unreadable', pending: 'Pending review',
   unresolved: '{n} questions still need review. Unreviewed answers do not count toward the final score.', verifiedScore: 'Verified points', confirm: 'Confirm and save result', finalScore: 'Final score',
   resultSaved: 'The result is saved and linked to mistakes and the learning profile.', openMistakes: 'Open mistake notebook', openProfile: 'Open learning profile', original: 'Open this attempt', reprint: 'Reprint this paper', workspaceQrPending: 'Loading the workspace identifier. Wait before printing so the Phone locator is valid.', retryTranscription: 'Explicitly retry transcription',
   correction: 'Correct result', corrected: 'Correction saved', regrade: 'Save correction',
@@ -158,6 +160,7 @@ export const examEn: Record<keyof typeof examZh, string> = {
   rebindConcept: 'Choose a current lesson, page and concept', restoredAnswers: 'Restored unsaved answers from this browser', focusExitHint: 'Leaving now saves your current answers', studentSection: 'Student attempts and results', parentSection: 'Parent authoring and management', openManageBooks: 'Import or confirm textbooks in Library',
   confirmStart: 'Create new attempt', cancel: 'Cancel', viewUploads: 'View returned pages', saveReview: 'Save review progress',
   paperStats: '{n} Qs · {p} pts',
+  schoolImport: 'Import school paper', schoolTitle: 'Paper title', schoolSubject: 'Subject', schoolDate: 'Attempt date', schoolChoosePages: 'Choose paper pages', schoolStartImport: 'Import pages', schoolPapers: 'School papers', schoolOpen: 'Review', schoolRecognize: 'Transcribe page', schoolSave: 'Save page review', schoolAddQuestion: 'Add missed question', schoolJudgment: 'Judgment', schoolUnknown: 'Needs review', schoolWrong: 'Wrong', schoolPartial: 'Partial', schoolCorrect: 'Correct', schoolBlank: 'Blank', schoolNoQuestions: 'No questions transcribed on this page', schoolPage: 'Page', schoolAdded: 'School paper imported',
 }
 declare module '@deepseek-ai/dsh-client-ui-slots' { interface LocaleNamespaceMap { studentExams: keyof typeof examZh } }
 

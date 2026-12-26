@@ -35,11 +35,12 @@ export const assessmentSchema = z.object({
 export type LearningAssessment = z.infer<typeof assessmentSchema>
 /** Original submission and its known assessment; missing times and help stay unknown. */
 export interface LearningEvidence {
+  mistakeRef?: { mistakeId: string; revision: number; mode: 'redo' | 'variant' }
   id: string; at: number | null; sessionId: StudentSessionId; title: string
   question: string; answer: string; feedback: string; recording: boolean
   source: 'conversation' | 'classroom' | 'exam' | 'workbook' | 'practice'; outcome: LearningAssessment['outcome']; hint: LearningAssessment['hint']
   assessed?: boolean; targetId?: string
-  selection?: TutoringSelection; conceptId?: string; courseMaterial?: { bookId: string; unit: string }; courseId?: string; grade?: number | null; exam?: { attemptId: string; questionId: string; versionId: string; paperId: string; bookId: string; pageId?: string; contentSha256?: string; wordbookEntryId?: string; code: string; maxPoints: number; conceptId: string; lessonId: string; indexSha256: string; conceptTitle: string }
+  selection?: TutoringSelection; conceptId?: string; courseMaterial?: { bookId: string; unit: string }; courseId?: string; grade?: number | null; examAttempt?: { attemptId: string; questionId: string; versionId: string; paperId: string; code: string; maxPoints: number }; exam?: { attemptId: string; questionId: string; versionId: string; paperId: string; bookId: string; pageId?: string; contentSha256?: string; wordbookEntryId?: string; code: string; maxPoints: number; conceptId: string; lessonId: string; indexSha256: string; conceptTitle: string }
 }
 /** Specialized conversational activity stream distinct from generic lesson Q&A. */
 export type LearningActivityKind = 'listening' | 'recitation' | 'roleplay' | 'writing' | 'vocabulary' | 'chinese-wordbook' | 'math-notebook'

@@ -39,6 +39,7 @@ function blank(i:number):WorkbookQuestion{
 }
 function suggested(q:WorkbookQuestion):WorkbookQuestion['status'] {
   if(!q.response.trim())return 'blank'
+  if(q.responseEvidence?.correctedResponse)return q.teacher==='wrong'?'wrong':'pending'
   const byKey=q.reference.trim()?q.reference.trim()===q.response.trim()?'correct':'wrong':undefined
   if(q.teacher==='unclear'||(byKey&&q.teacher!=='none'&&q.teacher!==byKey))return 'pending'
   return q.teacher!=='none'?q.teacher:byKey==='correct'?'correct':'pending'
@@ -452,6 +453,7 @@ export function Workbooks({books,sessionId,t,workbook,openWorkbookPaper,lessonId
         <label>{t('wbPrompt')}<textarea readOnly={locked} value={q.prompt} onChange={e=>change(i,{prompt:e.target.value})}/></label>
         <div className={css.row}><label>{t('wbHand')}<input value={q.response} onChange={e=>change(i,{response:e.target.value})}/></label>
         <label>{t('wbReference')}<input value={q.reference} onChange={e=>change(i,{reference:e.target.value})}/></label></div>
+        {q.responseEvidence && <p>{t('wbFirst')} · {q.responseEvidence.firstResponse ?? t('wbUnknownFirst')} {q.responseEvidence.correctedResponse && <>{t('wbCorrection')} · {q.responseEvidence.correctedResponse}</>}</p>}
         <div className={css.row}><label>{t('wbMark')}<select value={q.teacher} onChange={e=>{const teacher=e.target.value;if(teacher==='correct'||teacher==='wrong'||teacher==='none'||teacher==='unclear')change(i,{teacher})}}>
           {(['none','correct','wrong','unclear'] as const).map(v=><option value={v} key={v}>{t(labels[v])}</option>)}</select></label>
         <label>{t('wbDecision')}<select value={q.status} onChange={e=>{const status=e.target.value;if(status==='blank'||status==='correct'||status==='wrong'||status==='pending')change(i,{status})}}>

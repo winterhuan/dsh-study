@@ -90,9 +90,12 @@ export declare const zh: {
     readonly back: "返回";
     readonly number: "题号";
     readonly stem: "题干";
-    readonly answer: "孩子答案";
+    readonly answer: "当前可见答案";
     readonly reference: "参考答案（可选）";
     readonly note: "错因或备注（可选）";
+    readonly firstResponse: "首次作答";
+    readonly correctedResponse: "订正答案";
+    readonly responseUnknown: "首次作答未记录或无法确认";
     readonly wrong: "错题";
     readonly partial: "半对";
     readonly unknown: "待核对";

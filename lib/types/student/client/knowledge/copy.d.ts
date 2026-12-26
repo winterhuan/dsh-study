@@ -30,6 +30,9 @@ export declare const zh: {
     wbReference: string;
     wbHand: string;
     wbDate: string;
+    wbFirst: string;
+    wbUnknownFirst: string;
+    wbCorrection: string;
     wbMark: string;
     wbNone: string;
     wbCorrect: string;

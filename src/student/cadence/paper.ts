@@ -13,14 +13,15 @@ const DEFAULT_HINTS = {
   english: '先读懂句意，注意单词拼写、单复数和句首大写',
 } as const
 
-function resolveConceptForLesson(book: KnowledgeBook, lessonId?: string, conceptId?: string, pageId?: string): ExamConcept {
+function resolveConceptForLesson(book: KnowledgeBook, lessonId?: string, conceptId?: string, pageId?: string): ExamConcept | undefined {
   const index = book.index!
   const concept = (conceptId ? index.concepts.find(c => c.id === conceptId) : undefined)
     ?? (lessonId ? index.concepts.find(c => c.sources.some(s => s.lessonId === lessonId)) : undefined)
     ?? (pageId ? index.concepts.find(c => c.sources.some(s => s.pageId === pageId)) : undefined)
-    ?? index.concepts[0]
-  if (!concept || !concept.sources.length) throw new Error('教材暂无已审核知识点，无法生成复习卷')
-  const src = (lessonId ? concept.sources.find(s => s.lessonId === lessonId) : undefined) ?? concept.sources[0]!
+    ?? (pageId ? index.concepts.find(c => c.sources.some(s => s.pageId === pageId)) : undefined)
+  if (!concept) return undefined
+  const src = (lessonId ? concept.sources.find(s => s.lessonId === lessonId) : undefined) ?? (pageId ? concept.sources.find(s => s.pageId === pageId) : undefined)
+  if (!src) return undefined
   const page = book.pages.find(p => p.id === (pageId ?? src.pageId))
   return {
     bookId: book.book.id, indexSha256: index.review.candidateSha256, lessonId: src.lessonId,
@@ -88,7 +89,7 @@ export function buildCadenceReviewPaper(
       hint: item.hint, normalizeSpaces: true, caseSensitive: false,
       answerRules: { ...SUBJECT_ANSWER_RULES[subject] },
       rubric: `${ref ? `参考答案：${ref}。` : item.emptyRefNote}来源：${item.sourceLabel}`.slice(0, 2000),
-      concepts: [item.concept()],
+      concepts: item.concept() ? [item.concept()!] : [],
     })
   }
 
