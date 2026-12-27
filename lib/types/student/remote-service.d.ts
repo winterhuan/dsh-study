@@ -6,7 +6,7 @@ import type { attemptMaterialSchema } from './profile/schema.ts';
 import type { TtsReply, TtsRequest } from './tts/config.ts';
 import type { RenderExplainerMp4Reply, RenderExplainerMp4Request } from './video/schema.ts';
 import { type LinkSuggestion } from './mistakes/suggestions.ts';
-import { type MistakeBatchDiagnosisItem } from './mistakes/diagnosis.ts';
+import { type MistakeDiagnosisJob } from './mistakes/diagnosis.ts';
 import { type Mistake } from './mistakes/schema.ts';
 import type { RecentEntry } from './tutoring/recent.ts';
 import { type TutoringAnswer } from './tutoring/answer.ts';
@@ -81,6 +81,7 @@ export declare class StudentRemote extends TypertRemoteService {
     private readonly assistance;
     private readonly shutdown;
     private readonly jobs;
+    private readonly diagnosisJobs;
     private readonly variantPrefetcher;
     static inject: string[];
     static Config: z<StudentTransportConfig>;
@@ -484,13 +485,18 @@ export declare class StudentRemote extends TypertRemoteService {
     private suggestLinks;
     /** Batch-diagnose confirmed mistakes against current textbook concepts without mutating storage.
      * @param sessionId - Authorized learning session.
-     * @param request - Up to 25 mistake IDs to diagnose against verified textbook concepts.
-     * @param signal - Cancels catalog reads and model work.
-     * @returns Draft concept links, error tags, and concise root-cause diagnoses for parent confirmation.
+     * @param request - Start, inspect or stop the workspace's background diagnosis.
+     * @param signal - Cancels only this Remote request; started model work belongs to the Host.
+     * @returns The current job snapshot, or undefined when no job exists yet.
      */
     diagnoseMistakes(sessionId: StudentSessionId, request: {
+        action: 'start';
         mistakeIds: string[];
-    }, signal: AbortSignal): Promise<MistakeBatchDiagnosisItem[]>;
+    } | {
+        action: 'status';
+    } | {
+        action: 'stop';
+    }, signal: AbortSignal): Promise<MistakeDiagnosisJob | undefined>;
     private runBatchDiagnosis;
     private wire;
     private wireJson;

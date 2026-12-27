@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button, MarkdownText, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ResourceSnapshot } from '@deepseek-ai/dsh-client-resources/client'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
-import type { Mistake, MistakeCommand, MistakeReply, MistakeRow, MistakeLink, Capture, StudentSessionId, ErrorTag, MistakeExamRequest, ExamVersionReceipt, MistakeBatchDiagnosisItem } from '../types.ts'
+import type { Mistake, MistakeCommand, MistakeReply, MistakeRow, MistakeLink, Capture, StudentSessionId, ErrorTag, MistakeExamRequest, ExamVersionReceipt, MistakeBatchDiagnosisItem, MistakeDiagnosisJob } from '../types.ts'
 import type { LearningStatus } from '../profile/schema.ts'
 import type { LinkSuggestion } from '../mistakes/suggestions.ts'
 import type { TutoringSelection } from '../tutoring/schema.ts'
@@ -29,7 +29,9 @@ const ERROR_TAG_KEYS = {
 /** Mutations retain Host revision checks; notices live outside the notebook panel. */
 export interface MistakeActions {
   suggest?(question: Mistake, revision: number, signal: AbortSignal): Promise<LinkSuggestion[]>
-  diagnoseBatch?(mistakeIds: string[], signal: AbortSignal): Promise<MistakeBatchDiagnosisItem[]>
+  diagnoseBatch?(mistakeIds: string[], signal: AbortSignal): Promise<MistakeDiagnosisJob>
+  diagnosisStatus?(signal: AbortSignal): Promise<MistakeDiagnosisJob | undefined>
+  stopDiagnosis?(): Promise<MistakeDiagnosisJob | undefined>
   openExamAttempt?(attemptId: string): void
   createMistakeExam?(request: MistakeExamRequest): Promise<ExamVersionReceipt>
   addMathPitfall?(question: Mistake, link: MistakeLink): Promise<void>
@@ -48,6 +50,7 @@ const recognitionKeys = { received: 'received', running: 'recognizing', ready: '
 const notebooks = ['math', 'chinese', 'english', 'other'] as const
 const PAGE_SIZE = 30
 const sameLink = (a: MistakeLink, b: MistakeLink) => mistakeLinkKey(a) === mistakeLinkKey(b)
+const diagnosisFinished = (status: MistakeDiagnosisJob['status']) => status === 'completed' || status === 'stopped' || status === 'failed'
 const linkItemKey = (link: MistakeLink, index: number) => `${link.bookId}:${link.pageId}:${link.lessonId}:${link.conceptId ?? ''}:${index}`
 const hasRunningPage = (b: Capture) => b.pages.some(page => page.state === 'running')
 const batchReadyToFinish = (b: Capture) => !b.closed && b.pages.length > 0 && !hasRunningPage(b)
@@ -98,12 +101,54 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, mistakeSta
   const [queue, setQueue] = useState<string[]>([]), [intakeId, setIntakeId] = useState<string | undefined>(undefined), [selectedIds, setSelectedIds] = useState<string[]>([])
   const [filter, setFilter] = useState<'all' | 'unlinked' | 'partial' | 'staleFilter'>('all'), [tagFilter, setTagFilter] = useState<ErrorTag | ''>(''), [stageFilter, setStageFilter] = useState<MistakeStage | ''>('')
   const [group, setGroup] = useState(''), [practiceIds, setPracticeIds] = useState<string[]>([]), [showAllWeak, setShowAllWeak] = useState(false)
-  const [diagnosing, setDiagnosing] = useState(false), [batchDiag, setBatchDiag] = useState<MistakeBatchDiagnosisItem[] | undefined>(undefined), [batchDiagPicked, setBatchDiagPicked] = useState<string[]>([])
+  const [diagnosisJob, setDiagnosisJob] = useState<MistakeDiagnosisJob | undefined>(undefined), [batchDiag, setBatchDiag] = useState<MistakeBatchDiagnosisItem[] | undefined>(undefined), [batchDiagPicked, setBatchDiagPicked] = useState<string[]>([])
   const [last, setLast] = useState<MistakeResource | undefined>(undefined)
   const diagAbort = useRef<AbortController | undefined>(undefined), groupRequest = useRef<{ key: string; id: string } | undefined>(undefined)
   const examPaperRequest = useRef<{ key: string; requestId: string; paperId: string } | undefined>(undefined), practiceRequest = useRef<{ id: string; request: string } | undefined>(undefined)
   const inFlight = useRef(false), form = useRef<HTMLDivElement>(null)
+  const api = mistakeActions(sessionId), retry = () => setRefresh(n => n + 1)
   useEffect(() => () => diagAbort.current?.abort(), [])
+  const diagnosing = diagnosisJob?.status === 'running' || diagnosisJob?.status === 'stopping'
+  function showDiagnosisResult(job: MistakeDiagnosisJob) {
+    setDiagnosisJob(job)
+    if (!diagnosisFinished(job.status)) return
+    setBatchDiag(job.items.length ? job.items : undefined)
+    setBatchDiagPicked(job.items.map(item => item.mistakeId))
+    if (!job.items.length && job.error) api.notify?.(job.error, false)
+    else if (!job.items.length && job.failedChunks) api.notify?.(t('diagnosisPartial').replace('{n}', String(job.failedChunks)), false)
+    else if (!job.items.length) api.notify?.(t('batchDiagnosisEmpty'), false)
+  }
+  async function followDiagnosis(signal: AbortSignal) {
+    while (!signal.aborted && api.diagnosisStatus) {
+      await new Promise<void>(resolve => {
+        const finish = () => { clearTimeout(timer); signal.removeEventListener('abort', finish); resolve() }
+        const timer = setTimeout(finish, 1000)
+        signal.addEventListener('abort', finish, { once: true })
+      })
+      if (signal.aborted) return
+      try {
+        const job = await api.diagnosisStatus(signal)
+        if (signal.aborted) return
+        if (!job) return
+        setDiagnosisJob(job)
+        if (diagnosisFinished(job.status)) { showDiagnosisResult(job); return }
+      } catch (reason) {
+        if (!signal.aborted) api.notify?.(reason instanceof Error ? reason.message : t('failed'), false)
+        return
+      }
+    }
+  }
+  useEffect(() => {
+    if (!api.diagnosisStatus) return
+    const ctl = new AbortController(); diagAbort.current = ctl
+    void api.diagnosisStatus(ctl.signal).then(job => {
+      if (ctl.signal.aborted || !job) return
+      setDiagnosisJob(job)
+      if (diagnosisFinished(job.status)) showDiagnosisResult(job)
+      else void followDiagnosis(ctl.signal)
+    }).catch(reason => { if (!ctl.signal.aborted) api.notify?.(reason instanceof Error ? reason.message : t('failed'), false) })
+    return () => ctl.abort()
+  }, [sessionId])
   useEffect(() => { if (!focusField) return; form.current?.querySelector<HTMLElement>(`[data-field="${focusField}"]`)?.focus(); setFocusField(undefined) }, [focusField])
 
   const resource = useResource<'student-mistakes'>(active ? mistakeAddress(sessionId, refresh) : '')
@@ -128,7 +173,6 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, mistakeSta
   const dirty = !!edit && JSON.stringify(edit.q) !== edit.original
   useBeforeUnloadGuard(dirty)
 
-  const api = mistakeActions(sessionId), retry = () => setRefresh(n => n + 1)
   async function run(action: () => Promise<void>) {
     if (inFlight.current) return
     inFlight.current = true; setBusy(true); setError('')
@@ -270,26 +314,40 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, mistakeSta
     const targetIds = weakReport.unattributedMistakeIds.slice(0, 20)
     if (!targetIds.length) return
     diagAbort.current?.abort()
-    const ctl = new AbortController(); diagAbort.current = ctl; setDiagnosing(true); setError('')
-    void api.diagnoseBatch(targetIds, ctl.signal)
-      .then(items => { if (ctl.signal.aborted) return; setBatchDiag(items.length ? items : undefined); setBatchDiagPicked(items.map(i => i.mistakeId)); if (!items.length) api.notify?.(t('batchDiagnosisEmpty'), false) })
-      .catch(reason => { if (ctl.signal.aborted) return; const msg = reason instanceof Error ? reason.message : t('failed'); setError(msg); api.notify?.(msg, false) })
-      .finally(() => { if (diagAbort.current === ctl) setDiagnosing(false) })
+    const startSignal = new AbortController().signal, poll = new AbortController()
+    diagAbort.current = poll
+    setError('')
+    void api.diagnoseBatch(targetIds, startSignal)
+      .then(job => {
+        if (poll.signal.aborted) return
+        setDiagnosisJob(job)
+        if (diagnosisFinished(job.status)) showDiagnosisResult(job)
+        else void followDiagnosis(poll.signal)
+      })
+      .catch(reason => { if (poll.signal.aborted) return; const msg = reason instanceof Error ? reason.message : t('failed'); setError(msg); api.notify?.(msg, false) })
+  }
+  function stopBatchDiagnosis() {
+    if (!api.stopDiagnosis) return
+    const poll = diagAbort.current
+    void api.stopDiagnosis().then(job => { if (job && !poll?.signal.aborted) setDiagnosisJob(job) }).catch(reason => { if (!poll?.signal.aborted) api.notify?.(reason instanceof Error ? reason.message : t('failed'), false) })
   }
   function applyBatchDiagnosis() {
     const chosen = batchDiag?.filter(item => batchDiagPicked.includes(item.mistakeId)) ?? []
     if (!chosen.length) return
     void run(async () => {
-      let applied = 0
+      let applied = 0, stale = 0
       for (const item of chosen) {
         const current = questionById.get(item.mistakeId)
         if (!current) continue
+        if (current.revision !== item.revision) { stale += 1; continue }
         const mergedLinks = [...current.value.links], seenLinks = new Set(mergedLinks.map(mistakeLinkKey))
         for (const link of item.links) { const k = mistakeLinkKey(link); if (!seenLinks.has(k) && mergedLinks.length < 20) { seenLinks.add(k); mergedLinks.push(link) } }
         await api.command({ action: 'save', revision: current.revision, operationId: crypto.randomUUID(), question: { ...current.value, links: mergedLinks, errorTags: [...new Set([...current.value.errorTags, ...item.errorTags])].slice(0, 5), note: item.diagnosis ? mergeDiagnosisNote(current.value.note, item.diagnosis) : current.value.note } })
         applied += 1
       }
-      setBatchDiag(undefined); setBatchDiagPicked([]); api.notify?.(t('batchDiagnosisApplied').replace('{n}', String(applied)), true)
+      setBatchDiag(undefined); setBatchDiagPicked([])
+      if (applied) api.notify?.(t('batchDiagnosisApplied').replace('{n}', String(applied)), true)
+      if (stale) api.notify?.(t('diagnosisStale'), false)
     })
   }
   const normalizedQuery = query.toLocaleLowerCase()
@@ -382,12 +440,14 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, mistakeSta
           {!bookId && mode === 'notebook' && catalogReady && confirmed.length > 0 && (weakReport.concepts.length > 0 || (weakReport.unattributedMistakeIds.length > 0 && !!api.diagnoseBatch)) && <section className={css.weakCard} aria-label={t('weakConceptsTitle')}>
             <div className={css.panelHead}>
               <div><h3>{t('weakConceptsTitle')}</h3><span className={css.notice}>{weakReport.concepts.length > 0 ? t('weakConceptsSummary').replace('{n}', String(weakReport.concepts.length)) : t('weakConceptsEmpty')}{weakReport.unattributedMistakeIds.length > 0 ? ` · ${t('weakUnattributed').replace('{n}', String(weakReport.unattributedMistakeIds.length))}` : ''}</span></div>
-              {api.diagnoseBatch && weakReport.unattributedMistakeIds.length > 0 && <div className={css.toolbar}>{diagnosing ? <Button size="sm" variant="outline" onClick={() => { diagAbort.current?.abort(); setDiagnosing(false) }}>{t('cancel')}</Button> : <Button size="sm" variant={weakReport.concepts.length ? 'outline' : 'primary'} disabled={busy} onClick={startBatchDiagnosis}>{t('diagnoseBatch')} · {Math.min(20, weakReport.unattributedMistakeIds.length)}</Button>}</div>}
+              {api.diagnoseBatch && weakReport.unattributedMistakeIds.length > 0 && <div className={css.toolbar}>{diagnosing ? <Button size="sm" variant="outline" disabled={diagnosisJob?.status === 'stopping'} onClick={stopBatchDiagnosis}>{t(diagnosisJob?.status === 'stopping' ? 'diagnosisStopping' : 'diagnosisStop')}</Button> : <Button size="sm" variant={weakReport.concepts.length ? 'outline' : 'primary'} disabled={busy} onClick={startBatchDiagnosis}>{t('diagnoseBatch')} · {Math.min(20, weakReport.unattributedMistakeIds.length)}</Button>}</div>}
             </div>
-            {diagnosing && <p className={css.notice} role="status">{t('diagnosingBatch')}</p>}
+            {diagnosing && diagnosisJob && <p className={css.notice} role="status">{t(diagnosisJob.status === 'stopping' ? 'diagnosisStopping' : 'diagnosingBatch')} · {diagnosisJob.completedChunks}/{diagnosisJob.totalChunks}</p>}
+            {diagnosisJob?.status === 'stopped' && <p className={css.readNotice} role="status">{t('diagnosisStopped')}</p>}
+            {diagnosisJob?.failedChunks ? <p className={css.readNotice} role="status">{t('diagnosisPartial').replace('{n}', String(diagnosisJob.failedChunks))}</p> : null}
             {batchDiag && batchDiag.length > 0 && <div className={css.diagReviewBox}>
               <div className={css.panelHead}><strong>{t('diagnoseBatchTitle')}</strong><div className={css.toolbar}><Button size="sm" disabled={busy || !batchDiagPicked.length} onClick={applyBatchDiagnosis}>{t('applyBatchDiagnosis')} · {batchDiagPicked.length}</Button><Button size="sm" variant="ghost" disabled={busy} onClick={() => { setBatchDiag(undefined); setBatchDiagPicked([]) }}>{t('cancel')}</Button></div></div>
-              {batchDiag.map(item => { const q = questionById.get(item.mistakeId)?.value; return <label className={css.diagReviewRow} key={item.mistakeId}><input type="checkbox" checked={batchDiagPicked.includes(item.mistakeId)} disabled={busy} onChange={e => setBatchDiagPicked(ids => toggleList(ids, item.mistakeId, e.target.checked))} /><div className={css.weakInfo}><strong>{q ? `${q.number ? `${q.number} · ` : ''}${q.stem.slice(0, 72)}` : item.mistakeId}</strong>{item.diagnosis && <span className={css.notice}>{item.diagnosis}</span>}<div className={css.metadata}>{item.links.map((link, idx) => <span data-tone="info" key={`${link.conceptId ?? link.pageId}:${idx}`}>{link.label.split(' · ').at(-1)}</span>)}{item.errorTags.map(tag => <span key={tag}>{t(ERROR_TAG_KEYS[tag])}</span>)}</div></div></label> })}
+              {batchDiag.map(item => { const current = questionById.get(item.mistakeId), q = current?.value, stale = !current || current.revision !== item.revision; return <label className={css.diagReviewRow} key={item.mistakeId}><input type="checkbox" checked={batchDiagPicked.includes(item.mistakeId)} disabled={busy || stale} onChange={e => setBatchDiagPicked(ids => toggleList(ids, item.mistakeId, e.target.checked))} /><div className={css.weakInfo}><strong>{q ? `${q.number ? `${q.number} · ` : ''}${q.stem.slice(0, 72)}` : item.mistakeId}</strong>{stale && <span className={css.readNotice}>{t('diagnosisStale')}</span>}{item.diagnosis && <span className={css.notice}>{item.diagnosis}</span>}<div className={css.metadata}>{item.links.map((link, idx) => <span data-tone="info" key={`${link.conceptId ?? link.pageId}:${idx}`}>{link.label.split(' · ').at(-1)}</span>)}{item.errorTags.map(tag => <span key={tag}>{t(ERROR_TAG_KEYS[tag])}</span>)}</div></div></label> })}
             </div>}
             {weakReport.concepts.length > 0 && <div className={css.weakList}>
               {(showAllWeak ? weakReport.concepts : weakReport.concepts.slice(0, 5)).map(item => {

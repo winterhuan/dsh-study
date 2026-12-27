@@ -16,6 +16,7 @@ export interface StudyStructuredTaskOptions<T> {
     prepareContent: () => Promise<AttachmentAdmissionPart[]> | AttachmentAdmissionPart[];
     admitAttachments?: boolean | undefined;
     timeoutMs?: number | undefined;
+    idleTimeoutMs?: number | undefined;
     maxTokens?: number | undefined;
     requireImageModality?: (() => Error) | undefined;
     tool?: {
@@ -51,7 +52,8 @@ export declare function assist<T>(ctx: Context, agent: Agent, input: {
     title: string;
     instructions: string;
     content: AttachmentAdmissionPart[];
-    timeoutMs: number;
+    timeoutMs?: number | undefined;
+    idleTimeoutMs?: number | undefined;
     parse(value: unknown): T;
 }, signal: AbortSignal): Promise<T>;
 //# sourceMappingURL=assist.d.ts.map

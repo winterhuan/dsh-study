@@ -54,6 +54,7 @@ export declare const Config: z<Schemastery.ObjectS<NoInfer<{
         rate: z<number, number, "volatile-defined">;
     }>>, "defined">;
     assistanceTimeoutMs: z<number, number, "defined">;
+    diagnosisIdleTimeoutMs: z<number, number, "defined">;
     maxWireBytes: z<number, number, "defined">;
     openmaic: z<StudentOpenmaicConfig, StudentOpenmaicConfig, "defined">;
     textbooks: z<Schemastery.ObjectS<NoInfer<{
@@ -116,6 +117,7 @@ export declare const Config: z<Schemastery.ObjectS<NoInfer<{
         rate: z<number, number, "volatile-defined">;
     }>>, "defined">;
     assistanceTimeoutMs: z<number, number, "defined">;
+    diagnosisIdleTimeoutMs: z<number, number, "defined">;
     maxWireBytes: z<number, number, "defined">;
     openmaic: z<StudentOpenmaicConfig, StudentOpenmaicConfig, "defined">;
     textbooks: z<Schemastery.ObjectS<NoInfer<{

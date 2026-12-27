@@ -77,6 +77,11 @@ it('builds concept catalog, validates batch diagnosis against live concepts/tags
   expect(batchDiag[0]?.links.map(l => l.conceptId)).toEqual(['c-mul'])
   expect(batchDiag[0]?.errorTags).toEqual(['concept'])
 
+  const withoutFirstResponse = parseBatchDiagnosis({
+    items: [{ mistakeId: 'm1', conceptIds: ['math-2a:c-mul'], errorTags: ['concept'], diagnosis: '孩子把乘法误写成加法' }],
+  }, [{ id: 'm1', revision: 5, subject: 'math', hasWrongAnswer: false }], catalog)
+  expect(withoutFirstResponse).toEqual([{ mistakeId: 'm1', revision: 5, links: [expect.objectContaining({ conceptId: 'c-mul' })], errorTags: [], diagnosis: '' }])
+
   // deriveWeakConcepts aggregates counts, prerequisites, diagnosis, and unattributed IDs
   const batch = captureSchema.parse({ id: 'b1', title: 'Math Quiz', subject: 'math', date: '2026-12-23', closed: true, pages: [] })
   const q1 = mistakeSchema.parse({
@@ -139,13 +144,13 @@ it('renders weak concepts card with prerequisites and lets parents batch-diagnos
     openSession: vi.fn(async () => {}),
     notify: vi.fn(),
     practiceGroup: vi.fn(async () => {}),
-    diagnoseBatch: vi.fn(async () => [{
+    diagnoseBatch: vi.fn(async () => ({ id: 'job-1', status: 'completed' as const, completedChunks: 1, totalChunks: 1, failedChunks: 0, items: [{
       mistakeId: 'm2',
       revision: 3,
       links: [addLink],
       errorTags: ['modeling' as const],
       diagnosis: '将3个8相加误算成3+8',
-    }]),
+    }] })),
   }
   const catalogSnap = { status: 'live', value: { kind: 'catalog', books: [book] } }
   const mistakeSnap = { status: 'live', value: { rows, links: [], image: { mediaType: 'image/png', data: '' } } }
@@ -181,4 +186,40 @@ it('renders weak concepts card with prerequisites and lets parents batch-diagnos
       links: [expect.objectContaining({ conceptId: 'c-add' })],
     },
   })
+})
+
+it('does not abort the diagnosis start request when the mistake panel unmounts', () => {
+  const book = mathBook()
+  const catalog = buildSubjectConceptCatalog([book], 'math')
+  const photo = { id: 'ph', sha256: 'a'.repeat(64), mediaType: 'image/png' as const, width: 100, height: 100, error: '', requestId: 'req', state: 'ready' as const }
+  const batch = captureSchema.parse({ id: 'b1', title: 'Math Practice', subject: 'math', date: '2026-12-23', closed: true, pages: [photo] })
+  const question = mistakeSchema.parse({
+    id: 'm1', batchId: 'b1', number: '1', stem: '3个8相加', answer: '11', reference: '', note: '',
+    judgment: 'wrong', grading: 'teacher', confirmed: true, errorTags: [],
+    regions: [{ pageId: 'ph', x: 0, y: 0, width: 1, height: 0.3 }], links: [],
+  })
+  const rows: MistakeRow[] = [
+    { key: 'batch/b1', revision: 1, operationId: 'op-b', value: batch },
+    { key: 'question/m1', revision: 2, operationId: 'op-1', value: question },
+  ]
+  let startSignal: AbortSignal | undefined
+  const api = {
+    command: vi.fn(async () => ({})), openSession: vi.fn(async () => {}), notify: vi.fn(), practiceGroup: vi.fn(async () => {}),
+    diagnoseBatch: vi.fn((_ids: string[], signal: AbortSignal) => { startSignal = signal; return new Promise<MistakeDiagnosisJob>(() => {}) }),
+    stopDiagnosis: vi.fn(async () => undefined),
+  }
+  const catalogSnap = { status: 'live', value: { kind: 'catalog', books: [book] } }
+  const mistakeSnap = { status: 'live', value: { rows, links: [], image: { mediaType: 'image/png', data: '' } } }
+  const useResource = (address: string) => address.includes('student-knowledge') ? catalogSnap : mistakeSnap
+  const view = render(<MistakePanel {...{
+    sessionId: SessionId('diag-unmount-test'), t: (key: keyof typeof en) => en[key],
+    mistakeActions: () => api, useResource,
+  } as never} />)
+
+  fireEvent.click(screen.getByRole('button', { name: `${en.diagnoseBatch} · 1` }))
+  expect(api.diagnoseBatch).toHaveBeenCalledTimes(1)
+  expect(startSignal?.aborted).toBe(false)
+  view.unmount()
+  expect(startSignal?.aborted).toBe(false)
+  expect(api.stopDiagnosis).not.toHaveBeenCalled()
 })

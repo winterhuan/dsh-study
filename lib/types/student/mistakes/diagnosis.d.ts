@@ -20,6 +20,16 @@ export interface MistakeBatchDiagnosisItem {
     errorTags: ErrorTag[];
     diagnosis: string;
 }
+/** Bounded progress snapshot for a workspace-scoped background diagnosis. */
+export interface MistakeDiagnosisJob {
+    id: string;
+    status: 'running' | 'stopping' | 'completed' | 'stopped' | 'failed';
+    items: MistakeBatchDiagnosisItem[];
+    completedChunks: number;
+    totalChunks: number;
+    failedChunks: number;
+    error?: string;
+}
 /** One textbook prerequisite concept derived deterministically from the reviewed concept graph. */
 export interface WeakConceptPrerequisite {
     conceptId: string;
@@ -70,6 +80,7 @@ export declare function parseBatchDiagnosis(value: unknown, requested: ReadonlyA
     id: string;
     revision: number;
     subject: string;
+    hasWrongAnswer?: boolean;
 }>, catalog: readonly ConceptCatalogEntry[]): MistakeBatchDiagnosisItem[];
 /** Deterministically aggregate confirmed mistakes by textbook concept and attach prerequisite chains. */
 export declare function deriveWeakConcepts(params: {

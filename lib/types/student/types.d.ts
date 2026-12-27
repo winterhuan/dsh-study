@@ -15,6 +15,7 @@ export type StudentSessionId = SessionId;
 export interface StudentTransportConfig {
     speech?: import('./knowledge/speech-config.ts').SpeechConfig;
     assistanceTimeoutMs?: number;
+    diagnosisIdleTimeoutMs?: number;
     refreshIntervalMs: number;
     maxWireBytes: number;
 }
@@ -70,7 +71,7 @@ export type { TranscriptCommand, AudioTranscript } from './knowledge/transcript.
 export type { TutoringSelection } from './tutoring/schema.ts';
 export type { RecentEntry } from './tutoring/recent.ts';
 export type { LinkSuggestion } from './mistakes/suggestions.ts';
-export type { MistakeBatchDiagnosisItem, WeakConceptSummary, WeakConceptPrerequisite, WeakConceptReport } from './mistakes/diagnosis.ts';
+export type { MistakeBatchDiagnosisItem, MistakeDiagnosisJob, WeakConceptSummary, WeakConceptPrerequisite, WeakConceptReport } from './mistakes/diagnosis.ts';
 export type { LearningProfileView, PersonalProfile, ProfileCommand, LearningEvidence, LearningTopic, LearningPrerequisite, LearningStatus, LearningAssessment, EnglishLearningSummary, ChineseLearningSummary, MathLearningSummary } from './profile/schema.ts';
 export type { ProfileQuery } from './profile/service.ts';
 export type { RewardCommand, RewardResult, RewardView, RewardSettings, RewardReceipt, RewardTheme, RewardKind } from './rewards/schema.ts';

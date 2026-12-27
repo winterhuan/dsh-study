@@ -9,6 +9,8 @@ import { CHINESE_ERROR_TAGS, ENGLISH_ERROR_TAGS, MATH_ERROR_TAGS, mistakeLinkKey
 export interface ConceptCatalogEntry { bookId: string; bookTitle: string; conceptId: string; name: string; lessonId: string; lessonTitle: string; definition: string; link: MistakeLink }
 /** Validated draft attribution returned by batch mistake diagnosis; never saved until human confirmation. */
 export interface MistakeBatchDiagnosisItem { mistakeId: string; revision: number; links: MistakeLink[]; errorTags: ErrorTag[]; diagnosis: string }
+/** Bounded progress snapshot for a workspace-scoped background diagnosis. */
+export interface MistakeDiagnosisJob { id: string; status: 'running' | 'stopping' | 'completed' | 'stopped' | 'failed'; items: MistakeBatchDiagnosisItem[]; completedChunks: number; totalChunks: number; failedChunks: number; error?: string }
 /** One textbook prerequisite concept derived deterministically from the reviewed concept graph. */
 export interface WeakConceptPrerequisite { conceptId: string; name: string; lessonTitle: string }
 /** Aggregated weakness summary for one textbook concept across confirmed mistakes. */
@@ -91,7 +93,7 @@ const batchDiagnosisResponseSchema = z.object({
 }).strict()
 
 /** Validate batch attribution output from a model against the exact requested mistakes and live concept catalog. */
-export function parseBatchDiagnosis(value: unknown, requested: ReadonlyArray<{ id: string; revision: number; subject: string }>, catalog: readonly ConceptCatalogEntry[]): MistakeBatchDiagnosisItem[] {
+export function parseBatchDiagnosis(value: unknown, requested: ReadonlyArray<{ id: string; revision: number; subject: string; hasWrongAnswer?: boolean }>, catalog: readonly ConceptCatalogEntry[]): MistakeBatchDiagnosisItem[] {
   const parsed = batchDiagnosisResponseSchema.parse(value), reqById = new Map(requested.map(item => [item.id, item] as const))
   const seen = new Set<string>(), result: MistakeBatchDiagnosisItem[] = []
   for (const item of parsed.items) {
@@ -99,9 +101,9 @@ export function parseBatchDiagnosis(value: unknown, requested: ReadonlyArray<{ i
     if (!target || seen.has(item.mistakeId)) continue
     seen.add(item.mistakeId)
     const allowedTags = new Set<string>(subjectErrorTags(target.subject))
-    const tags = [...new Set(item.errorTags.filter(tag => allowedTags.has(tag)))] as ErrorTag[]
+    const tags = target.hasWrongAnswer === false ? [] : [...new Set(item.errorTags.filter(tag => allowedTags.has(tag)))] as ErrorTag[]
     const links = resolveConceptLinks(catalog, item.conceptIds)
-    const diagnosis = item.diagnosis.trim().replace(/\s+/gu, ' ').slice(0, 360)
+    const diagnosis = target.hasWrongAnswer === false ? '' : item.diagnosis.trim().replace(/\s+/gu, ' ').slice(0, 360)
     if (links.length || tags.length || diagnosis) result.push({ mistakeId: target.id, revision: target.revision, links, errorTags: tags, diagnosis })
   }
   return result

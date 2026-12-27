@@ -13,7 +13,7 @@ export type StudentSessionId = SessionId
 /** Host refresh and complete serialized-response caps. */
 export interface StudentTransportConfig {
   speech?: import('./knowledge/speech-config.ts').SpeechConfig;
-  assistanceTimeoutMs?: number; refreshIntervalMs: number; maxWireBytes: number }
+  assistanceTimeoutMs?: number; diagnosisIdleTimeoutMs?: number; refreshIntervalMs: number; maxWireBytes: number }
 /** Query selector uses shared business query kinds and bounded pagination. */
 export type StudentQueryRequest = { kind: 'learning-content' }
 /** Current bounded course projection, with actual source versions. */
@@ -46,7 +46,7 @@ export type { TranscriptCommand, AudioTranscript } from './knowledge/transcript.
 export type { TutoringSelection } from './tutoring/schema.ts'
 export type { RecentEntry } from './tutoring/recent.ts'
 export type { LinkSuggestion } from './mistakes/suggestions.ts'
-export type { MistakeBatchDiagnosisItem, WeakConceptSummary, WeakConceptPrerequisite, WeakConceptReport } from './mistakes/diagnosis.ts'
+export type { MistakeBatchDiagnosisItem, MistakeDiagnosisJob, WeakConceptSummary, WeakConceptPrerequisite, WeakConceptReport } from './mistakes/diagnosis.ts'
 export type { LearningProfileView, PersonalProfile, ProfileCommand, LearningEvidence, LearningTopic, LearningPrerequisite, LearningStatus, LearningAssessment, EnglishLearningSummary, ChineseLearningSummary, MathLearningSummary } from './profile/schema.ts'
 export type { ProfileQuery } from './profile/service.ts'
 export type { RewardCommand, RewardResult, RewardView, RewardSettings, RewardReceipt, RewardTheme, RewardKind } from './rewards/schema.ts'

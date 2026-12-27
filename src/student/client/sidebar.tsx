@@ -164,7 +164,13 @@ function studentCallbacks(
       },
       practiceGroup: (selection, requestId) => startLearning(sessionId, selection, requestId),
       suggest: (question, revision, signal) => unwrapRemote(remote.suggestMistakeLinks(sessionId, question, revision, signal)),
-      diagnoseBatch: (mistakeIds, signal) => unwrapRemote(remote.diagnoseMistakes(sessionId, { mistakeIds }, signal)),
+      diagnoseBatch: async (mistakeIds, signal) => {
+        const job = await unwrapRemote(remote.diagnoseMistakes(sessionId, { action: 'start', mistakeIds }, signal))
+        if (!job) throw new Error('错题归因任务未能启动')
+        return job
+      },
+      diagnosisStatus: signal => unwrapRemote(remote.diagnoseMistakes(sessionId, { action: 'status' }, signal)),
+      stopDiagnosis: () => unwrapRemote(remote.diagnoseMistakes(sessionId, { action: 'stop' }, sig())),
       practice: (id, revision, requestId) => startLearning(sessionId, { kind: 'mistake', mistakeId: id, revision }, requestId),
       explainMistake: (id, revision, requestId) => startLearning(sessionId, { kind: 'mistake', mistakeId: id, revision, explainMode: 'explainer' }, requestId),
       command: async request => { const result = await remote.mistakes(sessionId, request as import('../types.ts').StudentJsonValue, sig()); if (!result.ok) throw result.error; return mistakeReplySchema.parse(result.value) },
