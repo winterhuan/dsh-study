@@ -28,7 +28,7 @@ import { transcribe } from './knowledge/transcribe.ts'
 import { assist } from './tutoring/assist.ts'
 import { mainModel } from './task-sessions.ts'
 import { linkCandidates, parseSuggestions, type LinkSuggestion } from './mistakes/suggestions.ts'
-import { buildSubjectConceptCatalog, parseBatchDiagnosis, storedMistakeDiagnosisJobSchema, subjectErrorTags, type MistakeDiagnosisChunk, type MistakeDiagnosisJob, type StoredMistakeDiagnosisJob } from './mistakes/diagnosis.ts'
+import { buildSubjectConceptCatalog, parseBatchDiagnosis, storedMistakeDiagnosisJobSchema, subjectErrorTags, trailingJsonObject, type MistakeDiagnosisChunk, type MistakeDiagnosisJob, type StoredMistakeDiagnosisJob } from './mistakes/diagnosis.ts'
 import { knowledgeLinks } from './knowledge/links.ts'
 import { mistakeCommandSchema, mistakeSchema, mistakeLinkKey, type Mistake, type MistakeLink } from './mistakes/schema.ts'
 import type { RecentEntry } from './tutoring/recent.ts'
@@ -1839,6 +1839,7 @@ export class StudentRemote extends TypertRemoteService {
       instructions: 'Match each mistake to 1–3 exact supplied textbook concept IDs using the question stem and any supplied first response. Never inspect workspace files, ask a question, solve or re-grade. When firstResponseStatus is not visible, use the stem only for concept matching and leave errorTags and diagnosis empty; do not infer why the learner was wrong. If the evidence does not support a specific concept, return empty conceptIds. Return JSON {items:[{mistakeId,conceptIds,errorTags,diagnosis}]}. Use only supplied IDs and subject-allowed tags. When a visible first response is supplied, a concise Chinese diagnosis may describe only an error directly shown by that response.',
       content: [{ type: 'text', text: JSON.stringify({ subject, allowedErrorTags, concepts: compactConcepts, mistakes: group.map(item => ({ ...item, firstResponseStatus: item.actualWrongAnswer ? 'visible' : 'not-recorded' })) }) }],
       parse: value => parseBatchDiagnosis(value, group.map(item => ({ ...item, hasWrongAnswer: Boolean(item.actualWrongAnswer) })), conceptCatalog),
+      recoverTextResult: trailingJsonObject,
     }, signal)
     job.snapshot = { ...job.snapshot, items: [...job.snapshot.items, ...diagnosed], completedChunks: job.snapshot.completedChunks + 1 }
     job.nextChunk = index + 1

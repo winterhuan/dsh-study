@@ -25,6 +25,7 @@ export interface StudyStructuredTaskOptions<T> {
   } | undefined
   customTool?: ((submit: (raw: unknown) => Promise<Record<string, string | number | boolean>>) => ReturnType<typeof defineTool>) | undefined
   parse(value: unknown): T
+  recoverTextResult?: ((text: string) => unknown | undefined) | undefined
   onAccepted?: ((value: NoInfer<T>) => Promise<void>) | undefined
   onTurnError?: ((error: { message: string }) => string | undefined) | undefined
   missingResultError: (turnError?: string) => Error
@@ -49,6 +50,7 @@ export async function runStudyStructuredTask<T>(ctx: Context, options: StudyStru
 
   let result: { value: T } | undefined
   let turnFailure = ''
+  let lastAssistantText = ''
   const sessionId = options.sessionId ? brandString<SessionId>(options.sessionId) : SessionId('textbook-assist-' + randomUUID())
   const submitRaw = async (raw: unknown): Promise<Record<string, string | number | boolean>> => {
     if (result) return toolSpec?.reply ? toolSpec.reply(result.value) : { saved: true }
@@ -74,6 +76,12 @@ export async function runStudyStructuredTask<T>(ctx: Context, options: StudyStru
       if (options.onTurnError) {
         scope.on('session/event', (_session, event) => {
           if (event.type === 'turn/end' && event.data.reason.kind === 'error') turnFailure = options.onTurnError?.(event.data.reason.error) ?? turnFailure
+        })
+      }
+      if (options.recoverTextResult) {
+        scope.on('session/event', (_session, event) => {
+          if (event.type !== 'assistant/message' || event.data.interrupted) return
+          lastAssistantText = event.data.message.content.filter(block => block.type === 'text').map(block => block.text).join('\n').trim()
         })
       }
       scope.effect(() => scope.tools.restrict({ allow: [] }))
@@ -112,6 +120,14 @@ export async function runStudyStructuredTask<T>(ctx: Context, options: StudyStru
     await handle.agent.whenIdle()
     if (result) return result.value
     effectiveSignal.throwIfAborted()
+    if (options.recoverTextResult && lastAssistantText) {
+      const raw = options.recoverTextResult(lastAssistantText)
+      if (raw !== undefined) {
+        const value = options.parse(raw)
+        if (options.onAccepted) await options.onAccepted(value)
+        return value
+      }
+    }
     throw options.missingResultError(turnFailure || undefined)
   } finally {
     if (idleTimer) clearTimeout(idleTimer)
@@ -128,7 +144,7 @@ export async function runStudyStructuredTask<T>(ctx: Context, options: StudyStru
  * @param signal - Cancellation of preparation, inference and disposal.
  * @returns Validated output; never fabricates a result from absent model output.
  */
-export async function assist<T>(ctx: Context, agent: Agent, input: { title: string; instructions: string; content: AttachmentAdmissionPart[]; timeoutMs?: number | undefined; idleTimeoutMs?: number | undefined; parse(value: unknown): T }, signal: AbortSignal): Promise<T> {
+export async function assist<T>(ctx: Context, agent: Agent, input: { title: string; instructions: string; content: AttachmentAdmissionPart[]; timeoutMs?: number | undefined; idleTimeoutMs?: number | undefined; parse(value: unknown): T; recoverTextResult?: ((text: string) => unknown | undefined) | undefined }, signal: AbortSignal): Promise<T> {
   const route = agent.model.current()
   if (!route) throw new Error('请先选择学习会话的主模型')
   return runStudyStructuredTask(ctx, {
@@ -137,6 +153,7 @@ export async function assist<T>(ctx: Context, agent: Agent, input: { title: stri
     prepareContent: () => input.content, ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }), ...(input.idleTimeoutMs === undefined ? {} : { idleTimeoutMs: input.idleTimeoutMs }),
     tool: { name: 'study_assist_submit', description: 'Return the requested source-based draft or suggestions for human review.' },
     parse: input.parse,
+    ...(input.recoverTextResult ? { recoverTextResult: input.recoverTextResult } : {}),
     missingResultError: () => new Error('模型未返回可用结果，请检查处理记录后重试'),
   }, signal)
 }

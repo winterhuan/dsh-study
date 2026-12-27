@@ -8,6 +8,7 @@ import {
   mergeDiagnosisNote,
   parseBatchDiagnosis,
   resolveConceptLinks,
+  trailingJsonObject,
 } from '../../src/student/mistakes/diagnosis.ts'
 import { recognitionSchema } from '../../src/student/mistakes/parser.ts'
 import { captureSchema, mistakeSchema, type MistakeRow } from '../../src/student/mistakes/schema.ts'
@@ -115,6 +116,16 @@ it('builds concept catalog, validates batch diagnosis against live concepts/tags
     sampleDiagnosis: '把2个7相乘误算成2×7',
     prerequisites: [{ conceptId: 'c-add', name: 'Equal-group repeated addition', lessonTitle: 'Repeated Addition' }],
   })
+})
+
+it('recovers the final JSON object from assistant prose and keeps normal diagnosis validation', () => {
+  const catalog = buildSubjectConceptCatalog([mathBook()], 'math')
+  const text = '我会按题干匹配教材知识点。三题都没有记录首次作答。\n```json\n{"items":[{"mistakeId":"m1","conceptIds":["math-2a:c-mul"],"errorTags":[],"diagnosis":""}]}\n```'
+  const raw = trailingJsonObject(text)
+  expect(parseBatchDiagnosis(raw, [{ id: 'm1', revision: 4, subject: 'math', hasWrongAnswer: false }], catalog)).toEqual([
+    { mistakeId: 'm1', revision: 4, links: [expect.objectContaining({ conceptId: 'c-mul' })], errorTags: [], diagnosis: '' },
+  ])
+  expect(trailingJsonObject('Here is an incomplete result: {"items":')).toBeUndefined()
 })
 
 it('renders weak concepts card with prerequisites and lets parents batch-diagnose and apply attributions in 1 click', async () => {

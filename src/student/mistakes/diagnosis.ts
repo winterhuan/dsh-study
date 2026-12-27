@@ -102,6 +102,30 @@ export function mergeDiagnosisNote(existingNote: string, diagnosis: string): str
 /** Allowed error tags for one subject. */
 export function subjectErrorTags(subject: string): readonly ErrorTag[] { return SUBJECT_ERROR_TAGS[subject] ?? [] }
 
+/** Read a complete trailing JSON object from a structured model reply, ignoring any short prose prefix. */
+export function trailingJsonObject(text: string): unknown | undefined {
+  const source = text.trim().replace(/\n?```\s*$/u, '').trimEnd()
+  for (let start = source.indexOf('{'); start >= 0; start = source.indexOf('{', start + 1)) {
+    let depth = 0, quoted = false, escaped = false
+    for (let index = start; index < source.length; index++) {
+      const char = source[index]!
+      if (quoted) {
+        if (escaped) escaped = false
+        else if (char === '\\') escaped = true
+        else if (char === '"') quoted = false
+        continue
+      }
+      if (char === '"') quoted = true
+      else if (char === '{') depth++
+      else if (char === '}' && --depth === 0) {
+        if (source.slice(index + 1).trim()) break
+        try { return JSON.parse(source.slice(start, index + 1)) as unknown } catch { break }
+      }
+    }
+  }
+  return undefined
+}
+
 const batchDiagnosisResponseSchema = z.object({
   items: z.array(z.object({
     mistakeId: z.string().min(1).max(160), conceptIds: z.array(z.string().max(160)).max(3).default([]),

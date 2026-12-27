@@ -171,6 +171,8 @@ export declare function resolveConceptLinks(catalog: readonly ConceptCatalogEntr
 export declare function mergeDiagnosisNote(existingNote: string, diagnosis: string): string;
 /** Allowed error tags for one subject. */
 export declare function subjectErrorTags(subject: string): readonly ErrorTag[];
+/** Read a complete trailing JSON object from a structured model reply, ignoring any short prose prefix. */
+export declare function trailingJsonObject(text: string): unknown | undefined;
 /** Validate batch attribution output from a model against the exact requested mistakes and live concept catalog. */
 export declare function parseBatchDiagnosis(value: unknown, requested: ReadonlyArray<{
     id: string;

@@ -28,6 +28,7 @@ export interface StudyStructuredTaskOptions<T> {
     } | undefined;
     customTool?: ((submit: (raw: unknown) => Promise<Record<string, string | number | boolean>>) => ReturnType<typeof defineTool>) | undefined;
     parse(value: unknown): T;
+    recoverTextResult?: ((text: string) => unknown | undefined) | undefined;
     onAccepted?: ((value: NoInfer<T>) => Promise<void>) | undefined;
     onTurnError?: ((error: {
         message: string;
@@ -55,5 +56,6 @@ export declare function assist<T>(ctx: Context, agent: Agent, input: {
     timeoutMs?: number | undefined;
     idleTimeoutMs?: number | undefined;
     parse(value: unknown): T;
+    recoverTextResult?: ((text: string) => unknown | undefined) | undefined;
 }, signal: AbortSignal): Promise<T>;
 //# sourceMappingURL=assist.d.ts.map
