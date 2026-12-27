@@ -1,6 +1,7 @@
 /** SQLite owns one current value per entity; deletion retains only a synchronization marker. */
 import type { DatabaseSync } from 'node:sqlite'
 import { createHash } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import { lstatSync, readdirSync, rmSync } from 'node:fs'
 import { mkdir, lstat, writeFile, rename } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -15,6 +16,7 @@ export const workbookPhotoPath = (id: string) => '.study/workbook-sources/' + te
 export class MistakeStore {
   private readonly previews = new Map<string, { promise: Promise<Buffer>; size: bigint; mtimeNs: bigint; ctimeNs: bigint; ino: bigint }>()
   constructor(private readonly db: DatabaseSync, readonly workspace: string) {
+    db.exec('CREATE TABLE IF NOT EXISTS mistake_link_revisions (key TEXT PRIMARY KEY, current_revision INTEGER NOT NULL, prior_json TEXT NOT NULL) STRICT')
     db.exec("CREATE TABLE IF NOT EXISTS mistake_current (key TEXT PRIMARY KEY, revision INTEGER NOT NULL, operation_id TEXT NOT NULL, operation_hash TEXT NOT NULL, body TEXT) STRICT; CREATE INDEX IF NOT EXISTS idx_mistake_current_revision ON mistake_current(revision); CREATE TABLE IF NOT EXISTS mistake_clock (id INTEGER PRIMARY KEY CHECK(id=1), value INTEGER NOT NULL) STRICT; INSERT OR IGNORE INTO mistake_clock VALUES(1,0)")
   }
   private decode(row: Record<string, unknown>): MistakeRow { return { key: String(row.key), revision: Number(row.revision), operationId: String(row.operation_id), value: row.body === null ? null : String(row.key).startsWith('batch/') ? captureSchema.parse(JSON.parse(String(row.body))) : mistakeSchema.parse(JSON.parse(String(row.body))) } }
@@ -30,10 +32,24 @@ export class MistakeStore {
     return out
   }
   /** Read current questions and revisions together for profile counts and practice eligibility. */
-  questionsWithRevision(): Array<{ question: Mistake; revision: number }> {
+  questionsWithRevision(): Array<{ question: Mistake; revision: number; equivalentRevisions?: number[] }> {
+    const history = new Map(this.db.prepare('SELECT * FROM mistake_link_revisions').all().map(row => [row.key, row]))
     return this.db.prepare("SELECT * FROM mistake_current WHERE key LIKE 'question/%' AND body IS NOT NULL").all()
       .map(row => this.decode(row))
-      .flatMap(decoded => decoded.value && 'stem' in decoded.value ? [{ question: decoded.value, revision: decoded.revision }] : [])
+      .flatMap(decoded => {
+        const prior = history.get(decoded.key)
+        return decoded.value && 'stem' in decoded.value ? [{ question: decoded.value, revision: decoded.revision, ...(prior?.current_revision === decoded.revision ? { equivalentRevisions: JSON.parse(String(prior.prior_json)) as number[] } : {}) }] : []
+      })
+  }
+  private trackLinks(key: string, old: Record<string, unknown> | undefined, revision: number, value: Capture | Mistake | null) {
+    if (!key.startsWith('question/') || !old?.body) return
+    const prior = this.db.prepare('SELECT * FROM mistake_link_revisions WHERE key=?').get(key)
+    this.db.prepare('DELETE FROM mistake_link_revisions WHERE key=?').run(key)
+    if (!value || !('stem' in value) || !value.confirmed) return
+    const before = mistakeSchema.parse(JSON.parse(String(old.body)))
+    if (!isDeepStrictEqual({ ...before, links: [] }, { ...value, links: [] })) return
+    const revisions: number[] = prior && prior.current_revision === old.revision ? JSON.parse(String(prior.prior_json)) : []
+    this.db.prepare('INSERT INTO mistake_link_revisions VALUES(?,?,?)').run(key, revision, JSON.stringify([...revisions, Number(old.revision)]))
   }
   /** Only model submissions hash the question itself; human saves hash their complete command. */
   recognitionCandidates(batchId: string): { key: string; revision: number }[] {
@@ -66,6 +82,7 @@ export class MistakeStore {
       const value = change()
       this.db.exec('UPDATE mistake_clock SET value=value+1 WHERE id=1')
       const next = Number(this.db.prepare('SELECT value FROM mistake_clock WHERE id=1').get()!.value)
+      this.trackLinks(key, old, next, value)
       this.db.prepare('INSERT INTO mistake_current VALUES(?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET revision=excluded.revision,operation_id=excluded.operation_id,operation_hash=excluded.operation_hash,body=excluded.body').run(key, next, operationId, fingerprint, value === null ? null : JSON.stringify(value))
       this.db.exec('COMMIT'); return this.row(key)!
     } catch (error) { this.db.exec('ROLLBACK'); throw error }
@@ -80,6 +97,7 @@ export class MistakeStore {
     }
     this.db.exec('UPDATE mistake_clock SET value=value+1 WHERE id=1')
     const revision = Number(this.db.prepare('SELECT value FROM mistake_clock WHERE id=1').get()!.value)
+    this.trackLinks(key, old, revision, value)
     this.db.prepare('INSERT INTO mistake_current VALUES(?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET revision=excluded.revision,operation_id=excluded.operation_id,operation_hash=excluded.operation_hash,body=excluded.body')
       .run(key, revision, operationId, fingerprint, value === null ? null : JSON.stringify(value))
     return this.row(key)!

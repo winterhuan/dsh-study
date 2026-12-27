@@ -31,7 +31,8 @@ export interface CandidateInput {
         unit: string;
         title: string;
     };
-    next?: string; /** Supplied for a rejected candidate; absent for initial generation. */
+    next?: string;
+    reviewedSkills?: string[]; /** Supplied for a rejected candidate; absent for initial generation. */
     feedback?: string;
 }
 /** Generate one page at a time with adjacent context; the caller owns checkpoints and publication. */

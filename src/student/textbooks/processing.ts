@@ -2,6 +2,8 @@
 import { z } from 'zod'
 import { randomUUID } from 'node:crypto'
 import { knowledgeIndexSchema, type KnowledgeIndex } from '../knowledge/schema.ts'
+import { conceptName } from '../knowledge/concepts.ts'
+import { reviewMerges, reviewSkill } from './catalog-review.ts'
 import type { TextbookStore } from './store.ts'
 import { adjudicationReceiptSchema, type TextbookProcessing, type TextbookPage, TextbookError } from './schema.ts'
 import { parseAdjudication, type Adjudication, type AdjudicationInput } from './adjudicator.ts'
@@ -93,10 +95,29 @@ export async function processTextbook(store: TextbookStore, original: TextbookPr
       requests.push(result.id); scores.push(...Object.values(result.scores))
       uncontestedScores.push(...Object.entries(result.scores).filter(([key]) => !rejected.includes(key)).map(([, score]) => score))
     }
+    const baseline = await store.record(`${base}/knowledge.json`, value => knowledgeIndexSchema.safeParse(value).data)
+    const prior = baseline.value
+    if (prior && (prior.bookId !== book.id || prior.review.candidateSha256 !== digest(JSON.stringify({ bookId: prior.bookId, pages: prior.pages, lessons: prior.lessons, concepts: prior.concepts })))) throw new ProcessingError('needs-correction', '原知识目录与审核摘要不一致，请先核对。')
+    const reuse = prior && prior.review.model === REVIEW_MODEL && (prior.review.uncontestedMinimumScore ?? prior.review.minimumScore) >= prior.review.threshold && prior.pages.length === pages.length && prior.pages.every((p, i) => {
+      const page = pages[i]!
+      return page.status === 'confirmed' && p.id === page.id && p.position === page.position && p.sha256 === page.sha256 && p.contentPath === page.content!.path && p.contentSha256 === digest(texts[i]!)
+    }) ? prior : undefined
+    if (reuse) {
+      for (const id of reuse.review.adjudications ?? []) {
+        const receipt = (await store.record(`${base}/reviews/${id}.independent.json`, adjudicationCheckpoint.parse)).value?.receipt
+        const source = reuse.pages.find(p => p.id === receipt?.pageId)
+        if (!receipt || receipt.id !== id || !reuse.review.requests.includes(receipt.requestId) || source?.sha256 !== receipt.photoSha256 || source.contentSha256 !== receipt.contentSha256 || receipt.result.checks.some(c => c.verdict !== 'accepted')) throw new ProcessingError('needs-correction', '原目录独立复核证据缺失或已失效。')
+        adjudications.push(id)
+      }
+      requests.push(...reuse.review.requests)
+      scores.push(reuse.review.minimumScore)
+      uncontestedScores.push(reuse.review.uncontestedMinimumScore ?? reuse.review.minimumScore)
+    }
     for (const [i, page] of pages.entries()) {
       const assets: NonNullable<ReviewRequest['assets']> = {}
       async function asset(path: string) { const bytes = await reviewImage(await store.bytes(path)), id = `image-${digest(bytes)}`; assets[id] = { type: 'image', format: 'jpg', data_base64: bytes.toString('base64') }; return id }
       if (digest(await store.bytes(page.original)) !== page.sha256) throw new ProcessingError('stale', '原图与已接收的照片不一致，请重新导入。')
+      if (reuse) continue
       const photo = await asset(page.original), illustrations = []
       for (const image of page.content!.assets) illustrations.push({ image: await asset(image.path), crop: image })
       const blocks = transcriptionBlocks(texts[i]!, Object.fromEntries(illustrations.map(item => [`../assets/${item.crop.path.split('/').at(-1)}`, item.image])))
@@ -122,7 +143,9 @@ export async function processTextbook(store: TextbookStore, original: TextbookPr
       }
       await update({ completedPages: i + 1 })
     }
-    await update({ state: 'generating' })
+    await update({ state: 'generating', completedPages: pages.length })
+    const reviewed = pages.map((page, i) => prior?.pages.some(p => p.id === page.id && p.sha256 === page.sha256 && p.contentSha256 === digest(texts[i]!))
+      ? [...new Set(prior.concepts.filter(c => c.sources.some(s => s.pageId === page.id)).map(c => conceptName(book.subject, c.name)))] : [])
     const candidates: PageCandidate[] = []
     for (const [i, page] of pages.entries()) {
       await current()
@@ -136,7 +159,7 @@ export async function processTextbook(store: TextbookStore, original: TextbookPr
       let candidate: PageCandidate
       const sessionId = `textbook-knowledge-${randomUUID()}`
       await update({ sessionId, pagePosition: page.position })
-      try { candidate = candidateSchema.parse(await deps.generate({ textbook: book.title, subject: book.subject, page: { id: page.id, position: page.position, text: texts[i]! }, ...(previous ? { previous: { text: texts[i - 1]!, unit: previous.unit, title: previous.title } } : {}), ...(texts[i + 1] ? { next: texts[i + 1]! } : {}), ...(saved.value?.feedback ? { feedback: saved.value.feedback } : {}) }, sessionId)) }
+      try { candidate = candidateSchema.parse(await deps.generate({ textbook: book.title, subject: book.subject, reviewedSkills: reviewed[i]!, page: { id: page.id, position: page.position, text: texts[i]! }, ...(previous ? { previous: { text: texts[i - 1]!, unit: previous.unit, title: previous.title } } : {}), ...(texts[i + 1] ? { next: texts[i + 1]! } : {}), ...(saved.value?.feedback ? { feedback: saved.value.feedback } : {}) }, sessionId)) }
       catch { throw new ProcessingError('uncertain', '目录生成未返回完整候选，可能已计费；重新生成可能再次计费。') }
       const pending = await store.record(path, checkpointSchema.parse)
       await store.saveRecord(path, { state: 'done', candidate, attempts }, pending.observed)
@@ -165,7 +188,19 @@ export async function processTextbook(store: TextbookStore, original: TextbookPr
     }
     for (const [i, candidate] of candidates.entries()) for (const [j, concept] of candidate.concepts.entries()) {
       const entry = concepts.find(item => item.id === `concept-${i + 1}-${j + 1}`)!
-      entry.related = [...new Set(concept.relatedNames.flatMap(name => { const other = concepts.find(item => item.id !== entry.id && item.name === name); return other ? [other.id] : [] }))]
+      entry.related = [...new Set(concept.relatedNames.flatMap(name => { const other = concepts.find(item => item.id !== entry.id && conceptName(book.subject, item.name) === conceptName(book.subject, name)); return other ? [other.id] : [] }))]
+    }
+    const sourceTexts = new Map(pages.map((page, i) => [page.id, texts[i]!]))
+    const check = (request: ReviewRequest, id: string) => review(request, pages.find(p => p.id === id), sourceTexts.get(id))
+    const merged = await reviewMerges(book.subject, concepts, sourceTexts, check)
+    concepts.splice(0, concepts.length, ...merged.concepts)
+    for (const [i, page] of pages.entries()) {
+      const names = new Set(concepts.filter(c => c.sources.some(s => s.pageId === page.id)).map(c => conceptName(book.subject, c.name)))
+      const missing = reviewed[i]!.filter(name => !names.has(name))
+      if (missing.length) {
+        await correctCandidate(page, new ProcessingError('needs-correction', `第 ${page.position} 张缺少已审核知识点：${missing.join('、')}`))
+        return
+      }
     }
     const emptyLesson = lessons.find(lesson => !lesson.supplemental && !concepts.some(concept => concept.sources.some(source => source.lessonId === lesson.id)))
     if (emptyLesson) {
@@ -182,24 +217,29 @@ export async function processTextbook(store: TextbookStore, original: TextbookPr
     await update({ state: 'checking' })
     for (const [i, candidate] of candidates.entries()) {
       const page = pages[i]!, lesson = lessons.find(item => item.pageIds.includes(page.id))!
+      const previous = reuse?.lessons.find(l => l.pageIds.includes(page.id))
+      const sameLesson = previous && previous.title === lesson.title && previous.unit === lesson.unit && previous.supplemental === lesson.supplemental && JSON.stringify(previous.pageIds) === JSON.stringify(lesson.pageIds)
+      const onPage = concepts.filter(c => c.sources.some(s => s.pageId === page.id))
+      const coverage = (list: KnowledgeIndex['concepts']) => JSON.stringify(list.filter(c => c.sources.some(s => s.pageId === page.id)).map(c => JSON.stringify([c.name, c.definition])).sort())
+      if (sameLesson && coverage(reuse!.concepts) === coverage(onPage)) continue
       try { await review({ model: REVIEW_MODEL, state: { page: texts[i], previous: texts[i - 1], next: texts[i + 1], navigation: { unit: lesson.unit, title: lesson.title, supplemental: lesson.supplemental } }, questions: {
+        ...sameLesson ? {} : {
         title: question('The navigation title and unit accurately identify the whole lesson or supplementary section on this page, including continuations and exercises.'),
         boundary: question('The proposed navigation grouping respects the lesson boundaries visible in the current and adjacent pages.'),
-        coverage: question({ claim: 'These concepts cover the main learning ideas on this page. A supplemental page may have no concepts. A teaching page is not mislabeled supplemental.', concepts: candidate.concepts, supplemental: candidate.supplemental }),
-      } }) } catch (error) { await correctCandidate(page, error); return }
+        },
+        coverage: question({ claim: 'The final concepts cover the distinct learning skills explicitly taught or practiced here, including exercises and review tasks. Do not require incidental mentions. A supplemental page may have no concepts. A teaching page is not mislabeled supplemental.', concepts: onPage.map(({name, definition}) => ({name, definition})), supplemental: candidate.supplemental }),
+      } }, page, texts[i]!) } catch (error) { await correctCandidate(page, error); return }
     }
     for (const concept of concepts) {
-      try { await review({ model: REVIEW_MODEL, state: { source: concept.sources.map(source => texts[pages.findIndex(page => page.id === source.pageId)]), concept, related: concept.related.map(id => concepts.find(item => item.id === id)) }, questions: {
-      definition: question('The source supports this concept name and definition.'), example: question('The example is supported by the source, without solving an unanswered exercise.'),
-      foundation: question('The foundation is correct and helps explain this source concept.'), relations: question('Every listed relation is a useful learning connection; an empty relation list satisfies this claim.'),
-    } }) } catch (error) { await correctCandidate(pages.find(page => page.id === concept.sources[0]!.pageId)!, error); return }
+      try { await reviewSkill(concept, index.concepts, sourceTexts, reuse, check) }
+      catch (error) { await correctCandidate(pages.find(page => page.id === concept.sources[0]!.pageId)!, error); return }
     }
-    index.review = { ...index.review, requests, minimumScore: Math.min(...scores), ...(adjudications.length ? { uncontestedMinimumScore: Math.min(...uncontestedScores), adjudications } : {}), at: new Date().toISOString() }
+    index.concepts = knowledgeIndexSchema.shape.concepts.parse(concepts)
+    index.review = { ...index.review, candidateSha256: digest(JSON.stringify({ bookId: index.bookId, pages: index.pages, lessons: index.lessons, concepts: index.concepts })), requests: [...new Set(requests)], minimumScore: Math.min(...scores), ...(adjudications.length ? { uncontestedMinimumScore: Math.min(...uncontestedScores), adjudications: [...new Set(adjudications)] } : {}), at: new Date().toISOString() }
     knowledgeIndexSchema.parse(index)
     await deps.commit(async () => {
       await current(true)
-      const path = `${base}/knowledge.json`, old = await store.record(path, value => value)
-      await store.saveRecord(path, index, old.observed)
+      await store.saveRecord(`${base}/knowledge.json`, index, baseline.observed)
       for (const page of pages) {
         const latestPage = await store.page(page.bookId, page.id)
         if (latestPage.status !== 'confirmed') await store.savePage({ ...latestPage, status: 'confirmed' }, latestPage.revision)

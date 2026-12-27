@@ -17,7 +17,9 @@ export declare class MistakeStore {
     questionsWithRevision(): Array<{
         question: Mistake;
         revision: number;
+        equivalentRevisions?: number[];
     }>;
+    private trackLinks;
     /** Only model submissions hash the question itself; human saves hash their complete command. */
     recognitionCandidates(batchId: string): {
         key: string;

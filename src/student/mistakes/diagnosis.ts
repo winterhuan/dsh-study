@@ -119,7 +119,7 @@ export function trailingJsonObject(text: string): unknown | undefined {
       else if (char === '{') depth++
       else if (char === '}' && --depth === 0) {
         if (source.slice(index + 1).trim()) break
-        try { return JSON.parse(source.slice(start, index + 1)) as unknown } catch { break }
+        try { return JSON.parse(source.slice(start, index + 1)) } catch { break }
       }
     }
   }

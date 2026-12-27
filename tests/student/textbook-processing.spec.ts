@@ -112,8 +112,47 @@ it('reviews arbitrary books, merges lesson continuations and publishes without l
   expect(deps.generate).toHaveBeenLastCalledWith(expect.objectContaining({ page: expect.objectContaining({ position: 2 }) }), (await store.processing('book'))!.sessionId)
   const catalog = await readKnowledge(cwd, files, { kind: 'catalog' }, signal)
   expect(catalog.kind === 'catalog' && catalog.books[0]).toMatchObject({ indexState: 'current', index: { lessons: [{ pageIds: ['page-1', 'page-2'] }] } })
+  expect(catalog.kind === 'catalog' && catalog.books[0]?.index?.concepts).toMatchObject([{ name: 'Addition', sources: [{ pageId: 'page-1' }, { pageId: 'page-2' }] }])
   expect((await store.pages('book')).every(page => page.status === 'confirmed')).toBe(true)
   expect((await files.list('.study', signal)).map(entry => entry.name)).toEqual(['textbooks'])
+})
+
+it('reuses confirmed sources and navigation but independently resolves a changed definition', async () => {
+  const { store, job, deps, cwd, files } = await fixture()
+  await processTextbook(store, job, deps)
+  const rebuild = (await store.command({ action: 'process', bookId: 'book', requestId: 'recheck', retryUncertain: false }, job.model)).processing!
+  const review = deps.review, generate = deps.generate, adjudicate = deps.adjudicate
+  const checks: string[] = []
+  deps.generate = async (...args) => {
+    const candidate = await generate(...args)
+    candidate.concepts[0]!.definition = 'Joining two quantities'
+    return candidate
+  }
+  deps.review = async input => {
+    checks.push(...Object.keys(input.questions))
+    const result = await review(input)
+    if ('definition' in input.questions) result.scores.definition = 0.33
+    return result
+  }
+  deps.adjudicate = async (...args) => ({ checks: (await adjudicate(...args)).checks.map(check => ({ ...check, verdict: 'accepted' as const })) })
+  await processTextbook(store, rebuild, deps)
+  expect(checks).toContain('coverage')
+  for (const key of ['title', 'boundary', 'missing_text', 'missing_illustration']) expect(checks).not.toContain(key)
+  const catalog = await readKnowledge(cwd, files, { kind: 'catalog' }, signal)
+  expect(catalog.kind === 'catalog' && catalog.books[0]).toMatchObject({ indexState: 'current', index: { review: { minimumScore: 0.33, uncontestedMinimumScore: 0.95 } } })
+})
+
+it('keeps the reviewed directory when a rebuild drops a skill from unchanged pages', async () => {
+  const { store, job, deps } = await fixture()
+  await processTextbook(store, job, deps)
+  const read = () => store.record('.study/textbooks/book/knowledge.json', value => value)
+  const previous = await read()
+  const rebuild = (await store.command({ action: 'process', bookId: 'book', requestId: 'rebuild', retryUncertain: false }, job.model)).processing!
+  deps.generate = vi.fn(async () => ({ unit: 'Numbers', title: 'Addition', supplemental: false, concepts: [] }))
+  await processTextbook(store, rebuild, deps)
+  expect(deps.generate).toHaveBeenCalledWith(expect.objectContaining({ reviewedSkills: ['Addition'] }), expect.any(String))
+  expect(await store.processing('book')).toMatchObject({ state: 'needs-correction', message: expect.stringContaining('Addition') })
+  expect((await read()).value).toEqual(previous.value)
 })
 
 it('retains rejected candidates and publishes nothing when concept review fails', async () => {
@@ -169,6 +208,13 @@ it('repairs empty teaching chapters and stops after three rejected candidates', 
   expect(deps.generate).toHaveBeenCalledTimes(4)
   expect(deps.generate).toHaveBeenLastCalledWith(expect.objectContaining({ feedback: expect.stringContaining('知识点候选') }), expect.any(String))
   expect((await store.record('.study/textbooks/book/knowledge.json', value => value)).value).toBeUndefined()
+})
+
+it('rejects an invalid review proxy before reserving any budget', async () => {
+  const { store } = await fixture()
+  const review = createTextbookReviewer(store, { budget: 1, job: 'job', retryUncertain: false, apiKey: 'fixture', signal, proxyUrl: 'http://proxy/path' })
+  await expect(review(request)).rejects.toMatchObject({ state: 'failed', message: expect.stringContaining('jevProxyUrl') })
+  expect((await store.record('.study/textbooks/.review/ledger.json', value => value)).value).toBeUndefined()
 })
 
 it('retains HTTP status for network diagnosis without exposing the response body', async () => {
@@ -230,6 +276,17 @@ it.each(['missing_text', 'missing_illustration'])('routes %s findings to source 
   expect(deps.repair).toHaveBeenCalledWith(expect.anything(), expect.stringContaining('"expected":false'))
   expect(deps.generate).not.toHaveBeenCalled()
   expect((await store.record('.study/textbooks/book/knowledge.json', value => value)).value).toBeUndefined()
+})
+
+it('keeps a large review ledger readable within the record limit without dropping reservations', async () => {
+  const { store } = await fixture(), path = '.study/textbooks/.review/ledger.json'
+  const response = { model: REVIEW_MODEL, usage: { input_tokens: 100 }, answers: { faithful: { type: 'noul', noul: 0.95 } } }
+  const requests = Object.fromEntries(Array.from({ length: 6000 }, (_, i) => [digest(String(i)), i === 0 ? { job: 'previous', state: 'pending' } : { job: 'previous', state: 'done', response }]))
+  const ledger = { spent: 1.44, requests }
+  expect(Buffer.byteLength(JSON.stringify(ledger, null, 2))).toBeGreaterThan(2 * 1024 * 1024)
+  expect(Buffer.byteLength(JSON.stringify(ledger))).toBeLessThan(1_500_000)
+  await store.saveRecord(path, ledger, undefined)
+  expect((await store.record(path, value => value)).value).toEqual(ledger)
 })
 
 it('caches completed reviews and refuses calls beyond the cumulative budget', async () => {

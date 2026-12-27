@@ -15,6 +15,7 @@ export interface TextbookConfig {
     autoProcess?: boolean;
     jevBaseUrl?: Volatile<string>;
     jevApiKey?: Volatile<string>;
+    jevProxyUrl?: Volatile<string>;
 }
 export declare const textbookConfig: s<Schemastery.ObjectS<NoInfer<{
     host: s<string, string, "defined">;
@@ -25,6 +26,7 @@ export declare const textbookConfig: s<Schemastery.ObjectS<NoInfer<{
     pollIntervalMs: s<number, number, "defined">;
     reviewBudgetUsd: s<number, number, "defined">;
     autoProcess: s<boolean, boolean, "defined">;
+    jevProxyUrl: s<string, string, "volatile-defined">;
     jevBaseUrl: s<string, string, "volatile-defined">;
     jevApiKey: s<string, string, "volatile-defined">;
 }>>, Schemastery.ObjectT<NoInfer<{
@@ -36,6 +38,7 @@ export declare const textbookConfig: s<Schemastery.ObjectS<NoInfer<{
     pollIntervalMs: s<number, number, "defined">;
     reviewBudgetUsd: s<number, number, "defined">;
     autoProcess: s<boolean, boolean, "defined">;
+    jevProxyUrl: s<string, string, "volatile-defined">;
     jevBaseUrl: s<string, string, "volatile-defined">;
     jevApiKey: s<string, string, "volatile-defined">;
 }>>, "plain">;

@@ -71,8 +71,10 @@ function hasLocalInterface(address: string): boolean {
 }
 
 /** LAN configuration is disabled until an explicit local interface (or `auto`) and TLS files are supplied. */
-export interface TextbookConfig { host: string; port: number; certFile: string; keyFile: string; parseTimeoutMs: number; pollIntervalMs: number; reviewBudgetUsd?: number; autoProcess?: boolean; jevBaseUrl?: Volatile<string>; jevApiKey?: Volatile<string> }
-export const textbookConfig = s.object({ host: s.string().default(''), port: s.number().step(1).min(1).max(65535).default(3082), certFile: s.string().default(''), keyFile: s.string().default(''), parseTimeoutMs: s.number().step(1).min(1000).max(3600000).default(600000), pollIntervalMs: s.number().step(1).min(1000).max(60000).default(15000), reviewBudgetUsd: s.number().min(0).max(100).default(1), autoProcess: s.boolean().default(true), jevBaseUrl: s.string().pattern(/^https?:\/\/[^/?#@\s]+(?:\/[^?#\s]*)?$/u).default('https://api.typesafe.ai').description('Jev Base URL（服务根地址，自动追加 /v1/systemone）').volatile(), jevApiKey: s.string().role('secret').default('').description('Jev API Key（留空使用服务端 TYPESAFE_API_KEY）').volatile() })
+export interface TextbookConfig { host: string; port: number; certFile: string; keyFile: string; parseTimeoutMs: number; pollIntervalMs: number; reviewBudgetUsd?: number; autoProcess?: boolean; jevBaseUrl?: Volatile<string>; jevApiKey?: Volatile<string>; jevProxyUrl?: Volatile<string> }
+export const textbookConfig = s.object({ host: s.string().default(''), port: s.number().step(1).min(1).max(65535).default(3082), certFile: s.string().default(''), keyFile: s.string().default(''), parseTimeoutMs: s.number().step(1).min(1000).max(3600000).default(600000), pollIntervalMs: s.number().step(1).min(1000).max(60000).default(15000), reviewBudgetUsd: s.number().min(0).max(100).default(1), autoProcess: s.boolean().default(true),
+  jevProxyUrl: s.string().default('').description('Jev 审核代理（HTTP/S 根地址，留空使用服务端环境配置）').volatile(),
+  jevBaseUrl: s.string().pattern(/^https?:\/\/[^/?#@\s]+(?:\/[^?#\s]*)?$/u).default('https://api.typesafe.ai').description('Jev Base URL（服务根地址，自动追加 /v1/systemone）').volatile(), jevApiKey: s.string().role('secret').default('').description('Jev API Key（留空使用服务端 TYPESAFE_API_KEY）').volatile() })
 /** One-time pairing information copied from the authenticated Mac UI. */
 export interface TextbookPairing { version: 1; url: string; pin: string; code: string; expiresAt: number; workspaceId?: string; mistakes?: boolean; exams?: boolean }
 /** Public device information; token hashes and Session identities stay on the Host. */
@@ -502,7 +504,7 @@ export class StudentTextbooks extends Service {
             await store.savePage({ ...result.page!, job: { ...result.page!.job!, correction: { attempt: (page.job?.correction?.attempt ?? 0) + 1, feedback: feedback.slice(0, 12000) } } }, result.page!.revision)
           })
         },
-        review: createTextbookReviewer(store, { budget: this.config.reviewBudgetUsd ?? 0, job: `${job.id}-${job.attempts}`, retryUncertain: job.automatic || job.retryUncertain, baseUrl: this.config.jevBaseUrl?.get(), apiKey: this.reviewApiKey, signal: this.shutdown.signal }),
+        review: createTextbookReviewer(store, { budget: this.config.reviewBudgetUsd ?? 0, job: `${job.id}-${job.attempts}`, retryUncertain: job.automatic || job.retryUncertain, baseUrl: this.config.jevBaseUrl?.get(), proxyUrl: this.config.jevProxyUrl?.get(), apiKey: this.reviewApiKey, signal: this.shutdown.signal }),
         adjudicate: (input, sessionId) => adjudicateTextbookPage(this.ctx, store, job!.model, input, sessionId, this.config.parseTimeoutMs, this.shutdown.signal),
         generate: (input, sessionId) => generatePageCandidate(this.ctx, store.workspace, job!.model, input, sessionId, this.config.parseTimeoutMs, this.shutdown.signal),
       })
@@ -546,7 +548,7 @@ export class StudentTextbooks extends Service {
           },
           scan:(pages, all, book) => scanWorkbook(this.ctx, agent, store, pages, all, book, this.config.parseTimeoutMs, signal),
           transcribe:(page, keys, book, feedback, taskSignal) => recognizeWorkbook(this.ctx, agent, store, page, book, this.config.parseTimeoutMs, taskSignal, { keys, feedback }),
-          review:createTextbookReviewer(textbookStore, { budget:this.config.reviewBudgetUsd ?? 0, job:`workbook-${saved.id}`, retryUncertain:saved.retryUncertain, baseUrl:this.config.jevBaseUrl?.get(), apiKey:this.reviewApiKey, signal }),
+          review:createTextbookReviewer(textbookStore, { budget:this.config.reviewBudgetUsd ?? 0, job:`workbook-${saved.id}`, retryUncertain:saved.retryUncertain, baseUrl:this.config.jevBaseUrl?.get(), proxyUrl:this.config.jevProxyUrl?.get(), apiKey:this.reviewApiKey, signal }),
           adjudicate:(request, rejected, taskSignal) => adjudicateWorkbook(this.ctx, agent, request, rejected, this.config.parseTimeoutMs, taskSignal),
         })
       } finally {

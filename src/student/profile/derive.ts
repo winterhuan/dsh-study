@@ -211,13 +211,14 @@ export function evidenceForTopic(topic: LearningTopic, evidence: LearningEvidenc
 }
 
 /** Derive deterministic consolidation states for confirmed mistakes from authorized single and attributed grouped attempts. */
-export function mistakeConsolidationStates(mistakes: Array<{ question: Mistake; revision: number }>, evidence: LearningEvidence[], now: number): Record<string, LearningStatus> {
-  return Object.fromEntries(mistakes.map(({ question, revision }) => {
+export function mistakeConsolidationStates(mistakes: Array<{ question: Mistake; revision: number; equivalentRevisions?: number[] }>, evidence: LearningEvidence[], now: number): Record<string, LearningStatus> {
+  return Object.fromEntries(mistakes.map(({ question, revision, equivalentRevisions }) => {
+    const accepted = new Set([revision, ...equivalentRevisions ?? []])
     const rows = evidence.filter(row => {
-      if (row.mistakeRef) return row.mistakeRef.mistakeId === question.id && row.mistakeRef.revision === revision
+      if (row.mistakeRef) return row.mistakeRef.mistakeId === question.id && accepted.has(row.mistakeRef.revision)
       const source = row.selection
-      if (source?.kind === 'mistake') return source.mistakeId === question.id && source.revision === revision
-      if (source?.kind === 'mistakes') return row.targetId === question.id && source.questions.some(item => item.mistakeId === question.id && item.revision === revision)
+      if (source?.kind === 'mistake') return source.mistakeId === question.id && accepted.has(source.revision)
+      if (source?.kind === 'mistakes') return row.targetId === question.id && source.questions.some(item => item.mistakeId === question.id && accepted.has(item.revision))
       return false
     })
     return [question.id, learningStatus(rows, now)]

@@ -98,7 +98,7 @@ OpenMAIC 在回复下方展示卡片、小测或其他教具。完成题目后�
 
 Jev 退回的正文项目会在独立视觉会话中逐项复核原图、稿件和保留的插图，保存具体位置与内容证据。证据确认误判后继续，真实缺漏仍进入修正；证据不足或输出不完整不能通过。复核绑定原稿修订并在重启时复用；请求中断最多尝试 3 次。知识目录保留原始 Jev 最低分、未争议项最低分与独立复核记录引用，不改写低分。目录与知识点仍由 Jev 审核。复核使用学习会话的主模型，费用另计；原生会话记录从课本处理状态中的链接打开。
 
-真实 Jev 网络自检：`node --use-env-proxy tests/student/review-network-probe.mjs`。凭据从环境读取；遇到 HTTP 451 先核对请求进程的 HTTP 代理。独立 Node 的代理开关与 DSH 宿主启动时配置的全局代理不同。
+构建后运行真实 Jev 网络自检：`node tests/student/review-network-probe.mjs`。自检从环境读取 `TYPESAFE_API_KEY` 和 `TYPESAFE_PROXY_URL`，不读取 profile。遇到 HTTP 451 检查 `textbooks.jevProxyUrl`，HTTP 401 检查 `textbooks.jevApiKey`。Study 中这两项配置优先于环境变量。
 
 手机接口默认关闭。为 `student` Host 配置 `textbooks: { host: "具体局域网IP" 或 "auto", port: 3082, certFile: "证书绝对路径", keyFile: "私钥绝对路径" }` 后，由同一进程提供 `/student/textbooks/v1` HTTPS 接口。配置为 `"auto"` 或原 IP 因 DHCP 变化不在本机网卡上时，Student 会自动选择 TLS 证书 SAN 覆盖的当前私有局域网 IPv4，在局域网 IP 变化时自动热重绑监听，并通过 mDNS 广播 `_dsh-student._tcp`（仅公开协议版本和证书指纹前缀，便于已配对手机免扫码自动发现新 IP）；若均不匹配，则仅停用手机监听并记录告警，不阻断本地学习功能启动，点击配对时再提示当前 IP 差异。管理网页可继续监听 `127.0.0.1:3082`。保留其他 Student 配置；不要向手机提供管理端凭据。在已授权学习会话中生成十分钟一次性配对信息，设备凭证只允许访问此工作区的课本与错题，并可撤销。Phone 0.1.11 对同一证书、同一工作区重新扫码时复用原设备身份，电脑保留首次配对时间；更换 IP 不增加记录。旧版已产生的重复记录可在「已配对设备」撤销，系统不会按手机名称自动合并。
 

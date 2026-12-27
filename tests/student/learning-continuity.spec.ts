@@ -157,6 +157,8 @@ it('attributes grouped mistakes and batch notebook reviews accurately via explic
     { ...attributedMistake, id: 's/c3', at: now, question: 'Q3', outcome: 'correct', hint: 'independent' },
   ]
   expect(mistakeConsolidationStates([{ question: m1, revision: 2 }], consolidatedEvidence, now)).toEqual({ m1: 'stable' })
+  expect(mistakeConsolidationStates([{ question: m1, revision: 4, equivalentRevisions: [2, 3] }], consolidatedEvidence, now)).toEqual({ m1: 'stable' })
+  expect(mistakeConsolidationStates([{ question: m1, revision: 5 }], consolidatedEvidence, now)).not.toEqual({ m1: 'stable' })
   expect(mistakeConsolidationStates([{ question: m1, revision: 2 }], [attributedMistake], now)).toEqual({ m1: 'weak' })
 
   // Batch vocabulary spell mode: learner misspells "apple" as "aple" while question mentions "banana" in context.

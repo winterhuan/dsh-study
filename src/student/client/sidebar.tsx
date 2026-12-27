@@ -46,7 +46,6 @@ import { knowledgeGenerationPrompt } from './prompts.ts'
 import { isStudentTaskSession } from '../task-session.ts'
 import type { ExamActions } from './exams-view.tsx'
 import { examCommandResultSchema } from '../exams/schema.ts'
-import { schoolReplySchema } from '../exams/school-schema.ts'
 import { mistakeReplySchema } from '../mistakes/schema.ts'
 import { EXAM_NS, examEn, examZh } from './exams-copy.ts'
 import type { ReadingActions } from './reading-library.tsx'
@@ -276,7 +275,10 @@ export async function apply(context: Context): Promise<void> {
         return reply.image
       },
       recognize: (sessionId, attemptId, requestId, revision, allowRetry) => unwrapRemote(remote.recognizeExam(sessionId, attemptId, requestId, revision, allowRetry, sig())),
-      schoolPapers: async (sessionId, request) => schoolReplySchema.parse(await unwrapRemote(remote.schoolPapers(sessionId, request as import('../types.ts').StudentJsonValue, sig()))),
+      schoolPapers: async (sessionId, request) => {
+        const { schoolReplySchema } = await import('../exams/school-schema.ts')
+        return schoolReplySchema.parse(await unwrapRemote(remote.schoolPapers(sessionId, request as import('../types.ts').StudentJsonValue, sig())))
+      },
     }
     const openKnowledgeSection = (section: import('./knowledge-intent.ts').KnowledgeSection) => {
       requestKnowledgeSection(section)

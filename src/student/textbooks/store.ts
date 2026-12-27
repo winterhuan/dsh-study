@@ -34,7 +34,8 @@ export class TextbookStore {
   async saveRecord(path: string, value: unknown, observed: Awaited<ReturnType<StudyFiles['stat']>>) {
     if (!/^\.study\/textbooks\/[a-zA-Z0-9_./-]+$/u.test(path) || path.split('/').includes('..')) throw new TextbookError('invalid', '非法课本记录路径')
     if (!this.files.write) throw new TextbookError('unavailable', '课本工作区不可写')
-    const text = JSON.stringify(value, null, 2) + '\n'
+    // The review cache trims against compact JSON bytes, not pretty-printed bytes.
+    const text = JSON.stringify(value, null, path === '.study/textbooks/.review/ledger.json' ? 0 : 2) + '\n'
     if (Buffer.byteLength(text) > 2 * 1024 * 1024) throw new TextbookError('invalid', '课本记录超过 2 MB')
     await this.files.write(path, text, observed ? { kind: 'replaceIfVersion', version: observed.version } : { kind: 'createIfAbsent' }, this.opSignal())
   }

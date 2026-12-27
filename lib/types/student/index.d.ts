@@ -66,6 +66,7 @@ export declare const Config: z<Schemastery.ObjectS<NoInfer<{
         pollIntervalMs: z<number, number, "defined">;
         reviewBudgetUsd: z<number, number, "defined">;
         autoProcess: z<boolean, boolean, "defined">;
+        jevProxyUrl: z<string, string, "volatile-defined">;
         jevBaseUrl: z<string, string, "volatile-defined">;
         jevApiKey: z<string, string, "volatile-defined">;
     }>>, Schemastery.ObjectT<NoInfer<{
@@ -77,6 +78,7 @@ export declare const Config: z<Schemastery.ObjectS<NoInfer<{
         pollIntervalMs: z<number, number, "defined">;
         reviewBudgetUsd: z<number, number, "defined">;
         autoProcess: z<boolean, boolean, "defined">;
+        jevProxyUrl: z<string, string, "volatile-defined">;
         jevBaseUrl: z<string, string, "volatile-defined">;
         jevApiKey: z<string, string, "volatile-defined">;
     }>>, "defined">;
@@ -129,6 +131,7 @@ export declare const Config: z<Schemastery.ObjectS<NoInfer<{
         pollIntervalMs: z<number, number, "defined">;
         reviewBudgetUsd: z<number, number, "defined">;
         autoProcess: z<boolean, boolean, "defined">;
+        jevProxyUrl: z<string, string, "volatile-defined">;
         jevBaseUrl: z<string, string, "volatile-defined">;
         jevApiKey: z<string, string, "volatile-defined">;
     }>>, Schemastery.ObjectT<NoInfer<{
@@ -140,6 +143,7 @@ export declare const Config: z<Schemastery.ObjectS<NoInfer<{
         pollIntervalMs: z<number, number, "defined">;
         reviewBudgetUsd: z<number, number, "defined">;
         autoProcess: z<boolean, boolean, "defined">;
+        jevProxyUrl: z<string, string, "volatile-defined">;
         jevBaseUrl: z<string, string, "volatile-defined">;
         jevApiKey: z<string, string, "volatile-defined">;
     }>>, "defined">;

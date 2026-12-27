@@ -23,5 +23,6 @@ export declare function evidenceForTopic(topic: LearningTopic, evidence: Learnin
 export declare function mistakeConsolidationStates(mistakes: Array<{
     question: Mistake;
     revision: number;
+    equivalentRevisions?: number[];
 }>, evidence: LearningEvidence[], now: number): Record<string, LearningStatus>;
 //# sourceMappingURL=derive.d.ts.map

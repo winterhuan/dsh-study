@@ -20,6 +20,8 @@ import { applicationStudyFiles, workspaceStudyFiles } from '../../src/student/fi
 import { TextbookStore } from '../../src/student/textbooks/store.ts'
 import { readKnowledge } from '../../src/student/knowledge/read.ts'
 import { knowledgeIndexSchema } from '../../src/student/knowledge/schema.ts'
+import { consolidateConcepts } from '../../src/student/knowledge/concepts.ts'
+import { catalogLinkMigration } from '../../src/student/knowledge/migration.ts'
 import { NOW } from './fixtures.ts'
 import { audioFixture } from './audio-fixture.ts'
 
@@ -74,6 +76,56 @@ async function courseFixture(requirement?: string, withAudio = false) {
   const request = await admitCourse(fixture.exec, 'request-1', recordHash('request-1'), selection, catalog.books)
   return { ...fixture, request, selection, catalog, page, model, id: request.id }
 }
+
+it('combines math aliases, preserves directed comparisons and redirects edges independent of order', () => {
+  const concepts = ['求两个数量相差多少', '求两个数量的差', '求比一个数少几的数', '求比一个数多几的数'].map((name, i) => ({
+    name, id: `c${i}`, definition: name, foundation: '基准', example: '5和3', sources: [{ pageId: `p${i}`, lessonId: 'l' }], related: i === 0 ? ['c1', 'c2'] : [],
+  }))
+  const result = consolidateConcepts('math', concepts, recordHash)
+  expect(result).toHaveLength(3)
+  expect(result[0]?.sources).toHaveLength(2)
+  expect(result[0]?.related).toEqual([result[1]?.id])
+  expect(consolidateConcepts('math', [...concepts].reverse(), recordHash).map(c => c.id).sort()).toEqual(result.map(c => c.id).sort())
+  expect(consolidateConcepts('other', concepts, recordHash)).toHaveLength(4)
+})
+
+it('migrates only unambiguous aliases on an unchanged source, never a reused ordinal', async () => {
+  const { catalog } = await courseFixture(), { book, index } = catalog.books[0]!
+  const old = structuredClone(index!), page = old.pages[0]!
+  const source = { lessonId: 'count', pageId: page.id }
+  old.concepts.push({ id: 'c1', name: '求两个数量相差多少', definition: '差', example: '差', foundation: '比较', sources: [source], related: [] })
+  const link = { ...source, bookId: book.id, contentSha256: page.contentSha256, indexSha256: old.review.candidateSha256, conceptId: 'c1', label: 'old' }
+  const next = structuredClone(old), migrate = () => catalogLinkMigration(book, old, next, new Map())(link)
+  next.review.candidateSha256 = 'b'.repeat(64)
+  next.concepts[0]!.name = '求比一个数少几的数'
+  expect(migrate()).toBe(link)
+  next.concepts.push({ ...next.concepts[0]!, id: 'c2', name: '求两个数量的差' })
+  expect(migrate()).toMatchObject({ conceptId: 'c2', indexSha256: next.review.candidateSha256 })
+  next.concepts.push({ ...next.concepts[1]!, id: 'c3' })
+  expect(migrate()).toBe(link)
+  next.concepts.pop()
+  next.pages[0]!.contentSha256 = 'c'.repeat(64)
+  expect(migrate()).toBe(link)
+})
+
+it('publishes the catalog and linked questions atomically, carrying evidence only across link changes', async () => {
+  const { store, catalog, selection } = await courseFixture(), index = catalog.books[0]!.index!
+  const path = `.study/textbooks/${index.bookId}/knowledge.json`, key = 'question/q'
+  const q = { id: 'q', batchId: 'b', number: '1', stem: 'Count', answer: '2', reference: '3', note: '', judgment: 'wrong' as const, grading: 'parent' as const, confirmed: true, errorTags: [], regions: [{ pageId: 'p', x: 0, y: 0, width: 1, height: 1 }], links: [{ bookId: index.bookId, pageId: 'page', lessonId: 'count', indexSha256: selection.indexSha256, contentSha256: index.pages[0]!.contentSha256, label: 'Count dots' }] }
+  const first = store.mistakes.write(key, 0, 'init', {}, () => q)
+  index.lessons[0]!.id = 'count-new'
+  const { bookId, pages, lessons, concepts } = index
+  index.review.candidateSha256 = recordHash(JSON.stringify({ bookId, pages, lessons, concepts }))
+  const update = { path, body: JSON.stringify(index), expected: String(store.read(path)!.revision) }
+  expect(() => store.commit([update, { path: '.study/textbooks/bad/book.json', body: '{}', expected: null }])).toThrow()
+  expect(store.mistakes.row(key)).toEqual(first)
+  store.commit([update])
+  const migrated = store.mistakes.questionsWithRevision()[0]!
+  expect(migrated.equivalentRevisions).toEqual([first.revision])
+  expect(migrated.question.links[0]).toMatchObject({ lessonId: 'count-new', indexSha256: index.review.candidateSha256 })
+  store.mistakes.write(key, migrated.revision, 'edit', {}, () => ({ ...migrated.question, answer: '1' }))
+  expect(store.mistakes.questionsWithRevision()[0]?.equivalentRevisions).toBeUndefined()
+})
 
 it('commits automatic corrections through the SQL page revision guard and retains the previous draft', async () => {
   const { textbooks } = await createFixture(), model = { provider: 'fixture', model: 'vision' }

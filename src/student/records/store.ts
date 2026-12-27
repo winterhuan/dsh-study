@@ -11,6 +11,10 @@ import type { FsVersion, FsTargetKey } from '@deepseek-ai/dsh-fs'
 import type { StudyFiles } from '../files/read.ts'
 import { StudentDocuments } from './documents.ts'
 import { MistakeStore } from '../mistakes/store.ts'
+import { mistakeLinkKey, mistakeSchema } from '../mistakes/schema.ts'
+import { catalogLinkMigration } from '../knowledge/migration.ts'
+import { knowledgeIndexSchema } from '../knowledge/schema.ts'
+import { bookSchema } from '../textbooks/schema.ts'
 import { LessonAudioStore } from '../knowledge/audio-store.ts'
 import { SchoolPaperStore } from '../exams/school-store.ts'
 import { ExamStore } from '../exams/store.ts'
@@ -252,7 +256,25 @@ export class StudentRecordStore {
         if ((current ? String(current.revision) : null) !== change.expected) throw new Error('Student records changed. Read the current entity before continuing.')
       }
       for (const change of changes) {
-        this.documents.write(change.path, JSON.parse(change.body))
+        const indexPath = /^\.study\/textbooks\/([^/]+)\/knowledge\.json$/u.exec(change.path)
+        const prior = indexPath && this.documents.read(change.path)
+        const value = JSON.parse(change.body)
+        this.documents.write(change.path, value)
+        if (indexPath && prior) {
+          const before = knowledgeIndexSchema.parse(prior), after = knowledgeIndexSchema.parse(value)
+          if (before.review.candidateSha256 !== after.review.candidateSha256) {
+            const book = bookSchema.parse(this.documents.read(`.study/textbooks/${after.bookId}/book.json`))
+            const printed = new Map(this.db.prepare('SELECT page_id, printed_page FROM pages WHERE book_id=?').all(book.id).map(p => [String(p.page_id), String(p.printed_page ?? '')]))
+            const migrate = catalogLinkMigration(book, before, after, printed)
+            for (const { question, revision } of this.mistakes.questionsWithRevision()) {
+              if (!question.confirmed || !question.links.some(l => l.bookId === book.id)) continue
+              const mapped = question.links.map(migrate)
+              if (mapped.every((link, i) => link === question.links[i])) continue
+              const links = [...new Map(mapped.map(link => [mistakeLinkKey(link), link])).values()]
+              this.mistakes.writeSourceInTransaction('question/' + question.id, `catalog-${revision}-${after.review.candidateSha256.slice(0, 24)}`, { revision, links }, mistakeSchema.parse({ ...question, links }))
+            }
+          }
+        }
         this.db.prepare('INSERT INTO record_revisions VALUES(?,1) ON CONFLICT(path) DO UPDATE SET revision=revision+1').run(change.path)
       }
     })
