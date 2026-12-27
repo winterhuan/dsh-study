@@ -497,7 +497,9 @@ export declare class StudentRemote extends TypertRemoteService {
     } | {
         action: 'stop';
     }, signal: AbortSignal): Promise<MistakeDiagnosisJob | undefined>;
+    private storedDiagnosisJob;
     private runBatchDiagnosis;
+    private runDiagnosisChunk;
     private wire;
     private wireJson;
     private textbookAgent;

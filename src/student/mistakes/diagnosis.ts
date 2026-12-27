@@ -3,14 +3,31 @@ import { z } from 'zod'
 import { knowledgeLinks } from '../knowledge/links.ts'
 import type { KnowledgeBook } from '../knowledge/schema.ts'
 import type { LearningStatus } from '../profile/schema.ts'
-import { CHINESE_ERROR_TAGS, ENGLISH_ERROR_TAGS, MATH_ERROR_TAGS, mistakeLinkKey, type Capture, type ErrorTag, type Mistake, type MistakeLink } from './schema.ts'
+import { CHINESE_ERROR_TAGS, ENGLISH_ERROR_TAGS, MATH_ERROR_TAGS, errorTagSchema, mistakeLinkKey, mistakeLinkSchema, type Capture, type ErrorTag, type Mistake, type MistakeLink } from './schema.ts'
 
 /** One verified textbook concept entry that vision recognition or batch attribution may select by ID. */
 export interface ConceptCatalogEntry { bookId: string; bookTitle: string; conceptId: string; name: string; lessonId: string; lessonTitle: string; definition: string; link: MistakeLink }
 /** Validated draft attribution returned by batch mistake diagnosis; never saved until human confirmation. */
 export interface MistakeBatchDiagnosisItem { mistakeId: string; revision: number; links: MistakeLink[]; errorTags: ErrorTag[]; diagnosis: string }
 /** Bounded progress snapshot for a workspace-scoped background diagnosis. */
-export interface MistakeDiagnosisJob { id: string; status: 'running' | 'stopping' | 'completed' | 'stopped' | 'failed'; items: MistakeBatchDiagnosisItem[]; completedChunks: number; totalChunks: number; failedChunks: number; error?: string }
+export interface MistakeDiagnosisJob { id: string; status: 'running' | 'stopping' | 'completed' | 'stopped' | 'interrupted' | 'failed'; items: MistakeBatchDiagnosisItem[]; completedChunks: number; totalChunks: number; failedChunks: number; error?: string | undefined }
+/** Minimal revision-bound source snapshot persisted so a batch can resume after Host restart. */
+export interface MistakeDiagnosisInput { id: string; revision: number; subject: string; number: string; stem: string; actualWrongAnswer?: string | undefined }
+/** One bounded subject-specific group sent as a single model request. */
+export interface MistakeDiagnosisChunk { subject: string; group: MistakeDiagnosisInput[] }
+/** Durable progress and exact batch inputs for one workspace's active attribution job. */
+export interface StoredMistakeDiagnosisJob { snapshot: MistakeDiagnosisJob; mistakeIds: string[]; chunks: MistakeDiagnosisChunk[]; nextChunk: number }
+const diagnosisInputSchema = z.object({ id: z.string().min(1).max(160), revision: z.number().int().positive(), subject: z.enum(['chinese', 'math', 'english']), number: z.string().max(120), stem: z.string().max(1200), actualWrongAnswer: z.string().max(400).optional() }).strict()
+export const storedMistakeDiagnosisJobSchema = z.object({
+  snapshot: z.object({ id: z.string().min(1), status: z.enum(['running', 'stopping', 'completed', 'stopped', 'interrupted', 'failed']), items: z.array(z.object({
+    mistakeId: z.string(), revision: z.number().int().positive(), links: z.array(mistakeLinkSchema), errorTags: z.array(errorTagSchema), diagnosis: z.string(),
+  }).strict()), completedChunks: z.number().int().nonnegative(), totalChunks: z.number().int().nonnegative(), failedChunks: z.number().int().nonnegative(), error: z.string().optional() }).strict(),
+  mistakeIds: z.array(z.string().min(1).max(160)).max(25),
+  chunks: z.array(z.object({ subject: z.enum(['chinese', 'math', 'english']), group: z.array(diagnosisInputSchema).min(1).max(3) }).strict()).max(25),
+  nextChunk: z.number().int().nonnegative(),
+}).strict().superRefine((job, ctx) => {
+  if (job.nextChunk > job.chunks.length || job.snapshot.totalChunks !== job.chunks.length || job.snapshot.completedChunks > job.snapshot.totalChunks) ctx.addIssue({ code: 'custom', message: 'Invalid diagnosis progress' })
+})
 /** One textbook prerequisite concept derived deterministically from the reviewed concept graph. */
 export interface WeakConceptPrerequisite { conceptId: string; name: string; lessonTitle: string }
 /** Aggregated weakness summary for one textbook concept across confirmed mistakes. */

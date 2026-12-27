@@ -30,6 +30,8 @@ export interface StudyStructuredTaskOptions<T> {
   missingResultError: (turnError?: string) => Error
 }
 
+const DEFAULT_IDLE_TIMEOUT_MS = 600_000
+
 /** Run a restricted task and accept only a validated tool submission.
  * @param ctx - Host owning the worker and attachments.
  * @param options - Captured model, input and submission tool.
@@ -39,8 +41,10 @@ export interface StudyStructuredTaskOptions<T> {
 export async function runStudyStructuredTask<T>(ctx: Context, options: StudyStructuredTaskOptions<T>, signal: AbortSignal): Promise<T> {
   const { route, tool: toolSpec } = options
   const lifetime = options.timeoutMs === undefined ? signal : AbortSignal.any([signal, AbortSignal.timeout(options.timeoutMs)])
-  const idle = options.idleTimeoutMs === undefined ? undefined : new AbortController()
-  const effectiveSignal = idle ? AbortSignal.any([lifetime, idle.signal]) : lifetime
+  const idleTimeoutMs = options.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS
+  const idleLabel = idleTimeoutMs < 60_000 ? `${Math.ceil(idleTimeoutMs / 1000)}秒` : `${Math.ceil(idleTimeoutMs / 60_000)}分钟`
+  const idle = new AbortController()
+  const effectiveSignal = AbortSignal.any([lifetime, idle.signal])
   effectiveSignal.throwIfAborted()
 
   let result: { value: T } | undefined
@@ -79,11 +83,13 @@ export async function runStudyStructuredTask<T>(ctx: Context, options: StudyStru
   })
   let idleTimer: ReturnType<typeof setTimeout> | undefined
   const resetIdleTimer = () => {
-    const idleTimeoutMs = options.idleTimeoutMs
-    if (!idle || idleTimeoutMs === undefined || effectiveSignal.aborted) return
+    if (effectiveSignal.aborted) return
     if (idleTimer) clearTimeout(idleTimer)
-    const timeoutLabel = idleTimeoutMs < 60_000 ? `${Math.ceil(idleTimeoutMs / 1000)}秒` : `${Math.ceil(idleTimeoutMs / 60_000)}分钟`
-    idleTimer = setTimeout(() => idle.abort(new Error(`模型连续${timeoutLabel}没有响应，请检查处理记录后重试`)), idleTimeoutMs)
+    idleTimer = setTimeout(() => {
+      const error = new Error(`模型连续${idleLabel}没有响应，请检查处理记录后重试`)
+      error.name = 'TimeoutError'
+      idle.abort(error)
+    }, idleTimeoutMs)
   }
   const offStream = idle ? handle.agent.ctx.on('agent/assistant-stream', ({ frame }) => { if (frame.type === 'start' || frame.type === 'chunk') resetIdleTimer() }) : undefined
   resetIdleTimer()

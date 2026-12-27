@@ -51,7 +51,7 @@ OpenMAIC 在回复下方展示卡片、小测或其他教具。完成题目后�
 
 错题关联步骤可按需获取最多三项教材建议，核对逐字引文和课页后选择并保存。书架按已确认章节或知识点筛选，勾选一至五题发到当前会话逐题练习。建议使用当前模型，可能产生费用；不会自动确认关联或成绩。
 
-智能归因由 Host 在后台按每批三题运行；关闭或切换错题书架不会取消任务。重新打开书架可继续查看进度和已完成建议；点击停止会先完成当前小批次，并保留已完成结果供核对。默认只有模型连续十分钟没有流式响应才会超时，可将 `diagnosisIdleTimeoutMs` 配置为 1000 至 3600000 毫秒。没有记录首次作答时，系统可以建议教材知识点，但不会生成错因标签或诊断文字。
+智能归因由 Host 在后台按每批三题运行；关闭或切换错题书架不会取消任务。进度和已完成建议保存在工作区受保护数据库；超时或 Student 重启后，可从未完成批次继续。点击停止会先完成当前小批次，并保留已完成结果供核对。每批默认绝对时限为 30 分钟，模型连续十分钟没有流式响应也会停止；`assistanceTimeoutMs` 可配置为 1000 至 7200000 毫秒，`diagnosisIdleTimeoutMs` 可配置为 1000 至 3600000 毫秒。没有记录首次作答时，系统可以建议教材知识点，但不会生成错因标签或诊断文字。
 
 针对练习会参考同一材料与知识点的最近三条有效作答，先提出诊断问题，再按实际回答提示、补讲和换题检验。学习档案的“近七天回顾”提供带原始依据的进步、重复困难与陪练建议。已核对分句的跟读录音可点击“核对跟读文字”，使用本地语音服务生成可修改的识别草稿，与原文对照并回放核实；明确确认后，自查文字随录音提交，不填入听辨答案或生成发音分数。上一份录音只在当前控件中保留，未提交录音和核对草稿刷新后不恢复。详见[对话辅导与练习](docs/tutoring-spec.zh.md)、[学习工作台与个人档案](docs/learning-profile-spec.zh.md)与[听读与英语学习](docs/english-learning-spec.zh.md)。
 
@@ -72,7 +72,7 @@ OpenMAIC 在回复下方展示卡片、小测或其他教具。完成题目后�
 
 在分句编辑器点击**生成逐句草稿**，默认复用 DSH 本地语音服务。请先在 DSH 语音输入设置中准备本地模型。Study 使用主机 FFmpeg 解码 WAV/MP3/M4A，按原音停顿生成草稿边界；连续语音最多 30 秒一段，不提供词级精确对齐。本地生成支持最长 10 分钟的录音。请试听、修正文字和边界、保存并确认后再逐句练习。缺少服务、FFmpeg 或模型未准备时显示错误，保留人工编辑，不会自动将音频发送到外部服务。
 
-本地默认配置为 `speech.mode: local`、`speech.providerId: sensevoice-local`、`speech.language: auto` 和 `speech.ffmpegPath: ffmpeg`。如需上传到外部服务，须显式设置 `speech.mode: external`、`speech.baseUrl`、`speech.apiKeyRef`（默认 `STUDY_SPEECH_API_KEY`）和 `speech.model`（默认 `whisper-1`），并配置对应的 DSH 凭据。接口须支持 `/audio/transcriptions`、`verbose_json` 和分句时间戳，使用 HTTPS 或本机回环地址。外部模式发送原音和教材参考文字，可能产生费用。`assistanceTimeoutMs` 默认 120000 毫秒；错题归因另用 `diagnosisIdleTimeoutMs`，默认 600000 毫秒。生成失败保留已有分句，成功请求重试不重复调用服务。
+本地默认配置为 `speech.mode: local`、`speech.providerId: sensevoice-local`、`speech.language: auto` 和 `speech.ffmpegPath: ffmpeg`。如需上传到外部服务，须显式设置 `speech.mode: external`、`speech.baseUrl`、`speech.apiKeyRef`（默认 `STUDY_SPEECH_API_KEY`）和 `speech.model`（默认 `whisper-1`），并配置对应的 DSH 凭据。接口须支持 `/audio/transcriptions`、`verbose_json` 和分句时间戳，使用 HTTPS 或本机回环地址。外部模式发送原音和教材参考文字，可能产生费用。`assistanceTimeoutMs` 默认 1800000 毫秒（30 分钟，最大 7200000）；错题归因另用 `diagnosisIdleTimeoutMs`，默认 600000 毫秒（模型无流式响应 10 分钟）。生成失败保留已有分句，成功请求重试不重复调用服务。
 
 ### 在对话中辅导
 

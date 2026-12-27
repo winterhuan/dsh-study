@@ -28,7 +28,7 @@ import { transcribe } from './knowledge/transcribe.ts'
 import { assist } from './tutoring/assist.ts'
 import { mainModel } from './task-sessions.ts'
 import { linkCandidates, parseSuggestions, type LinkSuggestion } from './mistakes/suggestions.ts'
-import { buildSubjectConceptCatalog, parseBatchDiagnosis, subjectErrorTags, type MistakeDiagnosisJob } from './mistakes/diagnosis.ts'
+import { buildSubjectConceptCatalog, parseBatchDiagnosis, storedMistakeDiagnosisJobSchema, subjectErrorTags, type MistakeDiagnosisChunk, type MistakeDiagnosisJob, type StoredMistakeDiagnosisJob } from './mistakes/diagnosis.ts'
 import { knowledgeLinks } from './knowledge/links.ts'
 import { mistakeCommandSchema, mistakeSchema, mistakeLinkKey, type Mistake, type MistakeLink } from './mistakes/schema.ts'
 import type { RecentEntry } from './tutoring/recent.ts'
@@ -117,19 +117,29 @@ export class StudentRemote extends TypertRemoteService {
   private readonly assistance = new Map<string, { hash: string; task: Promise<AudioTranscript> }>()
   private readonly shutdown = new AbortController()
   private readonly jobs = new Set<Promise<unknown>>()
-  private readonly diagnosisJobs = new Map<string, { workspace: string; snapshot: MistakeDiagnosisJob; stopRequested: boolean }>()
+  private readonly diagnosisJobs = new Map<string, { workspace: string; snapshot: MistakeDiagnosisJob; stopRequested: boolean; mistakeIds: string[]; chunks: MistakeDiagnosisChunk[]; nextChunk: number }>()
   private readonly variantPrefetcher = new PracticeVariantPrefetcher()
   static inject = ['typert', 'sessionQuery', 'agents', 'remoteAccess', 'studentTextbooks', 'studentMistakes', 'sessions', 'fs', 'studentRecent', 'studentRecords', 'sessionTitle', 'credentials', 'attachments']
-  static Config: z<StudentTransportConfig> = z.object({ refreshIntervalMs: z.number().step(1).min(1).max(2_147_483_647).default(3000), maxWireBytes: z.number().step(1).min(1024).default(1_048_576), speech: speechConfig.default({}), assistanceTimeoutMs: z.number().step(1).min(1000).max(600000).default(120000), diagnosisIdleTimeoutMs: z.number().step(1).min(1000).max(3600000).default(600000) })
+  static Config: z<StudentTransportConfig> = z.object({ refreshIntervalMs: z.number().step(1).min(1).max(2_147_483_647).default(3000), maxWireBytes: z.number().step(1).min(1024).default(1_048_576), speech: speechConfig.default({}), assistanceTimeoutMs: z.number().step(1).min(1000).max(7_200_000).default(1_800_000), diagnosisIdleTimeoutMs: z.number().step(1).min(1000).max(3_600_000).default(600_000) })
   /**
    * @param ctx - Host services containing authorized native Agent lookups.
    * @param config - validated refresh interval and complete wire-response limit.
    */
   constructor(ctx: Context, private readonly config: StudentTransportConfig) { super(ctx, 'student')
-    ctx.effect(() => async () => { this.shutdown.abort(); await this.variantPrefetcher.dispose(); await Promise.allSettled([...this.jobs]) }, 'student: material assistance')
+    ctx.effect(() => async () => {
+      this.shutdown.abort()
+      await Promise.allSettled([...this.jobs])
+      await this.variantPrefetcher.dispose()
+      for (const job of this.diagnosisJobs.values()) {
+        if (job.snapshot.status === 'running' || job.snapshot.status === 'stopping') {
+          job.snapshot = { ...job.snapshot, status: 'interrupted', error: 'Student 已停止，可从未完成批次继续归因。' }
+          this.ctx.studentRecords?.current(job.workspace).diagnosisJob(this.storedDiagnosisJob(job))
+        }
+      }
+    }, 'student: material assistance')
   }
 
-  private get assistanceTimeoutMs(): number { return this.config.assistanceTimeoutMs ?? 120_000 }
+  private get assistanceTimeoutMs(): number { return this.config.assistanceTimeoutMs ?? 1_800_000 }
 
   private async trackJob<T>(work: Promise<T>): Promise<T> {
     this.jobs.add(work)
@@ -1692,37 +1702,86 @@ export class StudentRemote extends TypertRemoteService {
     if (input.action !== 'start') {
       const header = await this.resolveMainSessionHeader(sessionId, '请选择一个学习工作区')
       signal.throwIfAborted()
-      const job = this.diagnosisJobs.get(header.cwd!)
+      const workspace = header.cwd!, records = this.ctx.studentRecords!, store = records.current(workspace)
+      let job = this.diagnosisJobs.get(workspace)
+      if (!job) {
+        const saved = storedMistakeDiagnosisJobSchema.safeParse(store.diagnosisJob())
+        if (!saved.success) return undefined
+        const snapshot = saved.data.snapshot.status === 'running' || saved.data.snapshot.status === 'stopping'
+          ? { ...saved.data.snapshot, status: 'interrupted' as const, error: 'Student 重启时归因尚未完成，可继续处理。' }
+          : saved.data.snapshot
+        job = { workspace, snapshot, stopRequested: false, mistakeIds: saved.data.mistakeIds, chunks: saved.data.chunks, nextChunk: saved.data.nextChunk }
+        if (snapshot !== saved.data.snapshot) store.diagnosisJob({ ...saved.data, snapshot })
+        this.diagnosisJobs.set(workspace, job)
+      }
       if (!job) return undefined
       if (input.action === 'stop' && job.snapshot.status === 'running') {
         job.stopRequested = true
         job.snapshot = { ...job.snapshot, status: 'stopping' }
+        store.diagnosisJob(this.storedDiagnosisJob(job))
       }
       return this.wire(job.snapshot)
     }
     const header = await this.resolveMainSessionHeader(sessionId, '请选择一个学习工作区')
     signal.throwIfAborted()
     const workspace = header.cwd!
-    const current = this.diagnosisJobs.get(workspace)
+    const store = this.ctx.studentRecords!.current(workspace)
+    let current = this.diagnosisJobs.get(workspace)
+    if (!current) {
+      const saved = storedMistakeDiagnosisJobSchema.safeParse(store.diagnosisJob())
+      if (saved.success) {
+        const snapshot = saved.data.snapshot.status === 'running' || saved.data.snapshot.status === 'stopping'
+          ? { ...saved.data.snapshot, status: 'interrupted' as const, error: 'Student 重启时归因尚未完成，可继续处理。' }
+          : saved.data.snapshot
+        current = { workspace, snapshot, stopRequested: false, mistakeIds: saved.data.mistakeIds, chunks: saved.data.chunks, nextChunk: saved.data.nextChunk }
+        this.diagnosisJobs.set(workspace, current)
+      }
+    }
     if (current && (current.snapshot.status === 'running' || current.snapshot.status === 'stopping')) return this.wire(current.snapshot)
-    const job: { workspace: string; snapshot: MistakeDiagnosisJob; stopRequested: boolean } = {
-      workspace, snapshot: { id: randomUUID(), status: 'running', items: [], completedChunks: 0, totalChunks: 0, failedChunks: 0 }, stopRequested: false,
+    if ((current?.snapshot.status === 'interrupted' || current?.snapshot.status === 'stopped' || current?.snapshot.status === 'failed') && current.nextChunk < current.chunks.length) {
+      const resumed = current
+      resumed.snapshot = { ...resumed.snapshot, status: 'running' }
+      delete resumed.snapshot.error
+      resumed.stopRequested = false
+      store.diagnosisJob(this.storedDiagnosisJob(resumed))
+      void this.trackJob(this.runBatchDiagnosis(sessionId, resumed, this.shutdown.signal))
+        .catch(error => { resumed.snapshot = { ...resumed.snapshot, status: 'interrupted', error: error instanceof Error ? error.message : '归因中断，可继续处理' }; store.diagnosisJob(this.storedDiagnosisJob(resumed)) })
+      return this.wire(resumed.snapshot)
+    }
+    const job: { workspace: string; snapshot: MistakeDiagnosisJob; stopRequested: boolean; mistakeIds: string[]; chunks: MistakeDiagnosisChunk[]; nextChunk: number } = {
+      workspace, snapshot: { id: randomUUID(), status: 'running', items: [], completedChunks: 0, totalChunks: 0, failedChunks: 0 }, stopRequested: false, mistakeIds: [...new Set(input.mistakeIds)], chunks: [], nextChunk: 0,
     }
     this.diagnosisJobs.set(workspace, job)
-    void this.trackJob(this.runBatchDiagnosis(sessionId, [...new Set(input.mistakeIds)], job, this.shutdown.signal))
+    void this.trackJob(this.runBatchDiagnosis(sessionId, job, this.shutdown.signal))
       .catch(error => {
-        job.snapshot = { ...job.snapshot, status: 'failed', error: error instanceof Error ? error.message : '知识点归因失败' }
+        job.snapshot = { ...job.snapshot, status: 'interrupted', error: error instanceof Error ? error.message : '归因中断，可继续处理' }
+        store.diagnosisJob(this.storedDiagnosisJob(job))
       })
     return this.wire(job.snapshot)
   }
 
-  private async runBatchDiagnosis(sessionId: StudentSessionId, mistakeIds: string[], job: { snapshot: MistakeDiagnosisJob; stopRequested: boolean }, signal: AbortSignal): Promise<void> {
+  private storedDiagnosisJob(job: { snapshot: MistakeDiagnosisJob; mistakeIds: string[]; chunks: MistakeDiagnosisChunk[]; nextChunk: number }): StoredMistakeDiagnosisJob {
+    return { snapshot: job.snapshot, mistakeIds: job.mistakeIds, chunks: job.chunks, nextChunk: job.nextChunk }
+  }
+
+  private async runBatchDiagnosis(sessionId: StudentSessionId, job: { workspace: string; snapshot: MistakeDiagnosisJob; stopRequested: boolean; mistakeIds: string[]; chunks: MistakeDiagnosisChunk[]; nextChunk: number }, signal: AbortSignal): Promise<void> {
     const agent = await this.textbookAgent(sessionId, signal)
-    const store = agent.ctx.get('studentRecords')!.current(agent.session.header.cwd!)
+    const store = agent.ctx.get('studentRecords')!.current(job.workspace)
     const catalog = await this.readCatalog(sessionId, signal, '请重新加载课本目录', false)
+    if (job.chunks.length) {
+      for (let index = job.nextChunk; index < job.chunks.length; index++) {
+        signal.throwIfAborted()
+        if (job.stopRequested) break
+        await this.runDiagnosisChunk(job.chunks[index]!, index, catalog.books, agent, store, job, signal)
+      }
+      if (signal.aborted) throw signal.reason
+      job.snapshot = { ...job.snapshot, status: job.stopRequested ? 'stopped' : 'completed' }
+      store.diagnosisJob(this.storedDiagnosisJob(job))
+      return
+    }
     const batchById = new Map(store.mistakes.batches().map(batch => [batch.id, batch] as const))
     const bySubject = new Map<string, Array<{ id: string; revision: number; subject: string; number: string; stem: string; actualWrongAnswer?: string }>>()
-    for (const id of mistakeIds) {
+    for (const id of job.mistakeIds) {
       const row = store.mistakes.row('question/' + id)
       if (!row?.value || !('stem' in row.value) || !row.value.confirmed) continue
       const subject = batchById.get(row.value.batchId)?.subject ?? 'other'
@@ -1732,43 +1791,58 @@ export class StudentRemote extends TypertRemoteService {
       list.push({ id: row.value.id, revision: row.revision, subject, number: row.value.number, stem: row.value.stem.slice(0, 1200), ...(actualWrongAnswer ? { actualWrongAnswer } : {}) })
       bySubject.set(subject, list)
     }
-    const chunks = [...bySubject].flatMap(([subject, group]) => {
-      const parts: Array<{ subject: string; group: typeof group }> = []
+    job.chunks = [...bySubject].flatMap(([subject, group]) => {
+      const parts: MistakeDiagnosisChunk[] = []
       for (let index = 0; index < group.length; index += 3) parts.push({ subject, group: group.slice(index, index + 3) })
       return parts
     })
-    job.snapshot = { ...job.snapshot, totalChunks: chunks.length }
-    for (const { subject, group } of chunks) {
+    job.snapshot = { ...job.snapshot, totalChunks: job.chunks.length }
+    store.diagnosisJob(this.storedDiagnosisJob(job))
+    for (let index = 0; index < job.chunks.length; index++) {
       signal.throwIfAborted()
       if (job.stopRequested) break
-      const conceptCatalog = buildSubjectConceptCatalog(catalog.books, subject)
-      if (!conceptCatalog.length) { job.snapshot = { ...job.snapshot, completedChunks: job.snapshot.completedChunks + 1, failedChunks: job.snapshot.failedChunks + 1 }; continue }
-      const candidates = new Map<string, (typeof conceptCatalog)[number]>()
-      for (const question of group) {
-        const links = linkCandidates(catalog.books, subject, question.stem)
-        for (const link of links) {
-          const entry = conceptCatalog.find(item => item.bookId === link.bookId && item.conceptId === link.conceptId)
-          if (entry) candidates.set(`${entry.bookId}:${entry.conceptId}`, entry)
-        }
-      }
-      const compactConcepts = [...candidates.values()].map(entry => ({
-        id: `${entry.bookId}:${entry.conceptId}`, name: entry.name, lesson: entry.lessonTitle, ...(entry.definition ? { def: entry.definition } : {}),
-      }))
-      const allowedErrorTags = subjectErrorTags(subject)
       try {
-        const diagnosed = await assist(this.ctx, agent, {
-          title: `错题批量知识点归因 · ${subject}（${group.length} 题）`, idleTimeoutMs: this.config.diagnosisIdleTimeoutMs ?? 600_000,
-          instructions: 'Match each mistake to 1–3 exact supplied textbook concept IDs using the question stem and any supplied first response. Never inspect workspace files, ask a question, solve or re-grade. When firstResponseStatus is not visible, use the stem only for concept matching and leave errorTags and diagnosis empty; do not infer why the learner was wrong. If the evidence does not support a specific concept, return empty conceptIds. Return JSON {items:[{mistakeId,conceptIds,errorTags,diagnosis}]}. Use only supplied IDs and subject-allowed tags. When a visible first response is supplied, a concise Chinese diagnosis may describe only an error directly shown by that response.',
-          content: [{ type: 'text', text: JSON.stringify({ subject, allowedErrorTags, concepts: compactConcepts, mistakes: group.map(item => ({ ...item, firstResponseStatus: item.actualWrongAnswer ? 'visible' : 'not-recorded' })) }) }],
-          parse: value => parseBatchDiagnosis(value, group.map(item => ({ ...item, hasWrongAnswer: Boolean(item.actualWrongAnswer) })), conceptCatalog),
-        }, signal)
-        job.snapshot = { ...job.snapshot, items: [...job.snapshot.items, ...diagnosed], completedChunks: job.snapshot.completedChunks + 1 }
+        await this.runDiagnosisChunk(job.chunks[index]!, index, catalog.books, agent, store, job, signal)
       } catch (error) {
         if (signal.aborted) throw error
-        job.snapshot = { ...job.snapshot, completedChunks: job.snapshot.completedChunks + 1, failedChunks: job.snapshot.failedChunks + 1, error: error instanceof Error ? error.message : '部分归因未完成' }
+        if (error instanceof Error && error.name === 'TimeoutError') {
+          job.snapshot = { ...job.snapshot, status: 'interrupted', error: error.message }
+          store.diagnosisJob(this.storedDiagnosisJob(job))
+          return
+        }
+        job.snapshot = { ...job.snapshot, status: 'interrupted', failedChunks: job.snapshot.failedChunks + 1, error: error instanceof Error ? error.message : '归因未完成，可继续处理' }
+        job.nextChunk = index
+        store.diagnosisJob(this.storedDiagnosisJob(job))
+        return
       }
     }
     job.snapshot = { ...job.snapshot, status: job.stopRequested ? 'stopped' : 'completed' }
+    store.diagnosisJob(this.storedDiagnosisJob(job))
+  }
+
+  private async runDiagnosisChunk(chunk: MistakeDiagnosisChunk, index: number, books: KnowledgeBook[], agent: Agent, store: ReturnType<NonNullable<Context['studentRecords']>['current']>, job: { snapshot: MistakeDiagnosisJob; stopRequested: boolean; mistakeIds: string[]; chunks: MistakeDiagnosisChunk[]; nextChunk: number }, signal: AbortSignal): Promise<void> {
+    const { subject, group } = chunk
+    const conceptCatalog = buildSubjectConceptCatalog(books, subject)
+    if (!conceptCatalog.length) {
+      job.snapshot = { ...job.snapshot, completedChunks: job.snapshot.completedChunks + 1, failedChunks: job.snapshot.failedChunks + 1 }
+      job.nextChunk = index + 1; store.diagnosisJob(this.storedDiagnosisJob(job)); return
+    }
+    const candidates = new Map<string, (typeof conceptCatalog)[number]>()
+    for (const question of group) for (const link of linkCandidates(books, subject, question.stem)) {
+      const entry = conceptCatalog.find(item => item.bookId === link.bookId && item.conceptId === link.conceptId)
+      if (entry) candidates.set(`${entry.bookId}:${entry.conceptId}`, entry)
+    }
+    const compactConcepts = [...candidates.values()].map(entry => ({ id: `${entry.bookId}:${entry.conceptId}`, name: entry.name, lesson: entry.lessonTitle, ...(entry.definition ? { def: entry.definition } : {}) }))
+    const allowedErrorTags = subjectErrorTags(subject)
+    const diagnosed = await assist(this.ctx, agent, {
+      title: `错题批量知识点归因 · ${subject}（${group.length} 题）`, timeoutMs: this.assistanceTimeoutMs, idleTimeoutMs: this.config.diagnosisIdleTimeoutMs ?? 600_000,
+      instructions: 'Match each mistake to 1–3 exact supplied textbook concept IDs using the question stem and any supplied first response. Never inspect workspace files, ask a question, solve or re-grade. When firstResponseStatus is not visible, use the stem only for concept matching and leave errorTags and diagnosis empty; do not infer why the learner was wrong. If the evidence does not support a specific concept, return empty conceptIds. Return JSON {items:[{mistakeId,conceptIds,errorTags,diagnosis}]}. Use only supplied IDs and subject-allowed tags. When a visible first response is supplied, a concise Chinese diagnosis may describe only an error directly shown by that response.',
+      content: [{ type: 'text', text: JSON.stringify({ subject, allowedErrorTags, concepts: compactConcepts, mistakes: group.map(item => ({ ...item, firstResponseStatus: item.actualWrongAnswer ? 'visible' : 'not-recorded' })) }) }],
+      parse: value => parseBatchDiagnosis(value, group.map(item => ({ ...item, hasWrongAnswer: Boolean(item.actualWrongAnswer) })), conceptCatalog),
+    }, signal)
+    job.snapshot = { ...job.snapshot, items: [...job.snapshot.items, ...diagnosed], completedChunks: job.snapshot.completedChunks + 1 }
+    job.nextChunk = index + 1
+    store.diagnosisJob(this.storedDiagnosisJob(job))
   }
 
   private wire<T>(value: T): T {

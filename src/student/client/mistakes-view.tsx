@@ -50,7 +50,7 @@ const recognitionKeys = { received: 'received', running: 'recognizing', ready: '
 const notebooks = ['math', 'chinese', 'english', 'other'] as const
 const PAGE_SIZE = 30
 const sameLink = (a: MistakeLink, b: MistakeLink) => mistakeLinkKey(a) === mistakeLinkKey(b)
-const diagnosisFinished = (status: MistakeDiagnosisJob['status']) => status === 'completed' || status === 'stopped' || status === 'failed'
+const diagnosisFinished = (status: MistakeDiagnosisJob['status']) => status === 'completed' || status === 'stopped' || status === 'interrupted' || status === 'failed'
 const linkItemKey = (link: MistakeLink, index: number) => `${link.bookId}:${link.pageId}:${link.lessonId}:${link.conceptId ?? ''}:${index}`
 const hasRunningPage = (b: Capture) => b.pages.some(page => page.state === 'running')
 const batchReadyToFinish = (b: Capture) => !b.closed && b.pages.length > 0 && !hasRunningPage(b)
@@ -440,10 +440,11 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, mistakeSta
           {!bookId && mode === 'notebook' && catalogReady && confirmed.length > 0 && (weakReport.concepts.length > 0 || (weakReport.unattributedMistakeIds.length > 0 && !!api.diagnoseBatch)) && <section className={css.weakCard} aria-label={t('weakConceptsTitle')}>
             <div className={css.panelHead}>
               <div><h3>{t('weakConceptsTitle')}</h3><span className={css.notice}>{weakReport.concepts.length > 0 ? t('weakConceptsSummary').replace('{n}', String(weakReport.concepts.length)) : t('weakConceptsEmpty')}{weakReport.unattributedMistakeIds.length > 0 ? ` · ${t('weakUnattributed').replace('{n}', String(weakReport.unattributedMistakeIds.length))}` : ''}</span></div>
-              {api.diagnoseBatch && weakReport.unattributedMistakeIds.length > 0 && <div className={css.toolbar}>{diagnosing ? <Button size="sm" variant="outline" disabled={diagnosisJob?.status === 'stopping'} onClick={stopBatchDiagnosis}>{t(diagnosisJob?.status === 'stopping' ? 'diagnosisStopping' : 'diagnosisStop')}</Button> : <Button size="sm" variant={weakReport.concepts.length ? 'outline' : 'primary'} disabled={busy} onClick={startBatchDiagnosis}>{t('diagnoseBatch')} · {Math.min(20, weakReport.unattributedMistakeIds.length)}</Button>}</div>}
+              {api.diagnoseBatch && weakReport.unattributedMistakeIds.length > 0 && <div className={css.toolbar}>{diagnosing ? <Button size="sm" variant="outline" disabled={diagnosisJob?.status === 'stopping'} onClick={stopBatchDiagnosis}>{t(diagnosisJob?.status === 'stopping' ? 'diagnosisStopping' : 'diagnosisStop')}</Button> : <Button size="sm" variant={weakReport.concepts.length ? 'outline' : 'primary'} disabled={busy} onClick={startBatchDiagnosis}>{t(diagnosisJob?.status === 'interrupted' || diagnosisJob?.status === 'stopped' ? 'diagnosisContinue' : 'diagnoseBatch')} · {Math.min(20, weakReport.unattributedMistakeIds.length)}</Button>}</div>}
             </div>
             {diagnosing && diagnosisJob && <p className={css.notice} role="status">{t(diagnosisJob.status === 'stopping' ? 'diagnosisStopping' : 'diagnosingBatch')} · {diagnosisJob.completedChunks}/{diagnosisJob.totalChunks}</p>}
             {diagnosisJob?.status === 'stopped' && <p className={css.readNotice} role="status">{t('diagnosisStopped')}</p>}
+            {diagnosisJob?.status === 'interrupted' && <p className={css.readNotice} role="status">{t('diagnosisInterrupted')}</p>}
             {diagnosisJob?.failedChunks ? <p className={css.readNotice} role="status">{t('diagnosisPartial').replace('{n}', String(diagnosisJob.failedChunks))}</p> : null}
             {batchDiag && batchDiag.length > 0 && <div className={css.diagReviewBox}>
               <div className={css.panelHead}><strong>{t('diagnoseBatchTitle')}</strong><div className={css.toolbar}><Button size="sm" disabled={busy || !batchDiagPicked.length} onClick={applyBatchDiagnosis}>{t('applyBatchDiagnosis')} · {batchDiagPicked.length}</Button><Button size="sm" variant="ghost" disabled={busy} onClick={() => { setBatchDiag(undefined); setBatchDiagPicked([]) }}>{t('cancel')}</Button></div></div>

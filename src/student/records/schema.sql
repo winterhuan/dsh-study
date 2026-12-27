@@ -608,5 +608,11 @@ CREATE TABLE storage_metadata (
   value TEXT NOT NULL
 ) STRICT;
 
+CREATE TABLE mistake_diagnosis_jobs (
+  singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+  payload TEXT NOT NULL CHECK (json_valid(payload) AND json_type(payload) = 'object'),
+  updated_at INTEGER NOT NULL CHECK (updated_at >= 0)
+) STRICT;
+
 PRAGMA user_version = 2;
 COMMIT;

@@ -69,6 +69,8 @@ export declare class StudentRecordStore {
     saveInteractive(id: string, column: 'lesson' | 'result', value: unknown): void;
     /** Drop cached upload image payloads once a course has reached ready state. */
     clearInteractiveImages(id: string): void;
+    /** Keep the current workspace's recoverable attribution job inside its protected database. */
+    diagnosisJob(payload?: unknown): unknown;
     close(): void;
     verifyIntegrity(): void;
     get initialized(): boolean;

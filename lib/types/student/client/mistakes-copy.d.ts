@@ -185,10 +185,12 @@ export declare const zh: {
     readonly weakConceptsEmpty: "暂未定位到具体课本知识点；可点击右侧按钮一键分析未归因错题。";
     readonly weakUnattributed: "还有 {n} 题未关联具体知识点";
     readonly diagnoseBatch: "智能归因知识点";
+    readonly diagnosisContinue: "继续归因";
     readonly diagnosingBatch: "正在分析知识点...";
     readonly diagnosisStop: "完成当前小批次后停止";
     readonly diagnosisStopping: "正在完成当前小批次";
     readonly diagnosisStopped: "已停止，已完成的建议仍可核对";
+    readonly diagnosisInterrupted: "归因已中断，已完成建议仍可核对；可继续处理未完成批次";
     readonly diagnosisPartial: "{n} 个小批次失败，已完成的建议仍可核对";
     readonly diagnosisStale: "题目在归因期间已修改，请重新分析后再应用";
     readonly diagnoseBatchTitle: "归因建议预览（勾选后一键应用）";

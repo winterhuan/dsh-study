@@ -1,3 +1,5 @@
+/** Concept catalog projection, batch attribution validation, and weak-concept aggregation for mistakes. */
+import { z } from 'zod';
 import type { KnowledgeBook } from '../knowledge/schema.ts';
 import type { LearningStatus } from '../profile/schema.ts';
 import { type Capture, type ErrorTag, type Mistake, type MistakeLink } from './schema.ts';
@@ -23,13 +25,107 @@ export interface MistakeBatchDiagnosisItem {
 /** Bounded progress snapshot for a workspace-scoped background diagnosis. */
 export interface MistakeDiagnosisJob {
     id: string;
-    status: 'running' | 'stopping' | 'completed' | 'stopped' | 'failed';
+    status: 'running' | 'stopping' | 'completed' | 'stopped' | 'interrupted' | 'failed';
     items: MistakeBatchDiagnosisItem[];
     completedChunks: number;
     totalChunks: number;
     failedChunks: number;
-    error?: string;
+    error?: string | undefined;
 }
+/** Minimal revision-bound source snapshot persisted so a batch can resume after Host restart. */
+export interface MistakeDiagnosisInput {
+    id: string;
+    revision: number;
+    subject: string;
+    number: string;
+    stem: string;
+    actualWrongAnswer?: string | undefined;
+}
+/** One bounded subject-specific group sent as a single model request. */
+export interface MistakeDiagnosisChunk {
+    subject: string;
+    group: MistakeDiagnosisInput[];
+}
+/** Durable progress and exact batch inputs for one workspace's active attribution job. */
+export interface StoredMistakeDiagnosisJob {
+    snapshot: MistakeDiagnosisJob;
+    mistakeIds: string[];
+    chunks: MistakeDiagnosisChunk[];
+    nextChunk: number;
+}
+export declare const storedMistakeDiagnosisJobSchema: z.ZodObject<{
+    snapshot: z.ZodObject<{
+        id: z.ZodString;
+        status: z.ZodEnum<{
+            running: "running";
+            failed: "failed";
+            completed: "completed";
+            interrupted: "interrupted";
+            stopping: "stopping";
+            stopped: "stopped";
+        }>;
+        items: z.ZodArray<z.ZodObject<{
+            mistakeId: z.ZodString;
+            revision: z.ZodNumber;
+            links: z.ZodArray<z.ZodObject<{
+                bookId: z.ZodString;
+                pageId: z.ZodString;
+                lessonId: z.ZodOptional<z.ZodString>;
+                conceptId: z.ZodOptional<z.ZodString>;
+                indexSha256: z.ZodOptional<z.ZodString>;
+                contentSha256: z.ZodString;
+                label: z.ZodString;
+            }, z.core.$strict>>;
+            errorTags: z.ZodArray<z.ZodEnum<{
+                polyphone: "polyphone";
+                sentence: "sentence";
+                pinyin: "pinyin";
+                reading: "reading";
+                recitation: "recitation";
+                vocabulary: "vocabulary";
+                listening: "listening";
+                concept: "concept";
+                spelling: "spelling";
+                grammar: "grammar";
+                comprehension: "comprehension";
+                typo: "typo";
+                "word-usage": "word-usage";
+                calculation: "calculation";
+                "reading-condition": "reading-condition";
+                modeling: "modeling";
+                "unit-format": "unit-format";
+                "geometry-visual": "geometry-visual";
+                verification: "verification";
+            }>>;
+            diagnosis: z.ZodString;
+        }, z.core.$strict>>;
+        completedChunks: z.ZodNumber;
+        totalChunks: z.ZodNumber;
+        failedChunks: z.ZodNumber;
+        error: z.ZodOptional<z.ZodString>;
+    }, z.core.$strict>;
+    mistakeIds: z.ZodArray<z.ZodString>;
+    chunks: z.ZodArray<z.ZodObject<{
+        subject: z.ZodEnum<{
+            chinese: "chinese";
+            math: "math";
+            english: "english";
+        }>;
+        group: z.ZodArray<z.ZodObject<{
+            id: z.ZodString;
+            revision: z.ZodNumber;
+            subject: z.ZodEnum<{
+                chinese: "chinese";
+                math: "math";
+                english: "english";
+            }>;
+            number: z.ZodString;
+            stem: z.ZodString;
+            actualWrongAnswer: z.ZodOptional<z.ZodString>;
+        }, z.core.$strict>>;
+    }, z.core.$strict>>;
+    nextChunk: z.ZodNumber;
+}, z.core.$strict>;
 /** One textbook prerequisite concept derived deterministically from the reviewed concept graph. */
 export interface WeakConceptPrerequisite {
     conceptId: string;
