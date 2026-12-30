@@ -126,3 +126,9 @@ export function runImmediateTransaction<T>(db: DatabaseSync, fn: () => T): T {
   try { const result = fn(); db.exec('COMMIT'); return result }
   catch (error) { db.exec('ROLLBACK'); throw error }
 }
+
+/** Join the workspace upgrade or run an isolated schema migration on a standalone connection. */
+export function migrateTables(db: DatabaseSync, migrate: () => void): void {
+  if (db.isTransaction) migrate()
+  else runImmediateTransaction(db, migrate)
+}

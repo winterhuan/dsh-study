@@ -12,7 +12,7 @@ export declare class LessonAudioStore {
     list(bookId: string): LessonAudio[];
     /** Import a decodable audio container; repeated originals in the same lesson reuse their identity. */
     upload(input: AudioUpload, lesson: KnowledgeLesson, signal: AbortSignal): Promise<LessonAudio>;
-    /** Remove a library association; courses retain their original source reference. */
+    /** Retire a library association; admitted courses keep their original source reference. */
     remove(bookId: string, id: string): void;
     private assertAudioPath;
     private verifyAudioBytes;
@@ -24,6 +24,7 @@ export declare class LessonAudioStore {
     transcript(audioId: string, sha256: string): AudioTranscript | undefined;
     /** Summarize transcript readiness for catalog rendering without transferring transcript text. */
     transcriptSummary(audioId: string, sha256: string): TranscriptSummary;
+    private receiptValue;
     /** Return a completed request before spending another model call. */
     transcriptReceipt(command: Exclude<TranscriptCommand, {
         action: 'read';

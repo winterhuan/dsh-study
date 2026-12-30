@@ -44,7 +44,7 @@ type Props = PropsRuntime<'main'> & PropsLocale<typeof EXAM_NS> & InjectFace<Exa
     examActions: ExamActions;
     initialAttemptId?: string;
     notify?: (message: string, success: boolean) => void;
-    onProfile(): void;
+    onProfile(sessionId: StudentSessionId): Promise<void> | void;
     onMistakes(): void;
     onManageBooks?: () => void;
 };

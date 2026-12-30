@@ -57,24 +57,17 @@ declare const requestSchema: z.ZodObject<{
 }, z.core.$strict>;
 /** Persisted admission is visible before any model output or external submission. */
 export type CourseRequest = z.infer<typeof requestSchema>;
-export declare const classroomAnswersSchema: z.ZodArray<z.ZodObject<{
-    id: z.ZodString;
-    question: z.ZodString;
-    answer: z.ZodUnion<readonly [z.ZodString, z.ZodArray<z.ZodString>]>;
-    grade: z.ZodNullable<z.ZodNumber>;
-    feedback: z.ZodString;
-    correct: z.ZodOptional<z.ZodNullable<z.ZodBoolean>>;
-    at: z.ZodOptional<z.ZodNumber>;
-}, z.core.$strip>>;
+import { classroomAnswersSchema } from './classroom.ts';
+export { classroomAnswersSchema };
 declare const commandSchema: z.ZodObject<{
     action: z.ZodEnum<{
         review: "review";
         list: "list";
         continue: "continue";
         results: "results";
+        read: "read";
         retry: "retry";
         media: "media";
-        read: "read";
         capabilities: "capabilities";
     }>;
     id: z.ZodOptional<z.ZodString>;
@@ -155,5 +148,4 @@ export declare function confirmCourseRequirement(exec: Execution, raw: CourseCom
  * @returns Persisted course record or read projection.
  */
 export declare function courseOperation(exec: Execution, raw: CourseCommand, approved?: string): Promise<StudentJsonValue>;
-export {};
 //# sourceMappingURL=courses.d.ts.map

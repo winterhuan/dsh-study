@@ -27,6 +27,8 @@ export declare function selectedKnowledgeLesson(books: KnowledgeBook[], selectio
             message: string;
             retryAt?: number | undefined;
         } | undefined;
+        grade?: number | undefined;
+        semester?: string | undefined;
     };
     lesson: {
         id: string;

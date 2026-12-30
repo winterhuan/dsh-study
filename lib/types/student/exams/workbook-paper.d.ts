@@ -1,4 +1,3 @@
-/** Deterministic zero-LLM bridge from workbook practice pages into the structured Exams paper engine. */
 import type { KnowledgeBook } from '../knowledge/schema.ts';
 import { type Workbook, type WorkbookPage } from '../workbooks/schema.ts';
 import { type ExamVersion, type ExamWorkbookMode, type WorkbookPaperRequest } from './schema.ts';

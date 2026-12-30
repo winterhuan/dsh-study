@@ -85,7 +85,7 @@ export class TextbookStore {
   /** Validate page-owned material and recover an interrupted Markdown publish when requested. */
   private async validatePage(page: TextbookPage, path: string): Promise<TextbookPage> {
     const owned = `${pagePath(page.bookId, page.id)}/`
-    for (const material of [page.original, ...[page.content, page.candidate].flatMap(content => content ? [content.path, ...content.assets.map(asset => asset.path)] : [])]) if (!material.startsWith(owned) || material.split('/').includes('..')) throw new TextbookError('invalid', '页面引用了不属于它的文件。')
+    for (const material of [...(page.original ? [page.original] : []), ...[page.content, page.candidate].flatMap(content => content ? [content.path, ...content.assets.map(asset => asset.path)] : [])]) if (!material.startsWith(owned) || material.split('/').includes('..')) throw new TextbookError('invalid', '页面引用了不属于它的文件。')
     if (!this.replacing && page.content) await this.recover(page.content.path, path)
     return page
   }
@@ -277,10 +277,10 @@ export class TextbookStore {
       const path = `${bookPath(command.id)}/book.json`
       const existing = await this.load(path, bookSchema.parse)
       if (existing) {
-        if (existing.value.title !== command.title || existing.value.subject !== command.subject || existing.value.expectedPages !== command.expectedPages) throw new TextbookError('conflict', '课本 ID 已存在。')
+        if (existing.value.title !== command.title || existing.value.subject !== command.subject || existing.value.expectedPages !== command.expectedPages || existing.value.grade !== command.grade || existing.value.semester !== command.semester) throw new TextbookError('conflict', '课本 ID 已存在。')
         return { book: existing.value }
       }
-      const book: Textbook = { format: 1, id: command.id, title: command.title, subject: command.subject, expectedPages: command.expectedPages, revision: 1 }
+      const book: Textbook = { format: 1, id: command.id, title: command.title, subject: command.subject, ...(command.grade && {grade:command.grade}), ...(command.semester && {semester:command.semester}), expectedPages: command.expectedPages, revision: 1 }
       await this.write(path, book)
       return { book }
     }
@@ -296,7 +296,7 @@ export class TextbookStore {
       await this.saveRecord(path, processing, prior.observed)
       return { book, processing }
     }
-    if (command.action === 'configure') return { book: await this.updateBook({ ...book, title: command.title, subject: command.subject ?? book.subject, expectedPages: command.expectedPages, confirmedAt: command.expectedPages === book.expectedPages ? book.confirmedAt : undefined }, command.revision) }
+    if (command.action === 'configure') return { book: await this.updateBook({ ...book, title: command.title, grade:command.grade === undefined ? book.grade : command.grade ?? undefined, semester:command.semester === undefined ? book.semester : command.semester ?? undefined, subject: command.subject ?? book.subject, expectedPages: command.expectedPages, confirmedAt: command.expectedPages === book.expectedPages ? book.confirmedAt : undefined }, command.revision) }
     if (command.action === 'complete') {
       const pages = (await this.pages(book.id)).filter(page => !page.excluded)
       const originals = pages.filter(page => !page.duplicateOf)

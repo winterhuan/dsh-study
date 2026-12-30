@@ -1,0 +1,29 @@
+.root, .stack, .entry, .review { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); align-content: start; min-width: 0; }
+.root { font-size: 14px; line-height: 1.55; color: var(--dsw-alias-label-primary); overflow-wrap: anywhere; }
+.root fieldset { border: 0; margin: 0; padding: 0; }
+.root fieldset:disabled { cursor: progress; }
+.root small, .root summary { color: var(--dsw-alias-label-secondary); font-size: 13px; }
+.root summary, .root button:enabled { cursor: pointer; }
+.root details[open] > summary { margin-bottom: 12px; }
+.root input, .root textarea, .root select { border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); padding: 7px 10px; background: var(--dsw-alias-bg-layer-2); color: inherit; font: inherit; min-width: 0; max-width: 100%; box-sizing: border-box; }
+.root h3, .root p { white-space: pre-wrap; }
+.root label { display: grid; min-width: 0; gap: 5px; color: var(--dsw-alias-label-secondary); }
+.root .check { display: flex; align-items: center; gap: 7px; color: inherit; }
+.root textarea { resize: vertical; }
+.row, .header, .actions, .history, .points { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; min-width: 0; }
+.row > *, .header > *, .actions > *, .history > * { min-width: 0; max-width: 100%; }
+.header h2, .row .grow { flex: 1 1 200px; }
+.actions { border-block: 1px solid var(--dsw-alias-border-l2); padding: 10px 0; background: var(--dsw-alias-bg-base); }
+.entry { padding: 4px 0 16px; border-bottom: 1px solid var(--dsw-alias-border-l2); gap: 10px; }
+.review { padding: 16px; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); }
+.history { justify-content: space-between; }
+.filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr)); gap: 10px; }
+.points { max-height: 240px; overflow: auto; padding: 12px; background: var(--dsw-alias-bg-layer-2); border-radius: var(--dsw-radius-md); }
+.root .link, .root .chip { font: inherit; text-align: start; background: none; padding: 3px 0; border: none; color: var(--dsw-alias-state-business-primary); }
+.root .link:hover { text-decoration: underline; }
+.root .chip { padding: 4px 10px; border-radius: 16px; border: 1px solid var(--dsw-alias-border-l2); }
+@media (max-width: 600px) {
+  .root .row select { max-width: 100%; flex: 1 1 110px; }
+  .root .row .grow { flex-basis: 100%; }
+  .review { padding: 10px; }
+}

@@ -273,7 +273,7 @@ it('admits historical practice through the gateway without a circular required p
   expect(context).toHaveBeenCalledOnce()
 })
 
-it('validates P2 recording identities again at both draft save and seal', async () => {
+it('validates P2 recording identities again at both draft save and start', async () => {
   const { ctx, id, signal } = await protectedFixture()
   const { book, source, recording } = await import('./english-p1-fixtures.ts')
   const current = { ...book(), audio: [recording('one')] }
@@ -294,8 +294,8 @@ it('validates P2 recording identities again at both draft save and seal', async 
   const saved = await ctx.student.exams(id, { action: 'save-draft', requestId: 'valid-audio', version }, signal)
   if (!('versionId' in saved)) throw new Error('Expected saved version')
   current.audio = []
-  await expect(ctx.student.exams(id, { action: 'seal', requestId: 'stale-audio', paperId: version.paperId, versionId: saved.versionId, revision: saved.revision }, signal)).rejects.toThrow('听力音频')
+  await expect(ctx.student.exams(id, { action: 'start', requestId: 'stale-audio', paperId: version.paperId, versionId: saved.versionId, mode: 'online' }, signal)).rejects.toThrow('听力音频')
   current.audio = [recording('one')]
-  const sealed = await ctx.student.exams(id, { action: 'seal', requestId: 'current-audio', paperId: version.paperId, versionId: saved.versionId, revision: saved.revision }, signal)
-  expect(sealed).toMatchObject({ sealed: true })
+  const started = await ctx.student.exams(id, { action: 'start', requestId: 'current-audio', paperId: version.paperId, versionId: saved.versionId, mode: 'online' }, signal)
+  expect(started).toMatchObject({ paperId: version.paperId, mode: 'online' })
 })

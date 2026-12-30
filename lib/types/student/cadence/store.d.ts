@@ -1,20 +1,23 @@
-/** Additive SQLite storage for cadence review check-ins, English continuity touches, and Chinese reading logs. */
+/** Relational SQLite storage for cadence review check-ins, English continuity touches, and Chinese reading logs. */
 import type { DatabaseSync } from 'node:sqlite';
 import { type CadenceCheckIn, type CadencePeriod, type EnglishTouch, type ReadingEntry } from './schema.ts';
-/** Owner-scoped storage for cadence check-ins, English daily touches, and Chinese reading accumulation. */
+/** Owner-scoped relational storage for cadence check-ins, English daily touches, and Chinese reading accumulation. */
 export declare class CadenceStore {
     private readonly db;
     constructor(db: DatabaseSync);
+    private ensure;
+    private migrateCheckIns;
+    private migrateEnglishTouches;
+    private migrateReadings;
     /** Read one period check-in record, returning an empty baseline when none exists yet. */
     readCheckIn(owner: string, period: CadencePeriod, windowKey: string, now?: number): CadenceCheckIn;
-    private writeCheckIn;
-    /** Toggle manual completion of one lesson or mistake item inside a specific review window. */
+    /** Toggle manual completion of one lesson or mistake item inside a specific review window without truncation. */
     setItemDone(owner: string, period: CadencePeriod, windowKey: string, itemKind: 'lesson' | 'mistake', itemKey: string, done: boolean, now?: number): CadenceCheckIn;
-    /** Record a generated review exam version against a cadence window. */
+    /** Record a generated review paper against a cadence window, newest first, retaining every reference. */
     recordExamVersion(owner: string, period: CadencePeriod, windowKey: string, versionId: string, now?: number): CadenceCheckIn;
     /** List daily English continuity touch records for one owner. */
     listEnglishTouches(owner: string): EnglishTouch[];
-    /** Idempotently record a daily English continuity touch (e.g., casual listening or 5-minute review). */
+    /** Idempotently record a daily English continuity touch; the last touch of the day replaces earlier ones. */
     recordEnglishTouch(owner: string, input: {
         date: string;
         kind: EnglishTouch['kind'];

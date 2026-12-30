@@ -21,7 +21,7 @@ const dossier: LearningProfileView = {
 const lesson = { id: 'course', learnerId: 'student', termId: 'term', title: 'Existing classroom', status: 'ready', createdAt: '2026-12-10T00:00:00Z', updatedAt: '2026-12-10T00:00:00Z', requirement: 'Subtraction' }
 const catalog = { kind: 'catalog', books: [{ book: { id: 'book', title: 'Math book', subject: 'math' }, indexState: 'current', pages: [{ id: 'page', status: 'confirmed', hasContent: true }], index: { review: { candidateSha256: selection.indexSha256 }, lessons: [{ id: 'lesson', title: 'Subtraction', pageIds: ['page'], supplemental: false }], concepts: [] }, courses: [{ id: 'course', chapterId: 'lesson', title: 'Existing classroom', state: 'ready' }], audio: [] }] }
 const click = (name: string) => fireEvent.click(screen.getByRole('button', { name, exact: true }))
-function show(viewData = dossier, lessons: (typeof lesson & { retryable?: boolean })[] = [lesson]) {
+function show(viewData = dossier, lessons: (typeof lesson & { retryable?: boolean })[] = [lesson], pendingTopic = false) {
   const actions = {
     rewardCommand: vi.fn(), startTutoring: vi.fn(async () => {}), submitCourse: vi.fn(async () => {}), notify: vi.fn(),
     openLesson: vi.fn(async () => ({ status: 'opened' })), prepareLesson: vi.fn(async () => {}),
@@ -31,7 +31,10 @@ function show(viewData = dossier, lessons: (typeof lesson & { retryable?: boolea
   const resource = (address: string) => {
     addresses.push(address)
     if (!address) return { status: 'pending' }
-    if (address.includes('student-profile')) return { status: 'live', value: viewData }
+    if (address.includes('student-profile')) {
+      if (pendingTopic && address.includes('topicId')) return { status: 'pending' }
+      return { status: 'live', value: viewData }
+    }
     if (address.includes('student-knowledge')) return { status: 'live', value: catalog }
     if (address.includes('student-mistakes')) return { status: 'live', value: { rows: [] } }
     return { status: 'live', value: { status: 'valid', data: { learnerId: 'student', termId: 'term', catalog: { lessons } } } }
@@ -40,6 +43,14 @@ function show(viewData = dossier, lessons: (typeof lesson & { retryable?: boolea
   const view = render(<LearningSidebar {...props} />)
   return { ...actions, addresses, update: (id = sessionId, visible = true) => view.rerender(<LearningSidebar {...props} sessionId={id} visible={visible} />) }
 }
+it('keeps unrelated answers out of a topic while its evidence is loading', () => {
+  show(dossier, [lesson], true)
+  click(en.wbProfile)
+  click(en.wbEvidence)
+  expect(screen.queryByText('43 − 17?')).toBeNull()
+  expect(screen.getByLabelText(en.wbProfile).getAttribute('aria-busy')).toBe('true')
+})
+
 it('prioritizes explicitly active courses, preserves existing courses, and enters focused practice with source identity', async () => {
   const f = show()
   expect(screen.getByText(en.wbContinue)).toBeTruthy()

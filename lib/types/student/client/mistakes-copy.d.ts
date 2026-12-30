@@ -1,5 +1,13 @@
 export declare const NS: "studentMistakes";
 export declare const zh: {
+    readonly conceptCheck: "未关联题目复查";
+    readonly reviewLocale: "zh";
+    readonly recordOne: "手动录入错题";
+    readonly recordSubject: "学科";
+    readonly recordDate: "作答日期（可留空）";
+    readonly recordHint: "首次答案不详时请留空。订正内容单独保存，不会计为另一次作答。";
+    readonly reasonLabel: "错因";
+    readonly sourceReadOnly: "题干和作答由原始记录维护，可在这里修改知识点、标签、错因和备注。";
     readonly suggestLinks: "建议关联课页";
     readonly suggestHelp: "根据题干和教材生成最多三项建议，可能产生模型费用；选择后仍需确认保存";
     readonly suggestEmpty: "没有找到可靠依据，可手动搜索关联";
@@ -157,7 +165,7 @@ export declare const zh: {
     readonly mathExamRedo: "生成错题重做卷（免模型）";
     readonly mathExamVariant: "生成变式巩固卷";
     readonly mathExamSelect: "选入错题卷";
-    readonly mathExamCreated: "已生成错题试卷草稿，请在考试与测验中核对封版";
+    readonly mathExamCreated: "已生成错题试卷草稿，请在考试与测验中核对并开始作答";
     readonly mathPitfallAdd: "沉淀为方法本易错提醒";
     readonly mathPitfallAdded: "已加入数学方法本（易错提醒）";
     readonly mathPitfallNeedLink: "请先为这道数学错题关联当前有效的数学课本页";

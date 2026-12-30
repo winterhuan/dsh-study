@@ -1,18 +1,14 @@
 /** Bounded Jev reviews with a workspace-wide cumulative reservation ledger. */
 import { createHash } from 'node:crypto'
-import { z } from 'zod'
 import sharp from 'sharp'
 import { fromMarkdown } from 'mdast-util-from-markdown'
 import type { TextbookStore } from './store.ts'
 import { reviewTransport } from './review-network.ts'
+import { dollarsToNano, ledgerSchema, nanoToDollars, REVIEW_LEDGER_PATH, REVIEW_MODEL, REVIEW_PRICE_NANO, REVIEW_RESERVE, REVIEW_RESERVE_NANO, reviewResponseSchema, type ReviewLedger } from '../records/review-ledger.ts'
 
-export const REVIEW_MODEL = 'jev-1.14.0'
+export { REVIEW_MODEL, REVIEW_RESERVE }
 export const REVIEW_THRESHOLD = 0.7
-const price = 0.042 / 1_000_000
-export const REVIEW_RESERVE = 65_536 * price
 export const digest = (value: string | Uint8Array) => createHash('sha256').update(value).digest('hex')
-const responseSchema = z.object({ model: z.literal(REVIEW_MODEL), usage: z.object({ input_tokens: z.number().int().min(0).max(65_536) }), answers: z.record(z.string(), z.object({ type: z.literal('noul'), noul: z.number().min(0).max(1) })) })
-const ledgerSchema = z.object({ spent: z.number().nonnegative(), requests: z.record(z.string(), z.object({ job: z.string(), state: z.enum(['pending', 'done']), response: responseSchema.optional() })) })
 export type ReviewRequest = { model: typeof REVIEW_MODEL; state: unknown; questions: Record<string, { type: 'noul'; instructions: unknown; criteria: { true: string; false: string } }>; assets?: Record<string, { type: 'image'; format: 'jpg'; data_base64: string }> }
 export const question = (instructions: unknown) => ({ type: 'noul' as const, instructions, criteria: { true: 'The supplied source supports the statement completely.', false: 'The source contradicts the statement or is insufficient to verify it.' } })
 export class ProcessingError extends Error {
@@ -42,7 +38,7 @@ export function transcriptionBlocks(markdown: string, images: Record<string, str
 
 /** Normalize defect questions to acceptance scores; missing answers can never pass a review. */
 export function reviewScores(request: ReviewRequest, input: unknown) {
-  const response = responseSchema.parse(input)
+  const response = reviewResponseSchema.parse(input)
   const values = Object.fromEntries(Object.keys(request.questions).map(key => {
     const answer = response.answers[key]
     if (!answer) throw new Error(`Missing review answer: ${key}`)
@@ -52,7 +48,7 @@ export function reviewScores(request: ReviewRequest, input: unknown) {
   return { response, values }
 }
 
-function trimLedger(ledger: z.infer<typeof ledgerSchema>, keepId: string): void {
+function trimLedger(ledger: ReviewLedger, keepId: string): void {
   const limit = 1_500_000
   let total = Buffer.byteLength(JSON.stringify(ledger))
   if (total <= limit) return
@@ -70,7 +66,7 @@ export function createTextbookReviewer(store: TextbookStore, options: { budget: 
   const endpoint = `${(options.baseUrl ?? 'https://api.typesafe.ai').replace(/\/+$/u, '')}/v1/systemone`
   return async (request: ReviewRequest) => {
     options.signal.throwIfAborted()
-    const body = JSON.stringify(request), id = digest(body), path = '.study/textbooks/.review/ledger.json'
+    const body = JSON.stringify(request), id = digest(body), path = REVIEW_LEDGER_PATH
     if (Buffer.byteLength(body) > 32 * 1024 * 1024) throw new ProcessingError('failed', '审核请求超过大小限制，请减少配图或正文。')
     const old = await store.record(path, ledgerSchema.parse)
     const ledger = old.value ?? { spent: 0, requests: {} }
@@ -78,11 +74,12 @@ export function createTextbookReviewer(store: TextbookStore, options: { budget: 
     if (cached?.state === 'done' && cached.response) return { id, scores: reviewScores(request, cached.response).values }
     if (cached && (!options.retryUncertain || cached.job === options.job)) throw new ProcessingError('uncertain', '上次审核请求可能已计费。请明确选择重试未返回的请求。')
     if (!options.apiKey) throw new ProcessingError('failed', '请在 Study 插件配置中填写 Jev API Key，或设置服务端 TYPESAFE_API_KEY。')
-    if (!Number.isFinite(options.budget) || ledger.spent + REVIEW_RESERVE > options.budget) throw new ProcessingError('budget', '工作区累计审核预算不足，请调整 reviewBudgetUsd 后重试。')
+    const occupied = dollarsToNano(ledger.spent)
+    if (!Number.isFinite(options.budget) || occupied + REVIEW_RESERVE_NANO > dollarsToNano(options.budget)) throw new ProcessingError('budget', '工作区累计审核预算不足，请调整 reviewBudgetUsd 后重试。')
     let send
     try { send = options.fetch ?? reviewTransport(endpoint, options.proxyUrl) }
     catch { throw new ProcessingError('failed', '请检查 Jev 服务地址和代理地址（jevProxyUrl），代理须为不含凭据的 HTTP(S) 根地址。') }
-    ledger.spent += REVIEW_RESERVE
+    ledger.spent = nanoToDollars(occupied + REVIEW_RESERVE_NANO)
     ledger.requests[id] = { state: 'pending', job: options.job }
     trimLedger(ledger, id)
     await store.saveRecord(path, ledger, old.observed)
@@ -98,7 +95,7 @@ export function createTextbookReviewer(store: TextbookStore, options: { budget: 
       const { response, values } = reviewScores(request, await reply.json())
       const latest = await store.record(path, ledgerSchema.parse)
       if (latest.value?.requests[id]?.job !== options.job || latest.value.requests[id]?.state !== 'pending') throw new Error('Review reservation changed')
-      latest.value.spent = Math.max(0, latest.value.spent + response.usage.input_tokens * price - REVIEW_RESERVE)
+      latest.value.spent = nanoToDollars(Math.max(0, dollarsToNano(latest.value.spent) + response.usage.input_tokens * REVIEW_PRICE_NANO - REVIEW_RESERVE_NANO))
       latest.value.requests[id] = { state: 'done', job: options.job, response }
       trimLedger(latest.value, id)
       await store.saveRecord(path, latest.value, latest.observed)

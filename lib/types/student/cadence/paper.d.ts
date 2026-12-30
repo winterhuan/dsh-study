@@ -1,4 +1,3 @@
-/** Deterministic zero-LLM review paper builder combining period mistakes and companion workbook exercises. */
 import type { KnowledgeBook } from '../knowledge/schema.ts';
 import type { Mistake } from '../mistakes/schema.ts';
 import { type ExamVersion } from '../exams/schema.ts';
@@ -7,6 +6,7 @@ import type { CadencePaperRequest } from './schema.ts';
 /** One confirmed mistake candidate eligible for a cadence review paper. */
 export interface CadencePaperMistakeSource {
     mistake: Mistake;
+    revision: number;
     sourceTitle: string;
 }
 /** One transcribed workbook question eligible for a cadence review paper. */

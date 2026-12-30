@@ -1,4 +1,5 @@
 /** Study-owned paper versions and attempts; official OpenMAIC results stay separate. */
+import type { WorkbookMaterial } from '../workbooks/schema.ts'
 import { z } from 'zod'
 import { textbookId } from '../textbooks/schema.ts'
 import { mathDiagramSchema, type MathDiagram } from './math-diagram.ts'
@@ -130,9 +131,11 @@ export const examWorkbookModeSchema = z.enum(['written', 'oral', 'visual'])
 export type ExamWorkbookMode = z.infer<typeof examWorkbookModeSchema>
 /** Optional workbook page source reference attached to an exam question bridged from a workbook page. */
 export const examWorkbookRefSchema = z.object({
+  questionIndex: z.number().int().min(0).max(99).optional(),
   workbookId: textbookId,
   pageId: textbookId,
-  photoId: textbookId,
+  photoId: textbookId.optional(),
+  knowledgePointIds: z.array(z.string().uuid()).min(1).max(20).refine(ids => !hasDuplicates(ids)).optional(),
   pageNumber: z.number().int().min(1).max(9999),
   printedPage: z.string().trim().max(40).optional(),
   mode: examWorkbookModeSchema,
@@ -142,16 +145,18 @@ export type ExamWorkbookRef = z.infer<typeof examWorkbookRefSchema>
 
 /** Validated exam question schema with cross-field invariants. */
 export const examQuestionSchema = z.object({
+  bankQuestionId: z.string().min(1).max(256).optional(),
   id, kind: examQuestionKindSchema, prompt: text, options: z.array(text).max(12).default([]),
-  maxPoints: z.number().positive().max(1000), acceptedAnswers: z.array(text).min(1).max(20),
+  maxPoints: z.number().positive().max(1000), acceptedAnswers: z.array(text).max(20),
   hint: z.string().trim().max(2000).default(''), normalizeSpaces: z.boolean().default(true), caseSensitive: z.boolean().default(false),
   answerRules: answerRulesSchema.optional(), audio: examQuestionAudioSchema.optional(), audioPrompt: examAudioPromptSchema.optional(),
   chineseSheet: chineseSheetMetaSchema.optional(), englishSheet: englishSheetMetaSchema.optional(), passageId: id.optional(),
   mistakeRef: z.object({ mistakeId: textbookId, revision: z.number().int().positive(), mode: z.enum(['redo', 'variant']) }).strict().optional(),
   mathDiagram: mathDiagramSchema.optional(), textbookAsset: examTextbookAssetSchema.optional(), workbookRef: examWorkbookRefSchema.optional(),
   subItems: z.array(mentalMathSubItemSchema).min(1).max(30).optional(), rubricSteps: z.array(rubricStepSchema).min(1).max(8).optional(),
-  rubric: text, concepts: z.array(conceptSchema).max(1).default([]),
+  rubric: text, concepts: z.array(conceptSchema).max(20).default([]),
 }).strict().superRefine((q, ctx) => {
+  if (!q.acceptedAnswers.length && !(q.kind==='short-answer' && (q.bankQuestionId || q.workbookRef || q.mistakeRef?.mode==='redo'))) ctx.addIssue({code:'custom',message:'请先填写参考答案'})
   if (q.kind === 'single-choice' && q.options.length < 2) ctx.addIssue({ code: 'custom', message: '单选题至少需要两个选项' })
   if (q.kind !== 'single-choice' && q.options.length) ctx.addIssue({ code: 'custom', message: '只有单选题可以包含选项' })
   if (q.kind === 'single-choice' && q.acceptedAnswers.some(answer => !q.options.includes(answer))) ctx.addIssue({ code: 'custom', message: '单选题标准答案必须来自选项' })
@@ -182,10 +187,11 @@ export const examPageRangeSchema = z.object({ start: z.number().int().nonnegativ
 /** Complete paper version schema validated before saving or sealing. */
 export const examVersionSchema = z.object({
   paperId: id, title: z.string().trim().min(1).max(200), subject: z.enum(['chinese', 'math', 'english', 'other']),
-  bookId: textbookId, firstMode: attemptModeSchema.default('online'), scopeTitle: text, rules: examRulesSchema,
+  bookId: textbookId.or(z.literal('')), firstMode: attemptModeSchema.default('online'), scopeTitle: text, rules: examRulesSchema,
   passages: z.array(examPassageSchema).max(20).optional(), questions: z.array(examQuestionSchema).min(1).max(100),
   pageRanges: z.array(examPageRangeSchema).min(1).max(100).optional(), totalPoints: z.number().positive().max(10000),
 }).strict().superRefine((v, ctx) => {
+  if (!v.bookId && v.questions.some(q=>!q.bankQuestionId || q.audio || q.workbookRef || q.concepts.length || q.textbookAsset || q.audioPrompt?.kind==='recording')) ctx.addIssue({code:'custom',message:'请核对题目教材来源'})
   if (hasDuplicates(v.questions.map(q => q.id))) ctx.addIssue({ code: 'custom', message: '题目 ID 不能重复' })
   if (v.passages) {
     if (hasDuplicates(v.passages.map(p => p.id))) ctx.addIssue({ code: 'custom', message: '阅读短文 ID 不能重复' })
@@ -247,7 +253,7 @@ export interface ExamAttemptView {
 /** Discriminated command schema accepted by `ExamStore.command`. */
 export const examCommandSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('list') }).strict(),
-  z.object({ action: z.literal('get-version'), versionId: id }).strict(),
+  z.object({ action: z.literal('get-version'), versionId: id, attemptId: id.optional() }).strict(),
   z.object({ action: z.literal('get-attempt'), attemptId: id }).strict(),
   z.object({ action: z.literal('save-draft'), requestId: id, version: examVersionSchema, versionId: id.optional(), revision: z.number().int().nonnegative().optional() }).strict().refine(c => (c.versionId === undefined) === (c.revision === undefined), 'Draft revision identity must be complete'),
   z.object({ action: z.literal('seal'), requestId: id, paperId: id, versionId: id, revision: z.number().int().nonnegative() }).strict(),
@@ -337,7 +343,7 @@ export interface WorkbookPaperReply {
 export type ExamGenerationRequest = z.infer<typeof examGenerationSchema>
 
 /** Persisted version identity and revision returned after saving or sealing a paper. */
-export interface ExamVersionReceipt { paperId: string; versionId: string; versionNumber: number; sealed: boolean; version: ExamVersion; revision: number }
+export interface ExamVersionReceipt { materials?: Record<string, WorkbookMaterial[]>; source?: 'school' | 'generated'; paperId: string; versionId: string; versionNumber: number; sealed: boolean; version: ExamVersion; revision: number }
 /** Persisted hint acknowledgement returned when a learner requests a hint during an online quiz. */
 export interface ExamHintReceipt { attemptId: string; questionId: string; hintCount: number; hint: string }
 /** Default number of standard questions placed on each printed exam page when explicit pageRanges are absent. */

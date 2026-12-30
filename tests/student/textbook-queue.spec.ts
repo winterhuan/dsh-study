@@ -124,9 +124,9 @@ it('waits for a main model and resumes page and book jobs with the current selec
   expect(vi.mocked(processTextbook).mock.calls[0]![1].model).toEqual(bookModel)
   const db = new DatabaseSync(records.path, { readOnly: true })
   try {
-    expect(db.prepare('SELECT kind, model_json FROM textbook_jobs ORDER BY kind').all()).toEqual([
-      { kind: 'index', model_json: JSON.stringify(bookModel) },
-      { kind: 'parse', model_json: JSON.stringify(parseModel) },
+    expect(db.prepare('SELECT kind, provider, model FROM textbook_jobs ORDER BY kind').all()).toEqual([
+      { kind: 'index', provider: bookModel.provider, model: bookModel.model },
+      { kind: 'parse', provider: parseModel.provider, model: parseModel.model },
     ])
   } finally { db.close() }
 })
@@ -178,11 +178,11 @@ it('persists retry backoff and resumes after a service restart without duplicati
   expect(parseTextbookPage).toHaveBeenCalledTimes(2)
 })
 
-it('resumes automatically when credentials become available and bounds processing retries across restarts', async () => {
+it('resumes when credentials become available and never resends a possibly billed review across restarts', async () => {
   const { store, create } = await retryFixture()
   vi.stubEnv('TYPESAFE_API_KEY', '')
   onTestFinished(() => vi.unstubAllEnvs())
-  const now = vi.spyOn(Date, 'now').mockReturnValue(1_800_000_000_000)
+  vi.spyOn(Date, 'now').mockReturnValue(1_800_000_000_000)
   let page = await store.page('book', 'page')
   page = await store.savePage({ ...page, status: 'parsing' }, page.revision)
   await store.parsed(page, '# English', [], [])
@@ -191,19 +191,11 @@ it('resumes automatically when credentials become available and bounds processin
   expect(await store.processing('book')).toMatchObject({ state: 'budget', attempts: 0 })
   expect(processTextbook).not.toHaveBeenCalled()
   vi.stubEnv('TYPESAFE_API_KEY', 'fixture')
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    await create('processBooks')()
-    const job = (await store.processing('book'))!
-    expect(job.attempts).toBe(attempt)
-    if (attempt < 3) {
-      expect(job.state).toBe('queued')
-      await create('processBooks')()
-      expect(processTextbook).toHaveBeenCalledTimes(attempt)
-      now.mockReturnValue(job.retryAt!)
-    } else expect(job.state).toBe('uncertain')
-  }
   await create('processBooks')()
-  expect(processTextbook).toHaveBeenCalledTimes(3)
+  expect(await store.processing('book')).toMatchObject({ attempts: 1, state: 'uncertain', retryUncertain: false })
+  vi.mocked(Date.now).mockReturnValue(1_800_100_000_000)
+  await create('processBooks')()
+  expect(processTextbook).toHaveBeenCalledTimes(1)
 })
 
 it('stops after three attempts and automatically recovers legacy failures only once', async () => {

@@ -1,4 +1,5 @@
 /** Study-owned paper versions and attempts; official OpenMAIC results stay separate. */
+import type { WorkbookMaterial } from '../workbooks/schema.ts';
 import { z } from 'zod';
 import { mathDiagramSchema, type MathDiagram } from './math-diagram.ts';
 export { mathDiagramSchema, type MathDiagram };
@@ -201,9 +202,11 @@ export declare const examWorkbookModeSchema: z.ZodEnum<{
 export type ExamWorkbookMode = z.infer<typeof examWorkbookModeSchema>;
 /** Optional workbook page source reference attached to an exam question bridged from a workbook page. */
 export declare const examWorkbookRefSchema: z.ZodObject<{
+    questionIndex: z.ZodOptional<z.ZodNumber>;
     workbookId: z.ZodString;
     pageId: z.ZodString;
-    photoId: z.ZodString;
+    photoId: z.ZodOptional<z.ZodString>;
+    knowledgePointIds: z.ZodOptional<z.ZodArray<z.ZodString>>;
     pageNumber: z.ZodNumber;
     printedPage: z.ZodOptional<z.ZodString>;
     mode: z.ZodEnum<{
@@ -216,6 +219,7 @@ export declare const examWorkbookRefSchema: z.ZodObject<{
 export type ExamWorkbookRef = z.infer<typeof examWorkbookRefSchema>;
 /** Validated exam question schema with cross-field invariants. */
 export declare const examQuestionSchema: z.ZodObject<{
+    bankQuestionId: z.ZodOptional<z.ZodString>;
     id: z.ZodString;
     kind: z.ZodEnum<{
         fill: "fill";
@@ -373,9 +377,11 @@ export declare const examQuestionSchema: z.ZodObject<{
         caption: z.ZodOptional<z.ZodString>;
     }, z.core.$strict>>;
     workbookRef: z.ZodOptional<z.ZodObject<{
+        questionIndex: z.ZodOptional<z.ZodNumber>;
         workbookId: z.ZodString;
         pageId: z.ZodString;
-        photoId: z.ZodString;
+        photoId: z.ZodOptional<z.ZodString>;
+        knowledgePointIds: z.ZodOptional<z.ZodArray<z.ZodString>>;
         pageNumber: z.ZodNumber;
         printedPage: z.ZodOptional<z.ZodString>;
         mode: z.ZodEnum<{
@@ -441,7 +447,7 @@ export declare const examVersionSchema: z.ZodObject<{
         math: "math";
         english: "english";
     }>;
-    bookId: z.ZodString;
+    bookId: z.ZodUnion<[z.ZodString, z.ZodLiteral<"">]>;
     firstMode: z.ZodDefault<z.ZodEnum<{
         online: "online";
         paper: "paper";
@@ -466,6 +472,7 @@ export declare const examVersionSchema: z.ZodObject<{
         sourceLessonId: z.ZodOptional<z.ZodString>;
     }, z.core.$strict>>>;
     questions: z.ZodArray<z.ZodObject<{
+        bankQuestionId: z.ZodOptional<z.ZodString>;
         id: z.ZodString;
         kind: z.ZodEnum<{
             fill: "fill";
@@ -623,9 +630,11 @@ export declare const examVersionSchema: z.ZodObject<{
             caption: z.ZodOptional<z.ZodString>;
         }, z.core.$strict>>;
         workbookRef: z.ZodOptional<z.ZodObject<{
+            questionIndex: z.ZodOptional<z.ZodNumber>;
             workbookId: z.ZodString;
             pageId: z.ZodString;
-            photoId: z.ZodString;
+            photoId: z.ZodOptional<z.ZodString>;
+            knowledgePointIds: z.ZodOptional<z.ZodArray<z.ZodString>>;
             pageNumber: z.ZodNumber;
             printedPage: z.ZodOptional<z.ZodString>;
             mode: z.ZodEnum<{
@@ -677,8 +686,8 @@ export declare const answerStatusSchema: z.ZodEnum<{
     pending: "pending";
     correct: "correct";
     partial: "partial";
-    incorrect: "incorrect";
     unreadable: "unreadable";
+    incorrect: "incorrect";
 }>;
 /** Reviewed answer entry schema with score and reason. */
 export declare const reviewedAnswerSchema: z.ZodObject<{
@@ -704,8 +713,8 @@ export declare const reviewedAnswerSchema: z.ZodObject<{
         pending: "pending";
         correct: "correct";
         partial: "partial";
-        incorrect: "incorrect";
         unreadable: "unreadable";
+        incorrect: "incorrect";
     }>;
     score: z.ZodNullable<z.ZodNumber>;
     reason: z.ZodString;
@@ -784,6 +793,7 @@ export declare const examCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
 }, z.core.$strict>, z.ZodObject<{
     action: z.ZodLiteral<"get-version">;
     versionId: z.ZodString;
+    attemptId: z.ZodOptional<z.ZodString>;
 }, z.core.$strict>, z.ZodObject<{
     action: z.ZodLiteral<"get-attempt">;
     attemptId: z.ZodString;
@@ -799,7 +809,7 @@ export declare const examCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
             math: "math";
             english: "english";
         }>;
-        bookId: z.ZodString;
+        bookId: z.ZodUnion<[z.ZodString, z.ZodLiteral<"">]>;
         firstMode: z.ZodDefault<z.ZodEnum<{
             online: "online";
             paper: "paper";
@@ -824,6 +834,7 @@ export declare const examCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
             sourceLessonId: z.ZodOptional<z.ZodString>;
         }, z.core.$strict>>>;
         questions: z.ZodArray<z.ZodObject<{
+            bankQuestionId: z.ZodOptional<z.ZodString>;
             id: z.ZodString;
             kind: z.ZodEnum<{
                 fill: "fill";
@@ -981,9 +992,11 @@ export declare const examCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
                 caption: z.ZodOptional<z.ZodString>;
             }, z.core.$strict>>;
             workbookRef: z.ZodOptional<z.ZodObject<{
+                questionIndex: z.ZodOptional<z.ZodNumber>;
                 workbookId: z.ZodString;
                 pageId: z.ZodString;
-                photoId: z.ZodString;
+                photoId: z.ZodOptional<z.ZodString>;
+                knowledgePointIds: z.ZodOptional<z.ZodArray<z.ZodString>>;
                 pageNumber: z.ZodNumber;
                 printedPage: z.ZodOptional<z.ZodString>;
                 mode: z.ZodEnum<{
@@ -1089,8 +1102,8 @@ export declare const examCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
             pending: "pending";
             correct: "correct";
             partial: "partial";
-            incorrect: "incorrect";
             unreadable: "unreadable";
+            incorrect: "incorrect";
         }>;
         score: z.ZodNullable<z.ZodNumber>;
         reason: z.ZodString;
@@ -1127,8 +1140,8 @@ export declare const examCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
             pending: "pending";
             correct: "correct";
             partial: "partial";
-            incorrect: "incorrect";
             unreadable: "unreadable";
+            incorrect: "incorrect";
         }>;
         score: z.ZodNullable<z.ZodNumber>;
         reason: z.ZodString;
@@ -1205,8 +1218,8 @@ export declare const chineseDictationPaperRequestSchema: z.ZodObject<{
     indexSha256: z.ZodString;
     source: z.ZodEnum<{
         mistakes: "mistakes";
-        wordbook: "wordbook";
         lesson: "lesson";
+        wordbook: "wordbook";
     }>;
     style: z.ZodEnum<{
         tianzi: "tianzi";
@@ -1320,6 +1333,8 @@ export interface WorkbookPaperReply {
 export type ExamGenerationRequest = z.infer<typeof examGenerationSchema>;
 /** Persisted version identity and revision returned after saving or sealing a paper. */
 export interface ExamVersionReceipt {
+    materials?: Record<string, WorkbookMaterial[]>;
+    source?: 'school' | 'generated';
     paperId: string;
     versionId: string;
     versionNumber: number;

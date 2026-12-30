@@ -1,5 +1,5 @@
 ---
-description: "Study's versioned exams, online and paper attempts, parent verification, mistakes and learning evidence."
+description: "Study's editable papers, online and paper attempts, parent verification, mistakes and learning evidence."
 ---
 
 # Study exams and quizzes
@@ -8,11 +8,13 @@ English | [中文](exams-spec.zh.md)
 
 ## Summary
 
-Generate a paper from a confirmed textbook directory, preview its student questions and separate scoring guide, then use the same sealed version online or on paper. A paper attempt returns through the paired Phone app; a parent checks every answer before the Host records its score, mistake links and learning evidence.
+Generate and edit a paper from a confirmed textbook directory, then use it online or on paper. A paper attempt returns through the paired Phone app; a parent checks every answer before the Host records its score, mistake links and learning evidence.
+
+See the [question, answer and mistake record model](mistakes-exams-rework-plan.md#record-relationships).
 
 ## Table of Contents
 
-- [Entry and paper versions](#entry-and-paper-versions)
+- [Create and edit papers](#entry-and-paper-versions)
 - [Attempts](#attempts)
 - [Online answers](#online-answers)
 - [Printed papers and Phone return](#printed-papers-and-phone-return)
@@ -30,25 +32,25 @@ Open Exams and quizzes from the DSH global navigation (`student-exams`) or the r
 
 Study generates papers from a confirmed textbook directory. The parent chooses a learner's subject, book, chapter or concepts, quiz or exam rules, question kinds, count, total score and first attempt mode. Study supports single choice, true or false, fill-in and simple calculation, but not essays, drawings or complex step-by-step scoring. For completed school papers, see [External papers](#external-papers).
 
-Each generated question includes its stable ID, prompt, maximum score, accepted answers, scoring guide and explicit textbook concept references. The parent reviews both the student paper and the separate answer guide. A draft does not produce an attempt. Confirming it creates a sealed version; edits create a new version and never alter any version already used by an attempt.
+Each generated question has a stable ID, prompt, maximum score, accepted answers, scoring guide and explicit textbook concept references. The parent reviews the student paper and separate answer guide, then saves the editable paper. Starting an attempt records its question slots and maximum points. Editing the paper does not replace saved answers or correction history. If a question or its scoring basis changes before submission, the Host sends the affected answers to parent review instead of scoring them automatically.
 
 A quiz may offer hints and per-question feedback; the Host records hint use with the attempt. An exam offers no hint before submission and gives feedback after submission. Both use the same question and scoring rules across online and paper modes.
 
 <a id="attempts"></a>
 ## Attempts
 
-A paper can be reused. Starting an online sitting, printing for a sitting, or explicitly retaking creates one attempt bound to the selected sealed version. Reprinting the same sitting reuses its attempt ID; it does not create another result. A retake creates a new ID and preserves earlier answers and corrections.
+A paper can be reused. Starting an online sitting, printing for a sitting, or explicitly retaking creates one attempt. Reprinting the same sitting reuses its attempt ID; it does not create another result. A retake creates a new ID and preserves earlier answers and corrections.
 
 Recent attempts offer Continue answering, Review manually, View returned pages or View result according to state. Opening a record keeps its attempt ID. Starting an online or paper attempt or a retake requires confirmation; before confirming, you can cancel or resume an in-progress attempt for the same version and mode.
 
-The attempt records its learner, term, version, mode, start and submit times, and the source session. Paper attempts also record the actual date and duration when the parent supplies them. Upload time is never substituted for the time the learner answered.
+The attempt records its learner, term, paper, mode, start and submit times, and the source session. Paper attempts also record the actual date and duration when the parent supplies them. Upload time is never substituted for the time the learner answered.
 
 An attempt progresses through draft or in-progress, submitted or awaiting pages, review, and confirmed. A paper attempt with a missing page cannot reach confirmed. Repeated uploads and confirmation requests with the same identity and content return the original outcome.
 
 <a id="online-answers"></a>
 ## Online answers
 
-The online form saves answers to the current attempt and resumes that attempt after navigation or refresh. Submission evaluates only rules stored in its sealed version. Deterministic objective answers may be scored automatically; no model-produced score is final. The result preserves every question, including unanswered items.
+The online form saves answers to the current attempt and resumes that attempt after navigation or refresh. Submission evaluates the current paper rules only when the attempt's question revisions and points still match. Otherwise, affected answers require parent review. Deterministic objective answers may be scored automatically; no model-produced score is final. The result preserves every answer slot, including unanswered items.
 
 The Host timestamps writes and counts each hinted question once per attempt. Resuming restores revealed hints, and a retake starts with none. The browser keeps unsaved answers by workspace and attempt until the Host saves them. Recovery requires an online attempt still in progress with the same row revision. Exam mode makes no hint available before submission. The online result is stored as one assessment source, separate from OpenMAIC's official classroom result.
 
@@ -57,11 +59,11 @@ The Host timestamps writes and counts each hinted question once per attempt. Res
 
 Print preview contains only the student paper. The answer guide is rendered separately and is not embedded in the student paper document. The browser opens the system print dialog; opening it does not assert that a printer produced pages.
 
-Printed A4 pages show the paper ID and version, attempt ID, page number and a QR locator. The QR contains no answer, pairing secret or device grant. The parent may select the paper and enter the short attempt ID when a QR is unreadable. The paired Phone app must still hold an active exam-upload grant for the same workspace.
+Printed A4 pages show the paper ID, attempt ID, page number and a QR locator. The QR contains no answer, pairing secret or device grant. The parent may select the paper and enter the short attempt ID when a QR is unreadable. The paired Phone app must still hold an active exam-upload grant for the same workspace.
 
 Phone saves captured photos locally before upload. It orders pages by printed page identity, offers alternative photos for a repeated page, and reports missing pages. Retaking one page replaces the selected page image for the same attempt; it does not add a second answer. Offline photos remain queued until the paired Host acknowledges them.
 
-The Host uses the sealed version to identify question regions and transcribe visible answers. It does not infer a zero from a missing or unreadable page. The photo, selected page version and extracted answer remain linked to the attempt for parent review.
+The Host uses the attempt's question slots to identify question regions and transcribe visible answers. It does not infer a zero from a missing or unreadable page. The photo, selected page and extracted answer remain linked to the attempt for parent review.
 
 <a id="parent-review-and-confirmation"></a>
 ## Parent review and confirmation
@@ -75,9 +77,9 @@ One confirmation writes the current full result, confirmation receipt and mistak
 <a id="answer-rules"></a>
 ## Answer matching rules
 
-A sealed version stores matching rules for each question: whether to ignore case, spaces, punctuation, hyphens and contractions. The review page shows and edits these rules; they are saved with the sealed version and reused for later corrections, without changing with current settings or model output. Case and spaces are ignored by default; punctuation, hyphens and contractions are not.
+The paper stores matching rules for each question: whether to ignore case, spaces, punctuation, hyphens and contractions. The review page shows and edits these rules. Case and spaces are ignored by default; punctuation, hyphens and contractions are not. If a question revision or point value changes during an attempt, the Host requires parent review.
 
-Matching only compares normalized text and does not interpret synonyms or grammar; a parent still verifies the result. When generating questions, the model may supply common variants, which enter the sealed version only after the parent confirms the draft.
+Matching only compares normalized text and does not interpret synonyms or grammar; a parent still verifies the result. When generating questions, the model may supply common variants, which enter the paper only after the parent reviews and saves them.
 
 <a id="mistakes-and-learning-profile"></a>
 ## Mistakes and learning profile
@@ -100,7 +102,7 @@ When a mistake has no reliable concept link, a paper built from it leaves the qu
 <a id="acceptance"></a>
 ## Acceptance
 
-- Online and paper attempts against the same sealed version produce the same score for identical answers.
+- Online and paper attempts against the same unchanged paper produce the same score for identical answers.
 - Missing pages and unreadable answers block final confirmation and never become zero by default.
 - A duplicate upload, retry or confirmation does not create another attempt, score, mistake or profile event.
 - An offline Phone return resumes the same attempt after reconnection; repeated page photos remain alternatives for one page.
@@ -109,7 +111,7 @@ When a mistake has no reliable concept link, a paper built from it leaves the qu
 - A retake creates a new attempt and keeps the original attempt unchanged.
 - A structured online mistake enters the mistake book without a fabricated source image.
 - The printed student paper excludes the answer guide; the QR locator grants no Phone access.
-- A sealed version retains its answer matching rules; corrections and repeated confirmations reuse them, and rule changes affect only a new version.
+- Editing a paper after an attempt starts preserves the attempt's answer slots and points; changed questions require parent review before confirmation.
 
 <a id="dev-note"></a>
 ## Dev Note

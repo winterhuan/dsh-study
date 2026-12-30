@@ -123,6 +123,10 @@ export function scoreExamAnswer(question: ExamQuestion, response: string): Revie
     return { questionId: question.id, response, status: 'incorrect', score: 0, reason: `匹配 0 / ${total} 个分项，请核对` }
   }
   const matches = question.acceptedAnswers.some(value => normalizedAnswer(question, value) === normalizedAnswer(question, response))
+  // A historical key may be a worked explanation. A text mismatch alone cannot settle a reused original.
+  if (!matches && (question.mistakeRef?.mode==='redo' || question.workbookRef || question.bankQuestionId)) {
+    return {questionId:question.id,response,status:'pending',score:null,reason:'作答和原题参考答案的文字不一致，请核对解题过程和结果。'}
+  }
   return {
     questionId: question.id,
     response,

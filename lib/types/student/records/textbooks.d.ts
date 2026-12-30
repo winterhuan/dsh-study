@@ -16,6 +16,7 @@ export declare class TextbookRecords {
     /** Discard decoded artifacts after the owning database connection observes a change. */
     clearReadCache(): void;
     constructor(db: DatabaseSync, workspace: string);
+    private saveArtifact;
     read(path: string): unknown;
     register(path: string, mediaType: string): string;
     write(path: string, raw: unknown): void;

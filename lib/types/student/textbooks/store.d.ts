@@ -59,6 +59,8 @@ export declare class TextbookStore {
             message: string;
             retryAt?: number | undefined;
         } | undefined;
+        grade?: number | undefined;
+        semester?: string | undefined;
     }>;
     /** Commit the whole selection atomically; concurrent uploads or edits invalidate the plan. */
     organize(input: OrganizationInput, value: OrganizationPlan): Promise<void>;

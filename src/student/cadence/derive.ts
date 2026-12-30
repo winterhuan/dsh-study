@@ -1,9 +1,11 @@
 /** Deterministic daily, weekly and monthly spaced-review derivation from Study learning evidence, mistakes and workbooks. */
 import type { KnowledgeBook } from '../knowledge/schema.ts'
-import type { Capture, Mistake } from '../mistakes/schema.ts'
+import { cadenceSources, type CadenceMistake } from './sources.ts'
+import type { Capture } from '../mistakes/schema.ts'
 import type { LearningEvidence, LearningStatus, LearningTopic } from '../profile/schema.ts'
 import { evidenceForTopic } from '../profile/derive.ts'
-import type { Workbook, WorkbookPage } from '../workbooks/schema.ts'
+import { placedLessons } from '../workbooks/scope.ts'
+import { inWorkbookLesson, type Workbook, type WorkbookPage } from '../workbooks/schema.ts'
 import type {
   CadenceCheckIn, CadenceLessonItem, CadenceLessonSource, CadenceMistakeItem,
   CadencePeriod, CadencePeriodSummary, CadenceView, EnglishTouch, ReadingEntry, RetentionStage,
@@ -82,7 +84,8 @@ function evidenceLessonRef(row: LearningEvidence): { bookId: string; lessonId: s
 /** Inputs required to derive the complete daily/weekly/monthly cadence view from Study records. */
 export interface DeriveCadenceInput {
   now: number; books: readonly KnowledgeBook[]; topics: readonly LearningTopic[]; evidence: readonly LearningEvidence[]
-  checkIns: Record<CadencePeriod, CadenceCheckIn>; mistakes: readonly { question: Mistake; revision: number }[]; batches: readonly Capture[]
+  checkIns: Record<CadencePeriod, CadenceCheckIn>; mistakes: readonly CadenceMistake[]; batches: readonly Capture[]
+  workbookQuestionIds?: ReadonlyMap<string,string>
   mistakeStates: Record<string, LearningStatus>; workbooks: readonly Workbook[]; workbookPages: readonly WorkbookPage[]
   notebookDue: { english: number; chinese: number; math: number }; englishTouches?: readonly EnglishTouch[]; readings?: readonly ReadingEntry[]
   shelfBooks?: readonly import('../reading/schema.ts').ShelfBook[]
@@ -99,25 +102,26 @@ export function deriveCadenceView(input: DeriveCadenceInput): CadenceView {
     if (!topic.conceptId && !topic.activityKind && topic.selection?.kind === 'passage') topicByLesson.set(lessonKey(topic.selection.bookId, topic.selection.lessonId), topic)
   }
 
-  const revisions = new Map(mistakes.map(item => [item.question.id, item.revision]))
+  const revisions = new Map(mistakes.map(item => [item.question.id, new Set([item.revision, ...item.equivalentRevisions ?? []])]))
   const evidenceByLesson = new Map<string, LearningEvidence[]>(), evidenceByMistake = new Map<string, LearningEvidence[]>()
   for (const row of evidence) {
     const ref = evidenceLessonRef(row)
     if (ref) pushMap(evidenceByLesson, lessonKey(ref.bookId, ref.lessonId), row)
     const source = row.selection
     const refMistake = row.mistakeRef ?? (source?.kind === 'mistake' ? source : source?.kind === 'mistakes' ? source.questions.find(item => item.mistakeId === row.targetId) : undefined)
-    if (refMistake && revisions.get(refMistake.mistakeId) === refMistake.revision) pushMap(evidenceByMistake, refMistake.mistakeId, row)
+    if (refMistake && revisions.get(refMistake.mistakeId)?.has(refMistake.revision)) pushMap(evidenceByMistake, refMistake.mistakeId, row)
   }
 
   const wbBookById = new Map(workbooks.filter(w => !w.archived).map(w => [w.id, w]))
-  const wbReadyPagesByLesson = new Map<string, number>(), wbQuestionsByLesson = new Map<string, number>()
+  const wbReadyPagesByLesson = new Map<string, number>()
   for (const page of workbookPages) {
     const wb = page.archived ? undefined : wbBookById.get(page.workbookId)
-    if (!wb) continue
-    for (const lessonId of page.lessons) {
+    if (!wb || !books.some(b => b.book.id === wb.bookId && b.indexState === 'current' && b.index?.review.candidateSha256 === page.indexHash)) continue
+    for (const lessonId of placedLessons(page)) {
+      const count = page.questions.filter((_,i) => inWorkbookLesson(page,i,lessonId)).length
+      if (page.questions.length && !count) continue
       const k = lessonKey(wb.bookId, lessonId)
       if (page.state === 'ready' || page.state === 'draft') wbReadyPagesByLesson.set(k, (wbReadyPagesByLesson.get(k) ?? 0) + 1)
-      if (page.questions.length > 0) wbQuestionsByLesson.set(k, (wbQuestionsByLesson.get(k) ?? 0) + page.questions.length)
     }
   }
 
@@ -170,18 +174,19 @@ export function deriveCadenceView(input: DeriveCadenceInput): CadenceView {
     }).sort((a, b) => compareCadenceOrder(a, b, a.lessonTitle.localeCompare(b.lessonTitle))).slice(0, 20)
 
     const periodLessonKeySet = new Set(lessons.map(l => l.key)), mistakeCandidates: CadenceMistakeItem[] = []
-    for (const { question, revision } of confirmedMistakes) {
+    for (const { question, revision, answeredAt } of confirmedMistakes) {
       const batch = batchById.get(question.batchId), rows = evidenceByMistake.get(question.id) ?? []
       const retention = deriveRetention(rows, now), status: LearningStatus = mistakeStates[question.id] ?? 'unknown'
       const linksPeriodLesson = question.links.some(l => l.lessonId && periodLessonKeySet.has(lessonKey(l.bookId, l.lessonId)))
-      const batchInWindow = !!batch?.date && batch.date >= win.fromDate && batch.date <= win.toDate
+      const originalInWindow = answeredAt != null ? answeredAt >= win.startMs && answeredAt <= win.endMs
+        : !!batch?.date && batch.date >= win.fromDate && batch.date <= win.toDate
       const evidenceInWindow = rows.some(r => r.at !== null && r.at >= win.startMs && r.at <= win.endMs)
       const needsConsolidation = status === 'unknown' || status === 'weak' || status === 'assisted' || status === 'review' || retention.due
       const include = period === 'daily'
-        ? retention.due || (linksPeriodLesson && needsConsolidation) || batchInWindow || evidenceInWindow
+        ? retention.due || (linksPeriodLesson && needsConsolidation) || originalInWindow || evidenceInWindow
         : period === 'weekly'
-          ? (linksPeriodLesson && needsConsolidation) || batchInWindow || evidenceInWindow || status === 'weak' || status === 'review'
-          : linksPeriodLesson || batchInWindow || evidenceInWindow || needsConsolidation
+          ? (linksPeriodLesson && needsConsolidation) || originalInWindow || evidenceInWindow || status === 'weak' || status === 'review'
+          : linksPeriodLesson || originalInWindow || evidenceInWindow || needsConsolidation
       if (!include) continue
       const manualDone = manualMistakes.has(question.id), mathStage = mathStageByMistakeId.get(question.id)
       const practicedCorrectInWindow = rows.some(r => r.at !== null && r.at >= win.startMs && r.at <= win.endMs && r.outcome === 'correct' && r.hint === 'independent')
@@ -193,16 +198,17 @@ export function deriveCadenceView(input: DeriveCadenceInput): CadenceView {
     }
 
     const mistakesList = mistakeCandidates.sort((a, b) => compareCadenceOrder(a, b, a.mistakeId.localeCompare(b.mistakeId))).slice(0, 12)
+    const paperMistakeIds = mistakeCandidates.map(item => item.mistakeId)
     const availablePaperQuestions = { math: 0, chinese: 0, english: 0 }
     for (const subj of ['math', 'chinese', 'english'] as const) {
-      availablePaperQuestions[subj] = mistakeCandidates.filter(m => m.subject === subj).length
-        + lessons.filter(l => l.subject === subj).reduce((sum, l) => sum + (wbQuestionsByLesson.get(l.key) ?? 0), 0)
+      const book = [...bookById.values()].find(b => b.book.subject === subj)
+      if (book) availablePaperQuestions[subj] = cadenceSources(book, lessons, paperMistakeIds, input).count
     }
     return {
       period, windowKey: win.windowKey, fromDate: win.fromDate, toDate: win.toDate, lessons, mistakes: mistakesList, notebookDue,
       totalItems: lessons.length + mistakesList.length,
       doneItems: lessons.filter(l => l.reviewedInWindow).length + mistakesList.filter(l => l.reviewedInWindow).length,
-      examVersionIds: checkIn.examVersionIds, availablePaperQuestions,
+      examVersionIds: checkIn.examVersionIds, paperMistakeIds, availablePaperQuestions,
     }
   }
 

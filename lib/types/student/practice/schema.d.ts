@@ -1439,7 +1439,7 @@ export declare const verifiedPracticeRecordInputSchema: z.ZodObject<{
 }, z.core.$strict>;
 /** Source-bound input consumed by the persistence layer after Host verification. */
 export type VerifiedPracticeRecordInput = z.infer<typeof verifiedPracticeRecordInputSchema>;
-/** Persisted row stored in `practice_attempts`. */
+/** A practice submission projected from the activity, answer and selected material. */
 export declare const persistedPracticeAttemptSchema: z.ZodObject<{
     id: z.ZodString;
     requestHash: z.ZodOptional<z.ZodString>;

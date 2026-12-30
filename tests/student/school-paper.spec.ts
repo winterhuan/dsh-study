@@ -1,3 +1,5 @@
+import { DatabaseSync } from 'node:sqlite'
+import type { ExamAttemptView, ExamCommand } from '../../src/student/exams/schema.ts'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -15,7 +17,7 @@ async function fixture() {
   await store.school.create(owner, { action: 'create', id: 'paper1', title: 'Math test', date: '2026-12-26', subject: 'math', pageIds: [pageId] })
   const image = await sharp({ create: { width: 32, height: 32, channels: 3, background: '#fff' } }).jpeg().toBuffer()
   await store.school.upload(owner, 'paper1', pageId, image)
-  return { store, owner, pageId }
+  return { store, owner, pageId, root }
 }
 
 function question(pageId: string, id: string, judgment: SchoolQuestion['judgment'] = 'unknown', answer = ''): SchoolQuestion {
@@ -85,4 +87,59 @@ it('rolls back an oversized review reply before committing the review or mistake
   expect(() => f.store.school.save(f.owner, 'parent', input, true, 1)).toThrow('超过传输限制')
   expect(f.store.school.page(f.owner, 'paper1', f.pageId)).toMatchObject({ revision: 0, reviewed: false, questions: [] })
   expect(f.store.mistakes.questions('paper1')).toEqual([])
+})
+
+it('reuses reviewed school questions, freezes each practice version and isolates the original grade across retakes', async () => {
+  const { store, owner, pageId, root } = await fixture()
+  const { learnerId, termId } = store.courseOwner()
+  const call = (command: ExamCommand) => store.exams.command(owner, learnerId, termId, 'session', 'parent', command) as ExamAttemptView
+  const paperId = 'paper1'
+  expect(() => store.school.practice(owner, paperId)).toThrow('核对')
+  const imported = question(pageId, 'q1', 'wrong', '41')
+  const save = (revision: number, q: SchoolQuestion) => store.school.save(owner, 'parent', { action: 'review', id: paperId, pageId, revision, operationId: 'review-' + revision, questions: [q] })
+  save(0, imported)
+  const versionId = store.school.practice(owner, paperId)
+  expect(store.school.practice(owner, paperId)).toEqual(versionId)
+  expect(() => store.school.practice('other', paperId)).toThrow()
+  const sealed = store.exams.getVersion(versionId, owner)
+  expect(sealed).toMatchObject({ source: 'school', sealed: false, version: { totalPoints: 1, questions: [{ id: 'q1', acceptedAnswers: ['42'] }] } })
+  expect(() => call({action: 'new-version', requestId: 'mutate', versionId, paperId})).toThrow()
+  expect(() => call({action: 'save-draft', requestId: 'overwrite', version: sealed.version})).toThrow()
+  const take = (requestId: string, response: string, version = versionId) => {
+    const { id: attemptId } = call({ action:'start', mode:'online', requestId, paperId, versionId: version })
+    call({action:'answer', requestId:'input-' + requestId, attemptId, answer: {questionId:'q1', response, hintCount:0, updatedAt:0}})
+    return call({action:'submit',requestId:'submit-' + requestId, attemptId})
+  }
+  const a = take('first','40'), b = take('second','42')
+  expect(a.id).not.toEqual(b.id)
+  expect(a.review).toMatchObject([{ questionId: 'q1', response: '40', status: 'pending', score: null }])
+  expect(b.review).toMatchObject([{ questionId: 'q1', response: '42', status: 'correct', score: 1 }])
+  expect(() => call({ action: 'confirm', attemptId: a.id, requestId: 'unreviewed', revision: a.rowRevision })).toThrow('未判定')
+  expect(store.mistakes.questions(a.id)).toHaveLength(0)
+  const checked = call({
+    action: 'review', attemptId: a.id, requestId: 'check-first', revision: a.rowRevision,
+    answers: [{ questionId: 'q1', response: '40', status: 'incorrect', score: 0, reason: '核对原题后确认计算错误' }],
+  })
+  for (const attempt of [checked,b]) call({action:'confirm',attemptId:attempt.id,requestId:'confirm-' + attempt.id,revision:attempt.rowRevision})
+  expect(store.mistakes.questions(a.id)).toMatchObject([{ examSource: { attemptId:a.id, versionId }, answer:'40' }])
+  expect(store.mistakes.questions(b.id)).toHaveLength(0)
+  expect(store.mistakes.questions(paperId)).toMatchObject([{ schoolSource: { paperId }, answer:'41' }])
+  save(1, {...imported, reference:'',judgment:'correct'})
+  expect(store.mistakes.questions(paperId)).toHaveLength(0)
+  expect(store.mistakes.questions(a.id)).toHaveLength(1)
+  const next = store.school.practice(owner,paperId)
+  expect(next).toEqual(versionId)
+  expect(take('manual','41',next).review[0]).toMatchObject({status:'pending',score:null})
+  const check = new StudentRecordStore(join(root,'records.sqlite'),root)
+  try {
+    expect(check.exams.getVersion(versionId, owner)).toMatchObject({ source: 'school', paperId, sealed: false })
+    expect(check.school.practice(owner,paperId)).toBe(next)
+    expect(check.exams.list(owner).attempts.map(x=>x.id)).toEqual(expect.arrayContaining([a.id,b.id]))
+  } finally { check.close() }
+  const db = new DatabaseSync(join(root,'records.sqlite'),{readOnly:true})
+  try {
+    expect(db.prepare('SELECT source,title,exam_date,total_score FROM papers').all()).toEqual([{source:'school',title:'Math test',exam_date:'2026-12-26',total_score:1}])
+    expect(db.prepare('SELECT COUNT(*) AS n,COUNT(DISTINCT question_id) AS ids FROM answers').get()).toEqual({n:4,ids:1})
+    expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([])
+  } finally { db.close() }
 })

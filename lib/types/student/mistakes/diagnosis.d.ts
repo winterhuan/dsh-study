@@ -2,7 +2,7 @@
 import { z } from 'zod';
 import type { KnowledgeBook } from '../knowledge/schema.ts';
 import type { LearningStatus } from '../profile/schema.ts';
-import { type Capture, type ErrorTag, type Mistake, type MistakeLink } from './schema.ts';
+import { type Capture, type ErrorTag, type Mistake, type MistakeLink, type MistakeRecord } from './schema.ts';
 /** One verified textbook concept entry that vision recognition or batch attribution may select by ID. */
 export interface ConceptCatalogEntry {
     bookId: string;
@@ -22,11 +22,27 @@ export interface MistakeBatchDiagnosisItem {
     errorTags: ErrorTag[];
     diagnosis: string;
 }
+declare const missSchema: z.ZodObject<{
+    mistakeId: z.ZodString;
+    revision: z.ZodNumber;
+    reason: z.ZodEnum<{
+        extension: "extension";
+        omitted: "omitted";
+        noCatalog: "noCatalog";
+        noCandidate: "noCandidate";
+        invalidConcept: "invalidConcept";
+        insufficient: "insufficient";
+    }>;
+    skill: z.ZodOptional<z.ZodString>;
+}, z.core.$strict>;
+/** Reason a specific revision could not be linked. */
+export type DiagnosisMiss = z.infer<typeof missSchema>;
 /** Bounded progress snapshot for a workspace-scoped background diagnosis. */
 export interface MistakeDiagnosisJob {
     id: string;
     status: 'running' | 'stopping' | 'completed' | 'stopped' | 'interrupted' | 'failed';
     items: MistakeBatchDiagnosisItem[];
+    misses?: DiagnosisMiss[] | undefined;
     completedChunks: number;
     totalChunks: number;
     failedChunks: number;
@@ -64,6 +80,19 @@ export declare const storedMistakeDiagnosisJobSchema: z.ZodObject<{
             stopping: "stopping";
             stopped: "stopped";
         }>;
+        misses: z.ZodOptional<z.ZodArray<z.ZodObject<{
+            mistakeId: z.ZodString;
+            revision: z.ZodNumber;
+            reason: z.ZodEnum<{
+                extension: "extension";
+                omitted: "omitted";
+                noCatalog: "noCatalog";
+                noCandidate: "noCandidate";
+                invalidConcept: "invalidConcept";
+                insufficient: "insufficient";
+            }>;
+            skill: z.ZodOptional<z.ZodString>;
+        }, z.core.$strict>>>;
         items: z.ZodArray<z.ZodObject<{
             mistakeId: z.ZodString;
             revision: z.ZodNumber;
@@ -179,16 +208,19 @@ export declare function parseBatchDiagnosis(value: unknown, requested: ReadonlyA
     revision: number;
     subject: string;
     hasWrongAnswer?: boolean;
-}>, catalog: readonly ConceptCatalogEntry[]): MistakeBatchDiagnosisItem[];
+    candidates?: ConceptCatalogEntry[];
+}>, catalog: readonly ConceptCatalogEntry[], misses?: DiagnosisMiss[]): MistakeBatchDiagnosisItem[];
 /** Deterministically aggregate confirmed mistakes by textbook concept and attach prerequisite chains. */
 export declare function deriveWeakConcepts(params: {
     questions: ReadonlyArray<{
         value: Mistake;
         revision: number;
+        record?: MistakeRecord;
     }>;
     batchById: ReadonlyMap<string, Capture>;
     books: readonly KnowledgeBook[];
     subject?: Capture['subject'] | undefined;
     mistakeStates?: Record<string, LearningStatus> | undefined;
 }): WeakConceptReport;
+export {};
 //# sourceMappingURL=diagnosis.d.ts.map

@@ -61,8 +61,8 @@ it('adds a batch atomically with deduplication, retry receipts and owner isolati
 })
 it('rolls back a whole batch at the 2000-entry cap while permitting existing words', () => {
   const { db, vocabulary } = store()
-  const insert = db.prepare('INSERT INTO vocabulary_entries VALUES(?,?,?,?,?,?)')
-  for (let i = 0; i < 1999; i++) { const item = entry('id' + i); insert.run('owner', item.id, 1, item.normalized, JSON.stringify(item), 1) }
+  const insert = db.prepare("INSERT INTO vocabulary_entries(term_id,id,revision,normalized,term,reading,meaning,note,created_at,updated_at) VALUES(?,?,1,?,?,'','','',1,1)")
+  for (let i = 0; i < 1999; i++) { const item = entry('id' + i); insert.run('owner', item.id, item.normalized, item.term) }
   expect(() => vocabulary.command('owner', { action: 'add-batch', requestId: 'limit', items: [{ term: 'apple', source }, { term: 'pear', source }] }, 10)).toThrow(/2000/)
   expect(vocabulary.count('owner')).toBe(1999)
   expect(vocabulary.command('owner', { action: 'add-batch', requestId: 'one', items: [{ term: 'apple', source }, { term: 'APPLE', source }] }, 10).addedCount).toBe(1)
@@ -105,7 +105,7 @@ async function remoteFixture() {
 }
 it('extract is read-only, annotates only this owner’s saved terms and supports lesson selection', async () => {
   const f = await remoteFixture(), store = f.ctx.studentRecords.current(f.cwd), owner = JSON.stringify(store.courseOwner())
-  store.vocabulary.command('other', { action: 'add', requestId: 'other', term: 'pear', source }, 1)
+  store.vocabulary.command(JSON.stringify({learnerId:'other',termId:'other-term'}), { action: 'add', requestId: 'other', term: 'pear', source }, 1)
   store.vocabulary.command(owner, { action: 'add', requestId: 'saved', term: 'apple', source }, 1)
   const before = store.db.prepare('SELECT COUNT(*) AS n FROM vocabulary_receipts').get()
   const result = await f.remote.vocabulary(f.session.id, { action: 'extract', bookId: source.bookId, lessonId: source.lessonId }, f.signal)

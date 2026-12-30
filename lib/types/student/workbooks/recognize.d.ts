@@ -15,7 +15,8 @@ export declare function parseWorkbook(value: unknown, book: KnowledgeBook, hasKe
         reference: string;
         response: string;
         teacher: "none" | "unclear" | "correct" | "wrong";
-        status: "blank" | "pending" | "unclear" | "correct" | "wrong";
+        status: "blank" | "pending" | "unclear" | "correct" | "wrong" | "partial";
+        skillHint?: string | undefined;
         responseEvidence?: {
             firstResponseStatus: "visible" | "not-recorded" | "unclear";
             firstResponse: string | null;
@@ -38,7 +39,8 @@ export declare function recognizeWorkbook(ctx: Context, agent: Agent, store: Wor
         reference: string;
         response: string;
         teacher: "none" | "unclear" | "correct" | "wrong";
-        status: "blank" | "pending" | "unclear" | "correct" | "wrong";
+        status: "blank" | "pending" | "unclear" | "correct" | "wrong" | "partial";
+        skillHint?: string | undefined;
         responseEvidence?: {
             firstResponseStatus: "visible" | "not-recorded" | "unclear";
             firstResponse: string | null;

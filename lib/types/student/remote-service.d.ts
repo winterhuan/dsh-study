@@ -15,10 +15,10 @@ import { type TutoringAudioSelection, type TutoringSelection } from './tutoring/
 import { type TranscriptCommand, type AudioTranscript } from './knowledge/transcript.ts';
 import { type CourseCommand } from './records/courses.ts';
 import { type PanelIntent } from './panel-intent.ts';
-import type { TextbookCommand, TextbookReply } from './textbooks/schema.ts';
+import type { TextbookReply } from './textbooks/schema.ts';
 import type { TextbookDevice, TextbookPairing } from './textbooks/service.ts';
 import { type ChineseDictationPaperRequest, type EnglishDictationPaperRequest, type ExamAttemptView, type ExamGenerationRequest, type ExamVersionReceipt, type MistakeExamRequest, type WorkbookPaperReply, type WorkbookPaperRequest } from './exams/schema.ts';
-import { type WorkbookCommand, type WorkbookReply } from './workbooks/schema.ts';
+import { type WorkbookReply } from './workbooks/schema.ts';
 import { type CadenceCommand, type CadencePaperRequest, type CadenceCheckIn, type EnglishTouch, type ReadingEntry } from './cadence/schema.ts';
 import { type ReadingCommand, type ReadingReply } from './reading/schema.ts';
 import { type PracticeCommand, type PracticeReply } from './practice/schema.ts';
@@ -125,7 +125,7 @@ export declare class StudentRemote extends TypertRemoteService {
      * @param signal - Cancellation while resolving the Session.
      * @returns Persisted library state after the operation.
      */
-    textbooks(sessionId: StudentSessionId, request: TextbookCommand, signal: AbortSignal): Promise<TextbookReply>;
+    textbooks(sessionId: StudentSessionId, request: StudentJsonValue, signal: AbortSignal): Promise<TextbookReply>;
     /** List retained Student worker sessions for the authorized learning workspace.
      * @param sessionId - Main Session that owns the task directory.
      * @param signal - Cancels session indexing and title reads.
@@ -218,13 +218,27 @@ export declare class StudentRemote extends TypertRemoteService {
      * @returns Pairing credentials scoped to exam uploads in this workspace.
      */
     examPair(sessionId: StudentSessionId, signal: AbortSignal): Promise<TextbookPairing>;
+    /** Browse and maintain the authorized learner's knowledge graph.
+     * @param sessionId - Authorized main Session.
+     * @param request - Graph query or edit.
+     * @param signal - Cancels access to the workspace.
+     * @returns Points, typed relations and the selected point's evidence.
+     */
+    knowledgeGraph(sessionId: StudentSessionId, request: StudentJsonValue, signal: AbortSignal): Promise<StudentJsonValue>;
+    /** Review bank questions and run independent activities for this learner and term.
+     * @param sessionId - Authorized main Session.
+     * @param request - Question, assignment, practice or paper operation.
+     * @param signal - Cancels access to the workspace.
+     * @returns Scoped results for the question bank and its activity editor.
+     */
+    questionBank(sessionId: StudentSessionId, request: StudentJsonValue, signal: AbortSignal): Promise<StudentJsonValue>;
     /** Read, transcribe or review workbook pages for the active learner and term.
      * @param sessionId - Authorized main session.
      * @param request - Page operation with the revision observed by the caller.
      * @param signal - Cancels catalog reads and model work.
      * @returns A scoped directory, selected page or image.
      */
-    workbooks(sessionId: StudentSessionId, request: WorkbookCommand, signal: AbortSignal): Promise<WorkbookReply>;
+    workbooks(sessionId: StudentSessionId, request: StudentJsonValue, signal: AbortSignal): Promise<WorkbookReply>;
     /** Read or mutate Study papers and attempts in the authorized workspace.
      * @param sessionId - Authorized main Session that owns the workspace records.
      * @param request - Validated read or mutation, including request IDs and revisions for writes.
@@ -281,7 +295,7 @@ export declare class StudentRemote extends TypertRemoteService {
      * @param sessionId - Authorized main Session owning the workspace.
      * @param request - Selected confirmed math or English mistakes and redo/variant mode.
      * @param signal - Cancels reads or variant generation.
-     * @returns Editable ExamVersionReceipt saved as an unsealed draft.
+     * @returns Editable ExamVersionReceipt saved as an editable paper.
      */
     createMistakeExam(sessionId: StudentSessionId, request: MistakeExamRequest, signal: AbortSignal): Promise<ExamVersionReceipt>;
     /** Update cadence review completion, English daily continuity touch, or Chinese reading accumulation.
@@ -310,7 +324,7 @@ export declare class StudentRemote extends TypertRemoteService {
      * @returns Saved ExamVersion receipt ready to open in the Exams panel.
      */
     createCadencePaper(sessionId: StudentSessionId, request: CadencePaperRequest, signal: AbortSignal): Promise<ExamVersionReceipt>;
-    /** Deterministically bridge workbook practice pages into the structured Exams paper engine, optionally sealing and starting an attempt.
+    /** Deterministically bridge workbook practice pages into the structured Exams paper engine, optionally starting an attempt.
      * @param sessionId - Authorized main Session owning the workspace records.
      * @param request - Workbook, textbook, page IDs, first mode, start-now flag and unfinished-only scope.
      * @param signal - Cancellation before building, saving or starting the paper.

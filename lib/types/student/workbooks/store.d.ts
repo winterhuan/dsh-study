@@ -1,24 +1,50 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { type KnowledgeBook } from '../knowledge/schema.ts';
+import { type MistakeLink } from '../mistakes/schema.ts';
 import { type MistakeStore } from '../mistakes/store.ts';
 import type { LearningEvidence } from '../profile/schema.ts';
 import { type WorkbookPage, type WorkbookCommand, type WorkbookReply, type Workbook } from './schema.ts';
 import { WorkbookIntakeStore } from './intake-store.ts';
+import type { KnowledgePointCatalog } from '../knowledge/catalog.ts';
+import { WorkbookRows } from './rows.ts';
 /** One store per workspace. Owner keys include both learner and term. */
 export declare class WorkbookStore {
     private db;
     private mistakes;
+    private points;
+    private rows;
     readonly intake: WorkbookIntakeStore;
-    constructor(db: DatabaseSync, mistakes: MistakeStore);
+    constructor(db: DatabaseSync, mistakes: MistakeStore, points: KnowledgePointCatalog, rows: WorkbookRows);
+    /** Upgrade attempts before attaching dependent mistake records. */
+    static openRows(db: DatabaseSync, points: KnowledgePointCatalog): WorkbookRows;
     private book;
-    private pages;
-    /** Read-only snapshot of owned workbooks and pages for review planning and paper generation. */
+    /** Read-only snapshot of owned workbooks and pages. */
     snapshot(owner: string): {
         books: Workbook[];
         pages: WorkbookPage[];
     };
+    /** Resolve a source position to its stable question before combining review sources. */
+    questionIds(owner: string): Map<string, string>;
     /** Resolve a page only through its owning collection. */
     page(owner: string, id: string): {
+        attributions: ({
+            index: number;
+            status: "pending";
+        } | {
+            index: number;
+            status: "no-match";
+            reviewedAt: number;
+        } | {
+            index: number;
+            status: "linked";
+            reviewedAt: number;
+            targets: {
+                knowledgePointId: string;
+                name: string;
+                lessonId?: string | undefined;
+                conceptId?: string | undefined;
+            }[];
+        })[];
         id: string;
         workbookId: string;
         number: number;
@@ -50,7 +76,8 @@ export declare class WorkbookStore {
             reference: string;
             response: string;
             teacher: "none" | "unclear" | "correct" | "wrong";
-            status: "blank" | "pending" | "unclear" | "correct" | "wrong";
+            status: "blank" | "pending" | "unclear" | "correct" | "wrong" | "partial";
+            skillHint?: string | undefined;
             responseEvidence?: {
                 firstResponseStatus: "visible" | "not-recorded" | "unclear";
                 firstResponse: string | null;
@@ -67,7 +94,8 @@ export declare class WorkbookStore {
                 reference: string;
                 response: string;
                 teacher: "none" | "unclear" | "correct" | "wrong";
-                status: "blank" | "pending" | "unclear" | "correct" | "wrong";
+                status: "blank" | "pending" | "unclear" | "correct" | "wrong" | "partial";
+                skillHint?: string | undefined;
                 responseEvidence?: {
                     firstResponseStatus: "visible" | "not-recorded" | "unclear";
                     firstResponse: string | null;
@@ -93,6 +121,21 @@ export declare class WorkbookStore {
         date: string;
         submitted: number | null;
         archived: boolean;
+        materialPageIds?: string[][] | undefined;
+        questionRounds?: number[] | undefined;
+        assignments?: ({
+            kind: "lessons";
+            lessons: string[];
+        } | {
+            kind: "unit";
+            unitId: number;
+        } | {
+            kind: "whole";
+            title: string;
+        } | {
+            kind: "pending";
+        } | null)[] | undefined;
+        questionLessons?: string[][] | undefined;
         answerKey?: string | undefined;
     };
     /** Verify retained originals before display, recognition or mistake publication. */
@@ -104,8 +147,36 @@ export declare class WorkbookStore {
     evidence(owner: string): LearningEvidence[];
     private save;
     private editablePage;
+    private saveLinks;
+    /** Runs inside the same publication transaction as the textbook and mistake index. */
+    migrateCatalog(book: KnowledgeBook, prior: KnowledgeBook, migrate: (link: MistakeLink) => MistakeLink, stable?: boolean): void;
+    reconcile(w: Workbook, book: KnowledgeBook): {
+        reconciled: {
+            sources: number;
+            pages: number;
+            unresolved: number;
+        };
+    };
     /** Recheck one unreviewed transcription without replacing its source-bound image. */
     repair(owner: string, id: string, revision: number, patch: Pick<WorkbookPage, 'questions' | 'title' | 'lessons' | 'indexHash'>): {
+        attributions: ({
+            index: number;
+            status: "pending";
+        } | {
+            index: number;
+            status: "no-match";
+            reviewedAt: number;
+        } | {
+            index: number;
+            status: "linked";
+            reviewedAt: number;
+            targets: {
+                knowledgePointId: string;
+                name: string;
+                lessonId?: string | undefined;
+                conceptId?: string | undefined;
+            }[];
+        })[];
         id: string;
         workbookId: string;
         number: number;
@@ -137,7 +208,8 @@ export declare class WorkbookStore {
             reference: string;
             response: string;
             teacher: "none" | "unclear" | "correct" | "wrong";
-            status: "blank" | "pending" | "unclear" | "correct" | "wrong";
+            status: "blank" | "pending" | "unclear" | "correct" | "wrong" | "partial";
+            skillHint?: string | undefined;
             responseEvidence?: {
                 firstResponseStatus: "visible" | "not-recorded" | "unclear";
                 firstResponse: string | null;
@@ -154,7 +226,8 @@ export declare class WorkbookStore {
                 reference: string;
                 response: string;
                 teacher: "none" | "unclear" | "correct" | "wrong";
-                status: "blank" | "pending" | "unclear" | "correct" | "wrong";
+                status: "blank" | "pending" | "unclear" | "correct" | "wrong" | "partial";
+                skillHint?: string | undefined;
                 responseEvidence?: {
                     firstResponseStatus: "visible" | "not-recorded" | "unclear";
                     firstResponse: string | null;
@@ -180,11 +253,44 @@ export declare class WorkbookStore {
         date: string;
         submitted: number | null;
         archived: boolean;
+        materialPageIds?: string[][] | undefined;
+        questionRounds?: number[] | undefined;
+        assignments?: ({
+            kind: "lessons";
+            lessons: string[];
+        } | {
+            kind: "unit";
+            unitId: number;
+        } | {
+            kind: "whole";
+            title: string;
+        } | {
+            kind: "pending";
+        } | null)[] | undefined;
+        questionLessons?: string[][] | undefined;
         answerKey?: string | undefined;
     };
     /** Late model output must still name the exact unedited source revision. */
     candidate(owner: string, id: string, revision: number, patch: Pick<WorkbookPage, 'questions' | 'title' | 'lessons' | 'indexHash'>): {
         page: {
+            attributions: ({
+                index: number;
+                status: "pending";
+            } | {
+                index: number;
+                status: "no-match";
+                reviewedAt: number;
+            } | {
+                index: number;
+                status: "linked";
+                reviewedAt: number;
+                targets: {
+                    knowledgePointId: string;
+                    name: string;
+                    lessonId?: string | undefined;
+                    conceptId?: string | undefined;
+                }[];
+            })[];
             id: string;
             workbookId: string;
             number: number;
@@ -216,7 +322,8 @@ export declare class WorkbookStore {
                 reference: string;
                 response: string;
                 teacher: "none" | "unclear" | "correct" | "wrong";
-                status: "blank" | "pending" | "unclear" | "correct" | "wrong";
+                status: "blank" | "pending" | "unclear" | "correct" | "wrong" | "partial";
+                skillHint?: string | undefined;
                 responseEvidence?: {
                     firstResponseStatus: "visible" | "not-recorded" | "unclear";
                     firstResponse: string | null;
@@ -233,7 +340,8 @@ export declare class WorkbookStore {
                     reference: string;
                     response: string;
                     teacher: "none" | "unclear" | "correct" | "wrong";
-                    status: "blank" | "pending" | "unclear" | "correct" | "wrong";
+                    status: "blank" | "pending" | "unclear" | "correct" | "wrong" | "partial";
+                    skillHint?: string | undefined;
                     responseEvidence?: {
                         firstResponseStatus: "visible" | "not-recorded" | "unclear";
                         firstResponse: string | null;
@@ -259,6 +367,21 @@ export declare class WorkbookStore {
             date: string;
             submitted: number | null;
             archived: boolean;
+            materialPageIds?: string[][] | undefined;
+            questionRounds?: number[] | undefined;
+            assignments?: ({
+                kind: "lessons";
+                lessons: string[];
+            } | {
+                kind: "unit";
+                unitId: number;
+            } | {
+                kind: "whole";
+                title: string;
+            } | {
+                kind: "pending";
+            } | null)[] | undefined;
+            questionLessons?: string[][] | undefined;
             answerKey?: string | undefined;
         };
     };
@@ -269,5 +392,6 @@ export declare class WorkbookStore {
     /** Serialize through StudentRecords.run. Recognition runs outside the workspace queue. */
     command(owner: string, session: string, input: WorkbookCommand, books: KnowledgeBook[]): Promise<WorkbookReply>;
     private publish;
+    private writeMistakes;
 }
 //# sourceMappingURL=store.d.ts.map

@@ -1,4 +1,4 @@
-/** SQLite owns one current value per entity; deletion retains only a synchronization marker. */
+import { MistakeRows } from './rows.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import { type Capture, type Mistake, type MistakeRow, type MistakeCommand, type SourcePage } from './schema.ts';
 /** Source paths depend only on host-generated IDs, never filenames or labels. */
@@ -7,16 +7,22 @@ export declare const workbookPhotoPath: (id: string) => string;
 export declare class MistakeStore {
     private readonly db;
     readonly workspace: string;
+    private readonly owner;
     private readonly previews;
-    constructor(db: DatabaseSync, workspace: string);
+    readonly data: MistakeRows;
+    constructor(db: DatabaseSync, workspace: string, owner?: () => string);
     private decode;
     row(key: string): MistakeRow | undefined;
+    /** Retrieve confirmation metadata when an error is reinstated after regrading. */
+    retained(id: string): Mistake | undefined;
     batch(id: string): Capture;
     questions(batchId?: string): Mistake[];
     /** Read current questions and revisions together for profile counts and practice eligibility. */
     questionsWithRevision(): Array<{
         question: Mistake;
         revision: number;
+        questionId: string;
+        answeredAt: number | null;
         equivalentRevisions?: number[];
     }>;
     private trackLinks;
@@ -33,8 +39,12 @@ export declare class MistakeStore {
     };
     /** One transaction covers the latest content and the retry receipt, never old content. */
     write(key: string, revision: number, operationId: string, input: unknown, change: () => Capture | Mistake | null): MistakeRow;
+    /** The two sync rows and one historical answer are a single replayable write. */
+    record(command: Extract<MistakeCommand, {
+        action: 'record';
+    }>): MistakeRow;
     /** Write a source-owned mistake projection inside the caller's existing SQLite transaction. */
-    writeSourceInTransaction(key: string, operationId: string, input: unknown, value: Capture | Mistake | null): MistakeRow;
+    writeSourceInTransaction(key: string, operationId: string, input: unknown, value: Capture | Mistake | null, answerId?: string): MistakeRow;
     /** Close a reviewed intake or remove an empty one, checking current content in the write transaction.
      * @param command - Revision-checked close or empty cleanup request.
      * @returns The resulting current row, including the deletion marker for empty intakes.

@@ -2,7 +2,8 @@ import type { Context } from '@deepseek-ai/cordis';
 import { TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol';
 import { z } from 'zod';
 import type { StudentSessionId, StudentTransportConfig } from '../types.ts';
-import { type ProfileCommand, type PersonalProfile, type LearningProfileView } from './schema.ts';
+import type { StudentRecordStore } from '../records/store.ts';
+import { type ProfileCommand, type PersonalProfile, type LearningProfileView, type LearningEvidence } from './schema.ts';
 import { type RewardCommand, type RewardResult } from '../rewards/schema.ts';
 import type { TutoringSelection } from '../tutoring/schema.ts';
 declare module '@deepseek-ai/cordis' {
@@ -11,10 +12,19 @@ declare module '@deepseek-ai/cordis' {
     }
 }
 declare const querySchema: z.ZodObject<{
+    scope: z.ZodOptional<z.ZodObject<{
+        pointId: z.ZodOptional<z.ZodString>;
+        subject: z.ZodOptional<z.ZodString>;
+        bookId: z.ZodOptional<z.ZodString>;
+        unit: z.ZodOptional<z.ZodString>;
+        lessonId: z.ZodOptional<z.ZodString>;
+    }, z.core.$strict>>;
     source: z.ZodOptional<z.ZodEnum<{
         practice: "practice";
-        exam: "exam";
         workbook: "workbook";
+        exam: "exam";
+        school: "school";
+        standalone: "standalone";
         conversation: "conversation";
         classroom: "classroom";
     }>>;
@@ -33,6 +43,8 @@ declare const querySchema: z.ZodObject<{
 }, z.core.$strict>;
 /** Evidence filters apply before pagination and leave historical aggregates unchanged. */
 export type ProfileQuery = z.infer<typeof querySchema>;
+/** Resolve only confirmed, revision-matched mistakes from already authorized evidence. */
+export declare function attachMistakePoints(rows: LearningEvidence[], owner: string, catalog: Pick<StudentRecordStore['knowledgePoints'], 'get'>, questions: ReturnType<StudentRecordStore['mistakes']['questionsWithRevision']>, sources: ReturnType<StudentRecordStore['knowledgePoints']['sources']>): void;
 /** Profile Remote owns evidence aggregation and explicit user edits independently of material actions. */
 export declare class StudentProfile extends TypertRemoteService {
     private readonly config;

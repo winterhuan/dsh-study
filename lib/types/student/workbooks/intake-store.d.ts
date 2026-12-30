@@ -1,19 +1,22 @@
 /** Additive SQLite records leave legacy pages, photos and confirmed attempts intact. */
 import type { DatabaseSync } from 'node:sqlite';
 import { type WorkbookIntake, type WorkbookJob, type WorkbookProblem, type WorkbookRecapture } from './intake-schema.ts';
-import { type WorkbookPage } from './schema.ts';
+import type { WorkbookPage } from './schema.ts';
+import type { WorkbookRows } from './rows.ts';
 /** Intake metadata uses page-local revisions and the existing workspace transaction queue. */
 export declare class WorkbookIntakeStore {
     private readonly db;
+    private readonly rows;
+    private readonly records;
     private readonly migrated;
-    constructor(db: DatabaseSync);
+    constructor(db: DatabaseSync, rows: WorkbookRows);
     private authorize;
     /** Resolve a workbook only through its learner-and-term owner. */
     workbook(owner: string, workbookId: string): {
         id: string;
-        bookId: string;
         title: string;
-        subject: string;
+        bookId: string;
+        subject: "chinese" | "math" | "english";
         archived: boolean;
     };
     /** Backfill stable capture identities without inventing legacy timestamps or altering page bodies. */

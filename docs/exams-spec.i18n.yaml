@@ -3,35 +3,35 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/exams-spec.md
 /:
-  en: 0b40575a0cb0c0f3
-  zh: e23098c1210a457d
+  en: 2570dafc97950e77
+  zh: 88c94f0dcd9e4ff4
 /study-exams-and-quizzes:
   en: 9866e1758631dc0f
   zh: 509863fc9a9fe2ae
 /study-exams-and-quizzes/summary:
-  en: e49409e4e8527957
-  zh: 1309f8dee8b5a2ec
+  en: dac718039931200e
+  zh: 2443d45f91864f8d
 /study-exams-and-quizzes/table-of-contents:
-  en: a0321e808fc254d9
-  zh: 053ef3fde7a61ca1
+  en: bc2a74ea173c82be
+  zh: 33f11038a13fccd5
 /study-exams-and-quizzes/entry-and-paper-versions:
-  en: 7861da5dddabad2e
-  zh: 4aab05e9fc19f325
+  en: ae630447564f65ca
+  zh: 6f8a94d812c11aa5
 /study-exams-and-quizzes/attempts:
-  en: 255e9e86ddd87877
-  zh: f21d5579d06f4123
+  en: dd14c5862637594e
+  zh: 7b24bb7083e66830
 /study-exams-and-quizzes/online-answers:
-  en: 7ff513207a223609
-  zh: 988f733c5a7cb0fb
+  en: 52b5aba06e1fac83
+  zh: 8221202fc0d4bd81
 /study-exams-and-quizzes/printed-papers-and-phone-return:
-  en: 85e7776654a6fedd
-  zh: c5da237660c75868
+  en: e8c8334a8e0da1b4
+  zh: 24790f4c676d6dde
 /study-exams-and-quizzes/parent-review-and-confirmation:
   en: 013b50cad9426f20
   zh: 8a584de5eb0f7966
 /study-exams-and-quizzes/answer-matching-rules:
-  en: 6820b510c3883bdb
-  zh: 04297a26d953a071
+  en: d05132e035380bb5
+  zh: 7bbb43f72cee5055
 /study-exams-and-quizzes/mistakes-and-learning-profile:
   en: 1c5d25ed9a7d7738
   zh: b5fb9412bcbd14d0
@@ -39,8 +39,8 @@
   en: f898c2f994bbfdae
   zh: e4dc412bbbad0a64
 /study-exams-and-quizzes/acceptance:
-  en: bacec68ff881c02a
-  zh: 5d3fbbdca60b0559
+  en: 11224be52b549c0c
+  zh: 99eb038abe35960b
 /study-exams-and-quizzes/dev-note:
   en: 155f0b625a7b6716
   zh: 16e620de877d1e87

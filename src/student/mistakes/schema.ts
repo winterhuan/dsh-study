@@ -1,6 +1,7 @@
 /** Current paper mistakes and temporary intake data, without revision archives. */
 import { z } from 'zod'
 import { textbookId, modelSchema, TextbookError } from '../textbooks/schema.ts'
+import { knowledgePointSchema } from '../knowledge/point.ts'
 const text = z.string().max(8000)
 export const regionSchema = z.object({ pageId: textbookId, x: z.number().min(0).max(1), y: z.number().min(0).max(1), width: z.number().positive().max(1), height: z.number().positive().max(1) }).strict().refine(r => r.x + r.width <= 1.001 && r.y + r.height <= 1.001, 'Region outside image')
 export const mistakeLinkSchema = z.object({ bookId: textbookId, pageId: textbookId, lessonId: textbookId.optional(), conceptId: textbookId.optional(), indexSha256: z.string().regex(/^[a-f0-9]{64}$/u).optional(), contentSha256: z.string().regex(/^[a-f0-9]{64}$/u), label: z.string().max(300) }).strict()
@@ -37,12 +38,14 @@ export type ChineseErrorTag = (typeof CHINESE_ERROR_TAGS)[number]
 export type MathErrorTag = (typeof MATH_ERROR_TAGS)[number]
 export const mistakeSchema = z.object({ id: textbookId, batchId: textbookId, number: z.string().max(40), stem: text, answer: text,
   schoolSource: z.object({ paperId: textbookId, questionId: textbookId, pageId: textbookId }).strict().optional(),
-  workbookSource: z.object({ workbookId: textbookId, pageId: textbookId, sourceId: textbookId, round: z.number().int().nonnegative(), index: z.number().int().nonnegative() }).strict().optional(),
-  parts: responsePartsSchema.optional(), responseEvidence: responseEvidenceSchema.optional(), reference: text, note: text, judgment: z.enum(['unknown', 'wrong', 'partial']), grading: z.enum(['teacher', 'parent', 'self']), confirmed: z.boolean(), errorTags: z.array(errorTagSchema).max(5).default([]), regions: z.array(regionSchema).max(20).default([]), examSource: z.object({ paperId: textbookId, versionId: textbookId, attemptId: textbookId, questionId: textbookId, photos: z.array(textbookId).max(20).default([]) }).strict().optional(), links: z.array(mistakeLinkSchema).max(20) }).strict().superRefine((q, ctx) => {
+  workbookSource: z.object({ workbookId: textbookId, pageId: textbookId, sourceId: textbookId, round: z.number().int().nonnegative(), index: z.number().int().nonnegative(),
+    points: z.array(knowledgePointSchema).min(1).max(20).optional(),
+    noMatch: z.literal(true).optional(),
+  }).strict().optional(),
+  parts: responsePartsSchema.optional(), responseEvidence: responseEvidenceSchema.optional(), reference: text, note: text, errorReason: z.string().max(2000).optional(), judgment: z.enum(['unknown', 'wrong', 'partial']), grading: z.enum(['teacher', 'parent', 'self']), confirmed: z.boolean(), errorTags: z.array(errorTagSchema).max(5).default([]), regions: z.array(regionSchema).max(20).default([]), examSource: z.object({ paperId: textbookId, versionId: textbookId, attemptId: textbookId, questionId: textbookId, photos: z.array(textbookId).max(20).default([]) }).strict().optional(), links: z.array(mistakeLinkSchema).max(20) }).strict().superRefine((q, ctx) => {
   if ([q.examSource, q.schoolSource, q.workbookSource].filter(Boolean).length > 1 || q.schoolSource && (q.schoolSource.paperId !== q.batchId || q.schoolSource.pageId !== q.regions[0]?.pageId)) ctx.addIssue({ code: 'custom', message: '请保留原题出处' })
   if (q.examSource && q.examSource.attemptId !== q.batchId) ctx.addIssue({ code: 'custom', message: '试卷错题必须属于其来源作答' })
   if (q.confirmed && (!q.stem.trim() || q.judgment === 'unknown')) ctx.addIssue({ code: 'custom', message: '请核对题干并确认错题或半对' })
-  if (!q.regions.length && !q.examSource) ctx.addIssue({ code: 'custom', message: '没有照片区域的错题必须引用结构化试卷题目' })
 })
 /** Latest question content; only human-confirmed entries enter the notebook. */
 export type Mistake = z.infer<typeof mistakeSchema>
@@ -55,12 +58,24 @@ export type Capture = z.infer<typeof captureSchema>
 /** Retained original image and current recognition status. */
 export type SourcePage = z.infer<typeof sourcePageSchema>
 /** Current synchronized value; null records a deletion without retaining content. */
-export interface MistakeRow { key: string; revision: number; operationId: string; value: Capture | Mistake | null }
+export interface MistakeRecord {
+  questionId: string
+  answerId: string
+  source: string
+  status: string
+  reviewStatus: string
+  points: Array<z.infer<typeof knowledgePointSchema>>
+}
+export interface MistakeRow { record?: MistakeRecord; key: string; revision: number; operationId: string; value: Capture | Mistake | null }
 const write = { operationId: textbookId, revision: z.number().int().nonnegative() }
 export const mistakeCommandSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('links'), after: z.number().int().nonnegative().default(0) }).strict(),
   z.object({ action: z.literal('changes'), after: z.number().int().nonnegative() }).strict(),
   z.object({ action: z.literal('create'), ...write, id: textbookId, title: z.string().trim().min(1).max(200), subject: z.enum(['math', 'chinese', 'english', 'other']), date: z.string().max(40) }).strict(),
+  z.object({ action: z.literal('record'), operationId: textbookId, subject: captureSchema.shape.subject,
+    date: z.iso.date().or(z.literal('')), stem: z.string().trim().min(1).max(8000), reference: text,
+    answer: text.nullable(), correction: text.optional(), judgment: z.enum(['wrong','partial']), note: text,
+    errorReason: z.string().max(2000).optional() }).strict(),
   z.object({ action: z.literal('save'), ...write, question: mistakeSchema }).strict(),
   z.object({ action: z.literal('delete'), ...write, id: textbookId }).strict(),
   z.object({ action: z.literal('finish'), ...write, id: textbookId }).strict(),

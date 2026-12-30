@@ -1,4 +1,5 @@
 /** Deterministic zero-LLM review paper builder combining period mistakes and companion workbook exercises. */
+import { workbookExamSource } from '../workbooks/workbook-skills.ts'
 import type { KnowledgeBook } from '../knowledge/schema.ts'
 import type { Mistake } from '../mistakes/schema.ts'
 import { examVersionSchema, inferExamQuestionKind, SUBJECT_ANSWER_RULES, type ExamConcept, type ExamQuestion, type ExamVersion } from '../exams/schema.ts'
@@ -15,12 +16,9 @@ const DEFAULT_HINTS = {
 
 function resolveConceptForLesson(book: KnowledgeBook, lessonId?: string, conceptId?: string, pageId?: string): ExamConcept | undefined {
   const index = book.index!
-  const concept = (conceptId ? index.concepts.find(c => c.id === conceptId) : undefined)
-    ?? (lessonId ? index.concepts.find(c => c.sources.some(s => s.lessonId === lessonId)) : undefined)
-    ?? (pageId ? index.concepts.find(c => c.sources.some(s => s.pageId === pageId)) : undefined)
-    ?? (pageId ? index.concepts.find(c => c.sources.some(s => s.pageId === pageId)) : undefined)
+  const concept = index.concepts.find(c => c.id === conceptId)
   if (!concept) return undefined
-  const src = (lessonId ? concept.sources.find(s => s.lessonId === lessonId) : undefined) ?? (pageId ? concept.sources.find(s => s.pageId === pageId) : undefined)
+  const src = concept.sources.find(s => s.lessonId === lessonId && s.pageId === pageId)
   if (!src) return undefined
   const page = book.pages.find(p => p.id === (pageId ?? src.pageId))
   return {
@@ -31,7 +29,7 @@ function resolveConceptForLesson(book: KnowledgeBook, lessonId?: string, concept
 }
 
 /** One confirmed mistake candidate eligible for a cadence review paper. */
-export interface CadencePaperMistakeSource { mistake: Mistake; sourceTitle: string }
+export interface CadencePaperMistakeSource { mistake: Mistake; revision: number; sourceTitle: string }
 
 /** One transcribed workbook question eligible for a cadence review paper. */
 export interface CadencePaperWorkbookSource { page: WorkbookPage; workbookTitle: string; question: WorkbookQuestion }
@@ -47,19 +45,18 @@ export function buildCadenceReviewPaper(
   const { subject } = request
   const maxQuestions = Math.min(20, Math.max(1, request.maxQuestions))
   const questions: ExamQuestion[] = []
-  const seenPrompts = new Set<string>()
-  const normalizeKey = (text: string) => text.normalize('NFKC').replace(/\s+/gu, '').toLowerCase().slice(0, 120)
-
   const candidates = [
     ...mistakeItems.map(item => {
-      const link = item.mistake.links.find(l => l.bookId === book.book.id) ?? item.mistake.links[0]
+      const link = item.mistake.links.find(l => l.bookId === book.book.id && l.conceptId && l.indexSha256 === book.index?.review.candidateSha256 && book.pages.some(p => p.id === l.pageId && p.contentSha256 === l.contentSha256))
+      const concept = resolveConceptForLesson(book, link?.lessonId, link?.conceptId, link?.pageId)
       return {
         prompt: item.mistake.stem,
         reference: item.mistake.reference,
         hint: item.mistake.note.trim() ? `易错提醒：${item.mistake.note.trim().slice(0, 200)}` : DEFAULT_HINTS[subject],
         emptyRefNote: '请家长在封版前核对补充标准答案。',
         sourceLabel: `错题本 · ${item.sourceTitle}`,
-        concept: () => resolveConceptForLesson(book, link?.lessonId, link?.conceptId, link?.pageId),
+        source: () => ({ concepts: concept ? [concept] : [],
+          mistakeRef: { mistakeId: item.mistake.id, revision: item.revision, mode:'redo' as const } }),
       }
     }),
     ...workbookItems.map(item => ({
@@ -68,7 +65,10 @@ export function buildCadenceReviewPaper(
       hint: DEFAULT_HINTS[subject],
       emptyRefNote: '来自配套练习册原题，请家长按需核对标准答案。',
       sourceLabel: `${item.workbookTitle} · 第 ${item.page.number} 页 ${item.question.number}`,
-      concept: () => resolveConceptForLesson(book, item.page.lessons[0]),
+      source: () => {
+        const index = item.page.questions.indexOf(item.question)
+        return index < 0 ? { concepts: [] } : workbookExamSource(book, item.page, index, 'written')
+      },
     })),
   ]
 
@@ -76,20 +76,17 @@ export function buildCadenceReviewPaper(
     if (questions.length >= maxQuestions) break
     const prompt = item.prompt.trim().slice(0, 4000)
     if (!prompt) continue
-    const key = normalizeKey(prompt)
-    if (seenPrompts.has(key)) continue
-    seenPrompts.add(key)
     const ref = item.reference.trim()
-    const acceptedAnswers = ref ? ref.split(/\r?\n|\s*\/\s*/u).map(s => s.trim().slice(0, 400)).filter(Boolean).slice(0, 10) : ['[待家长核对标准答案]']
+    const acceptedAnswers = ref ? ref.split(/\r?\n|\s*\/\s*/u).map(s => s.trim().slice(0, 400)).filter(Boolean).slice(0, 10) : []
     questions.push({
       id: `c${questions.length + 1}`,
-      kind: inferExamQuestionKind(subject, prompt, ref),
+      kind: acceptedAnswers.length ? inferExamQuestionKind(subject, prompt, ref) : 'short-answer',
       prompt, options: [], maxPoints: 10,
-      acceptedAnswers: acceptedAnswers.length ? acceptedAnswers : ['[待家长核对标准答案]'],
+      acceptedAnswers,
       hint: item.hint, normalizeSpaces: true, caseSensitive: false,
       answerRules: { ...SUBJECT_ANSWER_RULES[subject] },
       rubric: `${ref ? `参考答案：${ref}。` : item.emptyRefNote}来源：${item.sourceLabel}`.slice(0, 2000),
-      concepts: item.concept() ? [item.concept()!] : [],
+      ...item.source(),
     })
   }
 

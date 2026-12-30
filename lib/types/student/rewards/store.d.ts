@@ -7,13 +7,20 @@ import { type RewardCommand, type RewardReceipt, type RewardView } from './schem
 export declare class LearningRewardStore {
     private readonly db;
     constructor(db: DatabaseSync);
-    private settings;
+    /** Create relational tables and migrate legacy owner/body rows in one idempotent step. */
+    private ensure;
+    private migrateSettings;
+    private migrateReceipts;
+    private readSettings;
+    private writeSettings;
+    /** Only currently unlocked placements are shown; locked legacy placements stay stored but hidden. */
+    private visibleSettings;
     private ledger;
     private hash;
     private eligible;
     view(owner: string, evidence: LearningEvidence[], allows: (id: StudentSessionId) => boolean, now: number, offset?: number): RewardView;
-    /** Re-read settings and deduplication keys under one write lock; failure leaves both tables unchanged. */
-    command(owner: string, command: RewardCommand, evidence: LearningEvidence[], allows: (id: StudentSessionId) => boolean, now: number): {
+    /** Re-read settings and deduplication keys under one write lock; failure leaves all tables unchanged. */
+    command(owner: string, raw: RewardCommand, evidence: LearningEvidence[], allows: (id: StudentSessionId) => boolean, now: number): {
         receipt: RewardReceipt | null;
         added: boolean;
     };

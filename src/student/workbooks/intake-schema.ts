@@ -24,7 +24,7 @@ const receiptSchema = z.object({
   adjudication: z.array(z.object({ check: z.string(), verdict: z.enum(['accepted', 'needs-correction', 'uncertain']), originalEvidence: z.string(), transcriptionEvidence: z.string(), reason: z.string() }).strict()),
 }).strict()
 export const intakeSchema = z.object({
-  pageId: id, sourceId: id, sha256: hash, revision: z.number().int().positive(), pageRevision: z.number().int().positive(),
+  pageId: id, sourceId: id, sha256: hash.nullable(), revision: z.number().int().positive(), pageRevision: z.number().int().positive(),
   indexHash: z.string(), preflight: preflightSchema.nullable(), organization: organizationSchema.nullable(),
   approval: z.enum(['pending', 'jev', 'manual']), organizationReview: receiptSchema.nullable(),
   transcriptionReview: receiptSchema.nullable(), transcriptionHash: z.string(), repairs: z.number().int().min(0).max(2),

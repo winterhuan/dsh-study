@@ -1,5 +1,6 @@
 /** Protected SQLite owner for Study papers, attempts, source photos and corrections. */
 import type { DatabaseSync } from 'node:sqlite';
+import { type Mistake } from '../mistakes/schema.ts';
 import { MistakeStore } from '../mistakes/store.ts';
 import { type ExamAttemptView, type ExamCommand, type ExamCommandResult, type ExamPaperCard, type ExamPhoto, type ExamVersion, type ExamVersionReceipt, type ReviewedAnswer } from './schema.ts';
 /** Structured domain error raised by ExamStore for invalid, missing, conflicting, or unavailable operations. */
@@ -12,13 +13,15 @@ export declare class ExamStore {
     private readonly db;
     readonly workspace: string;
     private readonly mistakes;
-    constructor(db: DatabaseSync, workspace: string, mistakes?: MistakeStore);
+    constructor(db: DatabaseSync, workspace: string, mistakes?: MistakeStore & {
+        retained?(id: string): Mistake | undefined;
+    });
     private transaction;
     private run;
     private version;
+    private attemptVersion;
     private attemptRow;
     private questionHintCount;
-    private nextVersionNumber;
     private toAttempt;
     list(owner: string): {
         papers: ExamPaperCard[];
@@ -43,7 +46,7 @@ export declare class ExamStore {
         paperId: string;
         versionId: string;
         versionNumber: number;
-        state: "review" | "confirmed" | "in-progress" | "awaiting-pages" | "submitted";
+        state: "review" | "confirmed" | "submitted" | "in-progress" | "awaiting-pages";
         expectedPageCount: number;
         pages: {
             id: string;
@@ -55,7 +58,7 @@ export declare class ExamStore {
             createdAt: number;
         }[];
     };
-    getVersion(id: string, owner?: string): ExamVersionReceipt;
+    getVersion(id: string, owner?: string, attemptId?: string): ExamVersionReceipt;
     confirmed(owner: string): {
         attempt: ExamAttemptView;
         sourceSessionId: string;
@@ -92,6 +95,7 @@ export declare class ExamStore {
                     pageId?: string | undefined;
                     contentSha256?: string | undefined;
                 }[];
+                bankQuestionId?: string | undefined;
                 answerRules?: {
                     caseSensitive: boolean;
                     ignoreSpaces: boolean;
@@ -208,9 +212,11 @@ export declare class ExamStore {
                 workbookRef?: {
                     workbookId: string;
                     pageId: string;
-                    photoId: string;
                     pageNumber: number;
                     mode: "written" | "oral" | "visual";
+                    questionIndex?: number | undefined;
+                    photoId?: string | undefined;
+                    knowledgePointIds?: string[] | undefined;
                     printedPage?: string | undefined;
                 } | undefined;
                 subItems?: {
@@ -258,6 +264,7 @@ export declare class ExamStore {
     private start;
     private answer;
     private hint;
+    private requiresReview;
     private submit;
     private prepareReview;
     /** Commit one transcription only while the selected photos and answer revision still match. */
@@ -312,6 +319,7 @@ export declare class ExamStore {
                 pageId?: string | undefined;
                 contentSha256?: string | undefined;
             }[];
+            bankQuestionId?: string | undefined;
             answerRules?: {
                 caseSensitive: boolean;
                 ignoreSpaces: boolean;
@@ -428,9 +436,11 @@ export declare class ExamStore {
             workbookRef?: {
                 workbookId: string;
                 pageId: string;
-                photoId: string;
                 pageNumber: number;
                 mode: "written" | "oral" | "visual";
+                questionIndex?: number | undefined;
+                photoId?: string | undefined;
+                knowledgePointIds?: string[] | undefined;
                 printedPage?: string | undefined;
             } | undefined;
             subItems?: {
@@ -446,7 +456,7 @@ export declare class ExamStore {
         answer: {
             questionId: string;
             response: string;
-            status: "blank" | "pending" | "correct" | "partial" | "incorrect" | "unreadable";
+            status: "blank" | "pending" | "correct" | "partial" | "unreadable" | "incorrect";
             score: number | null;
             reason: string;
             responseEvidence?: {
@@ -462,8 +472,6 @@ export declare class ExamStore {
     pageCount(version: ExamVersion): number;
     private assertReview;
     private writeMistakeAssociations;
-    private ensureColumn;
-    private migrateSchemas;
     private attemptCode;
     private recoverPhotoWrites;
 }

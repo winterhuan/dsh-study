@@ -5,9 +5,11 @@ import { DatabaseSync } from 'node:sqlite'
 import { expect, it, onTestFinished } from 'vitest'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { StudentRecordStore } from '../../src/student/records/store.ts'
-import { learningStatus, learningTopics, recommendedTopic } from '../../src/student/profile/derive.ts'
+import { evidenceForTopic, learningStatus, learningTopics, recommendedTopic } from '../../src/student/profile/derive.ts'
+import { attachMistakePoints } from '../../src/student/profile/service.ts'
 import type { LearningEvidence } from '../../src/student/profile/schema.ts'
 import type { KnowledgeBook } from '../../src/student/knowledge/schema.ts'
+import type { Mistake } from '../../src/student/mistakes/schema.ts'
 
 const day = 86_400_000, now = Date.UTC(2026, 11, 10)
 const selection = { kind: 'passage' as const, bookId: 'book', lessonId: 'lesson', indexSha256: 'a'.repeat(64) }
@@ -40,6 +42,53 @@ it('does not spread lesson evidence across concepts or reuse a changed index for
   const stale = learningTopics([{ ...book, indexState: 'stale' }], evidence, now)
   expect(stale[0]).toMatchObject({ status: 'weak', selection: null, evidenceCount: 1 })
   expect(recommendedTopic(stale)).toBeUndefined()
+})
+const skill = { id: '71ee184b-436f-4f28-8bbd-ad672262631a', subject: 'math', name: 'Regrouping' } as const
+const otherId = '4c292296-e3aa-4120-b55d-619063e37abc'
+it('groups renamed workbook snapshots by ID, keeping same-name IDs and textbook concepts separate', () => {
+  const rows = [
+    answer('old', now - day, { source: 'workbook', knowledgePoints: [{ ...skill, name: 'Borrowing' }] }),
+    answer('new', now, { source: 'workbook', knowledgePoints: [skill], conceptId: 'tens', outcome: 'incorrect' }),
+    answer('other', now, { source: 'workbook', knowledgePoints: [{ ...skill, id: otherId }] }),
+    answer('textbook', now, { source: 'workbook', conceptId: 'tens' }),
+  ]
+  const topics = learningTopics([], rows, now)
+  expect(topics).toHaveLength(3)
+  const topic = topics.find(item => item.knowledgePoint?.id === skill.id)!
+  expect(topic).toMatchObject({ title: skill.name, subject: 'math', evidenceCount: 2, status: 'weak', latestAt: now })
+  expect(topic.conceptId).toBeUndefined()
+  expect(evidenceForTopic(topic, rows).map(row => row.id)).toEqual(['old', 'new'])
+  expect(topics.find(item => item.knowledgePoint?.id === otherId)).toMatchObject({ evidenceCount: 1, status: 'progress' })
+  expect(topics.find(item => item.conceptId === 'tens')).toMatchObject({ evidenceCount: 1, status: 'progress' })
+})
+it('joins confirmed mistake practice and targeted conversation to the workbook skill only for accepted revisions', () => {
+  const question: Mistake = {
+    id: 'm', batchId: 'batch', number: '1', stem: '42 - 26', answer: '26', reference: '16', note: '',
+    confirmed: true, judgment: 'wrong', grading: 'parent', errorTags: [], links: [], regions: [{ pageId: 'p', x: 0, y: 0, width: 1, height: 1 }],
+    workbookSource: { workbookId: 'w', pageId: 'p', sourceId: 's', round: 1, index: 0, points: [{ ...skill, name: 'Borrowing' }] },
+  }
+  const single = { kind: 'mistake' as const, mistakeId: 'm', revision: 3 }
+  const group = { kind: 'mistakes' as const, group: { bookId: 'book', lessonId: 'lesson' }, questions: [{ mistakeId: 'm', revision: 2 }, { mistakeId: 'other', revision: 1 }] }
+  const rows = [
+    answer('workbook', now - day, { source: 'workbook', selection: undefined, knowledgePoints: [skill], outcome: 'incorrect' }),
+    answer('redo', now, { source: 'practice', selection: single }),
+    answer('group', now - 1, { selection: group, targetId: 'm' }),
+    answer('stale', now, { selection: { ...single, revision: 1 } }),
+    answer('unattributed', now, { selection: group }),
+    answer('different', now, { selection: group, targetId: 'other' }),
+  ]
+  const catalog = {
+    get: (owner: string, id: string) => owner === 'owner' && id === skill.id ? skill : undefined,
+    find: () => { throw new Error('An existing ID must not be resolved by name') },
+  }
+  const questions = [{ question, revision: 3, equivalentRevisions: [2] }]
+  attachMistakePoints(rows, 'owner', catalog, questions, new Map())
+  const topic = learningTopics([], rows, now).find(item => item.knowledgePoint)!
+  expect(topic).toMatchObject({ knowledgePoint: skill, evidenceCount: 3, status: 'progress', selection: single })
+  expect(evidenceForTopic(topic, rows).map(row => row.id)).toEqual(['workbook', 'redo', 'group'])
+  const foreign = answer('foreign', now, { selection: single })
+  attachMistakePoints([foreign], 'foreign', catalog, questions, new Map())
+  expect(foreign.knowledgePoints).toBeUndefined()
 })
 it('persists profile, observations and original assessments while rejecting conflicting saves and duplicate notes', () => {
   const root = mkdtempSync(join(tmpdir(), 'study-profile-')), path = join(root, 'records.sqlite')
@@ -80,9 +129,11 @@ it('merges legacy term-settings profile into learning_profiles once without over
   const owner = JSON.stringify({ learnerId: 'qiqi', termId: 'legacy-term' })
   db.prepare("DELETE FROM storage_metadata WHERE key='profile-unified-v1'").run()
   db.prepare('INSERT INTO learners VALUES(?,?,?)').run('qiqi', '琪琪', now)
+  db.exec("ALTER TABLE terms ADD COLUMN settings_json TEXT NOT NULL DEFAULT '{}'")
   db.prepare('INSERT INTO terms(term_id,learner_id,label,grade,settings_json,row_revision) VALUES(?,?,?,?,?,1)').run('legacy-term', 'qiqi', '2026–2027 first', 2, JSON.stringify(legacySettings))
   db.prepare('INSERT INTO workspace_settings VALUES(1,?,?,?,1)').run('ws-hash', 'qiqi', 'legacy-term')
   db.prepare("INSERT INTO record_revisions VALUES('.study/settings.json', 5)").run()
+  db.exec('DROP TABLE learning_profiles; CREATE TABLE learning_profiles (owner TEXT PRIMARY KEY, revision INTEGER NOT NULL, body TEXT NOT NULL) STRICT')
   db.prepare('INSERT INTO learning_profiles(owner,revision,body) VALUES(?,3,?)').run(owner, JSON.stringify({ revision: 3, fields: { name: '', grade: '', progress: '第3单元', goal: '' }, notes: [{ id: 'n1', text: '认真听讲', at: now }], lastCourseId: 'course-1' }))
   db.close()
 
@@ -103,7 +154,7 @@ it('merges legacy term-settings profile into learning_profiles once without over
 
   const inspect = new DatabaseSync(path, { readOnly: true })
   try {
-    expect(inspect.prepare('SELECT settings_json FROM terms WHERE term_id=?').get('legacy-term')).toEqual({ settings_json: '{}' })
+    expect(inspect.prepare("SELECT 1 FROM pragma_table_info('terms') WHERE name='settings_json'").get()).toBeUndefined()
     expect(inspect.prepare("SELECT path FROM record_revisions WHERE path='.study/settings.json'").get()).toBeUndefined()
   } finally { inspect.close() }
 
@@ -124,8 +175,10 @@ it('preserves existing non-empty learning_profiles fields when migrating legacy 
   const owner = JSON.stringify({ learnerId: 'child', termId: 'term-1' })
   db.prepare("DELETE FROM storage_metadata WHERE key='profile-unified-v1'").run()
   db.prepare('INSERT INTO learners VALUES(?,?,?)').run('child', '旧昵称', now)
+  db.exec("ALTER TABLE terms ADD COLUMN settings_json TEXT NOT NULL DEFAULT '{}'")
   db.prepare('INSERT INTO terms(term_id,learner_id,label,grade,settings_json,row_revision) VALUES(?,?,?,?,?,1)').run('term-1', 'child', '2026', 2, JSON.stringify({ profile: { nickname: '旧昵称', region: '北京市', schoolSystem: 'six-three', grade: 2, term: 'second' } }))
   db.prepare('INSERT INTO workspace_settings VALUES(1,?,?,?,1)').run('ws-keep', 'child', 'term-1')
+  db.exec('DROP TABLE learning_profiles; CREATE TABLE learning_profiles (owner TEXT PRIMARY KEY, revision INTEGER NOT NULL, body TEXT NOT NULL) STRICT')
   db.prepare('INSERT INTO learning_profiles(owner,revision,body) VALUES(?,2,?)').run(owner, JSON.stringify({ revision: 2, fields: { name: '新昵称', grade: '', progress: '', goal: '' }, notes: [], lastCourseId: null }))
   db.close()
 
@@ -136,4 +189,13 @@ it('preserves existing non-empty learning_profiles fields when migrating legacy 
     progress: '',
     goal: '',
   })
+})
+
+it('counts one response once for each confirmed knowledge point',()=>{
+  const rows = [answer('both',now,{source:'workbook',knowledgePoints:[skill,{...skill,id:otherId,name:'Addition'}]}),
+    answer('lesson',now,{knowledgePoints:[skill]})]
+  const topics = learningTopics([],rows,now)
+  expect(topics).toHaveLength(2)
+  for (const topic of topics) expect(evidenceForTopic(topic,rows).map(e=>e.id)).toEqual(topic.knowledgePoint?.id === skill.id ? ['both','lesson'] : ['both'])
+  expect(rows).toHaveLength(2)
 })

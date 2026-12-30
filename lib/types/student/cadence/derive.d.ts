@@ -1,8 +1,9 @@
 /** Deterministic daily, weekly and monthly spaced-review derivation from Study learning evidence, mistakes and workbooks. */
 import type { KnowledgeBook } from '../knowledge/schema.ts';
-import type { Capture, Mistake } from '../mistakes/schema.ts';
+import { type CadenceMistake } from './sources.ts';
+import type { Capture } from '../mistakes/schema.ts';
 import type { LearningEvidence, LearningStatus, LearningTopic } from '../profile/schema.ts';
-import type { Workbook, WorkbookPage } from '../workbooks/schema.ts';
+import { type Workbook, type WorkbookPage } from '../workbooks/schema.ts';
 import type { CadenceCheckIn, CadencePeriod, CadenceView, EnglishTouch, ReadingEntry, RetentionStage } from './schema.ts';
 /** Calendar window bounds in local time for deterministic daily, weekly and monthly grouping. */
 export interface CalendarWindow {
@@ -34,11 +35,9 @@ export interface DeriveCadenceInput {
     topics: readonly LearningTopic[];
     evidence: readonly LearningEvidence[];
     checkIns: Record<CadencePeriod, CadenceCheckIn>;
-    mistakes: readonly {
-        question: Mistake;
-        revision: number;
-    }[];
+    mistakes: readonly CadenceMistake[];
     batches: readonly Capture[];
+    workbookQuestionIds?: ReadonlyMap<string, string>;
     mistakeStates: Record<string, LearningStatus>;
     workbooks: readonly Workbook[];
     workbookPages: readonly WorkbookPage[];

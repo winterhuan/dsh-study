@@ -148,6 +148,10 @@ export function TextbookLibrary({ api, t, scope, pairing, hiddenBookIds = noHidd
   const total = Math.max(book?.expectedPages ?? 0, activePages.length)
   const percent = total ? Math.floor(activePages.filter(item => item.status === 'confirmed' && item.content).length / total * 100) : 0
   const mdProps = { omitHtml: true, labels: { code: { copyLabel: t('tbCopy'), copiedLabel: t('tbCopied') }, footnotes: t('tbFootnotes') }, pathImages: { resolve: (value: string) => assets[value] } }
+  const schoolYearFields = (value?:Textbook) => <>
+    <label>{t('tbGrade')}<input name="grade" type="number" min={1} max={12} defaultValue={value?.grade??''}/></label>
+    <label>{t('tbSemester')}<input name="semester" maxLength={200} defaultValue={value?.semester??''}/></label>
+  </>
   const subjectSelect = (defaultValue: Textbook['subject']) => <label>{t('tbSubject')}<select name="subject" defaultValue={defaultValue}>{SUBJECTS.map(subject => <option key={subject} value={subject}>{t(subject)}</option>)}</select></label>
 
   return <section className={css.root} aria-labelledby="student-textbook-import">
@@ -156,10 +160,10 @@ export function TextbookLibrary({ api, t, scope, pairing, hiddenBookIds = noHidd
     <details className={css.import}><summary>{t('tbCreate')}</summary><p>{t('tbHelp')}</p>
     <form onSubmit={event => {
       event.preventDefault(); const form = event.currentTarget; const data = new FormData(form)
-      void run(async () => { const result = await api.command({ action: 'create', id: crypto.randomUUID(), title: String(data.get('title')), subject: String(data.get('subject')) as Textbook['subject'], expectedPages: data.get('count') ? Number(data.get('count')) : null }); form.reset(); await refresh(result.book!.id) })
+      void run(async () => { const result = await api.command({ action: 'create', id: crypto.randomUUID(), title: String(data.get('title')), grade:Number(data.get('grade'))||undefined, semester:String(data.get('semester')).trim()||undefined, subject: String(data.get('subject')) as Textbook['subject'], expectedPages: data.get('count') ? Number(data.get('count')) : null }); form.reset(); await refresh(result.book!.id) })
     }}>
       <label>{t('tbBookName')}<input name="title" required maxLength={200} /></label>
-      {subjectSelect('other')}
+      {subjectSelect('other')}{schoolYearFields()}
       <label>{t('tbPageCount')}<input name="count" type="number" min={1} max={2000} /></label>
       <Button variant="primary" type="submit" disabled={busy}>{t('tbCreate')}</Button>
     </form>
@@ -185,8 +189,9 @@ export function TextbookLibrary({ api, t, scope, pairing, hiddenBookIds = noHidd
       {processing?.sessionId && <Button size="sm" variant="outline" onClick={() => { void run(() => api.openSession(processing.sessionId!)) }}>{t('tbKnowledgeSession')} · {t('tbPage')} {processing.pagePosition}</Button>}
       </details><div className={css.actions}><Button variant="primary" disabled={busy || !!processing && ['queued', 'reviewing', 'generating', 'checking'].includes(processing.state)} onClick={() => exec({ action: 'process', bookId: book.id, requestId: crypto.randomUUID(), retryUncertain: processing?.state === 'uncertain' })}>{t(processing?.state === 'uncertain' ? 'tbRetryUncertain' : 'tbProcess')}</Button>
       </div><details><summary>{t('tbConfigure')}</summary><p>{pages.filter(item => !item.excluded).length} / {book.expectedPages ?? '—'} · {book.confirmedAt ? t('tbComplete') : t('tbIncomplete')}</p>
-      <form key={`${book.id}:${book.revision}`} onSubmit={event => { event.preventDefault(); const data = new FormData(event.currentTarget), count = data.get('count'); exec({ action: 'configure', bookId: book.id, revision: book.revision, title: book.title, subject: String(data.get('subject')) as Textbook['subject'], expectedPages: count ? Number(count) : null }) }}>
-        {subjectSelect(book.subject)}
+      <form key={`${book.id}:${book.revision}`} onSubmit={event => { event.preventDefault(); const data = new FormData(event.currentTarget), count = data.get('count'); exec({ action: 'configure', bookId: book.id, revision: book.revision, title:String(data.get('title')), grade:Number(data.get('grade'))||null, semester:String(data.get('semester')).trim()||null, subject: String(data.get('subject')) as Textbook['subject'], expectedPages: count ? Number(count) : null }) }}>
+        <label>{t('tbBookName')}<input name="title" required maxLength={200} defaultValue={book.title}/></label>
+        {subjectSelect(book.subject)}{schoolYearFields(book)}
         <label>{t('tbPageCount')}<input name="count" type="number" min={1} max={2000} defaultValue={book.expectedPages ?? ''} /></label><Button size="sm" type="submit" disabled={busy}>{t('tbSave')}</Button>
       </form>
       </details><div className={css.actions}><label>{t('tbUpload')}<input type="file" accept="image/jpeg,image/png,image/webp" multiple disabled={busy} onChange={event => {

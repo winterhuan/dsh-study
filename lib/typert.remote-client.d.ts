@@ -6,7 +6,7 @@ import type {
   TypertRemoteMethod,
 } from '@deepseek-ai/dsh-typert-protocol'
 import type { OpenmaicPlaybackResult } from '@winterhuan/dsh-study/openmaic'
-import type { AudioTranscript, AudioUpload, CadenceCheckIn, CadenceCommand, CadencePaperRequest, ChineseDictationPaperRequest, ChineseWordCommand, ChineseWordReply, CourseCommand, EnglishDictationPaperRequest, EnglishTouch, ExamAttemptView, ExamGenerationRequest, ExamVersionReceipt, KnowledgeReply, KnowledgeRequest, LearningProfileView, LessonAudio, LinkSuggestion, MathNotebookCommand, MathNotebookReply, Mistake, MistakeDiagnosisJob, MistakeExamRequest, OpenmaicCredentialField, OpenmaicCredentialSettings, PersonalProfile, PracticeCommand, PracticeReply, ProfileCommand, ProfileQuery, ReadingCommand, ReadingEntry, ReadingReply, RecentEntry, RecitationSegment, RenderExplainerMp4Reply, RenderExplainerMp4Request, RewardCommand, RewardResult, StudentJsonValue, StudentPanelReply, StudentPanelRequest, StudentQueryRequest, StudentQueryResult, StudentSessionId, StudentWatchFrame, TextbookCommand, TextbookDevice, TextbookPairing, TextbookReply, TranscriptCommand, TtsReply, TtsRequest, TutoringAnswer, TutoringSelection, VideoDoctorReport, VocabularyCommand, VocabularyReply, WorkbookCommand, WorkbookPaperReply, WorkbookPaperRequest, WorkbookReply } from '@winterhuan/dsh-study/types'
+import type { AudioTranscript, AudioUpload, CadenceCheckIn, CadenceCommand, CadencePaperRequest, ChineseDictationPaperRequest, ChineseWordCommand, ChineseWordReply, CourseCommand, EnglishDictationPaperRequest, EnglishTouch, ExamAttemptView, ExamGenerationRequest, ExamVersionReceipt, KnowledgeReply, KnowledgeRequest, LearningProfileView, LessonAudio, LinkSuggestion, MathNotebookCommand, MathNotebookReply, Mistake, MistakeDiagnosisJob, MistakeExamRequest, OpenmaicCredentialField, OpenmaicCredentialSettings, PersonalProfile, PracticeCommand, PracticeReply, ProfileCommand, ProfileQuery, ReadingCommand, ReadingEntry, ReadingReply, RecentEntry, RecitationSegment, RenderExplainerMp4Reply, RenderExplainerMp4Request, RewardCommand, RewardResult, StudentJsonValue, StudentPanelReply, StudentPanelRequest, StudentQueryRequest, StudentQueryResult, StudentSessionId, StudentWatchFrame, TextbookDevice, TextbookPairing, TextbookReply, TranscriptCommand, TtsReply, TtsRequest, TutoringAnswer, TutoringSelection, VideoDoctorReport, VocabularyCommand, VocabularyReply, WorkbookPaperReply, WorkbookPaperRequest, WorkbookReply } from '@winterhuan/dsh-study/types'
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface TypertRemoteNamespace$73747564656e74 {
@@ -27,6 +27,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     exams: (sessionId: StudentSessionId, request: StudentJsonValue, signal?: AbortSignal) => Promise<RemoteResult<StudentJsonValue>>
     generateExam: (sessionId: StudentSessionId, request: ExamGenerationRequest, signal?: AbortSignal) => Promise<RemoteResult<ExamVersionReceipt>>
     knowledge: (sessionId: StudentSessionId, request: KnowledgeRequest, signal?: AbortSignal) => Promise<RemoteResult<KnowledgeReply>>
+    knowledgeGraph: (sessionId: StudentSessionId, request: StudentJsonValue, signal?: AbortSignal) => Promise<RemoteResult<StudentJsonValue>>
     learningTranscript: (sessionId: StudentSessionId, command: TranscriptCommand, signal?: AbortSignal) => Promise<RemoteResult<AudioTranscript | null>>
     listChineseMistakes: (sessionId: StudentSessionId, signal?: AbortSignal) => Promise<RemoteResult<Mistake[]>>
     listEnglishMistakes: (sessionId: StudentSessionId, signal?: AbortSignal) => Promise<RemoteResult<Mistake[]>>
@@ -37,6 +38,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     mistakes: (sessionId: StudentSessionId, request: StudentJsonValue, signal?: AbortSignal) => Promise<RemoteResult<StudentJsonValue>>
     practice: (sessionId: StudentSessionId, request: PracticeCommand, signal?: AbortSignal) => Promise<RemoteResult<PracticeReply>>
     query: (sessionId: StudentSessionId, request: StudentQueryRequest, signal?: AbortSignal) => Promise<RemoteResult<StudentQueryResult>>
+    questionBank: (sessionId: StudentSessionId, request: StudentJsonValue, signal?: AbortSignal) => Promise<RemoteResult<StudentJsonValue>>
     reading: (sessionId: StudentSessionId, command: ReadingCommand, signal?: AbortSignal) => Promise<RemoteResult<ReadingReply>>
     recentLearning: (sessionId: StudentSessionId, signal?: AbortSignal) => Promise<RemoteResult<{ rows: (RecentEntry & { sessionId: StudentSessionId; })[]; partial: boolean; }>>
     recognizeExam: (sessionId: StudentSessionId, attemptId: string, requestId: string, revision: number, allowRetry: boolean, signal?: AbortSignal) => Promise<RemoteResult<ExamAttemptView>>
@@ -51,13 +53,13 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     textbookDevices: (sessionId: StudentSessionId, revoke: string | undefined, signal?: AbortSignal) => Promise<RemoteResult<TextbookDevice[]>>
     textbookImage: (sessionId: StudentSessionId, bookId: string, pageId: string, kind: 'original' | 'asset', index: number, candidate: boolean, revision: number, signal?: AbortSignal) => Promise<RemoteResult<{ data: string; mediaType: string; }>>
     textbookPair: (sessionId: StudentSessionId, signal?: AbortSignal) => Promise<RemoteResult<TextbookPairing>>
-    textbooks: (sessionId: StudentSessionId, request: TextbookCommand, signal?: AbortSignal) => Promise<RemoteResult<TextbookReply>>
+    textbooks: (sessionId: StudentSessionId, request: StudentJsonValue, signal?: AbortSignal) => Promise<RemoteResult<TextbookReply>>
     textbookTaskSessions: (sessionId: StudentSessionId, signal?: AbortSignal) => Promise<RemoteResult<{ id: string; title: string; createdAt: number; }[]>>
     textbookUpload: (sessionId: StudentSessionId, request: { bookId: string; pageId: string; position: number; printedPage: string; requestId?: string; data: string; }, signal?: AbortSignal) => Promise<RemoteResult<TextbookReply>>
     tutoringReceipt: (sessionId: StudentSessionId, requestId: string, signal?: AbortSignal) => Promise<RemoteResult<boolean>>
     vocabulary: (sessionId: StudentSessionId, request: VocabularyCommand, signal?: AbortSignal) => Promise<RemoteResult<VocabularyReply>>
     watch: (sessionId: StudentSessionId, request: StudentQueryRequest, signal?: AbortSignal) => RemoteStreamHandle<StudentWatchFrame, never>
-    workbooks: (sessionId: StudentSessionId, request: WorkbookCommand, signal?: AbortSignal) => Promise<RemoteResult<WorkbookReply>>
+    workbooks: (sessionId: StudentSessionId, request: StudentJsonValue, signal?: AbortSignal) => Promise<RemoteResult<WorkbookReply>>
   }
   interface TypertRemoteNamespace$73747564656e744f70656e6d616963506c61796261636b {
     open: (sessionId: StudentSessionId, lessonId: string, signal?: AbortSignal) => Promise<RemoteResult<OpenmaicPlaybackResult>>
@@ -91,6 +93,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'student/exams': (sessionId: StudentSessionId, request: StudentJsonValue, signal?: AbortSignal) => Promise<RemoteResult<StudentJsonValue>>
     'student/generateExam': (sessionId: StudentSessionId, request: ExamGenerationRequest, signal?: AbortSignal) => Promise<RemoteResult<ExamVersionReceipt>>
     'student/knowledge': (sessionId: StudentSessionId, request: KnowledgeRequest, signal?: AbortSignal) => Promise<RemoteResult<KnowledgeReply>>
+    'student/knowledgeGraph': (sessionId: StudentSessionId, request: StudentJsonValue, signal?: AbortSignal) => Promise<RemoteResult<StudentJsonValue>>
     'student/learningTranscript': (sessionId: StudentSessionId, command: TranscriptCommand, signal?: AbortSignal) => Promise<RemoteResult<AudioTranscript | null>>
     'student/listChineseMistakes': (sessionId: StudentSessionId, signal?: AbortSignal) => Promise<RemoteResult<Mistake[]>>
     'student/listEnglishMistakes': (sessionId: StudentSessionId, signal?: AbortSignal) => Promise<RemoteResult<Mistake[]>>
@@ -101,6 +104,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'student/mistakes': (sessionId: StudentSessionId, request: StudentJsonValue, signal?: AbortSignal) => Promise<RemoteResult<StudentJsonValue>>
     'student/practice': (sessionId: StudentSessionId, request: PracticeCommand, signal?: AbortSignal) => Promise<RemoteResult<PracticeReply>>
     'student/query': (sessionId: StudentSessionId, request: StudentQueryRequest, signal?: AbortSignal) => Promise<RemoteResult<StudentQueryResult>>
+    'student/questionBank': (sessionId: StudentSessionId, request: StudentJsonValue, signal?: AbortSignal) => Promise<RemoteResult<StudentJsonValue>>
     'student/reading': (sessionId: StudentSessionId, command: ReadingCommand, signal?: AbortSignal) => Promise<RemoteResult<ReadingReply>>
     'student/recentLearning': (sessionId: StudentSessionId, signal?: AbortSignal) => Promise<RemoteResult<{ rows: (RecentEntry & { sessionId: StudentSessionId; })[]; partial: boolean; }>>
     'student/recognizeExam': (sessionId: StudentSessionId, attemptId: string, requestId: string, revision: number, allowRetry: boolean, signal?: AbortSignal) => Promise<RemoteResult<ExamAttemptView>>
@@ -115,13 +119,13 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'student/textbookDevices': (sessionId: StudentSessionId, revoke: string | undefined, signal?: AbortSignal) => Promise<RemoteResult<TextbookDevice[]>>
     'student/textbookImage': (sessionId: StudentSessionId, bookId: string, pageId: string, kind: 'original' | 'asset', index: number, candidate: boolean, revision: number, signal?: AbortSignal) => Promise<RemoteResult<{ data: string; mediaType: string; }>>
     'student/textbookPair': (sessionId: StudentSessionId, signal?: AbortSignal) => Promise<RemoteResult<TextbookPairing>>
-    'student/textbooks': (sessionId: StudentSessionId, request: TextbookCommand, signal?: AbortSignal) => Promise<RemoteResult<TextbookReply>>
+    'student/textbooks': (sessionId: StudentSessionId, request: StudentJsonValue, signal?: AbortSignal) => Promise<RemoteResult<TextbookReply>>
     'student/textbookTaskSessions': (sessionId: StudentSessionId, signal?: AbortSignal) => Promise<RemoteResult<{ id: string; title: string; createdAt: number; }[]>>
     'student/textbookUpload': (sessionId: StudentSessionId, request: { bookId: string; pageId: string; position: number; printedPage: string; requestId?: string; data: string; }, signal?: AbortSignal) => Promise<RemoteResult<TextbookReply>>
     'student/tutoringReceipt': (sessionId: StudentSessionId, requestId: string, signal?: AbortSignal) => Promise<RemoteResult<boolean>>
     'student/vocabulary': (sessionId: StudentSessionId, request: VocabularyCommand, signal?: AbortSignal) => Promise<RemoteResult<VocabularyReply>>
     'student/watch': (sessionId: StudentSessionId, request: StudentQueryRequest, signal?: AbortSignal) => RemoteStreamHandle<StudentWatchFrame, never>
-    'student/workbooks': (sessionId: StudentSessionId, request: WorkbookCommand, signal?: AbortSignal) => Promise<RemoteResult<WorkbookReply>>
+    'student/workbooks': (sessionId: StudentSessionId, request: StudentJsonValue, signal?: AbortSignal) => Promise<RemoteResult<WorkbookReply>>
     'studentOpenmaicPlayback/open': (sessionId: StudentSessionId, lessonId: string, signal?: AbortSignal) => Promise<RemoteResult<OpenmaicPlaybackResult>>
     'studentOpenmaicSettings/describe': (signal?: AbortSignal) => Promise<RemoteResult<OpenmaicCredentialSettings>>
     'studentOpenmaicSettings/set': (field: OpenmaicCredentialField, ref: string, value: string) => Promise<RemoteResult<void>>
@@ -157,6 +161,7 @@ export declare const TYPERT_REMOTE: TypertRemoteInfo<{
   readonly 'student/exams': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': StudentJsonValue }, StudentJsonValue>
   readonly 'student/generateExam': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': ExamGenerationRequest }, ExamVersionReceipt>
   readonly 'student/knowledge': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': KnowledgeRequest }, KnowledgeReply>
+  readonly 'student/knowledgeGraph': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': StudentJsonValue }, StudentJsonValue>
   readonly 'student/learningTranscript': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'command': TranscriptCommand }, AudioTranscript | null>
   readonly 'student/listChineseMistakes': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId }, Mistake[]>
   readonly 'student/listEnglishMistakes': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId }, Mistake[]>
@@ -167,6 +172,7 @@ export declare const TYPERT_REMOTE: TypertRemoteInfo<{
   readonly 'student/mistakes': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': StudentJsonValue }, StudentJsonValue>
   readonly 'student/practice': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': PracticeCommand }, PracticeReply>
   readonly 'student/query': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': StudentQueryRequest }, StudentQueryResult>
+  readonly 'student/questionBank': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': StudentJsonValue }, StudentJsonValue>
   readonly 'student/reading': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'command': ReadingCommand }, ReadingReply>
   readonly 'student/recentLearning': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId }, { rows: (RecentEntry & { sessionId: StudentSessionId; })[]; partial: boolean; }>
   readonly 'student/recognizeExam': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'attemptId': string; readonly 'requestId': string; readonly 'revision': number; readonly 'allowRetry': boolean }, ExamAttemptView>
@@ -181,13 +187,13 @@ export declare const TYPERT_REMOTE: TypertRemoteInfo<{
   readonly 'student/textbookDevices': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'revoke'?: string | undefined }, TextbookDevice[]>
   readonly 'student/textbookImage': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'bookId': string; readonly 'pageId': string; readonly 'kind': 'original' | 'asset'; readonly 'index': number; readonly 'candidate': boolean; readonly 'revision': number }, { data: string; mediaType: string; }>
   readonly 'student/textbookPair': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId }, TextbookPairing>
-  readonly 'student/textbooks': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': TextbookCommand }, TextbookReply>
+  readonly 'student/textbooks': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': StudentJsonValue }, TextbookReply>
   readonly 'student/textbookTaskSessions': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId }, { id: string; title: string; createdAt: number; }[]>
   readonly 'student/textbookUpload': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': { bookId: string; pageId: string; position: number; printedPage: string; requestId?: string; data: string; } }, TextbookReply>
   readonly 'student/tutoringReceipt': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'requestId': string }, boolean>
   readonly 'student/vocabulary': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': VocabularyCommand }, VocabularyReply>
   readonly 'student/watch': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': StudentQueryRequest }, StudentWatchFrame, 'stream'>
-  readonly 'student/workbooks': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': WorkbookCommand }, WorkbookReply>
+  readonly 'student/workbooks': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'request': StudentJsonValue }, WorkbookReply>
   readonly 'studentOpenmaicPlayback/open': TypertRemoteMethod<{ readonly 'sessionId': StudentSessionId; readonly 'lessonId': string }, OpenmaicPlaybackResult>
   readonly 'studentOpenmaicSettings/describe': TypertRemoteMethod<{  }, OpenmaicCredentialSettings>
   readonly 'studentOpenmaicSettings/set': TypertRemoteMethod<{ readonly 'field': OpenmaicCredentialField; readonly 'ref': string; readonly 'value': string }, void>

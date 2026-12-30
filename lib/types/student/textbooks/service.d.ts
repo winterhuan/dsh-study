@@ -1,7 +1,7 @@
 import { Context, Service, type Volatile } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import s from '@deepseek-ai/schemastery';
-import { type TextbookCommand, type TextbookReply } from './schema.ts';
+import { type TextbookReply } from './schema.ts';
 import type { WorkbookPlan } from '../workbooks/intake-schema.ts';
 /** LAN configuration is disabled until an explicit local interface (or `auto`) and TLS files are supplied. */
 export interface TextbookConfig {
@@ -102,7 +102,7 @@ export declare class StudentTextbooks extends Service {
     private store;
     private serialize;
     /** Apply a desktop or device command with the same filesystem ownership and validation. */
-    command(agent: Agent, input: TextbookCommand): Promise<TextbookReply>;
+    command(agent: Agent, input: unknown): Promise<TextbookReply>;
     /** Accept the original and optional parsing intent together, then let the Host finish independently. */
     upload(agent: Agent, input: unknown, bytes: Buffer): Promise<{
         format: 1;
@@ -111,7 +111,7 @@ export declare class StudentTextbooks extends Service {
         position: number;
         printedPage: string;
         sha256: string;
-        mediaType: "image/jpeg" | "image/png" | "image/webp";
+        mediaType: "" | "image/jpeg" | "image/png" | "image/webp";
         width: number;
         height: number;
         original: string;
@@ -169,7 +169,7 @@ export declare class StudentTextbooks extends Service {
     /** Read only a file referenced by the selected page, never a caller-supplied path. */
     file(agent: Agent, bookId: string, pageId: string, kind: string, index: number, candidate: boolean, revision: number): Promise<{
         bytes: Buffer<ArrayBufferLike>;
-        mediaType: "image/jpeg" | "image/png" | "image/webp";
+        mediaType: "" | "image/jpeg" | "image/png" | "image/webp";
     }>;
     /** Issue a short-lived pairing grant from an authorized desktop Session. */
     pair(agent: Agent, grants?: {

@@ -9,6 +9,7 @@ import type { LearningProfileView } from '../profile/schema.ts';
 import type { StudentJsonValue, StudentSessionId } from '../types.ts';
 import type { OpenmaicPlaybackResult } from '../openmaic/playback.ts';
 import type { Translate } from './locales.ts';
+import type { StudyActions } from './knowledge/study-tools.tsx';
 import type { VocabularyActions } from './vocabulary-actions.ts';
 import type { ChineseWordbookActions } from './chinese-wordbook-actions.ts';
 import type { MathNotebookActions } from './math-notebook-actions.ts';
@@ -70,8 +71,9 @@ export declare function LearningContentView({ sessionId, profile, onProgress, on
     showEvidence?: (courseId: string) => void;
 }): import("react").JSX.Element;
 /** Browse textbooks, subject notebooks, extracurricular reading and textbook management in the knowledge library. */
-export declare function KnowledgeHome({ t, useSessions, useResource, renderSlot }: {
+export declare function KnowledgeHome({ t, useSessions, useResource, renderSlot, study }: {
     t: Translate;
+    study?: StudyActions;
 } & PropsRuntime<'main'> & PropsRenderSlots<'student.knowledge.textbooks' | 'student.knowledge.mistakes' | 'student.knowledge.reading'>): import("react").JSX.Element;
 export { LearningSidebar } from './workbench.tsx';
 //# sourceMappingURL=learning-content.d.ts.map

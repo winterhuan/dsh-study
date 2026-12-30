@@ -284,6 +284,8 @@ export interface CadencePeriodSummary {
     totalItems: number;
     doneItems: number;
     examVersionIds: string[];
+    /** Ordered eligible mistakes, including those beyond the visible list. */
+    paperMistakeIds?: string[];
     availablePaperQuestions: {
         math: number;
         chinese: number;

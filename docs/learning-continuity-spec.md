@@ -88,7 +88,7 @@ Verification runs the plugin `typecheck`, `build` and `vitest` suite alongside r
 - [Learning workbench and personal profile specification](learning-profile-spec.md) — workbench navigation, evidence derivation and seven-day review.
 - [Conversational tutoring and practice specification](tutoring-spec.md) — native answer submission, grouped mistakes and history-guided practice.
 - [Listening and English learning specification](english-learning-spec.md) — sentence listening, transcript drafts and vocabulary notebook.
-- [Exams and quizzes specification](exams-spec.md) — sealed exam versions and parent review transactions.
+- [Exams and quizzes specification](exams-spec.md) — editable exam papers and parent review transactions.
 
 <a id="dev-note"></a>
 ## Dev Note

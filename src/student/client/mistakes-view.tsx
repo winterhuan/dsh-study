@@ -1,5 +1,7 @@
 /** Human confirmation is the only path from recognition candidates to the notebook. */
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { HistoricalMistake } from './mistake-intake.tsx'
+import ConceptCheck, { WorkbookPoints } from './concept-check.tsx'
 import { Button, MarkdownText, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ResourceSnapshot } from '@deepseek-ai/dsh-client-resources/client'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
@@ -40,7 +42,8 @@ export interface MistakeActions {
   practice?(id: string, revision: number, requestId: string): Promise<void>
   openSession(id: string): Promise<void>; command(request: MistakeCommand): Promise<MistakeReply>; notify(message: string, success: boolean): void
 }
-type Props = PropsRuntime<'student.mistakes'> & PropsLocale<typeof NS> & { active?: boolean; mistakeStates?: Record<string, LearningStatus> | undefined; mistakeActions: (session: StudentSessionId) => MistakeActions }
+import { requestKnowledgeSection } from './knowledge-intent.ts'
+type Props = PropsRuntime<'student.mistakes'> & PropsLocale<typeof NS> & { active?: boolean; openMistakeId?:string; mistakeStates?: Record<string, LearningStatus> | undefined; mistakeActions: (session: StudentSessionId) => MistakeActions }
 type MistakeStage = 'redo' | 'correct' | 'check' | 'consolidated'
 const mistakeStage = (s: LearningStatus | undefined): MistakeStage => !s || s === 'unknown' ? 'redo' : s === 'stable' ? 'consolidated' : s === 'progress' || s === 'review' ? 'check' : 'correct'
 const STAGE_LABELS: Record<MistakeStage, Parameters<Translate>[0]> = { redo: 'stageRedo', correct: 'stageCorrect', check: 'stageCheck', consolidated: 'stageConsolidated' }
@@ -91,7 +94,7 @@ function QuestionSources({ q, batch, sessionId, active, useResource, onOpenAttem
 
 /** Subject browsing remains mounted behind intake and question dialogs. */
 export function MistakePanel(props: Props) { return <MistakeNotebook key={props.sessionId} {...props} /> }
-function MistakeNotebook({ active = true, sessionId, bookId, pageIds, mistakeStates, useResource, t, mistakeActions }: Props) {
+function MistakeNotebook({ active = true, openMistakeId, sessionId, bookId, pageIds, mistakeStates, useResource, t, mistakeActions }: Props) {
   const [refresh, setRefresh] = useState(0), [mode, setMode] = useState<'notebook' | 'pending'>('notebook')
   const [query, setQuery] = useState(''), [subject, setSubject] = useState<Capture['subject'] | undefined>(undefined), [id, setId] = useState<string | undefined>(undefined)
   const [edit, setEdit] = useState<{ q: Mistake; revision: number; original: string } | undefined>(undefined), [search, setSearch] = useState('')
@@ -162,6 +165,10 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, mistakeSta
   const batches = rows.filter(capture), questions = rows.filter(question)
   const batchById = new Map(batches.map(row => [row.value.id, row.value] as const))
   const selected = id ? questions.find(r => r.value.id === id) : undefined
+  const sourceOwned = !!selected?.record && selected.record.source !== 'standalone'
+  useEffect(()=>{
+    if (openMistakeId && active && !edit) { setMode('notebook');setId(openMistakeId);setIntakeId(undefined);setQueue([]) }
+  },[openMistakeId,active])
   const batchTargetId = edit?.q.batchId ?? saved?.batchId ?? selected?.value.batchId ?? id
   const batch = batchTargetId ? batches.find(r => r.value.id === batchTargetId) : undefined
   const linkSubject = batch?.value.subject ?? subject
@@ -250,7 +257,7 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, mistakeSta
     if (confirmed && edit.q.judgment === 'unknown') { invalid(t('validationJudgment'), 'judgment'); return false }
     if (confirmed && needsReview(edit.q) && !checkedSource) { setError(t('checkRegions')); return false }
     if (new Set(edit.q.regions.map(r => JSON.stringify(r))).size !== edit.q.regions.length) { invalid(t('duplicateRegion'), 'regions'); return false }
-    if (!edit.q.regions.length && !edit.q.examSource || edit.q.regions.some(r => r.width <= 0 || r.height <= 0 || r.x < 0 || r.y < 0 || r.x + r.width > 1.001 || r.y + r.height > 1.001)) { invalid(t('validationSource'), 'regions'); return false }
+    if ((!selected?.record && !edit.q.regions.length && !edit.q.examSource && !edit.q.workbookSource) || edit.q.regions.some(r => r.width <= 0 || r.height <= 0 || r.x < 0 || r.y < 0 || r.x + r.width > 1.001 || r.y + r.height > 1.001)) { invalid(t('validationSource'), 'regions'); return false }
     return true
   }
   const nextWhileEditing = edit && intakeId ? questions.find(q => queue.includes(q.value.id) && q.value.id !== edit.q.id && !q.value.confirmed && q.value.batchId === intakeId) : undefined
@@ -283,8 +290,8 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, mistakeSta
     })
   }
   const returnIntake = () => { const target = intakeId ?? batch?.value.id; clearEditor(); setId(target); setQueue([]) }
-  const confirmed: typeof questions = [], subjectCounts: Record<Capture['subject'], number> = { math: 0, chinese: 0, english: 0, other: 0 }
-  for (const q of questions) if (q.value.confirmed) { confirmed.push(q); const s = batchById.get(q.value.batchId)?.subject; if (s) subjectCounts[s] += 1 }
+  const confirmed = questions.filter(q => q.value.confirmed), subjectCounts: Record<Capture['subject'], number> = { math: 0, chinese: 0, english: 0, other: 0 }
+  for (const q of confirmed) { const s = batchById.get(q.value.batchId)?.subject; if (s) subjectCounts[s] += 1 }
   const openBatches = batches.filter(b => !b.value.closed)
   const stale = (q: Mistake) => catalogReady && q.links.some(link => !linkKeySet.has(mistakeLinkKey(link)))
   const groupKey = (link: MistakeLink) => JSON.stringify([link.bookId, link.lessonId, link.conceptId ?? ''])
@@ -311,7 +318,8 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, mistakeSta
   const questionById = new Map(questions.map(row => [row.value.id, row] as const))
   function startBatchDiagnosis() {
     if (!api.diagnoseBatch || diagnosing || busy) return
-    const targetIds = weakReport.unattributedMistakeIds.slice(0, 20)
+    const tried = new Set([...diagnosisJob?.items ?? [], ...diagnosisJob?.misses ?? []].filter(item => questionById.get(item.mistakeId)?.revision === item.revision).map(item => item.mistakeId))
+    const targetIds = [...weakReport.unattributedMistakeIds].sort((a, b) => Number(tried.has(a)) - Number(tried.has(b))).slice(0, 20)
     if (!targetIds.length) return
     diagAbort.current?.abort()
     const startSignal = new AbortController().signal, poll = new AbortController()
@@ -332,20 +340,22 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, mistakeSta
     void api.stopDiagnosis().then(job => { if (job && !poll?.signal.aborted) setDiagnosisJob(job) }).catch(reason => { if (!poll?.signal.aborted) api.notify?.(reason instanceof Error ? reason.message : t('failed'), false) })
   }
   function applyBatchDiagnosis() {
-    const chosen = batchDiag?.filter(item => batchDiagPicked.includes(item.mistakeId)) ?? []
+    applySuggestions(batchDiag?.filter(item => batchDiagPicked.includes(item.mistakeId)) ?? [], true)
+  }
+  function applySuggestions(chosen: MistakeBatchDiagnosisItem[], batch: boolean) {
     if (!chosen.length) return
     void run(async () => {
       let applied = 0, stale = 0
       for (const item of chosen) {
         const current = questionById.get(item.mistakeId)
         if (!current) continue
-        if (current.revision !== item.revision) { stale += 1; continue }
+        if (current.revision !== item.revision || item.links.some(link => !practiceLinkKeySet.has(mistakeLinkKey(link)))) { stale += 1; continue }
         const mergedLinks = [...current.value.links], seenLinks = new Set(mergedLinks.map(mistakeLinkKey))
         for (const link of item.links) { const k = mistakeLinkKey(link); if (!seenLinks.has(k) && mergedLinks.length < 20) { seenLinks.add(k); mergedLinks.push(link) } }
         await api.command({ action: 'save', revision: current.revision, operationId: crypto.randomUUID(), question: { ...current.value, links: mergedLinks, errorTags: [...new Set([...current.value.errorTags, ...item.errorTags])].slice(0, 5), note: item.diagnosis ? mergeDiagnosisNote(current.value.note, item.diagnosis) : current.value.note } })
         applied += 1
       }
-      setBatchDiag(undefined); setBatchDiagPicked([])
+      if (batch) { setBatchDiag(undefined); setBatchDiagPicked([]) }
       if (applied) api.notify?.(t('batchDiagnosisApplied').replace('{n}', String(applied)), true)
       if (stale) api.notify?.(t('diagnosisStale'), false)
     })
@@ -395,7 +405,16 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, mistakeSta
   </div> : undefined
 
   return <section className={css.root} aria-label={t(bookId ? 'related' : 'shelf')}>
-    <div className={css.shelfHeader}><div><h2>{t(bookId ? 'related' : 'subjectNotebook')}</h2>{!bookId && <p className={css.notice}>{t('shelfHint')}</p>}</div><span>{t('allScope')} · {value ? confirmed.length : '—'} {t('collected')}</span><Button variant="outline" size="sm" disabled={busy} onClick={retry}>{t('refresh')}</Button></div>
+    <div className={css.shelfHeader}><div><h2>{t(bookId ? 'related' : 'subjectNotebook')}</h2>{!bookId && <p className={css.notice}>{t('shelfHint')}</p>}</div><span>{t('allScope')} · {value ? confirmed.length : '—'} {t('collected')}</span>
+      {!bookId && value && <HistoricalMistake key={sessionId} subject={subject} busy={busy} t={t} save={(command,done)=>void run(async()=>{
+        const {saved}=await api.command(command)
+        if(!saved?.value||!('stem' in saved.value)) throw new Error(t('failed'))
+        selectSubject(command.subject)
+        done()
+        api.notify?.(t('saved'),true)
+        setId(saved.value.id)
+      })}/>}
+      <Button variant="outline" size="sm" disabled={busy} onClick={retry}>{t('refresh')}</Button></div>
     {resource.failure && <div className={css.readNotice} role="alert">{resource.failure.message || t('readFailed')} <Button variant="outline" size="sm" onClick={retry}>{t('refresh')}</Button></div>}
     {!value ? !resource.failure && <div role="status" aria-label={t('loading')}>{[0, 1, 2, 3].map(n => <div className={css.skeleton} key={n} />)}</div> : <>
       {!bookId && !!visibleOpenBatches.length && <section className={css.inlineReviewSection} aria-label={t('pendingSection')}>
@@ -446,6 +465,10 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, mistakeSta
             {diagnosisJob?.status === 'stopped' && <p className={css.readNotice} role="status">{t('diagnosisStopped')}</p>}
             {diagnosisJob?.status === 'interrupted' && <p className={css.readNotice} role="status">{t('diagnosisInterrupted')}</p>}
             {diagnosisJob?.failedChunks ? <p className={css.readNotice} role="status">{t('diagnosisPartial').replace('{n}', String(diagnosisJob.failedChunks))}</p> : null}
+            {catalogBooks && weakReport.unattributedMistakeIds.length > 0 && <ConceptCheck t={t} books={catalogBooks} job={diagnosisJob} disabled={busy || diagnosing} apply={item => applySuggestions([item], false)} rows={weakReport.unattributedMistakeIds.map(id => {
+              const { value: q, revision } = questionById.get(id)!
+              return { q, revision, subject: batchById.get(q.batchId)?.subject ?? 'other', stale: stale(q) }
+            })} />}
             {batchDiag && batchDiag.length > 0 && <div className={css.diagReviewBox}>
               <div className={css.panelHead}><strong>{t('diagnoseBatchTitle')}</strong><div className={css.toolbar}><Button size="sm" disabled={busy || !batchDiagPicked.length} onClick={applyBatchDiagnosis}>{t('applyBatchDiagnosis')} · {batchDiagPicked.length}</Button><Button size="sm" variant="ghost" disabled={busy} onClick={() => { setBatchDiag(undefined); setBatchDiagPicked([]) }}>{t('cancel')}</Button></div></div>
               {batchDiag.map(item => { const current = questionById.get(item.mistakeId), q = current?.value, stale = !current || current.revision !== item.revision; return <label className={css.diagReviewRow} key={item.mistakeId}><input type="checkbox" checked={batchDiagPicked.includes(item.mistakeId)} disabled={busy || stale} onChange={e => setBatchDiagPicked(ids => toggleList(ids, item.mistakeId, e.target.checked))} /><div className={css.weakInfo}><strong>{q ? `${q.number ? `${q.number} · ` : ''}${q.stem.slice(0, 72)}` : item.mistakeId}</strong>{stale && <span className={css.readNotice}>{t('diagnosisStale')}</span>}{item.diagnosis && <span className={css.notice}>{item.diagnosis}</span>}<div className={css.metadata}>{item.links.map((link, idx) => <span data-tone="info" key={`${link.conceptId ?? link.pageId}:${idx}`}>{link.label.split(' · ').at(-1)}</span>)}{item.errorTags.map(tag => <span key={tag}>{t(ERROR_TAG_KEYS[tag])}</span>)}</div></div></label> })}
@@ -530,14 +553,15 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, mistakeSta
             <QuestionSources q={edit.q} {...(batch ? { batch: batch.value } : {})} sessionId={sessionId} active={active} useResource={useResource<'student-mistakes'>} {...(api.openExamAttempt ? { onOpenAttempt: api.openExamAttempt } : {})} onRegions={regions => update({ regions })} t={t} />
             <div className={css.fields}>
               {needsReview(edit.q) && <label><span><input type="checkbox" checked={checkedSource} onChange={e => setCheckedSource(e.target.checked)} /> {t('checkedSource')}</span></label>}
-              <label>{t('stem')}<textarea data-field="stem" rows={4} maxLength={8000} value={edit.q.stem} onChange={e => update({ stem: e.target.value })} /></label>
-              <label>{t('answer')}<textarea data-field="answer" rows={2} maxLength={8000} value={edit.q.answer} onChange={e => update({ answer: e.target.value })} /></label>
+              {sourceOwned && <p className={css.notice}>{t('sourceReadOnly')}</p>}
+              <label>{t('stem')}<textarea readOnly={sourceOwned} data-field="stem" rows={4} maxLength={8000} value={edit.q.stem} onChange={e => update({ stem: e.target.value })} /></label>
+              <label>{t('answer')}<textarea readOnly={sourceOwned} data-field="answer" rows={2} maxLength={8000} value={edit.q.answer} onChange={e => update({ answer: e.target.value })} /></label>
               {edit.q.responseEvidence && <section className={css.notice}>
                 <h3>{t('firstResponse')}</h3>
                 {edit.q.responseEvidence.firstResponseStatus === 'visible' ? <Text text={edit.q.responseEvidence.firstResponse ?? ''} t={t} /> : <p>{t('responseUnknown')}</p>}
                 {edit.q.responseEvidence.correctedResponse && <><h3>{t('correctedResponse')}</h3><Text text={edit.q.responseEvidence.correctedResponse} t={t} /></>}
               </section>}
-              <div className={css.compactRow}><label>{t('judgment')}<select data-field="judgment" value={edit.q.judgment} onChange={e => update({ judgment: e.target.value as Mistake['judgment'] })}>{(['unknown', 'wrong', 'partial'] as const).map(k => <option key={k} value={k}>{t(k)}</option>)}</select></label></div>
+              <div className={css.compactRow}><label>{t('judgment')}<select disabled={sourceOwned} data-field="judgment" value={edit.q.judgment} onChange={e => update({ judgment: e.target.value as Mistake['judgment'] })}>{(['unknown', 'wrong', 'partial'] as const).map(k => <option key={k} value={k}>{t(k)}</option>)}</select></label></div>
               {(batch?.value.subject === 'math' || batch?.value.subject === 'chinese' || batch?.value.subject === 'english') && <fieldset><legend>{t('errorTags')}</legend><div className={css.tagGrid}>{(batch.value.subject === 'math' ? MATH_ERROR_TAGS : batch.value.subject === 'chinese' ? CHINESE_ERROR_TAGS : ENGLISH_ERROR_TAGS).map((tag: ErrorTag) => <label className={css.tagChip} key={tag}><input type="checkbox" checked={edit.q.errorTags.includes(tag)} disabled={!edit.q.errorTags.includes(tag) && edit.q.errorTags.length >= 5} onChange={e => update({ errorTags: e.target.checked ? [...edit.q.errorTags, tag] : edit.q.errorTags.filter(item => item !== tag) })} /><span>{t(ERROR_TAG_KEYS[tag])}</span></label>)}</div></fieldset>}
               <details className={css.collapseSection} open={linkOpen} onToggle={e => setLinkOpen(e.currentTarget.open)}>
                 <summary><span>{t('optionalLink')}</span><span className={css.notice}>{edit.q.links.length ? `${t('linkedSummary')} · ${edit.q.links.length}` : t('unlinked')}</span></summary>
@@ -553,20 +577,29 @@ function MistakeNotebook({ active = true, sessionId, bookId, pageIds, mistakeSta
                 <summary><span>{t('moreDetails')}</span></summary>
                 <div className={css.collapseBody}>
                   <div className={css.compactRow}>
-                    <label>{t('number')}<input data-field="number" maxLength={40} value={edit.q.number} onChange={e => update({ number: e.target.value })} /></label>
+                    <label>{t('number')}<input readOnly={sourceOwned} data-field="number" maxLength={40} value={edit.q.number} onChange={e => update({ number: e.target.value })} /></label>
                     <label>{t('reviewer')}<select value={edit.q.grading} onChange={e => update({ grading: e.target.value as Mistake['grading'] })}>{(['teacher', 'parent', 'self'] as const).map(k => <option key={k} value={k}>{t(k)}</option>)}</select></label>
                   </div>
-                  <label>{t('reference')}<textarea data-field="reference" rows={2} maxLength={8000} value={edit.q.reference} onChange={e => update({ reference: e.target.value })} /></label>
+                  <label>{t('reference')}<textarea readOnly={!!edit.q.examSource} data-field="reference" rows={2} maxLength={8000} value={edit.q.reference} onChange={e => update({ reference: e.target.value })} /></label>
+                  <WorkbookPoints q={edit.q}/>
+                  <label>{t('reasonLabel')}<input data-field="errorReason" maxLength={2000} value={edit.q.errorReason??''} onChange={e=>update({errorReason:e.target.value})}/></label>
                   <label>{t('note')}<textarea data-field="note" rows={2} maxLength={8000} value={edit.q.note} onChange={e => update({ note: e.target.value })} /></label>
-                  {!edit.q.workbookSource && !edit.q.schoolSource && !edit.q.examSource && <details data-field="regions"><summary>{t('preciseCrop')}</summary>{edit.q.regions.map((region, index) => <fieldset key={`${region.pageId}:${index}`}><legend>{t('sourceRegion')} {index + 1}</legend>{(['x', 'y', 'width', 'height'] as const).map(axis => <label key={axis}>{t(axis)}<input type="number" min={axis === 'width' || axis === 'height' ? .001 : 0} max={1} step={.01} value={region[axis]} onChange={e => update({ regions: edit.q.regions.map((r, n) => n === index ? { ...r, [axis]: Number(e.target.value) } : r) })} /></label>)}</fieldset>)}</details>}
+                  {!!edit.q.regions.length && !sourceOwned && !edit.q.workbookSource && !edit.q.schoolSource && !edit.q.examSource && <details data-field="regions"><summary>{t('preciseCrop')}</summary>{edit.q.regions.map((region, index) => <fieldset key={`${region.pageId}:${index}`}><legend>{t('sourceRegion')} {index + 1}</legend>{(['x', 'y', 'width', 'height'] as const).map(axis => <label key={axis}>{t(axis)}<input type="number" min={axis === 'width' || axis === 'height' ? .001 : 0} max={1} step={.01} value={region[axis]} onChange={e => update({ regions: edit.q.regions.map((r, n) => n === index ? { ...r, [axis]: Number(e.target.value) } : r) })} /></label>)}</fieldset>)}</details>}
                 </div>
               </details>
             </div>
           </div>
         </> : selected ? <>
-          <h3>{batch?.value.title} · {selected.value.number || t('noNumber')}</h3><div className={css.toolbar}>{selected.value.confirmed && api.practice && <Button disabled={busy} onClick={() => void run(async () => { if (practiceRequest.current?.id !== selected.value.id) practiceRequest.current = { id: selected.value.id, request: crypto.randomUUID() }; await api.practice!(selected.value.id, selected.revision, practiceRequest.current.request); practiceRequest.current = undefined; close() })}>{t('practice')}</Button>}{selected.value.confirmed && api.explainMistake && <Button variant="outline" disabled={busy} onClick={() => void run(async () => { await api.explainMistake!(selected.value.id, selected.revision, crypto.randomUUID()); close() })}>{t('explainAnimated')}</Button>}{selected.value.confirmed && batch?.value.subject === 'math' && api.addMathPitfall && <Button variant="outline" disabled={busy} onClick={() => void run(async () => { const validLink = selected.value.links.find(link => link.lessonId && practiceLinks.some(current => sameLink(current, link))) ?? selected.value.links.find(link => !!link.lessonId); if (!validLink) throw new Error(t('mathPitfallNeedLink')); await api.addMathPitfall!(selected.value, validLink); api.notify?.(t('mathPitfallAdded'), true) })}>{t('mathPitfallAdd')}</Button>}<Button onClick={() => start(selected.value, selected.revision)}>{t('edit')}</Button><Button variant="outline" onClick={() => confirmAction({ action: 'delete', id: selected.value.id, revision: selected.revision, operationId: crypto.randomUUID() })}>{t('remove')}</Button></div>
+          <h3>{batch?.value.title} · {selected.value.number || t('noNumber')}</h3><div className={css.toolbar}>{selected.value.confirmed && <>
+            <Button size="sm" variant="outline" onClick={()=>requestKnowledgeSection('graph',{sessionId,mistakeId:selected.value.id})}>{t('reviewLocale')==='zh'?'查看知识图谱':'View knowledge graph'}</Button>
+            <Button size="sm" variant="outline" onClick={()=>requestKnowledgeSection('bank',{sessionId,mistakeId:selected.value.id})}>{t('reviewLocale')==='zh'?'核对知识点与订正':'Review points and correct'}</Button>
+          </>}{selected.value.confirmed && api.practice && <Button disabled={busy} onClick={() => void run(async () => { if (practiceRequest.current?.id !== selected.value.id) practiceRequest.current = { id: selected.value.id, request: crypto.randomUUID() }; await api.practice!(selected.value.id, selected.revision, practiceRequest.current.request); practiceRequest.current = undefined; close() })}>{t('practice')}</Button>}{selected.value.confirmed && api.explainMistake && <Button variant="outline" disabled={busy} onClick={() => void run(async () => { await api.explainMistake!(selected.value.id, selected.revision, crypto.randomUUID()); close() })}>{t('explainAnimated')}</Button>}{selected.value.confirmed && batch?.value.subject === 'math' && api.addMathPitfall && <Button variant="outline" disabled={busy} onClick={() => void run(async () => { const validLink = selected.value.links.find(link => link.lessonId && practiceLinks.some(current => sameLink(current, link))) ?? selected.value.links.find(link => !!link.lessonId); if (!validLink) throw new Error(t('mathPitfallNeedLink')); await api.addMathPitfall!(selected.value, validLink); api.notify?.(t('mathPitfallAdded'), true) })}>{t('mathPitfallAdd')}</Button>}<Button onClick={() => start(selected.value, selected.revision)}>{t('edit')}</Button><Button variant="outline" onClick={() => confirmAction({ action: 'delete', id: selected.value.id, revision: selected.revision, operationId: crypto.randomUUID() })}>{t('remove')}</Button></div>
           <div className={css.compare}><QuestionSources q={selected.value} {...(batch ? { batch: batch.value } : {})} sessionId={sessionId} active={active} useResource={useResource<'student-mistakes'>} {...(api.openExamAttempt ? { onOpenAttempt: api.openExamAttempt } : {})} t={t} /><div className={css.fields}>{!!selected.value.errorTags.length && <div className={css.metadata}>{selected.value.errorTags.map(tag => <span key={tag}>{t(ERROR_TAG_KEYS[tag])}</span>)}</div>}{selected.value.responseEvidence && <section><h3>{t('firstResponse')}</h3>{selected.value.responseEvidence.firstResponseStatus === 'visible' ? <Text text={selected.value.responseEvidence.firstResponse ?? ''} t={t} /> : <p>{t('responseUnknown')}</p>}{selected.value.responseEvidence.correctedResponse && <><h3>{t('correctedResponse')}</h3><Text text={selected.value.responseEvidence.correctedResponse} t={t} /></>}</section>}{(['stem', 'answer', 'reference', 'note'] as const).filter(field => selected.value[field] || field === 'stem' || field === 'answer').map(field => <section key={field}><h3>{t(field)}</h3><Text text={selected.value[field]} t={t} /></section>)}
-            {!selected.value.links.length && <p>{t('unlinked')}</p>}{selected.value.links.map((link, index) => <div key={linkItemKey(link, index)}>{catalogReady && !links.some(l => sameLink(l, link)) && <p>{t('stale')}</p>}<LinkedPage session={sessionId} link={link} useResource={useResource<'student-knowledge'>} {...{ active, t }} /></div>)}</div></div>
+            {!!selected.record?.points.length && <section><h3>{t('reviewLocale')==='zh'?'知识点':'Knowledge points'}</h3>
+              {selected.record.points.map(p=><Button key={p.id} size="sm" variant="outline" onClick={()=>requestKnowledgeSection('graph',{sessionId,pointId:p.id})}>{p.name}</Button>)}
+            </section>}
+            {selected.record?.reviewStatus==='no-match' ? <p>{t('reviewLocale')==='zh'?'已确认暂无对应知识点':'Reviewed without a match'}</p>
+              : !selected.record?.points.length && !selected.value.links.length && <p>{t('unlinked')}</p>}{selected.value.links.map((link, index) => <div key={linkItemKey(link, index)}>{catalogReady && !links.some(l => sameLink(l, link)) && <p>{t('stale')}</p>}<LinkedPage session={sessionId} link={link} useResource={useResource<'student-knowledge'>} {...{ active, t }} /></div>)}</div></div>
         </> : batch ? <>
           <h3>{batch.value.title}</h3><p className={css.notice}>{t('intakeFlow')}</p>
           {!batch.value.pages.length && <p>{t('emptyIntake')}</p>}

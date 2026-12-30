@@ -2,11 +2,12 @@
 import { createIntentChannel } from './client-utils.tsx'
 
 /** Top-level tab identifier in the knowledge library panel. */
-export type KnowledgeSection = 'shelf' | 'mistakes' | 'manage' | 'reading'
+export type KnowledgeSection = 'shelf' | 'mistakes' | 'manage' | 'reading' | 'graph' | 'bank'
+export interface LearningTarget { sessionId:string; mistakeId?:string; pointId?:string; questionIds?:string[]; practice?:boolean; paperId?:string }
 /** One-shot request to open a specific textbook lesson and optionally expand a demonstration recording transcript editor. */
 export interface KnowledgeIntent { sessionId: string; bookId: string; lessonId: string; audioId?: string | undefined; workbook?: boolean; sequence: number }
 /** One-shot request to switch top-level knowledge library tabs. */
-export interface KnowledgeSectionIntent { section: KnowledgeSection; sequence: number }
+export interface KnowledgeSectionIntent { section: KnowledgeSection; sequence: number; target?:LearningTarget }
 
 const lessonChannel = createIntentChannel<Omit<KnowledgeIntent, 'sequence'>>()
 const sectionChannel = createIntentChannel<Omit<KnowledgeSectionIntent, 'sequence'>>()
@@ -17,7 +18,7 @@ export function requestKnowledgeLesson(sessionId: string, bookId: string, lesson
   sectionChannel.publish({ section: 'shelf' })
 }
 /** Request switching to one of the top-level knowledge library tabs. */
-export function requestKnowledgeSection(section: KnowledgeSection): void { sectionChannel.publish({ section }) }
+export function requestKnowledgeSection(section: KnowledgeSection,target?:LearningTarget): void { sectionChannel.publish({ section,...(target && {target}) }) }
 /** Read the pending lesson navigation intent, if any. */
 export function readKnowledgeIntent(): KnowledgeIntent | undefined { return lessonChannel.read() }
 /** Clear a consumed lesson navigation intent. */

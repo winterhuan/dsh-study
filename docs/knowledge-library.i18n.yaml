@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/knowledge-library.md
 /:
-  en: 57b80f8d51e43b13
-  zh: 0d57e3d2780e24e3
+  en: 4a4c8dcfe4530bc1
+  zh: 86b951bee4d7791b
 /integrated-knowledge-base:
   en: fae51221a6fe1d7a
   zh: 97a61b39c8e71257
 /integrated-knowledge-base/summary:
-  en: c1abc8039fecd05a
-  zh: c760ea229e254ad8
+  en: f67b18b777c9b405
+  zh: 9e3105b5dab970d1
 /integrated-knowledge-base/table-of-contents:
   en: 34948c6e07e30566
   zh: eaabafa4363fef1a
@@ -18,8 +18,8 @@
   en: 4741adbacec85a34
   zh: 567d46defd9b5417
 /integrated-knowledge-base/index-contract:
-  en: 3f40eec7f35e1b64
-  zh: fab47094a22f4279
+  en: e80c1a3eb466dfe5
+  zh: ffc8232edf03bc61
 /integrated-knowledge-base/jev-integration:
   en: 65ce65560307c57e
   zh: eecb5d76009585c5

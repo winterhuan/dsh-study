@@ -67,6 +67,8 @@ export declare const bookSchema: z.ZodObject<{
         message: z.ZodString;
         retryAt: z.ZodOptional<z.ZodNumber>;
     }, z.core.$strict>>;
+    grade: z.ZodOptional<z.ZodInt>;
+    semester: z.ZodOptional<z.ZodString>;
 }, z.core.$strict>;
 export declare const pageSchema: z.ZodObject<{
     format: z.ZodLiteral<1>;
@@ -74,8 +76,9 @@ export declare const pageSchema: z.ZodObject<{
     bookId: z.ZodString;
     position: z.ZodNumber;
     printedPage: z.ZodString;
-    sha256: z.ZodString;
+    sha256: z.ZodUnion<[z.ZodString, z.ZodLiteral<"">]>;
     mediaType: z.ZodEnum<{
+        "": "";
         "image/jpeg": "image/jpeg";
         "image/png": "image/png";
         "image/webp": "image/webp";
@@ -237,7 +240,6 @@ export type TextbookProcessing = z.infer<typeof processingSchema>;
 export declare const textbookCommand: z.ZodDiscriminatedUnion<[z.ZodObject<{
     action: z.ZodLiteral<"list">;
 }, z.core.$strict>, z.ZodObject<{
-    action: z.ZodLiteral<"create">;
     id: z.ZodString;
     title: z.ZodString;
     subject: z.ZodEnum<{
@@ -247,6 +249,9 @@ export declare const textbookCommand: z.ZodDiscriminatedUnion<[z.ZodObject<{
         english: "english";
     }>;
     expectedPages: z.ZodNullable<z.ZodNumber>;
+    grade: z.ZodOptional<z.ZodInt>;
+    semester: z.ZodOptional<z.ZodString>;
+    action: z.ZodLiteral<"create">;
 }, z.core.$strict>, z.ZodObject<{
     action: z.ZodLiteral<"book">;
     bookId: z.ZodString;
@@ -257,6 +262,8 @@ export declare const textbookCommand: z.ZodDiscriminatedUnion<[z.ZodObject<{
     enabled: z.ZodBoolean;
 }, z.core.$strict>, z.ZodObject<{
     action: z.ZodLiteral<"configure">;
+    grade: z.ZodNullable<z.ZodOptional<z.ZodInt>>;
+    semester: z.ZodNullable<z.ZodOptional<z.ZodString>>;
     bookId: z.ZodString;
     revision: z.ZodNumber;
     title: z.ZodString;

@@ -3,7 +3,7 @@ import type { KnowledgeGeneration } from '../knowledge/schema.ts'
 import type { TutoringSelection } from '../tutoring/schema.ts'
 /** Interactive courses generated from the knowledge library, with no daily-plan state. */
 import { z } from 'zod'
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Button, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { ResourceSnapshot } from '@deepseek-ai/dsh-client-resources/client'
@@ -13,7 +13,8 @@ import type { StudentJsonValue, StudentSessionId } from '../types.ts'
 import type { OpenmaicPlaybackResult } from '../openmaic/playback.ts'
 import type { Translate } from './locales.ts'
 import { profileAddress } from './profile-resource.ts'
-import { clearKnowledgeSectionIntent, readKnowledgeSectionIntent, subscribeKnowledgeIntent } from './knowledge-intent.ts'
+import type { StudyActions } from './knowledge/study-tools.tsx'
+import { type KnowledgeSection, type KnowledgeSectionIntent, clearKnowledgeSectionIntent, readKnowledgeSectionIntent, subscribeKnowledgeIntent } from './knowledge-intent.ts'
 import { sameSessionList, selectStudentSessions, useLibraryWorkspace } from './library-workspace.ts'
 import css from './learning-content.module.css'
 import { tutoringPrompt } from './prompts.ts'
@@ -113,27 +114,31 @@ export function LearningContentView({ sessionId, profile, onProgress, onOpened, 
   </div>
 }
 
+const StudyTools=lazy(()=>import('./knowledge/study-tools.tsx').then(module=>({default:module.StudyTools})))
+
 /** Browse textbooks, subject notebooks, extracurricular reading and textbook management in the knowledge library. */
-export function KnowledgeHome({ t, useSessions, useResource, renderSlot }: { t: Translate } & PropsRuntime<'main'> & PropsRenderSlots<'student.knowledge.textbooks' | 'student.knowledge.mistakes' | 'student.knowledge.reading'>) {
+export function KnowledgeHome({ t, useSessions, useResource, renderSlot, study }: { t: Translate; study?:StudyActions } & PropsRuntime<'main'> & PropsRenderSlots<'student.knowledge.textbooks' | 'student.knowledge.mistakes' | 'student.knowledge.reading'>) {
   const sessions = useSessions(selectStudentSessions, sameSessionList)
   const phase = useSessions(state => state.phase)
   const { session, workspaces, selectWorkspace } = useLibraryWorkspace(sessions)
   return <main className={css.root} data-learner-library aria-label={t('menuLibrary')}><div className={css.page}>
     <header><h1>{t('menuLibrary')}</h1>{workspaces.length > 1 && <select aria-label={t('menuWorkspace')} value={session?.cwd} onChange={event => selectWorkspace(event.target.value)}>{workspaces.map(item => <option key={item.cwd} value={item.cwd}>{item.cwd}</option>)}</select>}</header>
     {session
-      ? <LibrarySections key={session.id} sessionId={session.id} t={t} useResource={useResource<'student-profile'>} renderSlot={renderSlot} />
+      ? <LibrarySections key={session.id} sessionId={session.id} study={study} t={t} useResource={useResource<'student-profile'>} renderSlot={renderSlot} />
       : phase === 'pending' ? <div className={css.loading} aria-busy="true" aria-label={t('menuLoading')}><span /></div>
         : <p>{t('menuNoSession')}</p>}
   </div></main>
 }
 
-function LibrarySections({ sessionId, t, useResource, renderSlot }: { sessionId: StudentSessionId; t: Translate; useResource: (address: string) => ResourceSnapshot<LearningProfileView> } & PropsRenderSlots<'student.knowledge.textbooks' | 'student.knowledge.mistakes' | 'student.knowledge.reading'>) {
-  const [section, setSection] = useState<'shelf' | 'mistakes' | 'manage' | 'reading'>(() => readKnowledgeSectionIntent()?.section ?? 'shelf')
+function LibrarySections({ sessionId, t, useResource, renderSlot, study }: { study?:StudyActions | undefined; sessionId: StudentSessionId; t: Translate; useResource: (address: string) => ResourceSnapshot<LearningProfileView> } & PropsRenderSlots<'student.knowledge.textbooks' | 'student.knowledge.mistakes' | 'student.knowledge.reading'>) {
+  const [section, setSection] = useState<KnowledgeSection>(() => readKnowledgeSectionIntent()?.section ?? 'shelf')
+  const [entry,setEntry]=useState<KnowledgeSectionIntent>()
   const [opened, setOpened] = useState<{ mistakes: boolean; reading: boolean }>(() => {
     const initial = readKnowledgeSectionIntent()?.section
     return { mistakes: initial === 'mistakes', reading: initial === 'reading' }
   })
-  const selectSection = (next: 'shelf' | 'mistakes' | 'manage' | 'reading') => {
+  const selectSection = (next: KnowledgeSection, intent?:KnowledgeSectionIntent) => {
+    setEntry(intent)
     setSection(next)
     if (next === 'mistakes' || next === 'reading') setOpened(prev => prev[next] ? prev : { ...prev, [next]: true })
   }
@@ -141,7 +146,8 @@ function LibrarySections({ sessionId, t, useResource, renderSlot }: { sessionId:
     const sync = () => {
       const intent = readKnowledgeSectionIntent()
       if (!intent) return
-      selectSection(intent.section)
+      if (intent.target && intent.target.sessionId!==sessionId) return
+      selectSection(intent.section,intent)
       clearKnowledgeSectionIntent(intent)
     }
     sync()
@@ -152,15 +158,20 @@ function LibrarySections({ sessionId, t, useResource, renderSlot }: { sessionId:
   const summary = fields ? [fields.name, fields.grade].filter(Boolean).join(' · ') : ''
   return <>
     <div className={css.libraryNavigation}>
-      <SegmentedControl id="knowledge-sections" className={css.libraryMenu} label={t('menuLibrary')} value={section} onChange={selectSection}
-        options={[{ value: 'shelf', label: t('menuShelf') }, { value: 'mistakes', label: t('menuMistakeShelf') }, { value: 'manage', label: t('menuManageBooks') }, { value: 'reading', label: t('menuReadingShelf') }]} />
+      <SegmentedControl id="knowledge-sections" className={css.libraryMenu} label={t('menuLibrary')} value={section} onChange={next=>selectSection(next)}
+        options={[{ value: 'shelf', label: t('menuShelf') }, {value:'graph',label:t('menuGraph')}, {value:'bank',label:t('menuBank')}, { value: 'mistakes', label: t('menuMistakeShelf') }, { value: 'manage', label: t('menuManageBooks') }, { value: 'reading', label: t('menuReadingShelf') }]} />
       {summary && <p className={css.profile}>{summary}</p>}
     </div>
     <div hidden={section !== 'shelf' && section !== 'manage'} role="tabpanel" id={`knowledge-sections-${section === 'manage' ? 'manage' : 'shelf'}-panel`} aria-labelledby={`knowledge-sections-${section === 'manage' ? 'manage' : 'shelf'}`}>
       {renderSlot('student.knowledge.textbooks', { maintenance: section === 'manage', workspaceSessionId: sessionId })}
     </div>
+    {study && (section==='graph'||section==='bank') && <div role="tabpanel" id={`knowledge-sections-${section}-panel`} aria-labelledby={`knowledge-sections-${section}`}>
+      <Suspense fallback={<p role="status">{t('menuLoading')}</p>}>
+        <StudyTools key={section+'/'+(entry?.sequence??0)} sessionId={sessionId} actions={study} section={section} zh={t('studyLocale')==='zh'} target={entry?.target}/>
+      </Suspense>
+    </div>}
     <div hidden={section !== 'mistakes'} role="tabpanel" id="knowledge-sections-mistakes-panel" aria-labelledby="knowledge-sections-mistakes">
-      {opened.mistakes && renderSlot('student.knowledge.mistakes', { sessionId, active: section === 'mistakes', mistakeStates: view.value?.mistakeStates })}
+      {opened.mistakes && renderSlot('student.knowledge.mistakes', { sessionId, active: section === 'mistakes', ...(entry?.section==='mistakes' && entry.target?.mistakeId && {openMistakeId:entry.target.mistakeId}), mistakeStates: view.value?.mistakeStates })}
     </div>
     <div hidden={section !== 'reading'} role="tabpanel" id="knowledge-sections-reading-panel" aria-labelledby="knowledge-sections-reading">
       {opened.reading && renderSlot('student.knowledge.reading', { sessionId, active: section === 'reading', learnerGrade: fields?.grade, chineseSummary: view.value?.cadence?.disciplines.chinese })}

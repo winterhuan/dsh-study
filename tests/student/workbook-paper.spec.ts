@@ -4,6 +4,8 @@ import { WORKBOOK_ORAL_DONE_ANSWER, WORKBOOK_VISUAL_DONE_ANSWER, buildWorkbookPa
 import type { KnowledgeBook } from '../../src/student/knowledge/schema.ts'
 import type { Workbook, WorkbookPage, WorkbookQuestion } from '../../src/student/workbooks/schema.ts'
 
+const fruit = { knowledgePointId: '00000000-0000-4000-8000-000000000001', lessonId: 'book-english-l1', conceptId: 'book-english-c1', name: 'Fruit words' }
+const animals = { knowledgePointId: '00000000-0000-4000-8000-000000000002', lessonId: 'book-english-l2', conceptId: 'book-english-c2', name: 'Animal words' }
 const HASH = 'a'.repeat(64)
 
 function sampleBook(): KnowledgeBook {
@@ -41,7 +43,7 @@ function page(id: string, number: number, questions: WorkbookQuestion[], overrid
     id, workbookId: workbook.id, number, revision: 1,
     photos: [{ id: `${id}-photo`, sha256: HASH, mediaType: 'image/jpeg', width: 1000, height: 1400, state: 'received', error: '', requestId: '' }],
     sourceId: `${id}-photo`, lessons: ['book-english-l1'], indexHash: HASH, title: '', state: 'ready',
-    round: 0, date: '', submitted: null, archived: false, results: [], questions, ...overrides,
+    round: 0, date: '', submitted: null, archived: false, results: [], questions, attributions: questions.map((_, index) => ({ index, status: 'pending' })), ...overrides,
   }
 }
 
@@ -67,12 +69,41 @@ describe('classifyWorkbookActivity', () => {
 })
 
 describe('buildWorkbookPaper', () => {
+  it('restricts a mixed page to the requested lesson and keeps the original question index',()=>{
+    const p=page('wp-1',1,[q('1','Fruit'),q('2','Animals')],{lessons:['book-english-l1','book-english-l2'],attributions:[
+      { index: 0, status: 'linked', reviewedAt: 1, targets: [fruit] },
+      { index: 1, status: 'linked', reviewedAt: 1, targets: [animals] },
+    ],questionLessons:[['book-english-l1'],['book-english-l2']]})
+    const paper=buildWorkbookPaper(request({lessonId:'book-english-l2'}),sampleBook(),workbook,[p])
+    expect(paper.questions).toMatchObject([{workbookRef:{questionIndex:1},concepts:[{conceptId:'book-english-c2'}]}])
+    expect(()=>buildWorkbookPaper(request(),sampleBook(),workbook,[{...p,indexHash:'f'.repeat(64)}])).toThrow(/重新核对/)
+  })
+  it('keeps an established multi-lesson placement when reviewed skills differ by lesson',()=>{
+    const p=page('wp-1',1,[q('1','Fruit'),q('2','Animals')],{lessons:['book-english-l1','book-english-l2'],attributions:[
+      {index:0,status:'linked',reviewedAt:1,targets:[fruit]},
+      {index:1,status:'linked',reviewedAt:1,targets:[animals]},
+    ]})
+    const paper=buildWorkbookPaper(request(),sampleBook(),workbook,[p])
+    expect(paper.questions).toHaveLength(2)
+  })
+  it('keeps all reviewed points on a question without an original image', () => {
+    const p = page('wp-1', 1, [q('1', 'Write the words', 'cat, apple')], {
+      lessons: [fruit.lessonId, animals.lessonId], photos: [],
+      attributions: [{ index: 0, status: 'linked', reviewedAt: 1, targets: [fruit, animals] }],
+    })
+    const paper = buildWorkbookPaper(request(), sampleBook(), workbook, [p])
+    expect(paper.questions[0]!.workbookRef?.photoId).toBeUndefined()
+    expect(paper.questions[0]!.workbookRef?.knowledgePointIds).toEqual([fruit.knowledgePointId, animals.knowledgePointId])
+    expect(paper.questions[0]!.concepts.map(c => c.conceptId)).toEqual([fruit.conceptId, animals.conceptId])
+    expect(examVersionSchema.safeParse(paper).success).toBe(true)
+  })
   it('maps oral, visual and written workbook questions into a valid ExamVersion with workbookRef preserved', () => {
     const p = page('wp-1', 1, [
       q('1', 'Read aloud: apple, banana, orange'),
       q('2', 'Match and say the pictures.'),
       q('3', 'Write the missing letter: a____e', 'apple'),
     ])
+    p.attributions = p.questions.map((_, index) => ({ index, status: 'linked', reviewedAt: 1, targets: [fruit] }))
     const paper = buildWorkbookPaper(request(), sampleBook(), workbook, [p], new Map([['wp-1', 'P12']]))
     expect(examVersionSchema.safeParse(paper).success).toBe(true)
     expect(paper.subject).toBe('english')
@@ -93,19 +124,21 @@ describe('buildWorkbookPaper', () => {
       q('1', 'Write the word: ____', 'cat'),
       q('2', 'Write the word: ____', 'dog'),
     ], {
-      results: [{ round: 0, index: 0, question: q('1', 'Write the word: ____', 'cat'), at: 1 }],
+      results: [{ round: 0, index: 0, question: q('1', 'Write the word: ____', 'cat'), at: 1, sessionId: 'session', sourceId: 'source', links: [], online: true }],
     })
     const first = buildWorkbookPaper(request(), sampleBook(), workbook, [p])
     expect(first.questions).toHaveLength(1)
     expect(first.questions[0]!.prompt).toBe('Write the word: ____')
     expect(first.questions[0]!.acceptedAnswers).toEqual(['dog'])
+    expect(first.questions[0]!.workbookRef?.questionIndex).toBe(1)
+    expect(first.questions[0]!.concepts).toEqual([])
 
     const all = buildWorkbookPaper(request({ onlyUnfinished: false }), sampleBook(), workbook, [p])
     expect(all.questions).toHaveLength(2)
 
     const fallback = buildWorkbookPaper(request({ pageIds: ['wp-1'] }), sampleBook(), workbook, [page('wp-1', 1, [
       q('1', 'Write the word: ____', 'cat'),
-    ], { results: [{ round: 0, index: 0, question: q('1', 'Write the word: ____', 'cat'), at: 1 }] })])
+    ], { results: [{ round: 0, index: 0, question: q('1', 'Write the word: ____', 'cat'), at: 1, sessionId: 'session', sourceId: 'source', links: [], online: true }] })])
     expect(fallback.questions).toHaveLength(1)
     expect(fallback.questions[0]!.acceptedAnswers).toEqual(['cat'])
   })

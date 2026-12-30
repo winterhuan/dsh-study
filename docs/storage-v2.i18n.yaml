@@ -3,32 +3,32 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/storage-v2.md
 /:
-  en: e3400a99f24e19d1
-  zh: 66fb9941e4600143
+  en: 2f8eadcfe1fa965b
+  zh: 8c27f867c9b8c703
 /student-storage:
   en: 33811ddecb8d2ec1
   zh: df8dafc3e115a42e
 /student-storage/summary:
-  en: 8fe02da0a0926383
-  zh: 1ca17a0223545142
+  en: 87f1644a9e9b4cf2
+  zh: ef71d48ce3c74069
 /student-storage/table-of-contents:
-  en: 38aa45a37e80a878
-  zh: 90e70ee7aa69c18f
+  en: 3bc3ae2ef0c25f5a
+  zh: bca54a7872efab76
 /student-storage/storage-ownership:
-  en: 584bb22cca21035f
-  zh: b24a14cdbe9a268a
-/student-storage/course-durability:
-  en: 2abad93c3ecdf34d
-  zh: c70aa8598a382db1
-/student-storage/learning-records-and-exams:
-  en: 8f4d071973bf8666
-  zh: ddfb749d8538b88b
-/student-storage/cutover:
-  en: 1563a5e991e8a9f3
-  zh: 1ebd4c5c2f2f5310
+  en: 030f313af37758cf
+  zh: 67f32de58bd4ab02
+/student-storage/record-model:
+  en: 9ff7fbbb6f78012a
+  zh: 24f69f3b91cf75b9
+/student-storage/migration-to-v6:
+  en: 0da34ec4a7cb7dc6
+  zh: 03acff7d0774faff
+/student-storage/backup-and-downgrade:
+  en: 33978fd02f19c08c
+  zh: 1191860cd210c7bd
 /student-storage/further-exploration:
-  en: 90d1e601b11d4093
-  zh: 37c15db27a97874a
+  en: dbe0c28ac9c508d2
+  zh: 4bf4a223b6e6786e
 /student-storage/dev-note:
-  en: b75c8458928b72b9
-  zh: 003ba4e17b4b5269
+  en: 9652e88c832fa6e5
+  zh: f96559a54268c1ed

@@ -1,3 +1,5 @@
+import { WorkbookRows } from '../../src/student/workbooks/rows.ts'
+import { pageSchema } from '../../src/student/workbooks/schema.ts'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -29,7 +31,7 @@ it('enforces read-only queries under PRAGMA query_only = ON without triggering w
   const q = mistakeSchema.parse({
     id: 'q1', batchId: 'b1', number: '1', stem: '2 + 3 = ?', answer: '6', reference: '5', note: '',
     judgment: 'wrong', grading: 'parent', confirmed: true, errorTags: [],
-    regions: [], examSource: { paperId: 'p1', versionId: 'v1', attemptId: 'b1', questionId: 'q1', photos: [] }, links: [],
+    regions: [], links: [],
   })
   store.mistakes.write('question/q1', 0, 'op-q1', q, () => q)
   store.reading.importPassages(owner, 'story', [{ title: 'T1', content: 'A'.repeat(2000), chars: 2000 }])
@@ -37,13 +39,15 @@ it('enforces read-only queries under PRAGMA query_only = ON without triggering w
   // Seed a workbook + page via a second connection, then run one-time migration while writable
   const seedDb = new DatabaseSync(dbPath)
   try {
-    seedDb.prepare('INSERT INTO workbooks VALUES(?,?,?)').run('wb1', owner, JSON.stringify({ id: 'wb1', bookId: 'book1', title: 'WB', subject: 'math', archived: false }))
+    seedDb.exec("INSERT INTO textbooks(book_id,title,subject_id,created_at) VALUES('book1','Math','math',1)")
+    const rows = new WorkbookRows(seedDb, value => { throw new Error(value) })
+    rows.insert(owner, { id: 'wb1', bookId: 'book1', title: 'WB', subject: 'math', archived: false })
     const pageBody = {
       id: 'wp1', workbookId: 'wb1', number: 1, title: 'P1', date: '2026-12-23', revision: 1, state: 'ready',
       sourceId: 'ph1', photos: [{ id: 'ph1', sha256: 'a'.repeat(64), mediaType: 'image/png', width: 100, height: 100, state: 'ready', error: '', requestId: '' }],
       lessons: [], indexHash: '', questions: [], round: 1, submitted: 0, archived: false, results: [],
     }
-    seedDb.prepare('INSERT INTO workbook_pages VALUES(?,?,?,?,?)').run('wp1', 'wb1', 1, 1, JSON.stringify(pageBody))
+    rows.save(pageSchema.parse({ ...pageBody, attributions: [] }))
   } finally {
     seedDb.close()
   }
@@ -80,20 +84,20 @@ it('uses SQLite indexes instead of full-table scans + temp sorts on hot list que
 
     const checks: Array<{ name: string; sql: string; params: Array<string | number>; forbidTempSort?: boolean }> = [
       { name: 'mistake_current.changes', sql: 'SELECT * FROM mistake_current WHERE revision>? ORDER BY revision LIMIT 201', params: [0], forbidTempSort: true },
-      { name: 'workbooks.owner', sql: 'SELECT body FROM workbooks WHERE owner=?', params: ['o'] },
-      { name: 'workbook_assets.workbook', sql: 'SELECT rowid, body FROM workbook_assets WHERE workbook=? ORDER BY rowid ASC', params: ['w'], forbidTempSort: true },
-      { name: 'workbook_jobs.owner', sql: 'SELECT body FROM workbook_jobs WHERE owner=? ORDER BY rowid DESC', params: ['o'], forbidTempSort: true },
-      { name: 'workbook_recaptures.owner_workbook', sql: 'SELECT body FROM workbook_recaptures WHERE owner=? AND workbook=?', params: ['o', 'w'] },
-      { name: 'exam_papers.owner_updated', sql: 'SELECT * FROM exam_papers WHERE owner=? ORDER BY updated_at DESC', params: ['o'], forbidTempSort: true },
-      { name: 'exam_attempts.owner_started', sql: 'SELECT * FROM exam_attempts WHERE owner=? ORDER BY started_at DESC LIMIT 100', params: ['o'], forbidTempSort: true },
-      { name: 'exam_attempts.owner_state_started', sql: "SELECT * FROM exam_attempts WHERE owner=? AND state='confirmed' ORDER BY started_at DESC", params: ['o'], forbidTempSort: true },
-      { name: 'exam_hints.attempt_question', sql: 'SELECT question_id,COUNT(*) FROM exam_hints WHERE attempt_id=? GROUP BY question_id', params: ['a'], forbidTempSort: true },
-      { name: 'exam_transcriptions.attempt_state', sql: "SELECT 1 FROM exam_transcriptions WHERE attempt_id=? AND state='complete' LIMIT 1", params: ['a'] },
-      { name: 'textbook_audio.book', sql: 'SELECT body FROM textbook_audio WHERE book_id=? ORDER BY rowid', params: ['b'], forbidTempSort: true },
+      { name: 'workbooks.owner', sql: 'SELECT id FROM workbooks WHERE owner=?', params: ['o'] },
+      { name: 'workbook_assets.workbook', sql: 'SELECT rowid, id FROM workbook_assets WHERE workbook=? ORDER BY rowid ASC', params: ['w'], forbidTempSort: true },
+      { name: 'workbook_jobs.owner', sql: 'SELECT id FROM workbook_jobs WHERE owner=? ORDER BY rowid DESC', params: ['o'], forbidTempSort: true },
+      { name: 'workbook_recaptures.owner_workbook', sql: 'SELECT id FROM workbook_recaptures WHERE owner=? AND workbook=?', params: ['o', 'w'] },
+      { name: 'papers.owner_updated', sql: "SELECT * FROM papers WHERE owner=? AND source='generated' ORDER BY updated_at DESC", params: ['o'], forbidTempSort: true },
+      { name: 'attempts.owner_started', sql: "SELECT * FROM attempts WHERE owner=? AND source='generated' ORDER BY started_at DESC LIMIT 100", params: ['o'], forbidTempSort: true },
+      { name: 'attempts.owner_state_started', sql: "SELECT * FROM attempts WHERE owner=? AND source='generated' AND status='confirmed' ORDER BY started_at DESC", params: ['o'], forbidTempSort: true },
+      { name: 'paper_hints.attempt_question', sql: 'SELECT question_id,COUNT(*) FROM paper_hints WHERE attempt_id=? GROUP BY question_id', params: ['a'], forbidTempSort: true },
+      { name: 'paper_transcriptions.attempt_state', sql: "SELECT 1 FROM paper_transcriptions WHERE attempt_id=? AND state='complete' LIMIT 1", params: ['a'] },
+      { name: 'textbook_audio.book', sql: 'SELECT audio_id FROM textbook_audio WHERE book_id=? ORDER BY rowid', params: ['b'], forbidTempSort: true },
       { name: 'textbook_jobs.book_kind_created', sql: "SELECT * FROM textbook_jobs WHERE book_id=? AND kind='index' ORDER BY created_at DESC LIMIT 1", params: ['b'], forbidTempSort: true },
-      { name: 'vocabulary.owner_updated', sql: 'SELECT * FROM vocabulary_entries WHERE owner=? ORDER BY updated_at DESC', params: ['o'], forbidTempSort: true },
-      { name: 'chinese_wordbook.owner_updated', sql: 'SELECT * FROM chinese_wordbook_entries WHERE owner=? ORDER BY updated_at DESC', params: ['o'], forbidTempSort: true },
-      { name: 'math_notebook.owner_updated', sql: 'SELECT * FROM math_notebook_entries WHERE owner=? ORDER BY updated_at DESC', params: ['o'], forbidTempSort: true },
+      { name: 'vocabulary.owner_updated', sql: 'SELECT * FROM vocabulary_entries WHERE term_id=? ORDER BY updated_at DESC', params: ['o'], forbidTempSort: true },
+      { name: 'chinese_wordbook.owner_updated', sql: 'SELECT * FROM chinese_wordbook_entries WHERE term_id=? ORDER BY updated_at DESC', params: ['o'], forbidTempSort: true },
+      { name: 'math_notebook.owner_updated', sql: 'SELECT * FROM math_notebook_entries WHERE term_id=? ORDER BY updated_at DESC', params: ['o'], forbidTempSort: true },
       { name: 'record_revisions.prefix_range', sql: 'SELECT path FROM record_revisions WHERE path >= ? AND path < ? ORDER BY path', params: ['.study/', '.study0'], forbidTempSort: true },
     ]
 

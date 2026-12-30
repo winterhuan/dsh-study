@@ -57,6 +57,10 @@ export class StudentMistakes extends Service {
         this.recoveredWorkspaces.add(store.workspace)
       }
       if (command.action === 'changes') return this.reply(store, command.after)
+      if (command.action === 'record') {
+        const saved = store.record(command)
+        return { ...this.reply(store), saved }
+      }
       if (command.action === 'create') {
         const old = store.row('batch/' + command.id)
         if (old && old.operationId !== command.operationId) throw new TextbookError('conflict', '这次录入已存在，请继续核对')
@@ -66,7 +70,7 @@ export class StudentMistakes extends Service {
         const q = command.question, old = store.row('question/' + q.id), batch = store.batch(q.batchId)
         const prior = old?.value ? mistakeSchema.parse(old.value) : undefined
         if (JSON.stringify([prior?.schoolSource, prior?.workbookSource, prior?.examSource]) !== JSON.stringify([q.schoolSource, q.workbookSource, q.examSource])) throw new TextbookError('invalid', '不能更换错题来源')
-        if (batch.schoolPaper || q.workbookSource || q.examSource) {
+        if (batch.schoolPaper || q.workbookSource || q.examSource || (old?.record && old.record.source !== 'standalone')) {
           const facts = (item: Mistake) => [item.number, item.stem, item.answer, item.responseEvidence, item.parts, item.judgment, item.grading, item.regions]
           if (!prior || JSON.stringify(facts(prior)) !== JSON.stringify(facts(q))) throw new TextbookError('invalid', '请在原始作答中修改核对结果')
         }
@@ -74,9 +78,8 @@ export class StudentMistakes extends Service {
           if (q.batchId !== q.examSource.attemptId) throw new TextbookError('invalid', '试卷错题必须保留原作答编号')
           const source = records.exams.validateMistakeSource(owner, q.examSource)
           const judgment = source.answer.status === 'partial' ? 'partial' : 'wrong'
-          const note = (source.answer.status === 'blank' ? '确认未作答 · ' : '') + source.answer.reason
           const stableId = hash(q.examSource.attemptId + '/' + q.examSource.questionId).slice(0, 40)
-          if (!q.confirmed || q.id !== stableId || q.number !== source.number || q.stem !== source.question.prompt || q.answer !== source.answer.response || q.reference !== source.question.acceptedAnswers.join(' / ') || q.judgment !== judgment || !q.note.startsWith(note)) throw new TextbookError('invalid', 'Study 试卷错题的身份、题干、作答与批改必须保留已确认结果')
+          if (!q.confirmed || q.id !== stableId || q.number !== source.number || q.stem !== source.question.prompt || q.answer !== source.answer.response || q.reference !== source.question.acceptedAnswers.join(' / ') || q.judgment !== judgment) throw new TextbookError('invalid', 'Study 试卷错题的身份、题干、作答与批改必须保留已确认结果')
         }
         if (old?.operationId !== command.operationId) {
           if (old?.value && mistakeSchema.parse(old.value).batchId !== q.batchId) throw new TextbookError('invalid', '不能更换原题出处')

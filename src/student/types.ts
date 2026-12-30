@@ -51,6 +51,8 @@ export type { LearningProfileView, PersonalProfile, ProfileCommand, LearningEvid
 export type { ProfileQuery } from './profile/service.ts'
 export type { RewardCommand, RewardResult, RewardView, RewardSettings, RewardReceipt, RewardTheme, RewardKind } from './rewards/schema.ts'
 export type { ExamCommand, ExamCommandResult, ExamGenerationRequest, ExamVersionReceipt, ExamVersion, ExamQuestion, ExamPassage, ExamAttemptView, ExamPaperCard, ReviewedAnswer, ExamPhoto, ChineseSheetStyle, ChineseSheetMeta, ChineseDictationPaperRequest, EnglishSheetStyle, EnglishDictationMode, EnglishSheetMeta, EnglishDictationPaperRequest, MathDiagram, ExamTextbookAsset, MistakeExamRequest, ExamWorkbookRef, WorkbookPaperRequest, WorkbookPaperReply } from './exams/schema.ts'
+export type { GraphCommand, GraphReply } from './knowledge/graph-schema.ts'
+export type { BankCommand, BankReply } from './bank/schema.ts'
 export type { WorkbookCommand, WorkbookReply, WorkbookPage, WorkbookSummary, WorkbookQuestion, Workbook } from './workbooks/schema.ts'
 export type { RecitationSegment, RecitationMaskMode, RecitationMaskSlot } from './tutoring/recitation.ts'
 export type { WritingPortfolioEntry } from './tutoring/writing-archive.ts'

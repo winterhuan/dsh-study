@@ -10,9 +10,12 @@ English | [中文](workbooks-spec.zh.md)
 
 Each Chinese, math or English textbook can have multiple workbooks. Parents can import blank, partly answered, completed and teacher-marked pages together, including whole-book photo batches. Local prechecks, whole-book organization and Jev visual verification automate routine numbering, deduplication and proofreading so parents only review exceptions and handwritten work. Learners open synced practice from any lesson and resume unanswered questions.
 
+Workbook sections use textbook units and lessons. Page numbers locate source material. Practice progress belongs to attempts and answers, not to a copied paper version.
+
 ## Contents
 
 - [Import and match](#import)
+- [Question knowledge points and historical links](#skills)
 - [Batch ingestion and anomaly handling](#batch)
 - [Jev verification and release gate](#jev)
 - [Answer and confirm](#review)
@@ -26,6 +29,15 @@ In Knowledge, open textbook management, choose an enabled book with a reviewed i
 Existing workbooks that already have saved, unorganized photos can enter organization directly without re-uploading. Consistency checks—duplicates, gaps, page conflicts and ordering—operate across the whole workbook across batches, not only inside one upload batch. Any failed, paused or uncertain stage retains all originals and supports retry, targeted recapture or manual correction.
 
 Each logical page retains its canonical original, alternate or replacement photos, section and printed page number, question numbers, prompts and shared passages, handwriting, teacher marks and linked reference answers separately. A page can link to one or more lessons; review exercises share progress across lessons. Midterm and final assessments with no reliable lesson match may remain unassigned, but still require a visible printed page number. Reference answer pages are first-class assets that can map by page range to multiple practice pages instead of requiring one-to-one re-uploads. Recheck lesson links whenever the textbook or reviewed index changes.
+
+<a id="skills"></a>
+## Question knowledge points and historical links
+
+Open **Review knowledge points** on a saved page. Select one or more points per question, accept individual suggestions or enter a name. Untouched questions stay pending. Save **Confirm no matching knowledge point** to record a completed review with no links. The lesson scope locates the page and cannot establish what each question tests.
+
+SQLite stores workbook sections, question rows and answer attempts as separate records. Questions link to learner-owned points through reviewed associations. A missing review time means pending; a completed review with no link means confirmed unmatched. Mistakes reference specific answers. Changing knowledge links does not add attempts or alter saved answer evidence.
+
+**Reconcile historical links** checks subject, workbook title, page, question number and prompt or response. Rewritten questions also use the intake note and shared text. Only unique matches in both directions qualify. Deleted mistakes stay deleted. After transcription, original photos are optional for review, answering and recording mistakes. Unresolved references remain available for review without storing a copy of the old catalog.
 
 <a id="batch"></a>
 ## Batch ingestion and anomaly handling

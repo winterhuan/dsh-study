@@ -52,7 +52,7 @@ Once the current sentence is submitted and more sentences remain, Next sentence 
 
 Onboarding cards and mode labels are purely presentational and deterministic; they never trigger model calls, course generation or external result polling automatically. Cross-panel jumps reuse the existing reactive route intents while preserving workspace and session authorization boundaries.
 
-Textbook indexes, audio transcripts, sealed exam versions and learning profiles retain all existing human-confirmation and real-answer rules. Suspended or stale indexes cannot start new learning while historical evidence remains readable.
+Textbook indexes, audio transcripts, editable exam papers and learning profiles retain all existing human-confirmation and real-answer rules. Suspended or stale indexes cannot start new learning while historical evidence remains readable.
 
 <a id="acceptance"></a>
 ## Acceptance

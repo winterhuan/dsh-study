@@ -69,12 +69,11 @@ it('enforces revision checks, permanent deletion and the 2000-entry learner cap'
   expect(removed.removed).toBe(added.id)
   expect(f.record.vocabulary.list(f.owner)).toHaveLength(0)
 
-  const insert = f.record.db.prepare('INSERT INTO vocabulary_entries(owner,id,revision,normalized,body,updated_at) VALUES(?,?,?,?,?,?)')
+  const insert = f.record.db.prepare("INSERT INTO vocabulary_entries(term_id,id,revision,normalized,term,reading,meaning,note,created_at,updated_at) VALUES(?,?,1,?,?,'','','',1,1)")
   for (let index = 0; index < 2000; index++) {
     const id = `word-${index}`
     const term = `word${String.fromCharCode(97 + (index % 26))}${String.fromCharCode(97 + (Math.floor(index / 26) % 26))}${String.fromCharCode(97 + Math.floor(index / 676))}`
-    const body = JSON.stringify({ id, revision: 1, term, normalized: term, reading: '', meaning: '', note: '', sources: [f.source], createdAt: 1, updatedAt: 1 })
-    insert.run(f.owner, id, 1, term, body, 1)
+    insert.run(f.record.courseOwner().termId, id, term, term)
   }
   expect(f.record.vocabulary.count(f.owner)).toBe(2000)
   expect(() => f.record.vocabulary.command(f.owner, { action: 'add', requestId: 'over-cap', term: 'overflow', source: f.source }, 300)).toThrow(/2000/)

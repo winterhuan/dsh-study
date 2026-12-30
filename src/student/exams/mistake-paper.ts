@@ -57,11 +57,11 @@ export function buildMistakeRedoDraft(request: MistakeExamRequest, items: readon
     return {
       id: `r${index + 1}`,
       ...(item.revision ? { mistakeRef: { mistakeId: item.mistake.id, revision: item.revision, mode: 'redo' as const } } : {}),
-      kind: parts?.length ? 'fill' : inferExamQuestionKind(subject, item.mistake.stem, ref),
+      kind: !acceptedAnswers.length ? 'short-answer' : parts?.length ? 'fill' : inferExamQuestionKind(subject, item.mistake.stem, ref),
       prompt: item.mistake.stem.trim(),
       options: [],
       maxPoints: request.pointsPerQuestion,
-      acceptedAnswers: acceptedAnswers.length ? acceptedAnswers : ['[待家长补充标准答案]'],
+      acceptedAnswers,
       ...(groups ? { subItems: groups.map((answers, partIndex) => ({ id: `p${partIndex + 1}`, prompt: `第 ${partIndex + 1} 空`, acceptedAnswers: answers })) } : {}),
       hint: defaultHint,
       normalizeSpaces: true,

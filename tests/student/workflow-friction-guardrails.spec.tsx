@@ -39,7 +39,7 @@ const draftVersion: ExamVersion = {
   ],
 }
 
-it('allows sealing directly from the student preview tab and deduplicates per-question exam image RPCs', async () => {
+it('saves and starts directly from the student preview tab and deduplicates per-question exam image RPCs', async () => {
   const paperAttempt: ExamAttemptView = {
     id: 'att-paper', code: 'PAP1', paperId: 'paper-guard', versionId: 'v1', versionNumber: 1,
     title: draftVersion.title, subject: 'english', scopeTitle: 'Unit 1', mode: 'paper', state: 'review',
@@ -52,11 +52,11 @@ it('allows sealing directly from the student preview tab and deduplicates per-qu
     rowRevision: 1,
   }
 
-  // 1. Draft paper can be sealed even while viewing the Student Preview tab
+  // 1. The paper can be saved and started directly while viewing the Student Preview tab
   const command1 = vi.fn(async (_id, request) => {
     if (request.action === 'get-version') return { paperId: 'paper-guard', versionId: 'v1', versionNumber: 1, sealed: false, version: draftVersion, revision: 1 }
     if (request.action === 'save-draft') return { paperId: 'paper-guard', versionId: 'v1', versionNumber: 1, sealed: false, version: draftVersion, revision: 2 }
-    if (request.action === 'seal') return { paperId: 'paper-guard', versionId: 'v1', versionNumber: 1, sealed: true, version: draftVersion, revision: 3 }
+    if (request.action === 'start') return paperAttempt
     return paperAttempt
   })
   const session = { id: sessionId, cwd: '/workspace/study', projectionValues: { agentPreset: 'student' } }
@@ -71,8 +71,14 @@ it('allows sealing directly from the student preview tab and deduplicates per-qu
   await screen.findByText(examEn.answerGuide)
   fireEvent.click(screen.getByRole('tab', { name: examEn.studentPaper }))
   await screen.findByText(examEn.studentPrint)
-  const sealButton = screen.getByRole<HTMLButtonElement>('button', { name: examEn.seal })
-  expect(sealButton.disabled).toBe(false)
+  expect(screen.queryByRole('button', { name: /seal|new version/i })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: examEn.startPaper }))
+  await screen.findByText(examEn.printHelp)
+  const actions = command1.mock.calls.map(([, request]) => request.action)
+  expect(actions.indexOf('save-draft')).toBeGreaterThanOrEqual(0)
+  expect(actions.indexOf('start')).toBeGreaterThan(actions.indexOf('save-draft'))
+  expect(actions).not.toContain('seal')
+  expect(actions).not.toContain('new-version')
 
   cleanup()
 
@@ -80,7 +86,7 @@ it('allows sealing directly from the student preview tab and deduplicates per-qu
   const image = vi.fn(async () => ({ data: 'AAAA', mediaType: 'image/png' }))
   const command2 = vi.fn(async (_id, request) => {
     if (request.action === 'get-attempt') return paperAttempt
-    if (request.action === 'get-version') return { paperId: 'paper-guard', versionId: 'v1', versionNumber: 1, sealed: true, version: draftVersion, revision: 3 }
+    if (request.action === 'get-version') return { paperId: 'paper-guard', versionId: 'v1', versionNumber: 1, sealed: false, version: draftVersion, revision: 3 }
     return paperAttempt
   })
   const useResource2 = (address: string) => address.includes('student-exams')

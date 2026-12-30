@@ -20,7 +20,7 @@ async function fixture() {
 }
 it('adds mistake tables without replacing existing v2 textbook records', async () => {
   const f = await fixture(), other = new DatabaseSync(f.record.path)
-  try { expect(other.prepare('PRAGMA user_version').get()?.user_version).toBe(2); expect(other.prepare("SELECT name FROM sqlite_schema WHERE name='books'").get()).toBeDefined() } finally { other.close() }
+  try { expect(other.prepare('PRAGMA user_version').get()?.user_version).toBe(6); expect(other.prepare("SELECT name FROM sqlite_schema WHERE name='textbooks'").get()).toBeDefined() } finally { other.close() }
 })
 it('keeps only the latest content, retries exact operations and rejects stale writes or resurrection', async () => {
   const { store, q } = await fixture(), original = q('one')

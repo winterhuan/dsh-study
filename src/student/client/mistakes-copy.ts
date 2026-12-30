@@ -1,5 +1,7 @@
 export const NS = 'studentMistakes' as const
 export const zh = {
+  conceptCheck: '未关联题目复查', reviewLocale: 'zh',
+  recordOne:'手动录入错题', recordSubject:'学科', recordDate:'作答日期（可留空）', recordHint:'首次答案不详时请留空。订正内容单独保存，不会计为另一次作答。', reasonLabel:'错因', sourceReadOnly:'题干和作答由原始记录维护，可在这里修改知识点、标签、错因和备注。',
   suggestLinks: '建议关联课页', suggestHelp: '根据题干和教材生成最多三项建议，可能产生模型费用；选择后仍需确认保存', suggestEmpty: '没有找到可靠依据，可手动搜索关联', practiceGroup: '按章节或知识点练习', practiceSelected: '练习所选题目', selectPractice: '选入练习（最多五题）',
   practice: '独立重做',
   explainAnimated: '动画讲讲这题', staleResolve: '请先移除或替换已变化的课本关联',
@@ -37,7 +39,7 @@ export const zh = {
   errorTags: '错因标签（家长核对确认，最多 5 项）',
   errorTagFilter: '按错因筛选', allTags: '全部错因',
   mathExamRedo: '生成错题重做卷（免模型）', mathExamVariant: '生成变式巩固卷', mathExamSelect: '选入错题卷',
-  mathExamCreated: '已生成错题试卷草稿，请在考试与测验中核对封版',
+  mathExamCreated: '已生成错题试卷草稿，请在考试与测验中核对并开始作答',
   mathPitfallAdd: '沉淀为方法本易错提醒', mathPitfallAdded: '已加入数学方法本（易错提醒）', mathPitfallNeedLink: '请先为这道数学错题关联当前有效的数学课本页',
   stageFilter: '按巩固阶段筛选', stageAll: '全部巩固阶段', stageRedo: '待重做', stageCorrect: '待订正', stageCheck: '待跨日复验', stageConsolidated: '已跨日巩固',
   showMore: '显示更多', showAll: '显示全部',
@@ -54,6 +56,8 @@ export const zh = {
   tag_calculation: '计算／进退位／抄错数', tag_concept: '概念／性质混淆', 'tag_reading-condition': '审题漏条件／看错问法', tag_modeling: '数量关系／列式错', 'tag_unit-format': '单位换算／格式漏答', 'tag_geometry-visual': '识图／画图／空间错', tag_verification: '未验算／逻辑跳步',
 } as const
 export const en: Record<keyof typeof zh, string> = {
+  conceptCheck: 'Unlinked questions', reviewLocale: 'en',
+  recordOne:'Add a past mistake', recordSubject:'Subject', recordDate:'Answer date (optional)', recordHint:'Leave an unknown first answer blank. The correction is saved separately and does not count as another attempt.', reasonLabel:'Reason for the mistake', sourceReadOnly:'Edit the original record to change the question or response. You can update knowledge points, tags, reasons and notes here.',
   suggestLinks: 'Suggest textbook links', suggestHelp: 'Generate up to three suggestions using the question and textbook. Model charges may apply. Confirm and save your choices.', suggestEmpty: 'No reliable evidence found. Search for a link manually.', practiceGroup: 'Practice by lesson or concept', practiceSelected: 'Practice selected questions', selectPractice: 'Select for practice (up to five)',
   practice: 'Try independently',
   explainAnimated: 'Animated walkthrough', staleResolve: 'Remove or replace changed textbook links before saving.',
@@ -88,7 +92,7 @@ export const en: Record<keyof typeof zh, string> = {
   errorTags: 'Error categories (parent confirmed, up to 5)',
   errorTagFilter: 'Filter by error category', allTags: 'All categories',
   mathExamRedo: 'Build redo paper (no model)', mathExamVariant: 'Build variant paper', mathExamSelect: 'Select for paper',
-  mathExamCreated: 'Mistake paper draft created; review and seal it in Exams',
+  mathExamCreated: 'Mistake paper draft created; review and start it in Exams',
   mathPitfallAdd: 'Save as math pitfall note', mathPitfallAdded: 'Added to math notebook (pitfall)',
   mathPitfallNeedLink: 'Link this math mistake to a current math textbook page first',
   stageFilter: 'Filter by consolidation stage', stageAll: 'All stages', stageRedo: 'Needs redo', stageCorrect: 'Needs correction', stageCheck: 'Due for cross-day check', stageConsolidated: 'Consolidated across days',

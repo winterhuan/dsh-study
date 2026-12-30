@@ -1,5 +1,6 @@
 /** Personal observations remain separate from source-backed learning evidence. */
 import { z } from 'zod'
+import type { KnowledgePoint } from '../knowledge/point.ts'
 import { tutoringSelectionSchema, type TutoringSelection } from '../tutoring/schema.ts'
 import type { RewardView } from '../rewards/schema.ts'
 import type { StudentSessionId } from '../types.ts'
@@ -40,10 +41,14 @@ export const assessmentSchema = z.object({
 export type LearningAssessment = z.infer<typeof assessmentSchema>
 /** Original submission and its known assessment; missing times and help stay unknown. */
 export interface LearningEvidence {
+  answerId?: string; questionId?: string; attemptId?: string; activity?: string; subject?: string
+  workspaceRecord?: boolean; judgment?: string; correction?: string; consolidation?: string
+  knowledgePoints?: KnowledgePoint[]
+  knowledgePointIds?: string[]
   mistakeRef?: { mistakeId: string; revision: number; mode: 'redo' | 'variant' }
   id: string; at: number | null; sessionId: StudentSessionId; title: string
   question: string; answer: string; feedback: string; recording: boolean
-  source: 'conversation' | 'classroom' | 'exam' | 'workbook' | 'practice'; outcome: LearningAssessment['outcome']; hint: LearningAssessment['hint']
+  source: 'conversation' | 'classroom' | 'exam' | 'school' | 'standalone' | 'workbook' | 'practice'; outcome: LearningAssessment['outcome']; hint: LearningAssessment['hint']
   assessed?: boolean; targetId?: string
   selection?: TutoringSelection; conceptId?: string; courseMaterial?: { bookId: string; unit: string }; courseId?: string; grade?: number | null; examAttempt?: { attemptId: string; questionId: string; versionId: string; paperId: string; code: string; maxPoints: number }; exam?: { attemptId: string; questionId: string; versionId: string; paperId: string; bookId: string; pageId?: string; contentSha256?: string; wordbookEntryId?: string; code: string; maxPoints: number; conceptId: string; lessonId: string; indexSha256: string; conceptTitle: string }
 }
@@ -59,12 +64,13 @@ export interface LearningPrerequisite {
   status: LearningStatus
   selectable: boolean
 }
-/** One revision-bound lesson, specialized activity or explicitly attributed concept and its practice source. */
+/** A lesson, activity or knowledge point and its practice source. */
 export interface LearningTopic {
+  knowledgePoint?: KnowledgePoint
   id: string; title: string; lessonTitle: string; subject: string; status: LearningStatus
   evidenceCount: number; latestAt: number | null; selection: TutoringSelection | null; conceptId?: string
   activityKind?: LearningActivityKind; audioOnlyUnknown?: boolean
-  textbook?: { title: string; order: number; remaining: number; courses: string[] }
+  textbook?: { unit?:string; title: string; order: number; remaining: number; courses: string[] }
   prerequisites?: LearningPrerequisite[]
 }
 /** One recent authorized conversational learning entry for cross-session continuity. */
@@ -152,6 +158,8 @@ export interface MathLearningSummary {
 }
 /** Authorized topic summary and one page of original answer evidence. */
 export interface LearningProfileView {
+  history?: { total:number; correct:number; wrong:number; partial:number; corrected:number; consolidated:number;
+    recent:number; recentCorrect:number; previous:number; previousCorrect:number; latestAt:number|null }
   profile: PersonalProfile; topics: LearningTopic[]; evidence: LearningEvidence[]
   total: number; offset: number; partial: boolean; rewards: RewardView; weekly?: import('./review.ts').WeeklyReview
   english?: EnglishLearningSummary

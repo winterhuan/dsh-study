@@ -389,6 +389,8 @@ describe('math v2 enhancements: mistake redo papers, diagrams, column diagnosis,
       selection: { kind: 'passage', bookId: 'math-2a', lessonId: 'l2', indexSha256: indexDigest },
       conceptId: 'c2',
     }]
+    expect(learningTopics([book],evidence,10000).find(t => t.conceptId === 'c2')?.prerequisites).toBeUndefined()
+    book.prerequisites = { c2: [{bookId:book.book.id,conceptId:'c1'}] }
     const topics = learningTopics([book], evidence, 10000)
     const weakTopic = topics.find(item => item.conceptId === 'c2')
     expect(weakTopic?.status).toBe('weak')

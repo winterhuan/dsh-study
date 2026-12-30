@@ -1,4 +1,8 @@
 /** Persistent SQLite store for zero-wait local practice attempts feeding directly into LearningEvidence. */
+import type { MistakeStore } from '../mistakes/store.ts'
+import { publishPracticeAnswer } from '../bank/remediation.ts'
+import { PracticeRows } from './rows.ts'
+import { runImmediateTransaction } from '../shared-io.ts'
 import type { DatabaseSync } from 'node:sqlite'
 import { createHash } from 'node:crypto'
 import { SessionId } from '@deepseek-ai/dsh-session'
@@ -6,11 +10,10 @@ import type { LearningEvidence, RecentLearningActivity } from '../profile/schema
 import { evaluatePracticeAnswer } from './evaluate.ts'
 import { persistedPracticeAttemptSchema, practiceRecordInputSchema, verifiedPracticeRecordInputSchema, type PersistedPracticeAttempt, type PracticeRecordInput, type VerifiedPracticeRecordInput } from './schema.ts'
 
-/** Manages `practice_attempts` rows scoped by learner/term owner. */
+/** Practice is one of the sources of the shared answer history. */
 export class PracticeStore {
-  constructor(private readonly db: DatabaseSync) {
-    db.exec('CREATE TABLE IF NOT EXISTS practice_attempts (id TEXT PRIMARY KEY, owner TEXT NOT NULL, session_id TEXT NOT NULL, at INTEGER NOT NULL, body TEXT NOT NULL) STRICT; CREATE INDEX IF NOT EXISTS practice_attempts_owner_at ON practice_attempts(owner, at DESC)')
-  }
+  private readonly rows: PracticeRows
+  constructor(private readonly db: DatabaseSync,private readonly mistakes:MistakeStore) { this.rows = new PracticeRows(db) }
 
   /** Record one actual learner practice submission idempotently after deterministic verification.
    * @param owner - Serialized `{ learnerId, termId }` owner key.
@@ -51,10 +54,13 @@ export class PracticeStore {
       selection: input.selection,
     })
 
-    const existingRow = this.db.prepare('SELECT owner, body FROM practice_attempts WHERE id=?').get(input.requestId)
-    if (existingRow) {
-      if (String(existingRow.owner) !== owner) throw new Error('练习记录的身份已用于其他学习档案')
-      const prior = persistedPracticeAttemptSchema.parse(JSON.parse(String(existingRow.body)))
+    return runImmediateTransaction(this.db, () => {
+      const prior = this.rows.find(owner,input.requestId)
+      if (!prior) {
+        const answerId=this.rows.insert(owner,attempt,input)
+        publishPracticeAnswer(this.db,this.mistakes,owner,answerId)
+        return {attempt,duplicated:false}
+      }
       const same = prior.sessionId === attempt.sessionId
         && prior.title === attempt.title
         && prior.question === attempt.question
@@ -69,25 +75,14 @@ export class PracticeStore {
         && JSON.stringify(prior.selection) === JSON.stringify(attempt.selection)
       if (!same) throw new Error('该作答请求身份已用于不同的练习内容')
       return { attempt: prior, duplicated: true }
-    }
-
-    this.db.prepare('INSERT INTO practice_attempts(id, owner, session_id, at, body) VALUES(?,?,?,?,?)').run(
-      attempt.id,
-      owner,
-      attempt.sessionId,
-      attempt.at,
-      JSON.stringify(attempt),
-    )
-    return { attempt, duplicated: false }
+    })
   }
 
   /** Return an exact retry before its source is re-read, which may have expired or changed. */
   retry(owner: string, sessionId: string, raw: PracticeRecordInput): { attempt: PersistedPracticeAttempt; duplicated: true } | undefined {
     const input = practiceRecordInputSchema.parse(raw)
-    const row = this.db.prepare('SELECT owner, body FROM practice_attempts WHERE id=?').get(input.requestId)
-    if (!row) return undefined
-    if (String(row.owner) !== owner) throw new Error('练习记录的身份已用于其他学习档案')
-    const prior = persistedPracticeAttemptSchema.parse(JSON.parse(String(row.body)))
+    const prior = this.rows.find(owner,input.requestId)
+    if (!prior) return undefined
     if (prior.requestHash === undefined) return undefined
     if (prior.sessionId !== sessionId || prior.requestHash !== this.requestHash(input)) {
       throw new Error('该作答请求身份已用于不同的练习内容')
@@ -107,13 +102,12 @@ export class PracticeStore {
 
   /** List all persisted attempts for one owner, newest first. */
   list(owner: string, limit = 2000): PersistedPracticeAttempt[] {
-    const rows = this.db.prepare('SELECT body FROM practice_attempts WHERE owner=? ORDER BY at DESC, id ASC LIMIT ?').all(owner, limit)
-    return rows.map(row => persistedPracticeAttemptSchema.parse(JSON.parse(String(row.body))))
+    return this.rows.list(owner,limit)
   }
 
   /** Project persisted local practice attempts into unified LearningEvidence rows. */
   evidence(owner: string): LearningEvidence[] {
-    return this.list(owner).map((item): LearningEvidence => ({
+    return this.list(owner,-1).map((item): LearningEvidence => ({
       id: 'practice/' + item.id,
       at: item.at,
       sessionId: SessionId(item.sessionId),

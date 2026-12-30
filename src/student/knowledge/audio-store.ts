@@ -9,20 +9,21 @@ import { textbookId, TextbookError } from '../textbooks/schema.ts'
 import { MAX_AUDIO_BYTES, lessonAudioSchema, type LessonAudio, type AudioUpload } from './audio-schema.ts'
 import type { KnowledgeLesson, TranscriptSummary } from './schema.ts'
 import { canonical } from '../learning/shared.ts'
-import { runImmediateTransaction } from '../shared-io.ts'
+import { migrateTables } from '../shared-io.ts'
 import { transcriptSchema, type AudioTranscript, type TranscriptCommand } from './transcript.ts'
+import { audioColumns, ensureAudioTables, latestTranscriptRevision, lessonAudioFromRow, readTranscriptRows, registerFileMetadata, saveTranscriptRows } from './audio-tables.ts'
 
 const hash = (value: string | Uint8Array) => createHash('sha256').update(value).digest('hex')
 /** One connection owns associations; source files remain available to admitted courses after removal. */
 export class LessonAudioStore {
   constructor(private readonly db: DatabaseSync, readonly workspace: string) {
-    db.exec('CREATE TABLE IF NOT EXISTS textbook_audio (id TEXT PRIMARY KEY, book_id TEXT NOT NULL REFERENCES books(book_id), body TEXT NOT NULL CHECK(json_valid(body))) STRICT; CREATE INDEX IF NOT EXISTS textbook_audio_book ON textbook_audio(book_id);')
-    db.exec(`CREATE TABLE IF NOT EXISTS learning_transcripts (audio TEXT NOT NULL, revision INTEGER NOT NULL, body TEXT NOT NULL, PRIMARY KEY(audio,revision)) STRICT;
-      CREATE TABLE IF NOT EXISTS learning_receipts (id TEXT PRIMARY KEY, hash TEXT NOT NULL, result TEXT NOT NULL) STRICT;`)
+    ensureAudioTables(db)
   }
   /** List metadata without reading or transferring recordings. */
   list(bookId: string): LessonAudio[] {
-    return this.db.prepare('SELECT body FROM textbook_audio WHERE book_id=? ORDER BY rowid').all(textbookId.parse(bookId)).map(row => lessonAudioSchema.parse(JSON.parse(String(row.body))))
+    const book = textbookId.parse(bookId)
+    return this.db.prepare(`SELECT ${audioColumns} FROM textbook_audio a JOIN files f ON f.file_id=a.file_id
+      WHERE a.book_id=? AND a.retired_at IS NULL ORDER BY a.rowid`).all(book).map(row => lessonAudioFromRow(this.db, row))
   }
   /** Import a decodable audio container; repeated originals in the same lesson reuse their identity. */
   async upload(input: AudioUpload, lesson: KnowledgeLesson, signal: AbortSignal): Promise<LessonAudio> {
@@ -52,14 +53,24 @@ export class LessonAudioStore {
     await writeFile(temporary, bytes, { flag: 'wx', mode: 0o600 })
     try { try { await link(temporary, join(this.workspace, path)) } catch (error) { if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) throw error } }
     finally { await unlink(temporary).catch(() => undefined) }
-    const recording = lessonAudioSchema.parse({ id, bookId: input.bookId, lessonId: lesson.id, pageIds: lesson.pageIds, title: input.title, description: input.description, filename: input.filename, path, sha256: digest, mediaType, byteLength: bytes.length, duration, createdAt: Date.now() })
+    const createdAt = Date.now()
+    const recording = lessonAudioSchema.parse({ id, bookId: input.bookId, lessonId: lesson.id, pageIds: lesson.pageIds, title: input.title, description: input.description, filename: input.filename, path, sha256: digest, mediaType, byteLength: bytes.length, duration, createdAt })
     await this.bytesAsync(recording)
-    this.db.prepare('INSERT OR IGNORE INTO textbook_audio VALUES(?,?,?)').run(id, input.bookId, JSON.stringify(recording))
+    const fileId = registerFileMetadata(this.db, { path, sha256: digest, byteLength: bytes.length, mediaType, createdAt })
+    if (this.db.prepare('SELECT 1 FROM textbook_audio WHERE audio_id=?').get(id)) {
+      this.db.prepare('UPDATE textbook_audio SET lesson_id=?,file_id=?,title=?,description=?,filename=?,duration_seconds=?,retired_at=NULL WHERE audio_id=?')
+        .run(`${input.bookId}:${lesson.id}`, fileId, input.title, input.description, input.filename, duration, id)
+    } else {
+      this.db.prepare('INSERT INTO textbook_audio(audio_id,lesson_id,file_id,title,description,filename,duration_seconds,created_at) VALUES(?,?,?,?,?,?,?,?)')
+        .run(id, `${input.bookId}:${lesson.id}`, fileId, input.title, input.description, input.filename, duration, createdAt)
+      lesson.pageIds.forEach((pageId, position) => this.db.prepare('INSERT INTO audio_pages VALUES(?,?,?)').run(id, position, pageId))
+    }
     return this.list(input.bookId).find(item => item.id === id)!
   }
-  /** Remove a library association; courses retain their original source reference. */
+  /** Retire a library association; admitted courses keep their original source reference. */
   remove(bookId: string, id: string): void {
-    this.db.prepare('DELETE FROM textbook_audio WHERE book_id=? AND id=?').run(textbookId.parse(bookId), textbookId.parse(id))
+    this.db.prepare('UPDATE textbook_audio SET retired_at=? WHERE book_id=? AND audio_id=? AND retired_at IS NULL')
+      .run(Date.now(), textbookId.parse(bookId), textbookId.parse(id))
   }
   private assertAudioPath(recording: LessonAudio): void {
     if (!recording.path.startsWith(`.study/textbooks/${textbookId.parse(recording.bookId)}/audio/${recording.sha256}.`)) {
@@ -83,9 +94,10 @@ export class LessonAudioStore {
 
   /** Read the latest transcript for this recording, marking a replaced source stale. */
   transcript(audioId: string, sha256: string): AudioTranscript | undefined {
-    const row = this.db.prepare('SELECT body FROM learning_transcripts WHERE audio=? ORDER BY revision DESC LIMIT 1').get(audioId)
-    if (!row) return
-    const value = transcriptSchema.parse(JSON.parse(String(row.body)))
+    const revision = latestTranscriptRevision(this.db, audioId)
+    if (revision === undefined) return
+    const value = readTranscriptRows(this.db, audioId, revision)
+    if (!value) return
     return value.sha256 === sha256 ? value : { ...value, state: 'stale' }
   }
 
@@ -95,27 +107,39 @@ export class LessonAudioStore {
     return value ? { state: value.state, revision: value.revision, segments: value.segments.length } : { state: 'none', revision: 0, segments: 0 }
   }
 
+  private receiptValue(raw: string): AudioTranscript {
+    const parsed: unknown = JSON.parse(raw)
+    if (parsed && typeof parsed === 'object' && Array.isArray((parsed as { segments?: unknown }).segments)) return transcriptSchema.parse(parsed)
+    const reference = parsed as { audioId?: unknown; revision?: unknown }
+    if (typeof reference?.audioId !== 'string' || typeof reference.revision !== 'number' || !Number.isInteger(reference.revision)) throw new Error('转写回执已损坏')
+    const value = readTranscriptRows(this.db, reference.audioId, reference.revision)
+    if (!value) throw new Error('转写回执引用的修订已丢失')
+    return value
+  }
+
   /** Return a completed request before spending another model call. */
   transcriptReceipt(command: Exclude<TranscriptCommand, { action: 'read' }>): AudioTranscript | undefined {
     const row = this.db.prepare('SELECT hash, result FROM learning_receipts WHERE id=?').get(hash(canonical(['transcript', command.audioId, command.requestId])))
     if (!row) return
     if (row.hash !== hash(canonical(command))) throw new Error('同一次操作的内容已改变，请重新打开后重试')
-    return transcriptSchema.parse(JSON.parse(String(row.result)))
+    return this.receiptValue(String(row.result))
   }
 
   /** Write a new transcript revision and its retry receipt together. */
   saveTranscript(command: Exclude<TranscriptCommand, { action: 'read' }>, duration: number, generated?: AudioTranscript['segments']): AudioTranscript {
     const id = hash(canonical(['transcript', command.audioId, command.requestId]))
     const digest = hash(canonical(command))
-    return runImmediateTransaction(this.db, () => {
+    let saved: AudioTranscript | undefined
+    migrateTables(this.db, () => {
       const prior = this.db.prepare('SELECT hash, result FROM learning_receipts WHERE id=?').get(id)
       if (prior && prior.hash !== digest) throw new Error('同一次操作的内容已改变，请刷新后重试')
       const value = prior
-        ? transcriptSchema.parse(JSON.parse(String(prior.result)))
+        ? this.receiptValue(String(prior.result))
         : this.writeTranscript(command, duration, generated)
-      if (!prior) this.db.prepare('INSERT INTO learning_receipts VALUES(?,?,?)').run(id, digest, JSON.stringify(value))
-      return value
+      if (!prior) this.db.prepare('INSERT INTO learning_receipts VALUES(?,?,?)').run(id, digest, JSON.stringify({ audioId: value.audioId, revision: value.revision }))
+      saved = value
     })
+    return saved!
   }
 
   private writeTranscript(command: Exclude<TranscriptCommand, { action: 'read' }>, duration: number, generated?: AudioTranscript['segments']): AudioTranscript {
@@ -128,7 +152,7 @@ export class LessonAudioStore {
       segments: command.action === 'generate' ? generated : command.action === 'save' ? command.segments : current!.segments,
       reviewedAt: command.action === 'review' ? Date.now() : null,
     })
-    this.db.prepare('INSERT INTO learning_transcripts VALUES(?,?,?)').run(transcript.audioId, transcript.revision, JSON.stringify(transcript))
+    saveTranscriptRows(this.db, transcript)
     return transcript
   }
 }

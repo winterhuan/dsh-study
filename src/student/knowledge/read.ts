@@ -94,7 +94,7 @@ export async function readKnowledge(workspace: string, files: StudyFiles, reques
           const catalogPages = new Map(entry.pages.map(page => [page.id, page]))
           const current = index.pages.length === pages.length && index.pages.every(source => {
             const page = pagesById.get(source.id)
-            return !!page && page.sha256 === source.sha256 && (page.content?.path ?? '') === source.contentPath && page.position === source.position && (catalogPages.get(source.id)?.contentSha256 ?? hash('')) === source.contentSha256
+            return !!page && (page.content?.path ?? '') === source.contentPath && page.position === source.position && (catalogPages.get(source.id)?.contentSha256 ?? hash('')) === source.contentSha256
           })
           entry.index = index
           for (const id of current ? index.review.adjudications ?? [] : []) {

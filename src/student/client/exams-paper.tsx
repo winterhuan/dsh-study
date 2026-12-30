@@ -112,7 +112,7 @@ export function ExamPaper({ version, attempt, workspaceId, t }: { version: ExamV
           <QuestionAnswerArea question={question} t={t} />
         </section>
       })}</div>
-      <footer><span>{version.paperId}{attempt && <> · v{attempt.versionNumber}<br />{t('attemptCode')}: {attempt.code}</>}<br />{t('page')} {page + 1} / {pageTotal}</span>{attempt && <QRCodeSVG title={`${attempt.code} · ${page + 1}`} size={84} marginSize={2} value={JSON.stringify({ version: 1, kind: 'study-exam', workspaceId, title: version.title, paperId: version.paperId, versionId: attempt.versionId, versionNumber: attempt.versionNumber, attemptId: attempt.id, code: attempt.code, pageNumber: page + 1, pageCount: attempt.expectedPageCount })} />}</footer>
+      <footer><span>{version.paperId}{attempt && <><br />{t('attemptCode')}: {attempt.code}</>}<br />{t('page')} {page + 1} / {pageTotal}</span>{attempt && <QRCodeSVG title={`${attempt.code} · ${page + 1}`} size={84} marginSize={2} value={JSON.stringify({ version: 1, kind: 'study-exam', workspaceId, title: version.title, paperId: version.paperId, versionId: attempt.versionId, versionNumber: attempt.versionNumber, attemptId: attempt.id, code: attempt.code, pageNumber: page + 1, pageCount: attempt.expectedPageCount })} />}</footer>
     </article>
   })}</div>
 }

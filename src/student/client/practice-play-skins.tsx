@@ -1,5 +1,5 @@
 /** Lightweight DOM-only practice play skins that scaffold phonics and radical assembly without Three.js. */
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { isPhonicsPhrase, splitEnglishPhonics } from '../vocabulary/phonics.ts'
 import type { Translate } from './locales.ts'
 import css from './practice-play-skins.module.css'
@@ -116,11 +116,6 @@ export function PhonicsTrackBuilder({ itemId, term, onUseScaffold, onChangeDraft
   const [track, setTrack] = useState<PhonicsTile[]>([])
   const tiles = useMemo(() => buildPhonicsTiles(term, itemId), [term, itemId])
 
-  useEffect(() => {
-    setExpanded(false)
-    setTrack([])
-  }, [itemId, term])
-
   const usedIds = new Set(track.map(tile => tile.id))
 
   function toggleExpanded(): void {
@@ -234,12 +229,6 @@ export function ChineseRadicalWorkshop({ itemId, term, onUseScaffold, onChangeDr
     if (!parts) return []
     return [{ char, index, parts, tiles: buildRadicalTiles(char, parts, itemId) }]
   }), [chars, itemId])
-
-  useEffect(() => {
-    setExpanded(false)
-    setStates({})
-    setNotice(undefined)
-  }, [itemId, term])
 
   function buildDraft(nextStates: Record<number, RadicalCharState>): string {
     return chars.map((char, index) => {

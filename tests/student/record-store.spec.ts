@@ -27,7 +27,7 @@ it('writes textbook entities atomically, rejects stale revisions across connecti
   expect(() => fixture.open().commit([fixture.change(3, '1')])).toThrow('changed')
   const database = new DatabaseSync(store.path, { readOnly: true })
   try {
-    expect(database.prepare('SELECT book_id FROM books').all()).toEqual([{ book_id: 'book' }])
+    expect(database.prepare('SELECT book_id FROM textbooks').all()).toEqual([{ book_id: 'book' }])
     expect(database.prepare("SELECT name FROM sqlite_schema WHERE name='records'").get()).toBeUndefined()
   } finally { database.close() }
 })
@@ -37,7 +37,7 @@ it('rejects a v1 database without replacing its records', async () => {
   const fixture = await createFixture(), path = join(fixture.root, 'old.sqlite')
   const database = new DatabaseSync(path)
   database.exec("CREATE TABLE records(path TEXT PRIMARY KEY,body TEXT); INSERT INTO records VALUES('original','retained'); PRAGMA user_version=1")
-  expect(() => new StudentRecordStore(path)).toThrow('fresh v2')
+  expect(() => new StudentRecordStore(path)).toThrow('empty database or version 2, 3, 4 or 5')
   expect(database.prepare('SELECT body FROM records').get()).toEqual({ body: 'retained' })
   database.close()
 })
@@ -90,18 +90,16 @@ it('invalidates cached projections after writes on either database connection', 
 })
 
 it('reads the newest matching review and refreshes cached artifacts after another connection writes', async () => {
-  const fixture = await createFixture(), store = fixture.open()
-  const book = { format: 1, id: 'book', title: 'Math', subject: 'math', expectedPages: 1, revision: 1 }
-  store.commit([{ path: '.study/textbooks/book/book.json', body: JSON.stringify(book), expected: null }])
+  const fixture = await createFixture(), store = fixture.open(), other = fixture.open()
+  store.commit([fixture.change(1, null)])
   const path = '.study/textbooks/book/reviews/receipt.json', older = '.study/textbooks/book/reviews/older.json'
-  const database = new DatabaseSync(store.path)
-  try {
-    const insert = database.prepare("INSERT INTO textbook_jobs(job_id,book_id,kind,request_key,input_hash,base_revision,model_json,state,created_at,updated_at,artifacts_json) VALUES(?,'book','index',?,printf('%064d',0),1,'{}','succeeded',?,?,?)")
-    insert.run('old', 'old', 1, 1, JSON.stringify({ [path]: { value: 1 }, [older]: { retained: true } }))
-    insert.run('new', 'new', 2, 2, JSON.stringify({ [path]: { value: 2 } }))
-    expect(JSON.parse(store.read(path)!.body)).toEqual({ value: 2 })
-    expect(JSON.parse(store.read(older)!.body)).toEqual({ retained: true })
-    database.prepare('UPDATE textbook_jobs SET artifacts_json=? WHERE job_id=?').run(JSON.stringify({ [path]: { value: 3 } }), 'new')
-    expect(JSON.parse(store.read(path)!.body)).toEqual({ value: 3 })
-  } finally { database.close() }
+  const processing = (id: string, expected: string | null) => ({ path: '.study/textbooks/book/processing.json', expected,
+    body: JSON.stringify({ format: 1, id, bookId: 'book', model: { provider: 'test', model: 'model' }, state: 'reviewing',
+      completedPages: 0, totalPages: 1, retryUncertain: false, updatedAt: 10 }) })
+  store.commit([processing('old', null), { path, body: '{"value":1}', expected: null }, { path: older, body: '{"retained":true}', expected: null }])
+  store.commit([processing('new', '1'), { path, body: '{"value":2}', expected: '1' }])
+  expect(JSON.parse(store.read(path)!.body)).toEqual({ value: 2 })
+  expect(JSON.parse(store.read(older)!.body)).toEqual({ retained: true })
+  other.commit([{ path, body: '{"value":3}', expected: '2' }])
+  expect(JSON.parse(store.read(path)!.body)).toEqual({ value: 3 })
 })

@@ -1,5 +1,6 @@
 /** Current paper mistakes and temporary intake data, without revision archives. */
 import { z } from 'zod';
+import { knowledgePointSchema } from '../knowledge/point.ts';
 export declare const regionSchema: z.ZodObject<{
     pageId: z.ZodString;
     x: z.ZodNumber;
@@ -113,6 +114,16 @@ export declare const mistakeSchema: z.ZodObject<{
         sourceId: z.ZodString;
         round: z.ZodNumber;
         index: z.ZodNumber;
+        points: z.ZodOptional<z.ZodArray<z.ZodObject<{
+            id: z.ZodString;
+            subject: z.ZodEnum<{
+                chinese: "chinese";
+                math: "math";
+                english: "english";
+            }>;
+            name: z.ZodString;
+        }, z.core.$strict>>>;
+        noMatch: z.ZodOptional<z.ZodLiteral<true>>;
     }, z.core.$strict>>;
     parts: z.ZodOptional<z.ZodArray<z.ZodObject<{
         prompt: z.ZodString;
@@ -158,6 +169,7 @@ export declare const mistakeSchema: z.ZodObject<{
     }, z.core.$strict>>;
     reference: z.ZodString;
     note: z.ZodString;
+    errorReason: z.ZodOptional<z.ZodString>;
     judgment: z.ZodEnum<{
         unknown: "unknown";
         wrong: "wrong";
@@ -286,7 +298,16 @@ export type Capture = z.infer<typeof captureSchema>;
 /** Retained original image and current recognition status. */
 export type SourcePage = z.infer<typeof sourcePageSchema>;
 /** Current synchronized value; null records a deletion without retaining content. */
+export interface MistakeRecord {
+    questionId: string;
+    answerId: string;
+    source: string;
+    status: string;
+    reviewStatus: string;
+    points: Array<z.infer<typeof knowledgePointSchema>>;
+}
 export interface MistakeRow {
+    record?: MistakeRecord;
     key: string;
     revision: number;
     operationId: string;
@@ -312,6 +333,26 @@ export declare const mistakeCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject<
     revision: z.ZodNumber;
     action: z.ZodLiteral<"create">;
 }, z.core.$strict>, z.ZodObject<{
+    action: z.ZodLiteral<"record">;
+    operationId: z.ZodString;
+    subject: z.ZodEnum<{
+        other: "other";
+        chinese: "chinese";
+        math: "math";
+        english: "english";
+    }>;
+    date: z.ZodUnion<[z.ZodISODate, z.ZodLiteral<"">]>;
+    stem: z.ZodString;
+    reference: z.ZodString;
+    answer: z.ZodNullable<z.ZodString>;
+    correction: z.ZodOptional<z.ZodString>;
+    judgment: z.ZodEnum<{
+        wrong: "wrong";
+        partial: "partial";
+    }>;
+    note: z.ZodString;
+    errorReason: z.ZodOptional<z.ZodString>;
+}, z.core.$strict>, z.ZodObject<{
     question: z.ZodObject<{
         id: z.ZodString;
         batchId: z.ZodString;
@@ -329,6 +370,16 @@ export declare const mistakeCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject<
             sourceId: z.ZodString;
             round: z.ZodNumber;
             index: z.ZodNumber;
+            points: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                id: z.ZodString;
+                subject: z.ZodEnum<{
+                    chinese: "chinese";
+                    math: "math";
+                    english: "english";
+                }>;
+                name: z.ZodString;
+            }, z.core.$strict>>>;
+            noMatch: z.ZodOptional<z.ZodLiteral<true>>;
         }, z.core.$strict>>;
         parts: z.ZodOptional<z.ZodArray<z.ZodObject<{
             prompt: z.ZodString;
@@ -374,6 +425,7 @@ export declare const mistakeCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject<
         }, z.core.$strict>>;
         reference: z.ZodString;
         note: z.ZodString;
+        errorReason: z.ZodOptional<z.ZodString>;
         judgment: z.ZodEnum<{
             unknown: "unknown";
             wrong: "wrong";

@@ -83,10 +83,14 @@ function Workbench(props: Props) {
   const evidenceCourseId = nav.evidenceScope?.kind === 'course' ? nav.evidenceScope.id : ''
   const evidenceId = nav.evidenceScope?.kind === 'evidence' ? nav.evidenceScope.id : ''
   const scope = evidenceId ? { evidenceId } : topicId ? { topicId } : evidenceCourseId ? { courseId: evidenceCourseId } : nav.evidenceFilters
-  const profileResource = useResource<'student-profile'>(visible ? profileAddress(sessionId, isParent ? { weekly: true, offset: nav.evidencePage * 30, ...scope } : { rewardOffset: nav.rewardPage * 20 }, refresh) : '')
-  const [cachedProfile, setCachedProfile] = useState<LearningProfileView | undefined>(undefined)
-  useEffect(() => { if (profileResource.value) setCachedProfile(profileResource.value) }, [profileResource.value])
-  const profile = profileResource.value ?? cachedProfile
+  const profileQuery = isParent ? { weekly: true, offset: nav.evidencePage * 30, ...scope } : { rewardOffset: nav.rewardPage * 20 }
+  const profileKey = profileAddress(sessionId, profileQuery)
+  const profileResource = useResource<'student-profile'>(visible ? profileAddress(sessionId, profileQuery, refresh) : '')
+  const [cachedProfile, setCachedProfile] = useState<{ key: string; value: LearningProfileView }>()
+  useEffect(() => {
+    if (profileResource.value) setCachedProfile({ key: profileKey, value: profileResource.value })
+  }, [profileKey, profileResource.value])
+  const profile = profileResource.value ?? (cachedProfile?.key === profileKey ? cachedProfile.value : undefined)
   const available = courseResource.status === 'live' && !!data && !data.catalog.error
   const profileAvailable = profileResource.status === 'live' && !!profile
   const lessons = data?.catalog.lessons.filter(row => row.learnerId === data.learnerId && row.termId === data.termId) ?? []
@@ -501,6 +505,7 @@ function Workbench(props: Props) {
           data={profile} available={profileAvailable} actions={props.profileActions} topicId={topicId} courseId={evidenceCourseId} evidenceId={evidenceId}
           selectTopic={id => dispatch({ type: 'SET_EVIDENCE_SCOPE', scope: id ? { kind: 'topic', id } : null })}
           page={nav.evidencePage} setPage={nextPage => dispatch({ type: 'SET_EVIDENCE_PAGE', page: nextPage })}
+          openBank={target=>{requestKnowledgeSection('bank',{sessionId,...target});props.openKnowledge()}}
           practice={practice} openCourse={showCourse} openMistakes={openMistakesSection} openManageBooks={openManageBooks}
           openRewards={() => dispatch({ type: 'SWITCH_LEARNER_TAB', tab: 'rewards' })}
         />

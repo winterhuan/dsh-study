@@ -1,5 +1,5 @@
 ---
-description: "Primary knowledge library navigation, knowledge.json index contract and Jev review pipeline."
+description: "Primary knowledge library navigation, SQLite index contract and Jev review pipeline."
 ---
 
 # Integrated knowledge base
@@ -9,6 +9,8 @@ English | [中文](knowledge-library.zh.md)
 ## Summary
 
 Browse imported textbooks, whole-lesson text, concept maps and subject mistake shelves from the `student-knowledge` primary panel, and manage textbook import, proofreading, phone pairing and Jev review from **Manage textbooks**. Interactive course progress stays in the learning sidebar.
+
+The [question and answer record model](mistakes-exams-rework-plan.md#record-relationships) describes how the knowledge graph connects questions, lessons and learner-owned points.
 
 ## Table of Contents
 
@@ -29,7 +31,7 @@ The textbook shelf uses layout B: search, subject filters and refresh share one 
 <a id="index-contract"></a>
 ## Index contract
 
-Each imported textbook stores a `format: 1` index at `.study/textbooks/<bookId>/knowledge.json`. `src/student/knowledge/schema.ts` owns the complete types and constraints:
+The reviewed directory at `.study/textbooks/<bookId>/knowledge.json` defines textbook pages, lessons and concepts. The Host validates it against current page content. SQLite stores normalized textbook records, learner-owned knowledge points, source mappings and reviewed links; it does not replace the directory file as the reviewed catalog.
 
 - `pages`: every valid source page's ID, original-image SHA-256, text SHA-256, text path and original order.
 - `lessons`: stable ID, unit, title, continuous ordered `pageIds` and a `supplemental` flag. Each source page belongs to exactly one lesson.
@@ -40,9 +42,11 @@ The Host validates structure, the candidate digest and current source content. M
 
 Directory enumeration reads record paths without expanding processing and review documents; opening a specific record still validates its content. Images and text are fetched separately at exact revisions; the book catalog contains no image data. Illustrations load progressively. Failures preserve displayed text and illustrations and offer retry. Cancellation discards late responses; switching workspaces creates a new selection state. The existing textbook store and native filesystem constrain paths, and child Sessions cannot use the main Session's read entry.
 
-Rebuilds must retain reviewed skill names or known aliases on pages whose image and text are unchanged. Concepts with identical names and definitions in the same lesson merge. Math also uses an explicit list of equivalent skills across lessons. The merged catalog retains source pages and redirects related concepts before review. Missing skills block publication.
+Rebuilds must retain reviewed skills by name, known alias or a unique match on source and explanation on pages whose text is unchanged. Concepts with identical names and definitions in the same lesson merge. Math also uses an explicit list of equivalent skills across lessons. The merged catalog retains source pages and redirects related concepts before review. Missing skills block publication.
 
-Publication and migration of confirmed mistake links share a transaction. Links migrate only from the previous catalog revision to a unique match on the same unchanged page. Missing or ambiguous matches retain their old references for review. Link-only changes preserve prior practice evidence for mistake consolidation, without crediting it to a new concept. Changes to question content end that continuity.
+Textbook updates and changes to workbook and confirmed mistake links commit together. Lesson matches must be unique in both directions by source page. Knowledge points on the same lesson and page must also match by equivalent name or identical definition, example and foundation. Renaming or reordering can preserve IDs. Ambiguous references await review. Link edits leave attempt counts unchanged.
+
+Lessons and [workbook questions](workbooks-spec.md#skills) share `knowledge_points`. The `textbook_knowledge_points` table connects textbook descriptions to points for a learner and term. The `textbook_concept_sources` table identifies lessons and pages. Review digests detect content changes. Confirmed links survive missing photos.
 
 <a id="jev-integration"></a>
 ## Jev integration

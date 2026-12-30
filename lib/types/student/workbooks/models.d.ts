@@ -21,7 +21,7 @@ export declare function parseWorkbookScan(value: unknown, pages: WorkbookPage[],
     }[];
     handwriting: "none" | "unclear" | "present";
     marks: "none" | "unclear" | "present";
-    issues: ("number" | "review" | "duplicate" | "quality" | "lesson" | "spread" | "gap" | "order" | "handwriting")[];
+    issues: ("number" | "review" | "duplicate" | "quality" | "spread" | "gap" | "order" | "lesson" | "handwriting")[];
     evidence: string;
     pageId: string;
 }[];
@@ -40,7 +40,7 @@ export declare function scanWorkbook(ctx: Context, agent: Agent, store: Workbook
     }[];
     handwriting: "none" | "unclear" | "present";
     marks: "none" | "unclear" | "present";
-    issues: ("number" | "review" | "duplicate" | "quality" | "lesson" | "spread" | "gap" | "order" | "handwriting")[];
+    issues: ("number" | "review" | "duplicate" | "quality" | "spread" | "gap" | "order" | "lesson" | "handwriting")[];
     evidence: string;
     pageId: string;
 }[]>;

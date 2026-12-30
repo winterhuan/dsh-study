@@ -32,11 +32,11 @@ export declare const examZh: {
     readonly copied: "已复制";
     readonly footnotes: "注释";
     readonly result: "查看结果";
-    readonly restore: "放弃修改并载入已存版本";
+    readonly restore: "放弃修改并载入已保存内容";
     readonly unsaved: "有未保存的修改，请先保存";
     readonly paperName: "姓名：____________　日期：____________";
     readonly printHelp: "打开系统打印对话框，选择 A4；打开对话框不表示已经出纸";
-    readonly printLong: "题目内容超出卷面，请另存新版本并缩短题干或选项后打印";
+    readonly printLong: "题目内容超出卷面，请缩短题干或选项后打印";
     readonly chinese: "语文";
     readonly math: "数学";
     readonly english: "英语";
@@ -47,12 +47,11 @@ export declare const examZh: {
     readonly workbench: "学习工作台";
     readonly create: "新建试卷";
     readonly refresh: "刷新";
-    readonly intro: "从已核对的教材知识点出卷。家长检查题目和评分标准后，固定版本再开始作答。";
+    readonly intro: "从已核对的教材知识点出卷。修改题目和评分标准后，可直接保存并开始作答。";
     readonly empty: "还没有试卷。先从一册已确认的教材出题。";
     readonly papers: "试卷";
     readonly attempts: "最近作答";
     readonly draft: "草稿";
-    readonly sealed: "已固定";
     readonly online: "在线作答";
     readonly paper: "纸面作答";
     readonly titleLabel: "试卷名称";
@@ -78,8 +77,6 @@ export declare const examZh: {
     readonly answerGuide: "答案与评分标准";
     readonly edit: "修改题目";
     readonly save: "保存草稿";
-    readonly seal: "检查完成并固定版本";
-    readonly newVersion: "修改并另存新版本";
     readonly question: "题目";
     readonly prompt: "题干";
     readonly answer: "标准答案";
@@ -199,12 +196,14 @@ export declare const examZh: {
     readonly start: "开始作答";
     readonly retake: "重新作答";
     readonly retakeHelp: "会创建新的作答编号，之前的结果继续保留。";
+    readonly currentStemNotice: "题目内容可能为当前题面；作答、批改和成绩按当时记录保留。";
     readonly startOnline: "在线作答";
     readonly startPaper: "纸面作答";
     readonly attemptCode: "作答编号";
     readonly started: "已开始";
     readonly inProgress: "进行中";
     readonly awaitingPages: "等待补齐页面";
+    readonly pagesReceived: "页面已收齐";
     readonly review: "待核验";
     readonly confirmed: "已确认";
     readonly submitted: "已交卷";
@@ -256,7 +255,7 @@ export declare const examZh: {
     readonly date: "实际作答日期（可留空）";
     readonly duration: "实际用时分钟（可留空）";
     readonly answerRules: "答案匹配规则";
-    readonly answerRulesHelp: "仅比较规范化后的文字，不解释同义词或语法；随固定版本保存。";
+    readonly answerRulesHelp: "仅比较规范化后的文字，不解释同义词或语法；随题目保存。";
     readonly ruleIgnoreCase: "忽略大小写";
     readonly ruleIgnoreSpaces: "忽略空格";
     readonly ruleIgnorePunctuation: "忽略标点";
@@ -271,6 +270,9 @@ export declare const examZh: {
     readonly wbVisualTag: "看图 / 连线题";
     readonly wbShowScan: "查看练习册原页";
     readonly wbHideScan: "收起原页";
+    readonly wbExtraScan: "补充资料";
+    readonly wbScanMissing: "暂时无法查看原图，仍可继续作答。";
+    readonly wbScanRetry: "重试";
     readonly wbMarkOralDone: "我已完成口头练习";
     readonly wbMarkVisualDone: "我已完成看图练习";
     readonly wbMarkedDone: "已完成打卡（点击取消）";
@@ -279,7 +281,6 @@ export declare const examZh: {
     readonly submitConfirm: "确定交卷";
     readonly continueAnswering: "继续作答";
     readonly savedDraftNotice: "试卷草稿已保存";
-    readonly sealedNotice: "试卷版本已固定，可以开始作答";
     readonly reviewSavedNotice: "核验进度已保存";
     readonly rebindConcept: "请重新关联课文、课页和知识点";
     readonly restoredAnswers: "已恢复本机未保存的答案";
@@ -292,6 +293,8 @@ export declare const examZh: {
     readonly viewUploads: "查看收卷";
     readonly saveReview: "保存核验进度";
     readonly paperStats: "{n} 题 · {p} 分";
+    readonly schoolPractice: "练习原卷（每题 1 分）";
+    readonly schoolImageUnavailable: "原图不可用，已保存的题目和作答仍可核对。";
     readonly schoolImport: "导入学校试卷";
     readonly schoolTitle: "试卷名称";
     readonly schoolSubject: "科目";

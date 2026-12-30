@@ -1,3 +1,4 @@
+import { DatabaseSync } from 'node:sqlite'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -25,14 +26,18 @@ async function fixture() {
   return { root, record, store: record.exams, owner, version, concept }
 }
 
-it('keeps a sealed version immutable, scores unanswered answers, and counts retries once', async () => {
+it('keeps activity snapshots stable while allowing paper edits, scores unanswered answers, and counts retries once', async () => {
   const f = await fixture()
+  const knowledgePointIds = ['00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002']
+  f.version.questions[0]!.workbookRef = { workbookId: 'wb', pageId: 'wp1', pageNumber: 2, questionIndex: 0, mode: 'written', knowledgePointIds }
+  f.version.questions[0]!.concepts.push({ ...f.concept, conceptId: 'carry', conceptTitle: 'Carrying' })
   const draft = f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'save-draft', requestId: 'draft', version: f.version })
   expect('version' in draft && draft.sealed).toBe(false)
   const saved = draft as Extract<typeof draft, { version: ExamVersion }>
   const sealed = f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'seal', requestId: 'seal', paperId: 'paper', versionId: saved.versionId, revision: saved.revision })
-  expect('version' in sealed && sealed.sealed).toBe(true)
-  expect(() => f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'save-draft', requestId: 'edit-sealed', version: { ...f.version, title: 'Changed' }, versionId: saved.versionId, revision: saved.revision })).toThrow()
+  expect('version' in sealed && sealed.sealed).toBe(false)
+  const edited = f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'save-draft', requestId: 'edit-sealed', version: { ...f.version, title: 'Changed' }, versionId: saved.versionId, revision: sealed.revision })
+  expect('version' in edited && edited.version.title).toBe('Changed')
 
   const started = f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'start', requestId: 'start-online', paperId: 'paper', versionId: saved.versionId, mode: 'online' })
   expect('id' in started).toBe(true)
@@ -53,12 +58,15 @@ it('keeps a sealed version immutable, scores unanswered answers, and counts retr
   const confirmed = f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'confirm', requestId: 'confirm-online', attemptId: attempt.id, revision: submitted.rowRevision }) as typeof attempt
   expect(confirmed.result?.score).toBe(5)
   expect(f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'confirm', requestId: 'confirm-online', attemptId: attempt.id, revision: submitted.rowRevision })).toMatchObject({ id: attempt.id, rowRevision: confirmed.rowRevision })
-  expect(f.record.mistakes.questions().map(question => question.examSource)).toEqual([{ paperId: 'paper', versionId: saved.versionId, attemptId: attempt.id, questionId: 'q2', photos: [] }])
-  f.store.validateMistakeSource(f.owner, { paperId: 'paper', versionId: saved.versionId, attemptId: attempt.id, questionId: 'q2', photos: [] })
+  expect(f.record.mistakes.questions()).toEqual([])
   expect(() => f.store.validateMistakeSource(f.owner, { paperId: 'paper', versionId: saved.versionId, attemptId: attempt.id, questionId: 'q1', photos: [] })).toThrow('错题结果')
   expect(() => f.store.getAttempt(attempt.id, JSON.stringify({ learnerId: 'other', termId: 'term' }))).toThrow('不存在')
   expect(() => f.store.getVersion(saved.versionId, JSON.stringify({ learnerId: 'other', termId: 'term' }))).toThrow('不存在')
   const priorEvidence = examEvidence(f.store, f.owner)
+  const firstQuestion = priorEvidence.filter(row => row.examAttempt?.questionId === 'q1')
+  expect(firstQuestion).toHaveLength(1)
+  expect(firstQuestion[0]?.knowledgePointIds).toEqual(knowledgePointIds)
+  expect(firstQuestion[0]?.conceptId).toBeUndefined()
   const corrected = f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'correct', requestId: 'correct-q2', attemptId: attempt.id, revision: confirmed.rowRevision, question: { questionId: 'q2', response: '15', status: 'correct', score: 5, reason: 'Rechecked.' } }) as typeof confirmed
   expect(corrected.result?.score).toBe(10)
   expect(f.record.mistakes.questions()).toHaveLength(0)
@@ -110,6 +118,14 @@ it('scores matching online and paper answers with one source-photo receipt and b
   expect(evidence.every(item => item.exam?.bookId === 'book' && item.exam.paperId === 'paper')).toBe(true)
   const attempts = f.store.list(f.owner).attempts
   expect(attempts.filter(item => item.paperId === 'paper')).toHaveLength(1)
+  f.store.command(f.owner,'learner','term','session','reviewer',{action:'correct',attemptId:paper.id,requestId:'paper-correction',revision:attempts[0]!.rowRevision,
+    question:{questionId:'q2',response:'15',status:'correct',score:5,reason:'Checked again'}})
+  const db = new DatabaseSync(join(f.root,'records.sqlite'),{readOnly:true})
+  try {
+    expect(db.prepare("SELECT response,display_response,judgment FROM answers WHERE attempt_id=? AND slot='q2'").get(paper.id))
+      .toEqual({response:null, display_response:'15', judgment:'correct'})
+    expect(f.record.mistakes.questions()).toHaveLength(0)
+  } finally { db.close() }
 })
 
 it('recreates an exam batch when an all-correct attempt is regraded as wrong after recovery', async () => {
@@ -205,4 +221,21 @@ it('preserves parent edits on untouched mistakes during regrade and marks online
   const after = f.record.mistakes.questions().find(item => item.examSource?.questionId === 'q1')!
   expect(after.note).toBe('家长补充笔记')
   expect(after.errorTags).toEqual(['spelling'])
+})
+
+it('keeps historical answer slots and total points after a paper is reordered and replaced', async () => {
+  const f = await fixture()
+  const first = f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'save-draft', requestId: 'draft-history', version: f.version }) as { versionId: string; revision: number }
+  const started = f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'start', requestId: 'start-history', paperId: 'paper', versionId: first.versionId, mode: 'online' }) as { id: string }
+  const edited: ExamVersion = { ...f.version, totalPoints: 10, questions: [
+    { ...f.version.questions[1]!, maxPoints: 9 }, { ...f.version.questions[0]!, maxPoints: 1 },
+  ] }
+  f.store.command(f.owner, 'learner', 'term', 'session', 'reviewer', { action: 'save-draft', requestId: 'reorder-history', version: edited, versionId: first.versionId, revision: first.revision })
+  const attempt = f.store.getAttempt(started.id)
+  expect(attempt.answers.map(answer => answer.questionId)).toEqual([])
+  expect(f.record.db.prepare('SELECT slot,question_id,position,max_points FROM answers WHERE attempt_id=? ORDER BY position').all(started.id)).toEqual([
+    { slot: 'q1', question_id: expect.any(String), position: 0, max_points: 5 },
+    { slot: 'q2', question_id: expect.any(String), position: 1, max_points: 5 },
+  ])
+  expect(f.record.db.prepare('SELECT COALESCE(SUM(max_points),0) AS total FROM answers WHERE attempt_id=?').get(started.id)).toEqual({ total: 10 })
 })

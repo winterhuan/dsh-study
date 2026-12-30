@@ -33,7 +33,7 @@ Chinese learning serves primary school learners (grades 1–6) studying at home 
 Implementation proceeds in three phases:
 
 - **v1 core**: mixed Chinese/English diffing and bilingual read-aloud, full-width Chinese punctuation matching and audio prompts on Chinese exams, structured Chinese textbook parsing and reader enhancements, an isolated Chinese wordbook with a unified workbench wordbook entry, tiered-mask reading/recitation/dictation self-review for both audio-backed and text-only lessons, Chinese tutoring and course-design skills, lightweight writing guidance, Chinese mistake error tags with anti-autocorrection recognition, and Chinese profile totals. Existing English vocabulary data and the Phone app remain untouched in v1.
-- **v1.1 priority follow-up**: integration with [exams and quizzes](exams-spec.md) to generate sealed pinyin-to-character, dictation and poem-memory papers directly from the Chinese wordbook or lessons, A4 print layouts with character grids (`tianzi` grids) and pinyin lines, QR-positioned Phone return, parent word-by-word review against cropped originals, and automatic linking of missed characters to Chinese mistakes and wordbook states.
+- **v1.1 paper workflow**: integration with [exams and quizzes](exams-spec.md) to generate editable pinyin-to-character, dictation and poem-memory papers directly from the Chinese wordbook or lessons, A4 print layouts with character grids (`tianzi` grids) and pinyin lines, QR-positioned Phone return, parent word-by-word review against cropped originals, and automatic linking of missed characters to Chinese mistakes and wordbook states.
 - **v1.2 full enhancements and grade-band adaptation**: dynamically resolves the learner's configured profile grade into lower (1–2), middle (3–4) and upper (5–6) primary bands so defaults automatically evolve across school years for ruby pinyin, wordbook review modes, dictation grid style and broadcaster pacing, writing guidance stage and exam depth (always overridable); adds hands-free sequential dictation playback, zero-model Chinese mistake retest sheets, shared reading passage groups (`passages`) with parent-reviewed `short-answer` rubric checkpoints, deterministic `<ruby>` pinyin / pinyin-free toggling, offline character structure/radical/stroke-order and look-alike/polyphone reference cards, whole-passage four-tier masking with honest single-character peek counting, and a read-only draft-to-revision writing growth portfolio.
 
 <a id="chinese-foundations"></a>
@@ -43,7 +43,7 @@ Dictation comparison and local reading-text self-review replace plain word-level
 
 The client speaker generalizes into a shared Chinese/English read-aloud helper backed by host TTS `zh` and `en` channels with browser speech fallback, selecting language from textbook subject or selected text. It supports normal (`1.0×`) and slow (`0.75×`) speeds and interrupts any active speaker or player on the page. Both the Chinese textbook reader and listening cards allow clicking or selecting characters, words or short clauses to hear them aloud.
 
-Exam answer-matching punctuation rules expand to cover full-width Chinese punctuation (`，。！？；：、（）《》【】「」『』……—·`) and remain sealed per paper version so minor punctuation differences do not falsely fail fill-in or recitation items. Exam setup also enables binding demonstration recordings or TTS dictation prompts on Chinese papers.
+Exam answer-matching punctuation rules expand to cover full-width Chinese punctuation (`，。！？；：、（）《》【】「」『』……—·`) and are saved with the current paper question so minor punctuation differences do not falsely fail fill-in or recitation items. Exam setup also enables binding demonstration recordings or TTS dictation prompts on Chinese papers.
 
 <a id="textbook-and-reading"></a>
 ## Textbook parsing and Chinese reading
@@ -101,9 +101,9 @@ For confirmed writing pages (`写话`, `习作`) or selected passages, conversat
 
 **Chinese mistake categorization and anti-autocorrection recognition (v1)**: error tags expand per subject, adding seven parent-confirmed Chinese categories: `pinyin` (pinyin and tones), `typo` (miswritten or look-alike characters), `polyphone` (polyphones), `word-usage` (word meaning and collocation), `recitation` (memory or dictation omissions and errors), `sentence` (sentence structure and punctuation) and `reading` (reading comprehension and prompt misreading). Chinese paper mistake recognition explicitly instructs vision models not to auto-correct handwritten misspellings into standard characters, requiring stroke-faithful transcription, marking suspected miswritten characters `[疑似错字]` and keeping clear cropped regions for parent visual review. Grouped mistake practice adapts hints to the confirmed error tags.
 
-**Grid-ruled paper dictation and recitation sheets (v1.1 priority follow-up)**: builds on the [exams and quizzes](exams-spec.md) sealed versions, attempt codes, QR positioning, offline Phone upload queue and single-transaction parent confirmation:
+**Grid-ruled paper dictation and recitation sheets (v1.1 paper workflow)**: builds on the [exams and quizzes](exams-spec.md) paper questions, attempt codes, QR positioning, offline Phone upload queue and single-transaction parent confirmation:
 
-- **One-step dictation/recitation drafts**: parents select entries from the Chinese wordbook (writing characters/words) or Chinese lessons (poems/recitation passages) to create a sealed paper draft; dictation items store standard pinyin, contextual cues and optional audio prompts before parent sealing;
+- **One-step dictation/recitation drafts**: parents select entries from the Chinese wordbook (writing characters/words) or Chinese lessons (poems/recitation passages) to create an editable paper; dictation items store standard pinyin, contextual cues and optional audio prompts for parent review;
 - **Grid-ruled A4 printing**: student print sheets add character grid (`tianzi`), pinyin-plus-grid and recitation-line answer areas while keeping scoring guides excluded and retaining paper version, attempt code and positioning QR codes;
 - **Anti-autocorrection transcription and word-by-word review**: after Phone return, the Host retains per-item image crops and runs anti-autocorrection transcription; the review screen shows the standard answer, character-level diff, cropped photo and transcript side by side. Parents confirm each item as correct, miswritten, partly correct or confirmed blank; missing pages or unreadable items block confirmation. One confirmation transaction links missed items to the Chinese mistake notebook (suggesting `typo` or `recitation` tags for parent confirmation) and updates wordbook review evidence, while later re-judgments synchronize links and profile derivations.
 
@@ -136,7 +136,7 @@ Matching the English profile summary, the learning profile displays descriptive 
 - [Listening and English learning](english-learning-spec.md) — sentence listening, local speech configuration, transcript drafts and English vocabulary.
 - [Conversational tutoring and practice](tutoring-spec.md) — teaching-aid answers, grouped mistake practice and history-guided practice.
 - [Learning workbench and personal profile](learning-profile-spec.md) — workbench navigation, evidence states and seven-day review.
-- [Exams and quizzes](exams-spec.md) — sealed paper versions, A4 printing, Phone return and parent review transactions.
+- [Exams and quizzes](exams-spec.md) — editable papers, A4 printing, Phone return and parent review transactions.
 - [Knowledge library](knowledge-library.md) — textbook shelf, page parsing, reading and concept map.
 - [Storage](storage-v2.md) — protected SQLite database and table ownership.
 

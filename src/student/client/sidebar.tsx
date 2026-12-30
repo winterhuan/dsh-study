@@ -177,7 +177,7 @@ function studentCallbacks(
     textbookActions: (sessionId: StudentSessionId): TextbookActions => ({
       openSession,
       taskSessions: () => unwrapRemote(remote.textbookTaskSessions(sessionId, sig())),
-      command: request => unwrapRemote(remote.textbooks(sessionId, request, sig())),
+      command: request => unwrapRemote(remote.textbooks(sessionId, request as import('../types.ts').StudentJsonValue, sig())),
       devices: revoke => unwrapRemote(remote.textbookDevices(sessionId, revoke, sig())),
       upload: request => unwrapRemote(remote.textbookUpload(sessionId, request, sig())),
       image: (bookId, pageId, kind, index, candidate, revision) => unwrapRemote(remote.textbookImage(sessionId, bookId, pageId, kind, index, candidate, revision, sig())),
@@ -187,7 +187,7 @@ function studentCallbacks(
 }
 declare module '@deepseek-ai/dsh-client-ui-slots' {
   interface SlotMap {
-    'student.knowledge.mistakes': { kind: 'single'; scope: 'root'; owner: { sessionId: StudentSessionId; active: boolean; mistakeStates?: Record<string, import('../profile/schema.ts').LearningStatus> | undefined } }
+    'student.knowledge.mistakes': { kind: 'single'; scope: 'root'; owner: { sessionId: StudentSessionId; active: boolean; openMistakeId?:string; mistakeStates?: Record<string, import('../profile/schema.ts').LearningStatus> | undefined } }
     'student.knowledge.reading': { kind: 'single'; scope: 'root'; owner: { sessionId: StudentSessionId; active: boolean; learnerGrade?: string | undefined; chineseSummary?: import('../types.ts').ChineseReadingSummary | undefined } }
     'student.mistakes': { kind: 'single'; scope: 'root'; owner: { sessionId: StudentSessionId; bookId?: string; pageIds?: string[] } }
     'student.desk': { kind: 'single'; scope: 'root'; owner: { sessionId: StudentSessionId; workspace?: string | undefined; visible: boolean; running: boolean; pending: boolean } }
@@ -255,6 +255,11 @@ export async function apply(context: Context): Promise<void> {
     const { openLesson, openKnowledge, draftTutoring, startTutoring, startLearning, practice, mistakeActions, textbookActions, openSession, prepareSession, vocabulary, chineseWordbook, mathNotebook, openKnowledgeLesson } = studentCallbacks(scope, notifyMistake, openExamAttempt, openExamVersion)
     registerTeachingAids(scope, draftTutoring, synthesizeSpeech, exportExplainerMp4)
     const transcript = (sessionId: StudentSessionId, command: Parameters<NonNullable<ExamActions['transcript']>>[1], signal = sig()) => unwrapRemote(remote.learningTranscript(sessionId, command, signal))
+    const workbookImage = async (sessionId:StudentSessionId,pageId:string,photoId:string,signal=sig()) => {
+      const reply = await unwrapRemote(remote.workbooks(sessionId, { action: 'image', pageId, photoId }, signal))
+      if (!reply.image) throw new Error('Workbook page image unavailable')
+      return reply.image
+    }
     const examActions: ExamActions = {
       synthesizeSpeech,
       transcript,
@@ -269,11 +274,7 @@ export async function apply(context: Context): Promise<void> {
       listEnglishMistakes: sessionId => unwrapRemote(remote.listEnglishMistakes(sessionId, sig())),
       pair: sessionId => unwrapRemote(remote.examPair(sessionId, sig())),
       image: (sessionId, attemptId, photoId) => unwrapRemote(remote.examImage(sessionId, attemptId, photoId, sig())),
-      workbookImage: async (sessionId, pageId, photoId) => {
-        const reply = await unwrapRemote(remote.workbooks(sessionId, { action: 'image', pageId, photoId }, sig()))
-        if (!reply.image) throw new Error('Workbook page image unavailable')
-        return reply.image
-      },
+      workbookImage,
       recognize: (sessionId, attemptId, requestId, revision, allowRetry) => unwrapRemote(remote.recognizeExam(sessionId, attemptId, requestId, revision, allowRetry, sig())),
       schoolPapers: async (sessionId, request) => {
         const { schoolReplySchema } = await import('../exams/school-schema.ts')
@@ -284,7 +285,11 @@ export async function apply(context: Context): Promise<void> {
       requestKnowledgeSection(section)
       scope.layout.selectPanel(knowledgePanel)
     }
-    scope.slots.inject('main', () => scope.slots.register({ name: 'main', key: examPanel, locale: EXAM_NS, inject: () => ({ examActions, notify: notifyMistake, hooks: { navigation: examNavigation }, onProfile: () => { requestWorkbenchRoute('profile'); scope.sidebarRight.openTab('student') }, onMistakes: () => openKnowledgeSection('mistakes'), onManageBooks: () => openKnowledgeSection('manage') }) }, ExamsPanel))
+    scope.slots.inject('main', () => scope.slots.register({ name: 'main', key: examPanel, locale: EXAM_NS, inject: () => ({ examActions, notify: notifyMistake, hooks: { navigation: examNavigation }, onProfile: async (sessionId: StudentSessionId) => {
+        await openSession(sessionId)
+        requestWorkbenchRoute('profile')
+        scope.sidebarRight.openTab('student')
+      }, onMistakes: () => openKnowledgeSection('mistakes'), onManageBooks: () => openKnowledgeSection('manage') }) }, ExamsPanel))
     const generation = {
       async openCourse(sessionId: StudentSessionId, id: string) {
         const result = await openLesson(sessionId, id)
@@ -306,7 +311,11 @@ export async function apply(context: Context): Promise<void> {
         await unwrapRemote(remote.cadence(sessionId, { action: 'log-reading', date, title: passage.title, category: 'workbook', chars: passage.chars, pages: 1, sourceKey: passage.sourceKey }, sig()))
       },
     }
-    scope.slots.inject('main', () => scope.slots.register({ name: 'main', key: knowledgePanel, locale: NS, children: { 'student.knowledge.textbooks': { kind: 'single', scope: 'root' }, 'student.knowledge.mistakes': { kind: 'single', scope: 'root' }, 'student.knowledge.reading': { kind: 'single', scope: 'root' } } }, KnowledgeHome))
+    scope.slots.inject('main', () => scope.slots.register({ name: 'main', key: knowledgePanel, locale: NS, inject:()=>({study:{
+      graph:(id:StudentSessionId,c:import('../types.ts').GraphCommand)=>unwrapRemote(remote.knowledgeGraph(id,c as import('../types.ts').StudentJsonValue,sig())),
+      bank:(id:StudentSessionId,c:import('../types.ts').BankCommand)=>unwrapRemote(remote.questionBank(id,c as import('../types.ts').StudentJsonValue,sig())),
+      notify:notifyMistake,openExamVersion,workbookImage,
+    }}), children: { 'student.knowledge.textbooks': { kind: 'single', scope: 'root' }, 'student.knowledge.mistakes': { kind: 'single', scope: 'root' }, 'student.knowledge.reading': { kind: 'single', scope: 'root' } } }, KnowledgeHome))
     const audioActions: AudioActions = {
       start: startLearning,
       transcript,
@@ -316,7 +325,7 @@ export async function apply(context: Context): Promise<void> {
     }
     scope.slots.inject('student.knowledge.textbooks', () => scope.slots.register({ name: 'student.knowledge.textbooks', locale: knowledgeNS, inject: () => ({
       embedded: true,
-      workbook: (id: StudentSessionId, command: import('../types.ts').WorkbookCommand, signal: AbortSignal) => unwrapRemote(remote.workbooks(id, command, signal)),
+      workbook: (id: StudentSessionId, command: import('../types.ts').WorkbookCommand, signal: AbortSignal) => unwrapRemote(remote.workbooks(id, command as import('../types.ts').StudentJsonValue, signal)),
       startTutoring: startLearning, generation, vocabulary, chineseWordbook, mathNotebook, synthesizeSpeech,
       startLesson: (sessionId: StudentSessionId, selection: import('../knowledge/schema.ts').KnowledgeLessonSelection, requestId: string) => startTutoring(sessionId, { kind: 'passage', ...selection }, requestId),
       audioActions,

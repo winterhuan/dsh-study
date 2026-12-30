@@ -459,6 +459,12 @@ export declare const study3dLabMetaSchema: z.ZodObject<{
     }, z.core.$strict>, z.ZodObject<{
         conceptId: z.ZodOptional<z.ZodString>;
         targetId: z.ZodOptional<z.ZodString>;
+        scene: z.ZodEnum<{
+            room: "room";
+            park: "park";
+            shop: "shop";
+            "poem-landscape": "poem-landscape";
+        }>;
         engine: z.ZodLiteral<"scene-diorama">;
         props: z.ZodArray<z.ZodObject<{
             slot: z.ZodNumber;
@@ -492,12 +498,6 @@ export declare const study3dLabMetaSchema: z.ZodObject<{
             }>;
             label: z.ZodString;
         }, z.core.$strict>>;
-        scene: z.ZodEnum<{
-            room: "room";
-            park: "park";
-            shop: "shop";
-            "poem-landscape": "poem-landscape";
-        }>;
         challenge: z.ZodOptional<z.ZodDiscriminatedUnion<[z.ZodObject<{
             speakText: z.ZodOptional<z.ZodString>;
             speakLanguage: z.ZodOptional<z.ZodEnum<{

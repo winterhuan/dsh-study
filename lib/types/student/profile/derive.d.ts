@@ -9,15 +9,33 @@ export declare const ACTIVITY_KINDS: Readonly<Partial<Record<TutoringSelection['
 export declare const lessonTopicKey: (book: string, revision: string, lesson: string, concept?: string) => string;
 /** Recent independent performance must span distinct questions and at least a day. */
 export declare function learningStatus(rows: LearningEvidence[], now: number): LearningStatus;
+/** Group practice only identifies a mistake when the answer targets a member of that group. */
+export declare function attributedMistake(row: LearningEvidence): {
+    mistakeId: string;
+    revision: number;
+    priorAttempt?: {
+        answer: string;
+        usedHint?: boolean | undefined;
+        note?: string | undefined;
+    } | undefined;
+} | {
+    mistakeId: string;
+    revision: number;
+    mode: "redo" | "variant";
+} | undefined;
 /** Resolve the deterministic topic identity for one evidence row. */
 export declare function topicIdForEvidence(row: LearningEvidence): string;
-/** Group only explicit concept assignments; specialized activities stay separate from generic lesson Q&A. */
-export declare function learningTopics(books: KnowledgeBook[], evidence: LearningEvidence[], now: number): LearningTopic[];
+/** A submission counts once in each linked topic and once in the activity history. */
+export declare function learningTopics(books: KnowledgeBook[], evidence: LearningEvidence[], now: number, sources?: Map<string, {
+    id: string;
+    subject: "chinese" | "math" | "english";
+    name: string;
+}>): LearningTopic[];
 /** Recommend one actionable topic; ties within a priority tier prefer school-progress/goal matches. */
 export declare function recommendedTopic(topics: LearningTopic[], profileFields?: Pick<PersonalProfile['fields'], 'progress' | 'goal'>): LearningTopic | undefined;
 /** Suggest one unpracticed current lesson matching the learner's stated school progress or goal. */
 export declare function progressSuggestedTopic(topics: LearningTopic[], profileFields?: Pick<PersonalProfile['fields'], 'progress' | 'goal'>): LearningTopic | undefined;
-/** Match evidence to the same exact revision and activity stream represented by a topic. */
+/** Match evidence by stable skill ID or by the exact source revision and activity stream. */
 export declare function evidenceForTopic(topic: LearningTopic, evidence: LearningEvidence[]): LearningEvidence[];
 /** Derive deterministic consolidation states for confirmed mistakes from authorized single and attributed grouped attempts. */
 export declare function mistakeConsolidationStates(mistakes: Array<{

@@ -2,7 +2,8 @@
 import { createHash } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { NotebookSourceRef } from './notebook-review-state.ts'
-import { runImmediateTransaction } from './shared-io.ts'
+import { termId } from './records/identity.ts'
+import { migrateTables, runImmediateTransaction } from './shared-io.ts'
 import { TextbookError } from './textbooks/schema.ts'
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex')
@@ -16,7 +17,7 @@ export interface NotebookPersistedSource extends NotebookSourceRef {
 
 /** Minimal entry shape shared by all three subject notebooks. */
 export interface NotebookEntryBase<Source extends NotebookPersistedSource = NotebookPersistedSource> {
-  id: string; revision: number; normalized: string; sources: Source[]; updatedAt: number; category?: string | undefined
+  id: string; revision: number; normalized: string; sources: Source[]; createdAt: number; updatedAt: number; category?: string | undefined
 }
 
 /** Minimal normalized command shape handled by `BaseNotebookStore.command`. */
@@ -50,33 +51,82 @@ export class BaseNotebookStore<
   Reply extends { entry?: Entry; entries?: Entry[]; addedCount?: number; removed?: string },
   Source extends NotebookPersistedSource = Entry['sources'][number],
 > {
+  private readonly fields: string[]
+  private readonly sources: string
+  private readonly quote: 'sentence' | 'excerpt'
+
   constructor(protected readonly db: DatabaseSync, protected readonly cfg: NotebookStoreConfig<Entry, Command, Source>) {
-    const categoryCol = cfg.hasCategory ? 'category TEXT NOT NULL, ' : ''
-    const uniqueKey = cfg.hasCategory ? 'UNIQUE(owner, category, normalized)' : 'UNIQUE(owner, normalized)'
-    db.exec(
-      `CREATE TABLE IF NOT EXISTS ${cfg.entriesTable} (owner TEXT NOT NULL, id TEXT NOT NULL, revision INTEGER NOT NULL CHECK(revision > 0), ${categoryCol}normalized TEXT NOT NULL, body TEXT NOT NULL CHECK(json_valid(body)), updated_at INTEGER NOT NULL, PRIMARY KEY(owner, id), ${uniqueKey}) STRICT;` +
-      `CREATE INDEX IF NOT EXISTS ${cfg.entriesTable}_owner_updated ON ${cfg.entriesTable}(owner, updated_at DESC);` +
-      `CREATE TABLE IF NOT EXISTS ${cfg.receiptsTable} (owner TEXT NOT NULL, request_id TEXT NOT NULL, hash TEXT NOT NULL, result TEXT NOT NULL CHECK(json_valid(result)), PRIMARY KEY(owner, request_id)) STRICT`,
-    )
+    this.fields = [cfg.keyField, ...cfg.editableFields, ...(cfg.hasCategory ? ['category'] : [])]
+    this.sources = cfg.entriesTable.replace(/_entries$/u, '_sources')
+    this.quote = cfg.keyField === 'title' ? 'excerpt' : 'sentence'
+    migrateTables(db, () => this.ensure())
   }
 
-  protected decode(row: Record<string, unknown>): Entry { return this.cfg.parseEntry(JSON.parse(String(row.body))) }
+  private ensure() {
+    const { db, cfg: { entriesTable: entries, receiptsTable: receipts, hasCategory } } = this
+    const legacy = db.prepare("SELECT 1 FROM pragma_table_info(?) WHERE name='body'").get(entries)
+    if (legacy) db.exec(`ALTER TABLE ${entries} RENAME TO old_${entries}`)
+    const term = db.prepare("SELECT 1 FROM sqlite_schema WHERE name='terms'").get() ? 'REFERENCES terms(term_id)' : ''
+    db.exec(`CREATE TABLE IF NOT EXISTS ${entries} (
+        term_id TEXT NOT NULL ${term}, id TEXT NOT NULL, revision INTEGER NOT NULL CHECK(revision > 0),
+        normalized TEXT NOT NULL, ${this.fields.map(key => key+' TEXT NOT NULL').join(', ')},
+        created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(term_id,id),
+        UNIQUE(term_id,${hasCategory ? 'category,' : ''}normalized)
+      ) STRICT;
+      CREATE INDEX IF NOT EXISTS ${entries}_term_updated ON ${entries}(term_id, updated_at DESC);
+      CREATE TABLE IF NOT EXISTS ${this.sources} (
+        term_id TEXT NOT NULL, entry_id TEXT NOT NULL, position INTEGER NOT NULL CHECK(position>=0),
+        book_id TEXT NOT NULL, lesson_id TEXT NOT NULL, page_id TEXT NOT NULL,
+        index_sha256 TEXT, content_sha256 TEXT NOT NULL, ${this.quote} TEXT,
+        PRIMARY KEY(term_id,entry_id,position),
+        FOREIGN KEY(term_id,entry_id) REFERENCES ${entries}(term_id,id) ON DELETE CASCADE
+      ) STRICT;`)
+    if (legacy) {
+      for (const row of db.prepare(`SELECT * FROM old_${entries} ORDER BY rowid`).all()) {
+        const entry = this.cfg.parseEntry(JSON.parse(String(row.body)))
+        if (row.id !== entry.id || row.revision !== entry.revision || row.normalized !== entry.normalized ||
+          (hasCategory && row.category !== entry.category)) throw new Error('积累本条目与索引不一致')
+        this.saveEntry(termId(db,String(row.owner)),entry,true)
+      }
+      db.exec(`DROP TABLE old_${entries}`)
+    }
+    const prior = db.prepare("SELECT 1 FROM pragma_table_info(?) WHERE name='owner'").get(receipts)
+    if (prior) db.exec(`ALTER TABLE ${receipts} RENAME TO old_${receipts}`)
+    db.exec(`CREATE TABLE IF NOT EXISTS ${receipts} (term_id TEXT NOT NULL ${term}, request_id TEXT NOT NULL,
+      hash TEXT NOT NULL, result TEXT NOT NULL CHECK(json_valid(result)), PRIMARY KEY(term_id, request_id)) STRICT`)
+    if (prior) {
+      const insert = db.prepare(`INSERT INTO ${receipts} VALUES(?,?,?,?)`)
+      for (const row of db.prepare(`SELECT * FROM old_${receipts}`).all()) {
+        insert.run(termId(db,String(row.owner)),row.request_id!,row.hash!,row.result!)
+      }
+      db.exec(`DROP TABLE old_${receipts}`)
+    }
+  }
+
+  protected decode(row: Record<string, unknown>): Entry {
+    const sources = this.db.prepare(`SELECT book_id AS bookId, lesson_id AS lessonId, page_id AS pageId,
+      index_sha256 AS indexSha256, content_sha256 AS contentSha256, ${this.quote}
+      FROM ${this.sources} WHERE term_id=? AND entry_id=? ORDER BY position`).all(String(row.term_id),String(row.id))
+      .map(source => Object.fromEntries(Object.entries(source).filter(([,value]) => value !== null)))
+    const { term_id, created_at, updated_at, ...fields } = row
+    return this.cfg.parseEntry({ ...fields, createdAt: created_at, updatedAt: updated_at, sources })
+  }
 
   /** List current entries, optionally limited to one textbook, lesson, or category. */
   list(owner: string, bookId?: string, lessonId?: string, category?: string): Entry[] {
-    return this.db.prepare(`SELECT * FROM ${this.cfg.entriesTable} WHERE owner=? ORDER BY updated_at DESC, rowid DESC`).all(owner)
+    return this.db.prepare(`SELECT * FROM ${this.cfg.entriesTable} WHERE term_id=? ORDER BY updated_at DESC, rowid DESC`).all(termId(this.db,owner))
       .map(row => this.decode(row))
       .filter(entry => (!category || entry.category === category) && (!bookId || entry.sources.some(s => s.bookId === bookId)) && (!lessonId || entry.sources.some(s => s.lessonId === lessonId)))
   }
 
   /** Count total saved entries for one learner owner. */
-  count(owner: string): number { return Number(this.db.prepare(`SELECT COUNT(*) AS n FROM ${this.cfg.entriesTable} WHERE owner=?`).get(owner)?.n ?? 0) }
+  count(owner: string): number { return Number(this.db.prepare(`SELECT COUNT(*) AS n FROM ${this.cfg.entriesTable} WHERE term_id=?`).get(termId(this.db,owner))?.n ?? 0) }
 
   /** Read exact entries in request order; missing or foreign entries are omitted. */
   byIds(owner: string, ids: readonly string[]): Entry[] {
     const unique = [...new Set(ids)]
     if (!unique.length) return []
-    const rows = new Map(this.db.prepare(`SELECT * FROM ${this.cfg.entriesTable} WHERE owner=? AND id IN (${unique.map(() => '?').join(',')})`).all(owner, ...unique).map(row => {
+    const rows = new Map(this.db.prepare(`SELECT * FROM ${this.cfg.entriesTable} WHERE term_id=? AND id IN (${unique.map(() => '?').join(',')})`).all(termId(this.db,owner), ...unique).map(row => {
       const entry = this.decode(row)
       return [entry.id, entry] as const
     }))
@@ -89,8 +139,9 @@ export class BaseNotebookStore<
     if (request.action === 'list') return { entries: this.list(owner, request.bookId, request.lessonId, request.category) } as Reply
     if (request.action === 'extract') throw new TextbookError('invalid', this.cfg.messages.extractHint)
     return runImmediateTransaction(this.db, () => {
+      owner = termId(this.db, owner)
       const digest = sha256(json(request))
-      const prior = this.db.prepare(`SELECT hash,result FROM ${this.cfg.receiptsTable} WHERE owner=? AND request_id=?`).get(owner, request.requestId) as Record<string, unknown> | undefined
+      const prior = this.db.prepare(`SELECT hash,result FROM ${this.cfg.receiptsTable} WHERE term_id=? AND request_id=?`).get(owner, request.requestId) as Record<string, unknown> | undefined
       if (prior) {
         if (prior.hash !== digest) throw new TextbookError('conflict', this.cfg.messages.receiptConflict)
         return JSON.parse(String(prior.result)) as Reply
@@ -104,7 +155,7 @@ export class BaseNotebookStore<
       else if (request.action === 'update') result = this.updateItem(owner, request, now)
       else {
         const entry = this.loadForCas(owner, request.id, request.revision)
-        this.db.prepare(`DELETE FROM ${this.cfg.entriesTable} WHERE owner=? AND id=?`).run(owner, entry.id)
+        this.db.prepare(`DELETE FROM ${this.cfg.entriesTable} WHERE term_id=? AND id=?`).run(owner, entry.id)
         result = { removed: entry.id } as Reply
       }
       this.db.prepare(`INSERT INTO ${this.cfg.receiptsTable} VALUES(?,?,?,?)`).run(owner, request.requestId, digest, json(result))
@@ -117,8 +168,8 @@ export class BaseNotebookStore<
     if (!this.cfg.validKey(rawKey)) throw new TextbookError('invalid', this.cfg.messages.invalidKey)
     const normalized = this.cfg.normalizeKey(rawKey)
     const row = this.cfg.hasCategory
-      ? this.db.prepare(`SELECT * FROM ${this.cfg.entriesTable} WHERE owner=? AND category=? AND normalized=?`).get(owner, item.category!, normalized)
-      : this.db.prepare(`SELECT * FROM ${this.cfg.entriesTable} WHERE owner=? AND normalized=?`).get(owner, normalized)
+      ? this.db.prepare(`SELECT * FROM ${this.cfg.entriesTable} WHERE term_id=? AND category=? AND normalized=?`).get(owner, item.category!, normalized)
+      : this.db.prepare(`SELECT * FROM ${this.cfg.entriesTable} WHERE term_id=? AND normalized=?`).get(owner, normalized)
     if (row) {
       const entry = this.decode(row as Record<string, unknown>)
       const sources = this.mergeSource(entry.sources, item.source)
@@ -140,11 +191,7 @@ export class BaseNotebookStore<
     }
     for (const field of this.cfg.editableFields) draft[field] = typeof item[field] === 'string' ? item[field] : ''
     const created = this.cfg.parseEntry(draft)
-    if (this.cfg.hasCategory) {
-      this.db.prepare(`INSERT INTO ${this.cfg.entriesTable}(owner,id,revision,category,normalized,body,updated_at) VALUES(?,?,?,?,?,?,?)`).run(owner, created.id, created.revision, created.category!, created.normalized, json(created), created.updatedAt)
-    } else {
-      this.db.prepare(`INSERT INTO ${this.cfg.entriesTable}(owner,id,revision,normalized,body,updated_at) VALUES(?,?,?,?,?,?)`).run(owner, created.id, created.revision, created.normalized, json(created), created.updatedAt)
-    }
+    this.saveEntry(owner, created, true)
     return { entry: created } as Reply
   }
 
@@ -153,7 +200,7 @@ export class BaseNotebookStore<
     const record: Record<string, unknown> = { ...Object.fromEntries(Object.entries(entry)), revision: entry.revision + 1, updatedAt: now }
     if (this.cfg.hasCategory) {
       const nextCategory = request.category ?? entry.category!
-      if (nextCategory !== entry.category && this.db.prepare(`SELECT id FROM ${this.cfg.entriesTable} WHERE owner=? AND category=? AND normalized=? AND id<>?`).get(owner, nextCategory, entry.normalized, entry.id)) {
+      if (nextCategory !== entry.category && this.db.prepare(`SELECT id FROM ${this.cfg.entriesTable} WHERE term_id=? AND category=? AND normalized=? AND id<>?`).get(owner, nextCategory, entry.normalized, entry.id)) {
         throw new TextbookError('conflict', this.cfg.messages.categoryCollision ?? this.cfg.messages.revisionConflict)
       }
       record.category = nextCategory
@@ -174,18 +221,29 @@ export class BaseNotebookStore<
   }
 
   private loadForCas(owner: string, id: string, revision: number): Entry {
-    const row = this.db.prepare(`SELECT * FROM ${this.cfg.entriesTable} WHERE owner=? AND id=?`).get(owner, id) as Record<string, unknown> | undefined
+    const row = this.db.prepare(`SELECT * FROM ${this.cfg.entriesTable} WHERE term_id=? AND id=?`).get(owner, id) as Record<string, unknown> | undefined
     if (!row) throw new TextbookError('missing', this.cfg.messages.missing)
     const entry = this.decode(row)
     if (entry.revision !== revision) throw new TextbookError('conflict', this.cfg.messages.revisionConflict)
     return entry
   }
 
-  private saveEntry(owner: string, entry: Entry): void {
-    if (this.cfg.hasCategory) {
-      this.db.prepare(`UPDATE ${this.cfg.entriesTable} SET revision=?,category=?,body=?,updated_at=? WHERE owner=? AND id=?`).run(entry.revision, entry.category!, json(entry), entry.updatedAt, owner, entry.id)
+  private saveEntry(term: string, entry: Entry, insert = false): void {
+    const { entriesTable } = this.cfg
+    const fields = new Map(Object.entries(entry))
+    const values = this.fields.map(key => String(fields.get(key)))
+    if (insert) {
+      this.db.prepare(`INSERT INTO ${entriesTable}(term_id,id,revision,normalized,${this.fields.join(',')},created_at,updated_at)
+        VALUES(?,?,?,?,${values.map(() => '?').join(',')},?,?)`)
+        .run(term,entry.id,entry.revision,entry.normalized,...values,entry.createdAt,entry.updatedAt)
     } else {
-      this.db.prepare(`UPDATE ${this.cfg.entriesTable} SET revision=?,body=?,updated_at=? WHERE owner=? AND id=?`).run(entry.revision, json(entry), entry.updatedAt, owner, entry.id)
+      this.db.prepare(`UPDATE ${entriesTable} SET revision=?,${this.fields.map(key => key+'=?').join(',')},updated_at=? WHERE term_id=? AND id=?`)
+        .run(entry.revision,...values,entry.updatedAt,term,entry.id)
+      this.db.prepare(`DELETE FROM ${this.sources} WHERE term_id=? AND entry_id=?`).run(term,entry.id)
+    }
+    const add = this.db.prepare(`INSERT INTO ${this.sources} VALUES(?,?,?,?,?,?,?,?,?)`)
+    for (const [position, source] of entry.sources.entries()) {
+      add.run(term,entry.id,position,source.bookId,source.lessonId,source.pageId,source.indexSha256 ?? null,source.contentSha256,source[this.quote] ?? null)
     }
   }
 }

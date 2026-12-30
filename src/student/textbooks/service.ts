@@ -15,7 +15,7 @@ import type {} from '@deepseek-ai/dsh-typert-registry'
 import s from '@deepseek-ai/schemastery'
 import { z } from 'zod'
 import { applicationStudyFiles } from '../files/application.ts'
-import { textbookCommand, uploadSchema, textbookId, TextbookError, type TextbookCommand, type TextbookModel, type TextbookReply, type TextbookPage } from './schema.ts'
+import { textbookCommand, uploadSchema, textbookId, TextbookError, type TextbookModel, type TextbookReply, type TextbookPage } from './schema.ts'
 import { TextbookStore } from './store.ts'
 import { parseTextbookPage } from './parser.ts'
 import { createTextbookReviewer } from './reviewer.ts'
@@ -281,7 +281,7 @@ export class StudentTextbooks extends Service {
   }
 
   /** Apply a desktop or device command with the same filesystem ownership and validation. */
-  async command(agent: Agent, input: TextbookCommand): Promise<TextbookReply> {
+  async command(agent: Agent, input: unknown): Promise<TextbookReply> {
     const command = textbookCommand.parse(input)
     const owner = this.owner(agent)
     const model = mainModel(agent) ?? { provider: '', model: '' }
@@ -477,7 +477,7 @@ export class StudentTextbooks extends Service {
       }
       if (this.config.autoProcess && (!job || ['ready', 'stale', 'needs-correction'].includes(job.state) && job.sourceKey !== (await textbookSnapshot(store, book.id)).sourceKey)) {
         if (pages.length === book.expectedPages && pages.every(page => page.content && !page.candidate && ['review', 'confirmed'].includes(page.status))) {
-          job = (await this.serialize(owner.workspace, () => store.command({ action: 'process', bookId: book.id, requestId: randomUUID(), retryUncertain: true }, route))).processing!
+          job = (await this.serialize(owner.workspace, () => store.command({ action: 'process', bookId: book.id, requestId: randomUUID(), retryUncertain: false }, route))).processing!
           job = { ...job, automatic: true }
           await this.serialize(owner.workspace, () => store.saveProcessing(job!))
         }
@@ -504,12 +504,12 @@ export class StudentTextbooks extends Service {
             await store.savePage({ ...result.page!, job: { ...result.page!.job!, correction: { attempt: (page.job?.correction?.attempt ?? 0) + 1, feedback: feedback.slice(0, 12000) } } }, result.page!.revision)
           })
         },
-        review: createTextbookReviewer(store, { budget: this.config.reviewBudgetUsd ?? 0, job: `${job.id}-${job.attempts}`, retryUncertain: job.automatic || job.retryUncertain, baseUrl: this.config.jevBaseUrl?.get(), proxyUrl: this.config.jevProxyUrl?.get(), apiKey: this.reviewApiKey, signal: this.shutdown.signal }),
+        review: createTextbookReviewer(store, { budget: this.config.reviewBudgetUsd ?? 0, job: `${job.id}-${job.attempts}`, retryUncertain: !job.automatic && job.retryUncertain, baseUrl: this.config.jevBaseUrl?.get(), proxyUrl: this.config.jevProxyUrl?.get(), apiKey: this.reviewApiKey, signal: this.shutdown.signal }),
         adjudicate: (input, sessionId) => adjudicateTextbookPage(this.ctx, store, job!.model, input, sessionId, this.config.parseTimeoutMs, this.shutdown.signal),
         generate: (input, sessionId) => generatePageCandidate(this.ctx, store.workspace, job!.model, input, sessionId, this.config.parseTimeoutMs, this.shutdown.signal),
       })
       const result = await store.processing(book.id)
-      if (result?.id === job.id && result.automatic && ['uncertain', 'failed'].includes(result.state) && job.attempts! < 3) {
+      if (result?.id === job.id && result.automatic && result.state === 'failed' && job.attempts! < 3) {
         await this.serialize(owner.workspace, () => store.saveProcessing({ ...result, state: 'queued', retryAt: Date.now() + 30_000 * 4 ** (job!.attempts! - 1), message: '处理暂未完成，稍后自动续接；已完成的审核与目录结果会复用' }))
       }
     }

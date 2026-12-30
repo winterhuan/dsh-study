@@ -34,7 +34,7 @@ async function createFixture() {
   const db = new DatabaseSync(store.path)
   try {
     db.prepare('INSERT INTO learners VALUES(?,?,?)').run('child', '小禾', NOW)
-    db.prepare("INSERT INTO terms(term_id,learner_id,label,grade,settings_json,row_revision) VALUES(?,?,?,2,'{}',1)").run('term-1', 'child', '2026–2027 first')
+    db.prepare("INSERT INTO terms(term_id,learner_id,label,grade,row_revision) VALUES(?,?,?,2,1)").run('term-1', 'child', '2026–2027 first')
     db.prepare('INSERT INTO workspace_settings VALUES(1,?,?,?,1)').run(recordHash(cwd), 'child', 'term-1')
   } finally { db.close() }
   const files = applicationStudyFiles(exec), textbooks = new TextbookStore(cwd, files)

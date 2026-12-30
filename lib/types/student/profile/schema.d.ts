@@ -1,5 +1,6 @@
 /** Personal observations remain separate from source-backed learning evidence. */
 import { z } from 'zod';
+import type { KnowledgePoint } from '../knowledge/point.ts';
 import { type TutoringSelection } from '../tutoring/schema.ts';
 import type { RewardView } from '../rewards/schema.ts';
 import type { StudentSessionId } from '../types.ts';
@@ -214,6 +215,17 @@ export declare const assessmentSchema: z.ZodObject<{
 export type LearningAssessment = z.infer<typeof assessmentSchema>;
 /** Original submission and its known assessment; missing times and help stay unknown. */
 export interface LearningEvidence {
+    answerId?: string;
+    questionId?: string;
+    attemptId?: string;
+    activity?: string;
+    subject?: string;
+    workspaceRecord?: boolean;
+    judgment?: string;
+    correction?: string;
+    consolidation?: string;
+    knowledgePoints?: KnowledgePoint[];
+    knowledgePointIds?: string[];
     mistakeRef?: {
         mistakeId: string;
         revision: number;
@@ -227,7 +239,7 @@ export interface LearningEvidence {
     answer: string;
     feedback: string;
     recording: boolean;
-    source: 'conversation' | 'classroom' | 'exam' | 'workbook' | 'practice';
+    source: 'conversation' | 'classroom' | 'exam' | 'school' | 'standalone' | 'workbook' | 'practice';
     outcome: LearningAssessment['outcome'];
     hint: LearningAssessment['hint'];
     assessed?: boolean;
@@ -277,8 +289,9 @@ export interface LearningPrerequisite {
     status: LearningStatus;
     selectable: boolean;
 }
-/** One revision-bound lesson, specialized activity or explicitly attributed concept and its practice source. */
+/** A lesson, activity or knowledge point and its practice source. */
 export interface LearningTopic {
+    knowledgePoint?: KnowledgePoint;
     id: string;
     title: string;
     lessonTitle: string;
@@ -291,6 +304,7 @@ export interface LearningTopic {
     activityKind?: LearningActivityKind;
     audioOnlyUnknown?: boolean;
     textbook?: {
+        unit?: string;
         title: string;
         order: number;
         remaining: number;
@@ -382,6 +396,19 @@ export interface MathLearningSummary {
 }
 /** Authorized topic summary and one page of original answer evidence. */
 export interface LearningProfileView {
+    history?: {
+        total: number;
+        correct: number;
+        wrong: number;
+        partial: number;
+        corrected: number;
+        consolidated: number;
+        recent: number;
+        recentCorrect: number;
+        previous: number;
+        previousCorrect: number;
+        latestAt: number | null;
+    };
     profile: PersonalProfile;
     topics: LearningTopic[];
     evidence: LearningEvidence[];

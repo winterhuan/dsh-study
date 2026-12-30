@@ -24,6 +24,7 @@ export interface MistakeActions {
 }
 type Props = PropsRuntime<'student.mistakes'> & PropsLocale<typeof NS> & {
     active?: boolean;
+    openMistakeId?: string;
     mistakeStates?: Record<string, LearningStatus> | undefined;
     mistakeActions: (session: StudentSessionId) => MistakeActions;
 };

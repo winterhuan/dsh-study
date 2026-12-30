@@ -84,6 +84,11 @@ export interface TranscriptSummary {
 }
 /** One catalog row with its readable pages, reviewed index state and available learning material. */
 export interface KnowledgeBook {
+    /** Explicit directed prerequisites, translated to textbook source IDs for the concept browser. */
+    prerequisites?: Record<string, {
+        bookId: string;
+        conceptId: string;
+    }[]>;
     book: Textbook;
     pages: KnowledgePage[];
     index: KnowledgeIndex | null;

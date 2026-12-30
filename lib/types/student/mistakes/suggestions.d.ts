@@ -24,7 +24,7 @@ export type LinkSuggestion = z.infer<typeof linkSuggestionSchema>;
  * @param stem - Human-reviewed question text.
  * @returns At most twelve lesson or concept links ranked by lexical overlap.
  */
-export declare function linkCandidates(books: KnowledgeBook[], subject: string, stem: string): MistakeLink[];
+export declare function linkCandidates(books: KnowledgeBook[], subject: string, stem: string, reference?: string, anchors?: MistakeLink[], conceptsOnly?: boolean): MistakeLink[];
 /** Validate model choices against the exact supplied source text.
  * @param value - Untrusted model output.
  * @param candidates - Numbered source excerpts provided in the model request.

@@ -1,8 +1,9 @@
 /** Candidate ranking and verbatim evidence validation for human-confirmed textbook links. */
 import { z } from 'zod'
 import { knowledgeLinks } from '../knowledge/links.ts'
+import { skillHint } from '../knowledge/skills.ts'
 import type { KnowledgeBook } from '../knowledge/schema.ts'
-import { mistakeLinkSchema, type MistakeLink } from './schema.ts'
+import { mistakeLinkKey, mistakeLinkSchema, type MistakeLink } from './schema.ts'
 
 /** A suggestion never becomes a formal link until the user saves the question. */
 export const linkSuggestionSchema = z.object({ link: mistakeLinkSchema, quote: z.string().min(1).max(1200), reason: z.string().min(1).max(600) })
@@ -14,18 +15,33 @@ export type LinkSuggestion = z.infer<typeof linkSuggestionSchema>
  * @param stem - Human-reviewed question text.
  * @returns At most twelve lesson or concept links ranked by lexical overlap.
  */
-export function linkCandidates(books: KnowledgeBook[], subject: string, stem: string): MistakeLink[] {
-  const tokens = new Set((stem.toLocaleLowerCase().match(/[a-z]{2,}|[\p{Script=Han}]{2}/gu) ?? []))
-  for (const run of stem.match(/[\p{Script=Han}]+/gu) ?? []) for (let i = 0; i + 1 < run.length; i++) tokens.add(run.slice(i, i + 2))
-  if (/[+＋]/u.test(stem)) for (const token of ['加法', '进位', '凑十', 'addition', 'add']) tokens.add(token)
+export function linkCandidates(books: KnowledgeBook[], subject: string, stem: string, reference = '', anchors: MistakeLink[] = [], conceptsOnly = false): MistakeLink[] {
+  const hint = skillHint(subject, stem, reference)
+  const query = `${stem.slice(-240)} ${reference.slice(0, 240)}`.toLowerCase()
+  const tokens = new Set(query.match(/[a-z]{2,}/gu) ?? [])
+  for (const run of query.match(/[\p{Script=Han}]+/gu) ?? []) for (let i = 0; i + 1 < run.length; i++) tokens.add(run.slice(i, i + 2))
+  if (!hint && /[+＋]/u.test(stem)) for (const token of ['加法', 'addition', 'add']) tokens.add(token)
   if (/[-−－]/u.test(stem)) for (const token of ['减法', '退位', 'subtraction']) tokens.add(token)
   if (/[×*]/u.test(stem)) for (const token of ['乘法', 'multiplication']) tokens.add(token)
   const available = books.filter(book => book.book.subject === subject && book.book.enabled !== false && book.indexState === 'current')
-  return knowledgeLinks(available).filter(link => link.lessonId).map(link => {
+  const links = knowledgeLinks(available), anchorKeys = new Set(anchors.map(mistakeLinkKey))
+  const currentAnchors = anchors.length ? links.filter(link => anchorKeys.has(mistakeLinkKey(link))) : []
+  const seen = new Set<string>()
+  return links.filter(link => conceptsOnly ? link.conceptId : link.lessonId).map(link => {
     const concept = available.find(book => book.book.id === link.bookId)?.index?.concepts.find(item => item.id === link.conceptId)
     const text = [link.label, concept?.definition, concept?.example].join(' ').toLocaleLowerCase()
-    return { link, score: [...tokens].filter(token => text.includes(token)).reduce((score, token) => score + token.length, 0) }
-  }).sort((a, b) => b.score - a.score).slice(0, 12).map(item => item.link)
+    const anchor = currentAnchors.filter(a => a.bookId === link.bookId)
+    const near = anchor.some(a => a.pageId === link.pageId) ? 8 : anchor.some(a => a.lessonId === link.lessonId) ? 5 : 0
+    const overlap = [...tokens].filter(token => text.includes(token)).reduce((score, token) => score + token.length, 0)
+    const skill = hint && concept ? hint.matches.test(concept.name) ? 100 : near && hint.fallback?.test(concept.name) ? 50 : 0 : 0
+    const supported = !hint || !conceptsOnly || skill || (near && overlap)
+    return { link, score: supported ? skill + near + Math.min(overlap, 40) : 0 }
+  }).filter(item => item.score > 0).sort((a, b) => b.score - a.score).filter(({ link }) => {
+    const key = JSON.stringify([link.bookId, link.conceptId ? 'concept' : 'lesson', link.conceptId ?? link.lessonId])
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  }).slice(0, 12).map(item => item.link)
 }
 /** Validate model choices against the exact supplied source text.
  * @param value - Untrusted model output.

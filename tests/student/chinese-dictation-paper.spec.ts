@@ -76,7 +76,7 @@ describe('Chinese v1.1 grid-ruled dictation and recitation paper workflow', () =
     const dir = mkdtempSync(join(tmpdir(), 'study-zh-dictation-'))
     const store = new StudentRecordStore(join(dir, 'records.sqlite'), dir)
     try {
-      const ownerObj = { learnerId: 'child', termId: 't1' }
+      const ownerObj = store.courseOwner()
       const owner = JSON.stringify(ownerObj)
       const w1 = store.chineseWordbook.command(owner, { action: 'add', requestId: 'wb-1', term: '明月', category: 'word', pinyin: 'míng yuè', source: { bookId: 'zh-book', pageId: 'p1', lessonId: 'l1', contentSha256: digest, indexSha256: indexDigest, sentence: '床前明月光' } }, 100).entry!
       const w2 = store.chineseWordbook.command(owner, { action: 'add', requestId: 'wb-2', term: '故乡', category: 'word', pinyin: 'gù xiāng', source: { bookId: 'zh-book', pageId: 'p1', lessonId: 'l1', contentSha256: digest, indexSha256: indexDigest, sentence: '低头思故乡' } }, 100).entry!

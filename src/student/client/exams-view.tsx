@@ -5,6 +5,7 @@ import { Button, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives/
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { StudentSessionId } from '../types.ts'
+import { QuestionMaterials } from './knowledge/materials.tsx'
 import { knowledgeAddress } from './resource.ts'
 import { AttemptSession } from './exams-attempt-session.ts'
 import { examAddress } from './exams-resource.ts'
@@ -52,7 +53,7 @@ export interface ExamActions {
 type Translate = ExamTranslate
 type ExamNavigation = { sequence: number; sessionId?: StudentSessionId; attemptId?: string; versionId?: string }
 type ExamNavigationFace = { hooks: { navigation: SnapshotStore<ExamNavigation> } }
-type Props = PropsRuntime<'main'> & PropsLocale<typeof EXAM_NS> & InjectFace<ExamNavigationFace> & { examActions: ExamActions; initialAttemptId?: string; notify?: (message: string, success: boolean) => void; onProfile(): void; onMistakes(): void; onManageBooks?: () => void }
+type Props = PropsRuntime<'main'> & PropsLocale<typeof EXAM_NS> & InjectFace<ExamNavigationFace> & { examActions: ExamActions; initialAttemptId?: string; notify?: (message: string, success: boolean) => void; onProfile(sessionId: StudentSessionId): Promise<void> | void; onMistakes(): void; onManageBooks?: () => void }
 type Model = { papers: ExamPaperCard[]; attempts: ExamAttemptView[]; workspaceId?: string }
 type View = 'list' | 'setup' | 'paper' | 'attempt' | 'review' | 'result' | 'print'
 const SchoolPaperManager = lazy(() => import('./school-papers-view.tsx').then(module => ({ default: module.SchoolPaperManager })))
@@ -71,28 +72,28 @@ function trueFalseOptions(question: ExamQuestion, t: Translate): [string, string
   if (accepted.some(item => item === '√' || item === '×')) return ['√', '×']
   return [t('trueOption'), t('falseOption')]
 }
+function attemptStatus(attempt: ExamAttemptView, t: Translate) {
+  if (attempt.state === 'awaiting-pages') {
+    const pages = new Set(attempt.photos.filter(photo => photo.state === 'selected').map(photo => photo.pageNumber))
+    return t(pages.size === attempt.expectedPageCount ? 'pagesReceived' : 'awaitingPages')
+  }
+  return t(attempt.state === 'in-progress' ? 'inProgress' : attempt.state)
+}
 function formatElapsed(seconds: number): string {
   const clamped = Math.max(0, Math.floor(seconds))
   return `${String(Math.floor(clamped / 60)).padStart(2, '0')}:${String(clamped % 60).padStart(2, '0')}`
 }
 
-const workbookScanCache = new Map<string, string>()
-function WorkbookScanToggle({ sessionId, pageId, photoId, workbookImage, t }: { sessionId: StudentSessionId; pageId: string; photoId: string; workbookImage: (sessionId: StudentSessionId, pageId: string, photoId: string) => Promise<{ data: string; mediaType: string }>; t: Translate }) {
-  const key = `${pageId}:${photoId}`
-  const [src, setSrc] = useState(() => workbookScanCache.get(key) ?? '')
-  useEffect(() => { setSrc(workbookScanCache.get(key) ?? '') }, [key])
-  const toggle = () => {
-    if (src) { setSrc(''); return }
-    void workbookImage(sessionId, pageId, photoId).then(image => {
-      const data = `data:${image.mediaType};base64,${image.data}`
-      workbookScanCache.set(key, data)
-      setSrc(data)
-    }).catch(() => setSrc(''))
-  }
-  return <div className={css.scanToggle}>
-    <Button size="sm" variant="outline" onClick={toggle}>{t(src ? 'wbHideScan' : 'wbShowScan')}</Button>
-    {src && <img className={css.scanPhoto} alt={t('wbShowScan')} src={src} />}
-  </div>
+function WorkbookScans({ sessionId, question, materials, workbookImage, t }: {
+  sessionId: StudentSessionId; question: ExamQuestion; materials: ExamVersionReceipt['materials']
+  workbookImage: NonNullable<ExamActions['workbookImage']>; t: Translate
+}) {
+  const ref = question.workbookRef
+  const scans = materials && Object.hasOwn(materials,question.id) ? materials[question.id] : undefined
+  const items = scans ?? (ref?.photoId ? [{pageId:ref.pageId,photoId:ref.photoId,number:ref.pageNumber,primary:true}] : [])
+  if (!items.length) return null
+  return <QuestionMaterials materials={items} read={(pageId,photoId)=>workbookImage(sessionId,pageId,photoId)}
+    labels={{primary:t('wbShowScan'),extra:t('wbExtraScan'),hide:t('wbHideScan'),unavailable:t('wbScanMissing'),retry:t('wbScanRetry'),loading:t('loading')}} />
 }
 
 /** Select one workspace Session and keep it stable while exam records refresh. */
@@ -109,7 +110,8 @@ export function ExamsPage(props: Props) {
 function ExamsWorkspace({ props, session, workspaces, selectWorkspace, initialAttemptId, initialVersionId, navigationSequence }: { props: Props; session: { id: StudentSessionId; cwd?: string }; workspaces: { id: StudentSessionId; cwd?: string }[]; selectWorkspace(cwd: string): void; initialAttemptId?: string; initialVersionId?: string; navigationSequence: number }) {
   const { examActions, t, useResource } = props
   const [view, setView] = useState<View>('list')
-  const [version, setVersion] = useState<ExamVersion | undefined>(undefined), [versionId, setVersionId] = useState(''), [versionRevision, setVersionRevision] = useState(0), [sealed, setSealed] = useState(false)
+  const [versionInfo, setVersionInfo] = useState<{ school: boolean; materials: ExamVersionReceipt['materials'] }>()
+  const [version, setVersion] = useState<ExamVersion | undefined>(undefined), [versionId, setVersionId] = useState(''), [versionRevision, setVersionRevision] = useState(0)
   const [attempt, setAttempt] = useState<ExamAttemptView | undefined>(undefined), [review, setReview] = useState<ReviewedAnswer[]>([])
   const [corrections, setCorrections] = useState(false)
   const [refresh, setRefresh] = useState(0), [catalogRefresh] = useState(0)
@@ -143,15 +145,16 @@ function ExamsWorkspace({ props, session, workspaces, selectWorkspace, initialAt
     finally { lock.current = false; setBusy(false) }
   }
   function requestId(key: string) { if (!requestIds.current.has(key)) requestIds.current.set(key, crypto.randomUUID()); return requestIds.current.get(key)! }
-  function applyVersionReceipt(receipt: ExamVersionReceipt, options?: { sealed?: boolean; tab?: 'student' | 'rubric'; openPaper?: boolean; refresh?: boolean }) {
-    setVersion(receipt.version); setVersionId(receipt.versionId); setVersionRevision(receipt.revision); setSealed(options?.sealed ?? receipt.sealed)
+  function applyVersionReceipt(receipt: ExamVersionReceipt, options?: { tab?: 'student' | 'rubric'; openPaper?: boolean; refresh?: boolean }) {
+    setVersionInfo({ school: receipt.source === 'school', materials: receipt.materials })
+    setVersion(receipt.version); setVersionId(receipt.versionId); setVersionRevision(receipt.revision)
     if (options?.tab) setTab(options.tab)
     if (options?.openPaper) setView('paper')
     if (options?.refresh) setRefresh(value => value + 1)
   }
   const isReviewDirty = (target: ExamAttemptView | undefined) => !!target && (JSON.stringify(review) !== JSON.stringify(target.review) || dateDraft !== (target.actualDate ?? '') || durationDraft !== (target.durationMinutes?.toString() ?? ''))
   function startSetup() {
-    setPendingStart(undefined); setVersion(undefined); setVersionId(''); setVersionRevision(0); setSealed(false); setAttempt(undefined); setReview([]); setAnswerDrafts({}); setTab('rubric'); setView('setup')
+    setPendingStart(undefined); setVersion(undefined); setVersionInfo(undefined); setVersionId(''); setVersionRevision(0); setAttempt(undefined); setReview([]); setAnswerDrafts({}); setTab('rubric'); setView('setup')
   }
   async function saveDraft(announce = false): Promise<ExamVersionReceipt> {
     if (!session || !version) throw new Error(t('failed'))
@@ -159,30 +162,37 @@ function ExamsWorkspace({ props, session, workspaces, selectWorkspace, initialAt
     const result = await examActions.command(session.id, { action: 'save-draft', requestId: requestId(key), version, ...(versionId ? { versionId, revision: versionRevision } : {}) })
     if (!isVersion(result)) throw new Error(t('failed'))
     requestIds.current.delete(key)
-    applyVersionReceipt(result, { sealed: false, refresh: true })
+    applyVersionReceipt(result, { refresh: true })
     if (announce) props.notify?.(t('savedDraftNotice'), true)
     return result
   }
-  async function seal(revision: number): Promise<void> {
-    if (!session || !versionId || !version) return
-    const result = await examActions.command(session.id, { action: 'seal', requestId: requestId(`seal:${versionId}:${revision}`), paperId: version.paperId, versionId, revision })
-    if (!isVersion(result)) throw new Error(t('failed'))
-    applyVersionReceipt(result, { sealed: true, refresh: true })
-    props.notify?.(t('sealedNotice'), true)
-  }
   function requestStart(paperId: string, selectedVersionId: string, mode: 'online' | 'paper') {
-    const hasExisting = model.attempts.some(item => item.versionId === selectedVersionId && item.mode === mode)
+    const hasExisting = model.attempts.some(item => item.paperId === paperId && item.mode === mode)
     if (!hasExisting) { void run(() => begin(paperId, selectedVersionId, mode)); return }
     setPendingStart({ paperId, versionId: selectedVersionId, mode })
   }
-  async function begin(paperId: string, selectedVersionId: string, selectedMode: 'online' | 'paper') {
+  async function startFromPaper(mode: 'online' | 'paper') {
+    if (!session || !version) return
+    if (versionInfo?.school) {
+      if (model.attempts.some(item => item.paperId === version.paperId && item.mode === mode)) setPendingStart({ paperId: version.paperId, versionId, mode })
+      else await begin(version.paperId, versionId, mode)
+      return
+    }
+    const saved = await saveDraft()
+    if (model.attempts.some(item => item.paperId === saved.paperId && item.mode === mode)) {
+      setPendingStart({ paperId: saved.paperId, versionId: saved.versionId, mode })
+      return
+    }
+    await begin(saved.paperId, saved.versionId, mode, saved.version)
+  }
+  async function begin(paperId: string, selectedVersionId: string, selectedMode: 'online' | 'paper', paper = version) {
     if (!session) return
     const key = `start:${selectedVersionId}:${selectedMode}`
     const result = await examActions.command(session.id, { action: 'start', requestId: requestId(key), paperId, versionId: selectedVersionId, mode: selectedMode })
     if (!isAttempt(result)) throw new Error(t('failed'))
     requestIds.current.delete(key)
     setPendingStart(undefined)
-    openAttempt(result, version!); setReview(result.review.length ? result.review : version ? emptyReview(version) : []); setView(selectedMode === 'online' ? 'attempt' : 'print'); setRefresh(value => value + 1)
+    openAttempt(result, paper!); setReview(result.review.length ? result.review : paper ? emptyReview(paper) : []); setView(selectedMode === 'online' ? 'attempt' : 'print'); setRefresh(value => value + 1)
     setDateDraft(result.actualDate ?? ''); setDurationDraft(result.durationMinutes?.toString() ?? '')
   }
   async function openVersionById(targetVersionId: string) {
@@ -190,14 +200,14 @@ function ExamsWorkspace({ props, session, workspaces, selectWorkspace, initialAt
     const result = await examActions.command(session.id, { action: 'get-version', versionId: targetVersionId })
     if (!isVersion(result)) throw new Error(t('failed'))
     setPendingStart(undefined)
-    applyVersionReceipt(result, { tab: result.sealed ? 'student' : 'rubric', openPaper: true })
+    applyVersionReceipt(result, { tab: result.source === 'school' ? 'student' : 'rubric', openPaper: true })
   }
   async function loadAttempt(id: string) {
     if (!session) return
     const value = await examActions.command(session.id, { action: 'get-attempt', attemptId: id })
     if (!isAttempt(value)) throw new Error(t('failed'))
     setPendingStart(undefined)
-    const versionReply = await examActions.command(session.id, { action: 'get-version', versionId: value.versionId })
+    const versionReply = await examActions.command(session.id, { action: 'get-version', versionId: value.versionId, attemptId: value.id })
     if (!isVersion(versionReply)) throw new Error(t('failed'))
     applyVersionReceipt({ ...versionReply, versionId: value.versionId })
     openAttempt(value, versionReply.version); setReview(value.review.length ? value.review : emptyReview(versionReply.version))
@@ -232,7 +242,7 @@ function ExamsWorkspace({ props, session, workspaces, selectWorkspace, initialAt
   async function flushBeforeLeave() {
     if (view === 'attempt') await active.current?.flush()
     else if (view === 'review' && version && isReviewDirty(attempt)) await saveReview()
-    else if (view === 'paper' && version && !sealed) await saveDraft()
+    else if (view === 'paper' && version && !versionInfo?.school) await saveDraft()
   }
   useEffect(() => {
     if (busy || (!initialAttemptId && !initialVersionId) || loadedNavigation.current === navigationSequence) return
@@ -334,7 +344,7 @@ function ExamsWorkspace({ props, session, workspaces, selectWorkspace, initialAt
     {pendingStart && <section className={css.confirmBox} role="alert">
       <p>{t('retakeHelp')}</p><p>{t(pendingStart.mode)}</p>
       <div className={css.actions}>
-        {model.attempts.filter(item => item.versionId === pendingStart.versionId && item.mode === pendingStart.mode && item.state === 'in-progress').slice(0, 1).map(item => <Button key={item.id} variant="outline" disabled={busy} onClick={() => void run(async () => { await loadAttempt(item.id); setPendingStart(undefined) })}>{t('continueAnswering')} · {item.code}</Button>)}
+        {model.attempts.filter(item => item.paperId === pendingStart.paperId && item.mode === pendingStart.mode && item.state === 'in-progress').slice(0, 1).map(item => <Button key={item.id} variant="outline" disabled={busy} onClick={() => void run(async () => { await loadAttempt(item.id); setPendingStart(undefined) })}>{t('continueAnswering')} · {item.code}</Button>)}
         <Button autoFocus variant="primary" disabled={busy} onClick={() => void run(() => begin(pendingStart.paperId, pendingStart.versionId, pendingStart.mode))}>{t('confirmStart')}</Button>
         <Button variant="ghost" disabled={busy} onClick={() => setPendingStart(undefined)}>{t('cancel')}</Button>
       </div>
@@ -343,12 +353,12 @@ function ExamsWorkspace({ props, session, workspaces, selectWorkspace, initialAt
     {error && <p className={css.error} role="alert">{error}</p>}
     {records.status === 'failed' && <p className={css.error} role="alert">{records.failure?.message ?? t('failed')}</p>}
     {view === 'list' && <section className={css.stack}>
-      <Suspense fallback={null}><SchoolPaperManager key={session.id} sessionId={session.id} actions={examActions} t={t} run={run} busy={busy} /></Suspense>
+      <Suspense fallback={null}><SchoolPaperManager openVersion={openVersionById} key={session.id} sessionId={session.id} actions={examActions} t={t} run={run} busy={busy} /></Suspense>
       <section><span className={css.roleTag}>{t('studentSection')}</span><h2>{t('attempts')}</h2>{records.status !== 'failed' && !model.attempts.length && <p className={css.note}>{t('none')}</p>}
-        {model.attempts.map(item => <article className={css.row} key={item.id}><div><strong>{item.title}</strong><small>{item.code} · v{item.versionNumber} · {t(item.mode)}</small></div><span className={css.state}>{t(({ 'in-progress': 'inProgress', 'awaiting-pages': 'awaitingPages', review: 'review', confirmed: 'confirmed', submitted: 'submitted' } as const)[item.state])}</span>{item.result && <b>{item.result.score} / {item.result.totalPoints}</b>}<Button size="sm" variant="outline" disabled={busy} onClick={() => void run(() => loadAttempt(item.id))}>{t(item.state === 'confirmed' ? 'result' : item.state === 'in-progress' ? item.mode === 'online' ? 'continueAnswering' : 'reprint' : item.state === 'awaiting-pages' ? 'viewUploads' : 'manualReview')}</Button>{item.mode === 'paper' && item.state !== 'in-progress' && <Button size="sm" variant="ghost" onClick={() => void run(async () => { await loadAttempt(item.id); setView('print') })}>{t('reprint')}</Button>}</article>)}
+        {model.attempts.map(item => <article className={css.row} key={item.id}><div><strong>{item.title}</strong><small>{item.code} · {t(item.mode)}</small></div><span className={css.state}>{attemptStatus(item, t)}</span>{item.result && <b>{item.result.score} / {item.result.totalPoints}</b>}<Button size="sm" variant="outline" disabled={busy} onClick={() => void run(() => loadAttempt(item.id))}>{t(item.state === 'confirmed' ? 'result' : item.state === 'in-progress' ? item.mode === 'online' ? 'continueAnswering' : 'reprint' : item.state === 'awaiting-pages' ? 'viewUploads' : 'manualReview')}</Button>{item.mode === 'paper' && item.state !== 'in-progress' && <Button size="sm" variant="ghost" onClick={() => void run(async () => { await loadAttempt(item.id); setView('print') })}>{t('reprint')}</Button>}</article>)}
       </section>
       <section><span className={css.roleTag}>{t('parentSection')}</span><h2>{t('papers')}</h2>{records.status !== 'failed' && !model.papers.length && <p className={css.note}>{t('empty')}</p>}
-        {model.papers.map(card => <article key={card.id} className={css.row}><div><strong>{card.title}</strong><small>{subjectName(card.subject, t)} · v{card.versionNumber} · {t('paperStats').replace('{n}', String(card.questionCount)).replace('{p}', String(card.totalPoints))}</small></div><span className={css.state}>{t(card.sealed ? 'sealed' : 'draft')}</span><div className={css.actions}>{card.latestAttemptId && <Button size="sm" variant="ghost" onClick={() => void run(() => loadAttempt(card.latestAttemptId!))}>{t('attempts')}</Button>}<Button size="sm" variant="outline" onClick={() => void run(() => openVersionById(card.versionId))}>{t(card.sealed ? 'preview' : 'edit')}</Button></div></article>)}
+        {model.papers.map(card => <article key={card.id} className={css.row}><div><strong>{card.title}</strong><small>{subjectName(card.subject, t)} · {t('paperStats').replace('{n}', String(card.questionCount)).replace('{p}', String(card.totalPoints))}</small></div><span className={css.state}>{t('draft')}</span><div className={css.actions}>{card.latestAttemptId && <Button size="sm" variant="ghost" onClick={() => void run(() => loadAttempt(card.latestAttemptId!))}>{t('attempts')}</Button>}<Button size="sm" variant="outline" onClick={() => void run(() => openVersionById(card.versionId))}>{t('edit')}</Button></div></article>)}
       </section>
     </section>}
 
@@ -357,31 +367,31 @@ function ExamsWorkspace({ props, session, workspaces, selectWorkspace, initialAt
       busy={busy}
       retryGeneration={retryGeneration}
       {...(props.onManageBooks ? { onManageBooks: props.onManageBooks } : {})}
-      {...(examActions.createChineseSheet ? { createChineseSheet: request => { void run(async () => { applyVersionReceipt(await examActions.createChineseSheet!(session.id, request), { sealed: false, tab: 'rubric', openPaper: true, refresh: true }) }) } } : {})}
+      {...(examActions.createChineseSheet ? { createChineseSheet: request => { void run(async () => { applyVersionReceipt(await examActions.createChineseSheet!(session.id, request), { tab: 'rubric', openPaper: true, refresh: true }) }) } } : {})}
       {...(examActions.listChineseWordbook ? { listChineseWordbook: bookId => examActions.listChineseWordbook!(session.id, bookId) } : {})}
       {...(examActions.listChinesePassages ? { listChinesePassages: (bookId, lessonId) => examActions.listChinesePassages!(session.id, bookId, lessonId) } : {})}
       {...(examActions.listChineseMistakes ? { listChineseMistakes: () => examActions.listChineseMistakes!(session.id) } : {})}
-      {...(examActions.createEnglishSheet ? { createEnglishSheet: request => { void run(async () => { applyVersionReceipt(await examActions.createEnglishSheet!(session.id, request), { sealed: false, tab: 'rubric', openPaper: true, refresh: true }) }) } } : {})}
+      {...(examActions.createEnglishSheet ? { createEnglishSheet: request => { void run(async () => { applyVersionReceipt(await examActions.createEnglishSheet!(session.id, request), { tab: 'rubric', openPaper: true, refresh: true }) }) } } : {})}
       {...(examActions.listEnglishWordbook ? { listEnglishWordbook: bookId => examActions.listEnglishWordbook!(session.id, bookId) } : {})}
       {...(examActions.listEnglishMistakes ? { listEnglishMistakes: () => examActions.listEnglishMistakes!(session.id) } : {})}
       learnerGrade={learnerGrade}
-      createMentalMathDraft={draft => { void run(async () => { const result = await examActions.command(session.id, { action: 'save-draft', requestId: crypto.randomUUID(), version: draft }); if (!isVersion(result)) throw new Error(t('failed')); applyVersionReceipt(result, { sealed: false, tab: 'rubric', openPaper: true, refresh: true }) }) }}
+      createMentalMathDraft={draft => { void run(async () => { const result = await examActions.command(session.id, { action: 'save-draft', requestId: crypto.randomUUID(), version: draft }); if (!isVersion(result)) throw new Error(t('failed')); applyVersionReceipt(result, { tab: 'rubric', openPaper: true, refresh: true }) }) }}
       t={t}
-      generate={request => { setRetryGeneration(false); void run(async () => { applyVersionReceipt(await examActions.generate(session.id, request), { sealed: false, openPaper: true, refresh: true }) }).then(success => { if (!success) setRetryGeneration(true) }) }}
+      generate={request => { setRetryGeneration(false); void run(async () => { applyVersionReceipt(await examActions.generate(session.id, request), { openPaper: true, refresh: true }) }).then(success => { if (!success) setRetryGeneration(true) }) }}
     />}
 
     {version && view === 'paper' && <section className={css.stack}>
-      <div className={css.between}><div><h2>{version.title}</h2><p>{version.scopeTitle} · {t('paperStats').replace('{n}', String(version.questions.length)).replace('{p}', String(version.totalPoints))} · v{versionRevision ? model.papers.find(card => card.id === version.paperId)?.versionNumber ?? '' : ''}</p></div><SegmentedControl id="exam-preview" label={t('preview')} value={tab} onChange={setTab} options={[{ value: 'student', label: t('studentPaper') }, { value: 'rubric', label: t('answerGuide') }]} /></div>
+      <div className={css.between}><div><h2>{version.title}</h2><p>{version.scopeTitle} · {t('paperStats').replace('{n}', String(version.questions.length)).replace('{p}', String(version.totalPoints))}</p></div><SegmentedControl id="exam-preview" label={t('preview')} value={tab} onChange={setTab} options={[{ value: 'student', label: t('studentPaper') }, { value: 'rubric', label: t('answerGuide') }]} /></div>
       {tab === 'student' ? <><div className={css.paperPreview}><h2>{version.title}</h2><p>{version.scopeTitle} · {t('paperStats').replace('{n}', String(version.questions.length)).replace('{p}', String(version.totalPoints))}</p>{version.questions.map((question, index) => (
         <article className={css.question} key={question.id}><QuestionPassage version={version} question={question} prevQuestion={index > 0 ? version.questions[index - 1] : undefined} t={t} /><h3>{index + 1}.</h3><ExamMathText text={question.prompt} t={t} />{question.mathDiagram && <MathDiagramSvg diagram={question.mathDiagram} />}<ExamListeningPrompt question={question} bookId={version.bookId} sessionId={session.id} useResource={useResource<'student-knowledge'>} synthesizeSpeech={examActions.synthesizeSpeech} t={t} /><small>{question.maxPoints} {t('points')}</small>{question.options.map((option, optionIndex) => <div key={`${optionIndex}:${option}`}><span>{String.fromCharCode(65 + optionIndex)}. </span><ExamMathText text={option} t={t} /></div>)}<QuestionAnswerArea question={question} t={t} /></article>
       ))}</div><p className={css.note}>{t('studentPrint')}</p></>
-        : <ExamDraftEditor sessionId={session.id} transcript={examActions.transcript} version={version} disabled={sealed} {...(books.find(book => book.book.id === version.bookId) ? { book: books.find(book => book.book.id === version.bookId)! } : {})} change={setVersion} t={t} />}
-      <div className={css.actions}>{sealed ? <><Button variant="primary" disabled={busy} onClick={() => requestStart(version.paperId, versionId, version.firstMode)}>{t(version.firstMode === 'online' ? 'startOnline' : 'startPaper')}</Button><Button variant="outline" disabled={busy} onClick={() => requestStart(version.paperId, versionId, version.firstMode === 'online' ? 'paper' : 'online')}>{t(version.firstMode === 'online' ? 'startPaper' : 'startOnline')}</Button><Button variant="ghost" disabled={busy} onClick={() => void run(async () => { const key = `new-version:${version.paperId}:${versionId}`; const next = await examActions.command(session.id, { action: 'new-version', requestId: requestId(key), paperId: version.paperId, versionId }); if (!isVersion(next)) throw new Error(t('failed')); requestIds.current.delete(key); applyVersionReceipt(next, { sealed: false, tab: 'rubric' }) })}>{t('newVersion')}</Button></> : <><Button variant="outline" disabled={busy} onClick={() => void run(() => saveDraft(true))}>{t('save')}</Button><Button variant="primary" disabled={busy} onClick={() => void run(async () => { const saved = await saveDraft(); await seal(saved.revision) })}>{t('seal')}</Button></>}</div>
+        : <ExamDraftEditor sessionId={session.id} transcript={examActions.transcript} version={version} disabled={!!versionInfo?.school} {...(books.find(book => book.book.id === version.bookId) ? { book: books.find(book => book.book.id === version.bookId)! } : {})} change={setVersion} t={t} />}
+      <div className={css.actions}>{!versionInfo?.school && <Button variant="outline" disabled={busy} onClick={() => void run(() => saveDraft(true))}>{t('save')}</Button>}<Button variant="primary" disabled={busy} onClick={() => void run(() => startFromPaper(version.firstMode))}>{t(version.firstMode === 'online' ? 'startOnline' : 'startPaper')}</Button><Button variant="outline" disabled={busy} onClick={() => void run(() => startFromPaper(version.firstMode === 'online' ? 'paper' : 'online'))}>{t(version.firstMode === 'online' ? 'startPaper' : 'startOnline')}</Button></div>
     </section>}
 
     {view === 'attempt' && version && attempt && <section className={css.stack}>
       <div className={css.attemptBar}>
-        <div><h2>{version.title}</h2><p>{attempt.code} · v{attempt.versionNumber} · {t('online')}</p></div>
+        <div><h2>{version.title}</h2><p>{attempt.code} · {t('online')}</p></div>
         <div className={css.actions}>
           <span className={css.state}>{t('answeredProgress').replace('{done}', String(answeredCount)).replace('{total}', String(version.questions.length))}</span>
           <span className={css.state}>{t('elapsedTime').replace('{time}', formatElapsed(elapsedSeconds))}</span>
@@ -389,12 +399,13 @@ function ExamsWorkspace({ props, session, workspaces, selectWorkspace, initialAt
         </div>
         <div className={css.progressTrack} role="progressbar" aria-label={t('answeredProgress').replace('{done}', String(answeredCount)).replace('{total}', String(version.questions.length))} aria-valuemin={0} aria-valuemax={version.questions.length} aria-valuenow={answeredCount}><span style={{ width: `${version.questions.length ? Math.round(answeredCount / version.questions.length * 100) : 0}%` }} /></div>
       </div>
+      <p className={css.note}>{t('currentStemNotice')}</p>
       <OptionalDictationPlayer version={version} sessionId={session.id} synthesizeSpeech={examActions.synthesizeSpeech} learnerGrade={learnerGrade} t={t} />
       {version.questions.map((question, index) => (
         <article className={css.question} key={question.id}>
           <QuestionPassage version={version} question={question} prevQuestion={index > 0 ? version.questions[index - 1] : undefined} labeled t={t} />
           <div className={css.between}><div><h3>{index + 1}.</h3><ExamMathText text={question.prompt} t={t} />{question.mathDiagram && <MathDiagramSvg diagram={question.mathDiagram} />}</div><ExamListeningPrompt question={question} bookId={version.bookId} sessionId={session.id} useResource={useResource<'student-knowledge'>} synthesizeSpeech={examActions.synthesizeSpeech} t={t} /><small>{question.maxPoints} {t('points')}</small></div>
-        {question.workbookRef && examActions.workbookImage && <WorkbookScanToggle sessionId={session.id} pageId={question.workbookRef.pageId} photoId={question.workbookRef.photoId} workbookImage={examActions.workbookImage} t={t} />}
+          {examActions.workbookImage && <WorkbookScans key={versionId} sessionId={session.id} question={question} materials={versionInfo?.materials} workbookImage={examActions.workbookImage} t={t} />}
         {question.workbookRef && (question.workbookRef.mode === 'oral' || question.workbookRef.mode === 'visual') ? (() => {
           const mode = question.workbookRef.mode
           const doneAnswer = mode === 'oral' ? WORKBOOK_ORAL_DONE_ANSWER : WORKBOOK_VISUAL_DONE_ANSWER
@@ -415,12 +426,12 @@ function ExamsWorkspace({ props, session, workspaces, selectWorkspace, initialAt
 
     {view === 'print' && version && attempt && <section className={css.stack}>
       <OptionalDictationPlayer version={version} sessionId={session.id} synthesizeSpeech={examActions.synthesizeSpeech} learnerGrade={learnerGrade} t={t} />
-      <p className={css.note}>{t('printHelp')}</p>{!model.workspaceId && <p className={css.error} role="status">{t('workspaceQrPending')}</p>}<div ref={printRef}><ExamPaper version={version} attempt={attempt} {...(model.workspaceId ? { workspaceId: model.workspaceId } : {})} t={t} /></div>
+      <p className={css.note}>{t('printHelp')}</p><p className={css.note}>{t('currentStemNotice')}</p>{!model.workspaceId && <p className={css.error} role="status">{t('workspaceQrPending')}</p>}<div ref={printRef}><ExamPaper version={version} attempt={attempt} {...(model.workspaceId ? { workspaceId: model.workspaceId } : {})} t={t} /></div>
       <div className={css.screenOnly + ' ' + css.actions}><Button disabled={!model.workspaceId} onClick={() => void run(async () => { if (!printRef.current) throw new Error(t('failed')); await printExam(printRef.current, t) })}>{t('print')}</Button><Button variant="outline" disabled={busy} onClick={() => void run(async () => { setPairing(await examActions.pair(session.id)) })}>{t('phoneGrant')}</Button><Button variant="ghost" disabled={busy} onClick={() => void run(backToList)}>{t('back')}</Button></div>
       {pairing && <section className={css.qr}><QRCodeSVG title={t('phoneGrant')} size={200} value={JSON.stringify(pairing)} /><p>{t('phoneGrantHelp')}</p><textarea readOnly value={JSON.stringify(pairing)} /></section>}
     </section>}
 
-    {attempt && version && view === 'review' && <section className={css.stack}><div><h2>{t('reviewTitle')}</h2><p>{attempt.code} · {attempt.title}</p></div>
+    {attempt && version && view === 'review' && <section className={css.stack}><div><h2>{t('reviewTitle')}</h2><p>{attempt.code} · {attempt.title}</p></div><p className={css.note}>{t('currentStemNotice')}</p>
       {attempt.mode === 'paper' && <section className={css.section}><div className={css.between}><h3>{t('uploadState')}</h3><Button size="sm" variant="outline" disabled={busy || attempt.state !== 'awaiting-pages' || photoByPage.size < attempt.expectedPageCount} onClick={() => void run(() => { const key = `prepare-review:${attempt.id}`; return attemptCmd(key, { action: 'recognize', requestId: requestId(key), attemptId: attempt.id }) })}>{t('prepareReview')}</Button>{attempt.state === 'review' && <Button size="sm" variant="outline" disabled={busy} onClick={() => void run(transcribeAttempt)}>{t(retryTranscription ? 'retryTranscription' : 'transcribe')}</Button>}</div>
         {Array.from({ length: attempt.expectedPageCount }, (_, index) => index + 1).map(page => { const photo = photoByPage.get(page); return <article className={css.row} key={page}><strong>{t('page')} {page}</strong>{photo ? <>{photo.id} · {photo.state}<Button size="sm" variant="outline" disabled={busy} onClick={() => void run(() => selectPhoto(page, photo.id))}>{t('selectPhoto')}</Button><ExamImage actions={examActions} sessionId={session.id} attemptId={attempt.id} photoId={photo.id} t={t} /></> : <small>{t('noPhoto')}</small>}</article>})}
         {attempt.photos.filter(photo => photo.state !== 'selected').map(photo => <article key={photo.id} className={css.row}>{t('page')} {photo.pageNumber} · {photo.id}<Button size="sm" variant="outline" disabled={busy} onClick={() => void run(() => selectPhoto(photo.pageNumber, photo.id))}>{t('selectPhoto')}</Button></article>)}
@@ -449,7 +460,7 @@ function ExamsWorkspace({ props, session, workspaces, selectWorkspace, initialAt
       <div className={css.footer}><strong>{t('verifiedScore')}: {resultPoints(review)} / {version.totalPoints}</strong><span>{pendingCount(review) ? t('unresolved').replace('{n}', String(pendingCount(review))) : ''}</span><div className={css.actions}>{attempt.mode === 'paper' && <Button variant="ghost" disabled={busy || !model.workspaceId} onClick={() => setView('print')}>{t('reprint')}</Button>}<Button variant="outline" disabled={busy} onClick={() => void run(() => saveReview(true))}>{t('saveReview')}</Button><Button variant="primary" disabled={busy || pendingCount(review) > 0} onClick={() => void run(confirmResult)}>{t('confirm')}</Button></div></div>
     </section>}
 
-    {attempt && view === 'result' && <section className={css.stack}><h2>{t('finalScore')}: {attempt.result?.score} / {attempt.result?.totalPoints}</h2><p>{attempt.title} · {attempt.code} · v{attempt.versionNumber}</p>{attempt.review.map((answer, index) => <article className={css.row} key={answer.questionId}><span>{index + 1}. {t(answer.status)}</span><span>{answer.score} {t('points')}</span><small>{answer.reason}</small>{version?.questions.find(q => q.id === answer.questionId) && <ExamListeningPrompt question={version.questions.find(q => q.id === answer.questionId)!} bookId={version.bookId} parent synthesizeSpeech={examActions.synthesizeSpeech} sessionId={session.id} useResource={useResource<'student-knowledge'>} t={t} />}{corrections && <CorrectionEditor answer={answer} question={version?.questions.find(q => q.id === answer.questionId)} t={t} save={async value => { const key = `correct:${attempt.id}:${attempt.rowRevision}:${JSON.stringify(value)}`; await attemptCmd(key, { action: 'correct', requestId: requestId(key), attemptId: attempt.id, question: value, revision: attempt.rowRevision }); setRefresh(n => n + 1); props.notify?.(t('corrected'), true) }} />}</article>)}<div className={css.actions}><Button variant="outline" onClick={() => setCorrections(!corrections)}>{t(corrections ? 'close' : 'correction')}</Button><Button variant="primary" onClick={props.onMistakes}>{t('openMistakes')}</Button><Button variant="outline" onClick={props.onProfile}>{t('openProfile')}</Button>{attempt.mode === 'paper' && <Button variant="ghost" disabled={!model.workspaceId} onClick={() => setView('print')}>{t('reprint')}</Button>}{version && <Button variant="ghost" disabled={busy} onClick={() => requestStart(attempt.paperId, attempt.versionId, attempt.mode)}>{t('retake')}</Button>}<Button variant="ghost" onClick={() => void run(backToList)}>{t('back')}</Button></div></section>}
+    {attempt && view === 'result' && <section className={css.stack}><h2>{t('finalScore')}: {attempt.result?.score} / {attempt.result?.totalPoints}</h2><p>{attempt.title} · {attempt.code}</p><p className={css.note}>{t('currentStemNotice')}</p>{attempt.review.map((answer, index) => <article className={css.row} key={answer.questionId}><span>{index + 1}. {t(answer.status)}</span><span>{answer.score} {t('points')}</span><small>{answer.reason}</small>{version?.questions.find(q => q.id === answer.questionId) && <ExamListeningPrompt question={version.questions.find(q => q.id === answer.questionId)!} bookId={version.bookId} parent synthesizeSpeech={examActions.synthesizeSpeech} sessionId={session.id} useResource={useResource<'student-knowledge'>} t={t} />}{corrections && <CorrectionEditor answer={answer} question={version?.questions.find(q => q.id === answer.questionId)} t={t} save={async value => { const key = `correct:${attempt.id}:${attempt.rowRevision}:${JSON.stringify(value)}`; await attemptCmd(key, { action: 'correct', requestId: requestId(key), attemptId: attempt.id, question: value, revision: attempt.rowRevision }); setRefresh(n => n + 1); props.notify?.(t('corrected'), true) }} />}</article>)}<div className={css.actions}><Button variant="outline" onClick={() => setCorrections(!corrections)}>{t(corrections ? 'close' : 'correction')}</Button><Button variant="primary" onClick={props.onMistakes}>{t('openMistakes')}</Button><Button variant="outline" onClick={() => void run(async () => props.onProfile(session.id))}>{t('openProfile')}</Button>{attempt.mode === 'paper' && <Button variant="ghost" disabled={!model.workspaceId} onClick={() => setView('print')}>{t('reprint')}</Button>}{version && <Button variant="ghost" disabled={busy} onClick={() => requestStart(attempt.paperId, attempt.versionId, attempt.mode)}>{t('retake')}</Button>}<Button variant="ghost" onClick={() => void run(backToList)}>{t('back')}</Button></div></section>}
   </div></main>
 }
 

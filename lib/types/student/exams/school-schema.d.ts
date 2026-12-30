@@ -7,7 +7,7 @@ export declare const schoolQuestionSchema: z.ZodObject<{
     number: z.ZodString;
     stem: z.ZodString;
     answer: z.ZodString;
-    reference: z.ZodString;
+    reference: z.ZodDefault<z.ZodString>;
     responseEvidence: z.ZodOptional<z.ZodObject<{
         firstResponseStatus: z.ZodEnum<{
             visible: "visible";
@@ -71,6 +71,9 @@ export type SchoolQuestion = z.infer<typeof schoolQuestionSchema>;
 export declare const schoolCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
     action: z.ZodLiteral<"list">;
 }, z.core.$strict>, z.ZodObject<{
+    action: z.ZodLiteral<"practice">;
+    id: z.ZodString;
+}, z.core.$strict>, z.ZodObject<{
     action: z.ZodLiteral<"create">;
     id: z.ZodString;
     title: z.ZodString;
@@ -113,7 +116,7 @@ export declare const schoolCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
         number: z.ZodString;
         stem: z.ZodString;
         answer: z.ZodString;
-        reference: z.ZodString;
+        reference: z.ZodDefault<z.ZodString>;
         responseEvidence: z.ZodOptional<z.ZodObject<{
             firstResponseStatus: z.ZodEnum<{
                 visible: "visible";
@@ -177,7 +180,7 @@ export declare const schoolCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
 }, z.core.$strict>], "action">;
 /** Validated school-paper import, page review and image operation. */
 export type SchoolCommand = z.infer<typeof schoolCommandSchema>;
-/** Each imported paper represents a single paper attempt. */
+/** The original page review remains independent of later practice attempts. */
 export interface SchoolPaper {
     batch: Capture;
     pageIds: string[];
@@ -197,6 +200,7 @@ export interface SchoolPage {
 }
 /** School paper projection returned by list, page, image and mutation commands. */
 export interface SchoolReply {
+    versionId?: string;
     papers?: SchoolPaper[];
     paper?: SchoolPaper;
     page?: SchoolPage;

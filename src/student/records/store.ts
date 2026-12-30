@@ -2,30 +2,45 @@
 import { LearningRewardStore } from '../rewards/store.ts'
 import { LearningProfileStore } from '../profile/store.ts'
 import { DatabaseSync } from 'node:sqlite'
-import { chmodSync, lstatSync, mkdirSync, readFileSync, existsSync, readdirSync, rmSync } from 'node:fs'
+import { chmodSync, lstatSync, mkdirSync, existsSync, readdirSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { createHash } from 'node:crypto'
-import { z } from 'zod'
+import { CourseStore } from './classroom.ts'
+import type { OpenmaicInputObservation } from '../openmaic/feedback-schema.ts'
 import type { FsVersion, FsTargetKey } from '@deepseek-ai/dsh-fs'
 import type { StudyFiles } from '../files/read.ts'
 import { StudentDocuments } from './documents.ts'
+import { ensureDiagnosis, readDiagnosis, saveDiagnosis } from '../mistakes/diagnosis-store.ts'
+import type { StoredMistakeDiagnosisJob } from '../mistakes/diagnosis.ts'
 import { MistakeStore } from '../mistakes/store.ts'
 import { mistakeLinkKey, mistakeSchema } from '../mistakes/schema.ts'
-import { catalogLinkMigration } from '../knowledge/migration.ts'
-import { knowledgeIndexSchema } from '../knowledge/schema.ts'
+import { catalogLinkMigration, publishedBook } from '../knowledge/migration.ts'
+import { knowledgeIndexSchema, type KnowledgeIndex } from '../knowledge/schema.ts'
 import { bookSchema } from '../textbooks/schema.ts'
 import { LessonAudioStore } from '../knowledge/audio-store.ts'
 import { SchoolPaperStore } from '../exams/school-store.ts'
 import { ExamStore } from '../exams/store.ts'
 import { WorkbookStore } from '../workbooks/store.ts'
+import { beginWorkspace, finishWorkspace } from './upgrade.ts'
+import { ensureSections } from '../workbooks/section-tables.ts'
+import { stageMistakes } from '../mistakes/legacy.ts'
+import { readDirectory } from './directory.ts'
+import { scopeHistory, type HistoryScope } from '../profile/history.ts'
+import type { LearningEvidence } from '../profile/schema.ts'
+import type { StudentSessionId } from '../types.ts'
+import type { KnowledgeBook } from '../knowledge/schema.ts'
+import { recordEvidence } from './evidence.ts'
+import { QuestionBank } from '../bank/store.ts'
+import { graphCommand } from '../knowledge/graph-remote.ts'
+import type { GraphCommand } from '../knowledge/graph-schema.ts'
+import { KnowledgePointCatalog } from '../knowledge/catalog.ts'
 import { VocabularyStore } from '../vocabulary/store.ts'
 import { ChineseWordbookStore } from '../chinese-wordbook/store.ts'
 import { MathNotebookStore } from '../math-notebook/store.ts'
 import { PracticeStore } from '../practice/store.ts'
 import { CadenceStore } from '../cadence/store.ts'
 import { ReadingStore } from '../reading/store.ts'
-import { runImmediateTransaction } from '../shared-io.ts'
+import { migrateTables, runImmediateTransaction } from '../shared-io.ts'
 
 /** Observed versions prevent stale operations from replacing newer entities. */
 export interface RecordChange { path: string; body: string; expected: string | null }
@@ -49,10 +64,11 @@ function extractLegacyProfile(raw: string): { name: string; grade: string } | un
   const grade = [region, system, `${gradeLabel}${termLabel}`].filter(Boolean).join(' · ').slice(0, 40)
   return name || grade ? { name, grade } : undefined
 }
-/** Fresh v2 database; prior versions are rejected without changing their records. */
+/** Upgrade older records to relational v5 storage and prevent older clients from reopening it. */
 export class StudentRecordStore {
   private readonly db: DatabaseSync
   private readonly documents: StudentDocuments
+  private readonly courses: CourseStore
   private readonly readCache = new Map<string, Row>()
   private readVersion = ''
   readonly mistakes: MistakeStore
@@ -61,51 +77,120 @@ export class StudentRecordStore {
   readonly learningRewards: LearningRewardStore
   readonly school: SchoolPaperStore
   readonly exams: ExamStore
+  readonly bank: QuestionBank
   readonly workbooks: WorkbookStore
+  readonly knowledgePoints: KnowledgePointCatalog
   readonly vocabulary: VocabularyStore
   readonly chineseWordbook: ChineseWordbookStore
   readonly mathNotebook: MathNotebookStore
   readonly practice: PracticeStore
   readonly cadence: CadenceStore
   readonly reading: ReadingStore
-  constructor(readonly path: string, readonly workspace = dirname(path)) {
+  constructor(readonly path: string, readonly workspace = dirname(path), priorDirectories: readonly KnowledgeIndex[] = []) {
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
     if (existsSync(path) && lstatSync(path).isSymbolicLink()) throw new Error('Student database must not be a symbolic link.')
     this.db = new DatabaseSync(path)
     chmodSync(path, 0o600)
     try {
-      const version = this.db.prepare('PRAGMA user_version').get()?.user_version
-      if (version !== 0 && version !== 2) throw new Error('Student requires a fresh v2 database. The existing database is unchanged; use a new workspace.')
-      if (version === 0) {
-        const source = fileURLToPath(new URL('./schema.sql', import.meta.url)), bundled = fileURLToPath(new URL('../schema.sql', import.meta.url))
-        this.db.exec(readFileSync(existsSync(source) ? source : bundled, 'utf8'))
+      const { upgrading, references, initialized } = beginWorkspace(this.db)
+      const pending = upgrading ? stageMistakes(this.db) : undefined
+      this.knowledgePoints = new KnowledgePointCatalog(this.db)
+      ensureSections(this.db)
+      this.courses = new CourseStore(this.db, workspace)
+      this.documents = new StudentDocuments(this.db, workspace)
+      this.mistakes = new MistakeStore(this.db, workspace, () => json(this.courseOwner()))
+      const ownerKey = json(this.courseOwner())
+      const missing = this.db.prepare(`SELECT DISTINCT b.book_id, b.subject_id AS subject FROM textbooks b
+        JOIN textbook_concepts c ON c.book_id=b.book_id AND c.retired_at IS NULL
+        LEFT JOIN textbook_knowledge_points s ON s.book_id=c.book_id AND s.concept_id=c.concept_id AND s.owner=?
+        WHERE s.knowledge_point_id IS NULL AND b.subject_id!='other'`).all(ownerKey)
+      for (const row of missing) {
+        const index = knowledgeIndexSchema.parse(this.documents.read(`.study/textbooks/${row.book_id}/knowledge.json`))
+        const subject = bookSchema.shape.subject.parse(row.subject)
+        if (subject !== 'other') this.knowledgePoints.registerTextbookIndex(ownerKey,subject,index)
       }
-      this.db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;')
-    } catch (error) { this.db.close(); throw error }
-    this.db.exec("CREATE TABLE IF NOT EXISTS interactive_courses (id TEXT PRIMARY KEY, admission TEXT NOT NULL, source TEXT NOT NULL, lesson TEXT NOT NULL, job TEXT, result TEXT, capture_key TEXT UNIQUE, capture TEXT) STRICT")
-    this.db.exec("CREATE TABLE IF NOT EXISTS mistake_diagnosis_jobs (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), payload TEXT NOT NULL CHECK (json_valid(payload) AND json_type(payload) = 'object'), updated_at INTEGER NOT NULL CHECK (updated_at >= 0)) STRICT")
-    if (!this.db.prepare('PRAGMA table_info(interactive_courses)').all().some(row => row.name === 'images')) this.db.exec("ALTER TABLE interactive_courses ADD COLUMN images TEXT NOT NULL DEFAULT '[]'")
-    this.db.exec("CREATE INDEX IF NOT EXISTS interactive_courses_owner ON interactive_courses(json_extract(admission,'$.learnerId'), json_extract(admission,'$.termId')); CREATE INDEX IF NOT EXISTS textbook_jobs_book_kind_created ON textbook_jobs(book_id, kind, created_at DESC); CREATE INDEX IF NOT EXISTS textbook_jobs_book_created ON textbook_jobs(book_id, created_at DESC)")
-    this.documents = new StudentDocuments(this.db, workspace)
-    this.mistakes = new MistakeStore(this.db, workspace)
-    this.audio = new LessonAudioStore(this.db, workspace)
-    this.learningProfile = new LearningProfileStore(this.db)
-    this.learningRewards = new LearningRewardStore(this.db)
-    this.school = new SchoolPaperStore(this.db, this.mistakes)
-    this.exams = new ExamStore(this.db, workspace, this.mistakes)
-    this.workbooks = new WorkbookStore(this.db, this.mistakes)
-    this.vocabulary = new VocabularyStore(this.db)
-    this.chineseWordbook = new ChineseWordbookStore(this.db)
-    this.mathNotebook = new MathNotebookStore(this.db)
-    this.practice = new PracticeStore(this.db)
-    this.cadence = new CadenceStore(this.db)
-    this.reading = new ReadingStore(this.db)
-    this.unifyProfile()
+      if (upgrading) {
+        for (const row of this.db.prepare('SELECT DISTINCT owner,book_id FROM textbook_knowledge_points').all()) {
+          this.knowledgePoints.refreshSources(String(row.owner),String(row.book_id))
+        }
+      }
+      const rows = WorkbookStore.openRows(this.db, this.knowledgePoints)
+      this.workbooks = new WorkbookStore(this.db, this.mistakes, this.knowledgePoints, rows)
+      pending?.prepare(this.mistakes.data,ownerKey,this.workbooks)
+      this.school = new SchoolPaperStore(this.db, this.mistakes)
+      this.exams = new ExamStore(this.db, workspace, this.mistakes)
+      this.bank = new QuestionBank(this.db,this.knowledgePoints,this.mistakes,this.exams)
+      if (upgrading) {
+        for (const before of [...references,...priorDirectories]) {
+          const after = readDirectory(this.db,before.bookId)
+          if (!after || before.review.candidateSha256 === after.review.candidateSha256) continue
+          const { bookId,pages,lessons,concepts } = before
+          if (recordHash(json({ bookId,pages,lessons,concepts })) !== before.review.candidateSha256) throw new Error('Invalid legacy review digest')
+          pending?.translate(this.migrateLinks(before,after,false))
+        }
+        const current = new Map<string, ReturnType<typeof publishedBook>>()
+        for (const w of this.workbooks.snapshot(ownerKey).books) {
+          if (w.archived) continue
+          const index = readDirectory(this.db,w.bookId)
+          if (!index) continue
+          const book = bookSchema.parse(this.documents.read(`.study/textbooks/${w.bookId}/book.json`))
+          const printed = new Map(this.db.prepare('SELECT page_id,printed_page FROM pages WHERE book_id=?').all(w.bookId).map(p => [String(p.page_id),String(p.printed_page)]))
+          const catalog = publishedBook(book,index,printed)
+          current.set(book.id,catalog)
+          this.workbooks.reconcile(w,catalog)
+        }
+        pending?.finish(this.mistakes.data,ownerKey)
+        this.bank.review.importWorkbook(ownerKey,this.workbooks,current)
+      }
+      ensureDiagnosis(this.db, ownerKey)
+      this.audio = new LessonAudioStore(this.db, workspace)
+      this.learningProfile = new LearningProfileStore(this.db)
+      this.learningRewards = new LearningRewardStore(this.db)
+      this.vocabulary = new VocabularyStore(this.db)
+      this.chineseWordbook = new ChineseWordbookStore(this.db)
+      this.mathNotebook = new MathNotebookStore(this.db)
+      this.practice = new PracticeStore(this.db,this.mistakes)
+      this.cadence = new CadenceStore(this.db)
+      this.reading = new ReadingStore(this.db)
+      this.unifyProfile()
+      if (initialized && this.db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='review_receipts'").get()
+        && !this.db.prepare('SELECT 1 FROM review_receipts LIMIT 1').get()) this.db.exec('DROP TABLE review_receipts')
+      finishWorkspace(this.db,initialized)
+    } catch (error) {
+      if (this.db.isTransaction) this.db.exec('ROLLBACK')
+      this.db.close()
+      throw error
+    }
+  }
+  transaction<T>(fn: () => T) { return runImmediateTransaction(this.db, fn) }
+  scopedEvidence(rows:LearningEvidence[], books:KnowledgeBook[], filter:HistoryScope) {
+    return scopeHistory(this.db,json(this.courseOwner()),rows,books,filter)
+  }
+  answerEvidence(session: StudentSessionId, contexts: LearningEvidence[]) {
+    return recordEvidence(this.db,json(this.courseOwner()),session,contexts)
+  }
+  graph(command: GraphCommand) {
+    return graphCommand(this.db,json(this.courseOwner()),command)
+  }
+  private migrateLinks(before: KnowledgeIndex, after: KnowledgeIndex, publication: boolean) {
+    if (before.bookId !== after.bookId) throw new Error('Historical catalog belongs to another book.')
+    const book = bookSchema.parse(this.documents.read(`.study/textbooks/${after.bookId}/book.json`))
+    const printed = new Map(this.db.prepare('SELECT page_id, printed_page FROM pages WHERE book_id=?').all(book.id).map(p => [String(p.page_id), String(p.printed_page ?? '')]))
+    const migrate = catalogLinkMigration(book, before, after, printed, publication)
+    this.workbooks.migrateCatalog(publishedBook(book, after, printed), publishedBook(book, before, printed), migrate, publication)
+    for (const { question, revision } of this.mistakes.questionsWithRevision()) {
+      if (!question.confirmed || !question.links.some(l => l.bookId === book.id)) continue
+      const mapped = question.links.map(migrate)
+      if (mapped.every((link, i) => link === question.links[i])) continue
+      const links = [...new Map(mapped.map(link => [mistakeLinkKey(link), link])).values()]
+      this.mistakes.writeSourceInTransaction('question/' + question.id, `catalog-${revision}-${after.review.candidateSha256.slice(0, 24)}`, { revision, links }, mistakeSchema.parse({ ...question, links }))
+    }
+    return migrate
   }
   private runMigrationOnce(key: string, fn: () => void): void {
     const done = () => !!this.db.prepare('SELECT 1 FROM storage_metadata WHERE key=?').get(key)
     if (done()) return
-    runImmediateTransaction(this.db, () => {
+    migrateTables(this.db, () => {
       if (done()) return
       fn()
       this.db.prepare("INSERT INTO storage_metadata VALUES (?,'1')").run(key)
@@ -113,10 +198,11 @@ export class StudentRecordStore {
   }
   /** Merge legacy term-settings profile fields into learning_profiles once and drop the duplicate copy. */
   private unifyProfile(): void {
+    if (!this.db.prepare("SELECT 1 FROM pragma_table_info('terms') WHERE name='settings_json'").get()) return
     this.runMigrationOnce('profile-unified-v1', () => {
       for (const row of this.db.prepare("SELECT learner_id, term_id, settings_json FROM terms WHERE settings_json <> '{}'").all()) {
         const legacy = extractLegacyProfile(String(row.settings_json))
-        if (!legacy) continue
+        if (!legacy) throw new Error('无法迁移学期设置，已保留原库')
         const owner = json({ learnerId: String(row.learner_id), termId: String(row.term_id) })
         const current = this.learningProfile.read(owner)
         const name = current.fields.name || legacy.name, grade = current.fields.grade || legacy.grade
@@ -126,18 +212,12 @@ export class StudentRecordStore {
       }
       this.db.exec("UPDATE terms SET settings_json='{}' WHERE settings_json <> '{}'; DELETE FROM record_revisions WHERE path='.study/settings.json'")
     })
+    if (!this.db.prepare("SELECT 1 FROM terms WHERE settings_json <> '{}'").get()) this.db.exec('ALTER TABLE terms DROP COLUMN settings_json')
   }
   /** Remove only the superseded learning data on first use by the new Host. */
   cutover(): void {
     this.runMigrationOnce('interactive-course-cutover', () => {
-      // Temporarily release the legacy evidence retention guards within the same transaction.
-      const guards = ['receipts_retained', 'records_retained', 'responses_retained', 'assessments_retained', 'source_chapters_retained', 'question_delete_unsealed', 'quote_delete_unsealed']
-      const definitions = guards.map(name => String(this.db.prepare("SELECT sql FROM sqlite_schema WHERE type='trigger' AND name=?").get(name)?.sql ?? ''))
-      if (definitions.some(sql => !sql)) throw new Error('Unknown Student retention schema.')
-      for (const name of guards) this.db.exec('DROP TRIGGER ' + name)
-      for (const table of ['assessments', 'responses', 'source_records', 'source_sessions', 'study_attempts', 'question_sources', 'course_questions', 'course_chapters', 'courses', 'review_receipts']) this.db.exec('DELETE FROM ' + table)
       this.db.exec("DELETE FROM record_revisions WHERE path NOT LIKE '.study/textbooks/%'; DELETE FROM storage_metadata WHERE key LIKE '.study/activity-context/%'")
-      for (const sql of definitions) this.db.exec(sql)
       this.verifyIntegrity()
       rmSync(join(dirname(this.path), 'backups'), { recursive: true, force: true })
       const study = join(this.workspace, '.study')
@@ -151,67 +231,46 @@ export class StudentRecordStore {
   }
   /** Save the selected material with its course before contacting the provider. */
   admitInteractive(id: string, admission: unknown, source: string, lesson: unknown, images: { filename: string; data: string }[] = []): void {
-    this.db.prepare('INSERT INTO interactive_courses(id,admission,source,lesson,images) VALUES(?,?,?,?,?)').run(id, json(admission), source, json(lesson), json(images))
+    this.courses.admit(id, admission, source, lesson, images)
   }
   /** The current profile is optional. Unprofiled courses use a workspace-specific identity. */
   courseOwner() {
     const row = this.db.prepare('SELECT learner_id,active_term_id FROM workspace_settings WHERE singleton=1').get()
     return { learnerId: row ? String(row.learner_id) : recordHash(this.workspace).slice(0, 40), termId: row ? String(row.active_term_id) : 'default' }
   }
-  interactive(id: string) { return this.db.prepare('SELECT * FROM interactive_courses WHERE id=?').get(id) }
-  private interactiveOwned(cols: string, extraWhere = '', tail = '') {
-    const owner = this.courseOwner()
-    return this.db.prepare(`SELECT ${cols} FROM interactive_courses WHERE ${extraWhere}json_extract(admission,'$.learnerId')=? AND json_extract(admission,'$.termId')=?${tail}`).all(owner.learnerId, owner.termId)
+  interactive(id: string) {
+    return this.courses.interactive(id)
   }
-  interactiveCards() { return this.interactiveOwned('admission,lesson', '', ' ORDER BY rowid DESC LIMIT 80') }
+  interactiveCards() { return this.courses.cards(this.courseOwner()) }
   /** All cached classroom evidence for the active learner; sidebar card limits do not discard history. */
-  interactiveEvidence() { return this.interactiveOwned('admission,result', 'result IS NOT NULL AND ') }
-  saveInteractive(id: string, column: 'lesson' | 'result', value: unknown) {
-    if (!this.db.prepare(`UPDATE interactive_courses SET ${column}=? WHERE id=?`).run(json(value), id).changes) throw new Error('Course not found.')
+  interactiveEvidence() { return this.courses.evidence(this.courseOwner()) }
+  saveInteractive(id: string, column: 'lesson' | 'result', value: unknown, observations?: OpenmaicInputObservation[]) {
+    this.courses.save(id, column, value, observations)
   }
   /** Drop cached upload image payloads once a course has reached ready state. */
   clearInteractiveImages(id: string): void {
-    this.db.prepare("UPDATE interactive_courses SET images='[]' WHERE id=?").run(id)
+    this.courses.clearImages(id)
   }
-  /** Keep the current workspace's recoverable attribution job inside its protected database. */
-  diagnosisJob(payload?: unknown): unknown {
-    if (payload !== undefined) {
-      const body = json(payload)
-      if (Buffer.byteLength(body) > 8_388_608) throw new Error('Student diagnosis job exceeds the storage limit.')
-      this.db.prepare('INSERT INTO mistake_diagnosis_jobs(singleton,payload,updated_at) VALUES(1,?,?) ON CONFLICT(singleton) DO UPDATE SET payload=excluded.payload,updated_at=excluded.updated_at').run(body, Date.now())
-      return payload
-    }
-    const row = this.db.prepare('SELECT payload FROM mistake_diagnosis_jobs WHERE singleton=1').get()
-    return row ? JSON.parse(String(row.payload)) : undefined
+  /** Read or save bounded provider job metadata for the admitted course. */
+  job(id: string, payload?: unknown): unknown {
+    return this.courses.job(id, payload)
+  }
+  /** Claim the original question capture once for its course. */
+  questionCapture(key: string, payload?: unknown): unknown {
+    return this.courses.questionCapture(key, payload)
+  }
+
+  diagnosisJob() {
+    return readDiagnosis(this.db, json(this.courseOwner()))
+  }
+  saveDiagnosis(owner: string, job: StoredMistakeDiagnosisJob) {
+    saveDiagnosis(this.db, owner, job)
   }
   close(): void { this.db.close() }
   verifyIntegrity(): void {
     if (this.db.prepare('PRAGMA integrity_check').get()?.integrity_check !== 'ok' || this.db.prepare('PRAGMA foreign_key_check').all().length) throw new Error('Student database integrity check failed.')
   }
   get initialized(): boolean { return true }
-  /** Read or save bounded provider job metadata for the admitted course. */
-  job(id: string, payload?: unknown): unknown {
-    const course = this.interactive(id)
-    if (course) {
-      if (payload !== undefined) this.db.prepare('UPDATE interactive_courses SET job=? WHERE id=?').run(json(payload), id)
-      return payload ?? (course.job ? JSON.parse(String(course.job)) : undefined)
-    }
-    throw new Error('Unknown course generation job.')
-  }
-  /** Claim the original question capture once for its course. */
-  questionCapture(key: string, payload?: unknown): unknown {
-    if (payload !== undefined) {
-      const owner = z.object({ binding: z.object({ blockId: z.string() }) }).parse(payload)
-      if (this.interactive(owner.binding.blockId)) {
-        this.db.prepare('UPDATE interactive_courses SET capture_key=?,capture=COALESCE(capture,?) WHERE id=? AND (capture_key IS NULL OR capture_key=?)').run(key, json(payload), owner.binding.blockId, key)
-        return this.questionCapture(key)
-      }
-      throw new Error('Unknown or conflicting classroom capture.')
-    }
-    const current = this.db.prepare('SELECT capture FROM interactive_courses WHERE capture_key=?').get(key)
-    if (current) return JSON.parse(String(current.capture))
-    return undefined
-  }
   /** Lightweight change token reflecting both local and cross-connection SQLite commits. */
   changeToken(): string {
     return `${this.db.prepare('PRAGMA data_version').get()?.data_version}:${this.db.prepare('SELECT total_changes() AS changes').get()?.changes}`
@@ -260,19 +319,15 @@ export class StudentRecordStore {
         const prior = indexPath && this.documents.read(change.path)
         const value = JSON.parse(change.body)
         this.documents.write(change.path, value)
+        if (indexPath) {
+          const index = knowledgeIndexSchema.parse(value)
+          const book = bookSchema.parse(this.documents.read(`.study/textbooks/${index.bookId}/book.json`))
+          if (book.subject !== 'other') this.knowledgePoints.registerTextbookIndex(json(this.courseOwner()),book.subject,index)
+        }
         if (indexPath && prior) {
           const before = knowledgeIndexSchema.parse(prior), after = knowledgeIndexSchema.parse(value)
           if (before.review.candidateSha256 !== after.review.candidateSha256) {
-            const book = bookSchema.parse(this.documents.read(`.study/textbooks/${after.bookId}/book.json`))
-            const printed = new Map(this.db.prepare('SELECT page_id, printed_page FROM pages WHERE book_id=?').all(book.id).map(p => [String(p.page_id), String(p.printed_page ?? '')]))
-            const migrate = catalogLinkMigration(book, before, after, printed)
-            for (const { question, revision } of this.mistakes.questionsWithRevision()) {
-              if (!question.confirmed || !question.links.some(l => l.bookId === book.id)) continue
-              const mapped = question.links.map(migrate)
-              if (mapped.every((link, i) => link === question.links[i])) continue
-              const links = [...new Map(mapped.map(link => [mistakeLinkKey(link), link])).values()]
-              this.mistakes.writeSourceInTransaction('question/' + question.id, `catalog-${revision}-${after.review.candidateSha256.slice(0, 24)}`, { revision, links }, mistakeSchema.parse({ ...question, links }))
-            }
+            this.migrateLinks(before,after,true)
           }
         }
         this.db.prepare('INSERT INTO record_revisions VALUES(?,1) ON CONFLICT(path) DO UPDATE SET revision=revision+1').run(change.path)

@@ -13,9 +13,11 @@ import { requestKnowledgeLesson } from './knowledge-intent.ts'
 import { reportCompanionListening, reportCompanionSignal } from './companion/companion-bus.ts'
 import { readRecitationResume, saveRecitationResume } from './recitation-resume.ts'
 import type { CheckReading } from './reading-review.tsx'
-import { RecitationPractice } from './recitation-practice.tsx'
+import { lazy, Suspense } from 'react'
 import type { SubmitTutoringAnswer } from './tutoring-answer.tsx'
 import css from './learning.module.css'
+
+const RecitationPractice = lazy(async () => ({ default: (await import('./recitation-practice.tsx')).RecitationPractice }))
 
 const recitationSourceSchema = z.object({
   rpcId: z.string(),
@@ -43,7 +45,7 @@ function TutoringRecitation({ source, sessionId, useSessions, useResource, t, sy
   const matchingResume = savedResume && savedResume.bookId === studentRecitation.bookId && savedResume.lessonId === studentRecitation.lessonId && savedResume.contentSha256 === studentRecitation.contentSha256 ? savedResume : undefined
   return <>
     {openKnowledgeLesson && <div className={css.actions}><Button size="sm" variant="ghost" onClick={() => openKnowledgeLesson(sessionId, studentRecitation.bookId, studentRecitation.lessonId)}>{t('listeningBackLesson')}</Button></div>}
-    <RecitationPractice
+    <Suspense fallback={null}><RecitationPractice
       key={sessionId + ':' + parsed.rpcId + ':' + studentRecitation.contentSha256}
       title={studentRecitation.title} subject={studentRecitation.subject} segments={studentRecitation.segments}
       requestId={parsed.rpcId} contentSha256={studentRecitation.contentSha256} learnerGrade={profile.value?.profile?.fields?.grade}
@@ -54,7 +56,7 @@ function TutoringRecitation({ source, sessionId, useSessions, useResource, t, sy
       submit={(answer, requestId) => submit(sessionId, answer, requestId)}
       sessionId={sessionId} onRecordingChange={active => reportCompanionListening(sessionId, active)}
       onSubmitted={() => reportCompanionSignal(sessionId, 'encouraging')} t={t}
-    />
+    /></Suspense>
   </>
 }
 

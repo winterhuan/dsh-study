@@ -39,6 +39,8 @@ export declare function resolveNotebookEntries<Entry extends {
             message: string;
             retryAt?: number | undefined;
         } | undefined;
+        grade?: number | undefined;
+        semester?: string | undefined;
     };
     lesson: {
         id: string;

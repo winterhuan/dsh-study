@@ -6,6 +6,7 @@ import { SessionId } from '@deepseek-ai/dsh-session/types'
 import { StudentRecordStore } from '../../src/student/records/store.ts'
 import { calendarWindows, deriveCadenceView, deriveRetention, recommendCadencePeriod } from '../../src/student/cadence/derive.ts'
 import { deriveChineseReading, deriveEnglishStreak, deriveMathMastery } from '../../src/student/cadence/disciplines.ts'
+import { cadenceSources } from '../../src/student/cadence/sources.ts'
 import { buildCadenceReviewPaper } from '../../src/student/cadence/paper.ts'
 import { learningTopics } from '../../src/student/profile/derive.ts'
 import type { KnowledgeBook } from '../../src/student/knowledge/schema.ts'
@@ -123,6 +124,7 @@ describe('CadenceStore persistence & deriveCadenceView from Study records', () =
       }
       const wb: Workbook = { id: 'wb1', bookId: 'book-math', title: '一课一练', subject: 'math', archived: false }
       const wbPage: WorkbookPage = {
+        attributions: [{ index: 0, status: 'pending' }, { index: 1, status: 'pending' }],
         id: 'wp1', workbookId: 'wb1', number: 6, revision: 2,
         photos: [{ id: 'ph1', sha256: HASH, mediaType: 'image/jpeg', width: 1000, height: 1400, state: 'received', error: '', requestId: '' }],
         sourceId: 'ph1', lessons: ['book-math-l1'], indexHash: HASH, title: '1.1 不退位减法①',
@@ -162,6 +164,14 @@ describe('CadenceStore persistence & deriveCadenceView from Study records', () =
       expect(view.periods.daily.lessons.some(l => l.lessonId === 'book-math-l2' && l.sources.includes('due'))).toBe(true)
       expect(view.periods.daily.mistakes.map(m => m.mistakeId)).toContain('m1')
       expect(view.periods.daily.availablePaperQuestions.math).toBe(3)
+      const actualTime = deriveCadenceView({...detached,evidence:[],mistakes:[{question:mistake,revision:1,answeredAt:now}]})
+      expect(actualTime.periods.daily.paperMistakeIds).toEqual(['m1'])
+      const shared = {...input,workbookQuestionIds:new Map([['wp1/0','q1'],['wp1/1','q2']]),
+        mistakes: [mistake,{...mistake,id:'m2'}].map(question=>({question,questionId:'q1',revision:1}))}
+      const selected = cadenceSources(book,view.periods.daily.lessons,['m1','m2'],shared)
+      expect(selected.count).toBe(2)
+      expect(selected.workbookSources.map(item=>item.question.number)).toEqual(['2'])
+      expect(deriveCadenceView(shared).periods.daily.availablePaperQuestions.math).toBe(2)
 
       const weeklyL2 = view.periods.weekly.lessons.find(l => l.lessonId === 'book-math-l2')
       expect(weeklyL2?.reviewedInWindow).toBe(true)
@@ -171,12 +181,13 @@ describe('CadenceStore persistence & deriveCadenceView from Study records', () =
       const paper = buildCadenceReviewPaper(
         { period: 'weekly', windowKey: wins.weekly.windowKey, subject: 'math', requestId: 'req1', paperId: 'paper1', firstMode: 'online', maxQuestions: 10 },
         book,
-        [{ mistake, sourceTitle: batch.title }],
+        [{ mistake, revision: 1, sourceTitle: batch.title }],
         wbPage.questions.map(question => ({ page: wbPage, workbookTitle: wb.title, question })),
       )
       expect(paper.subject).toBe('math')
       expect(paper.questions).toHaveLength(3)
       expect(paper.questions[0]!.prompt).toBe('54 - 28 = （ ）')
+      expect(paper.questions[0]!.mistakeRef).toEqual({mistakeId:mistake.id,revision:1,mode:'redo'})
       expect(paper.questions[1]!.prompt).toBe('84 - 3 = ____')
       expect(paper.totalPoints).toBe(30)
     } finally {
@@ -187,6 +198,10 @@ describe('CadenceStore persistence & deriveCadenceView from Study records', () =
   it('builds Chinese and English cadence papers and rejects empty sources cleanly', () => {
     const zhBook = sampleBook('chinese')
     const wbPage: WorkbookPage = {
+      attributions: [{ index: 0, status: 'linked', reviewedAt: 1, targets: [
+        { name: '看拼音写词语', knowledgePointId: '00000000-0000-4000-8000-000000000001' },
+        { name: '植物词汇', knowledgePointId: '00000000-0000-4000-8000-000000000002' },
+      ] }],
       id: 'wp-zh', workbookId: 'wb-zh', number: 6, revision: 2,
       photos: [{ id: 'ph1', sha256: HASH, mediaType: 'image/jpeg', width: 1000, height: 1400, state: 'received', error: '', requestId: '' }],
       sourceId: 'ph1', lessons: ['book-chinese-l1'], indexHash: HASH, title: '1 小蝌蚪找妈妈',
@@ -200,6 +215,9 @@ describe('CadenceStore persistence & deriveCadenceView from Study records', () =
       [{ page: wbPage, workbookTitle: '一课一练', question: wbPage.questions[0]! }],
     )
     expect(zhPaper.subject).toBe('chinese')
+    expect(zhPaper.questions[0]!.workbookRef?.knowledgePointIds).toEqual([
+      '00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002',
+    ])
     expect(zhPaper.questions[0]!.kind).toBe('dictation')
     expect(zhPaper.title).toContain('语文月末复盘卷')
 
@@ -290,6 +308,7 @@ describe('three-subject discipline trackers (Math depth, English daily streak, C
       const wb: Workbook = { id: 'wb-zh', bookId: 'book-chinese', title: '一课一练', subject: 'chinese', archived: false }
       const longPassage = '读短文，完成练习。【短文】《小动物过冬》秋风刮起来了，天气渐渐凉了。一天，小青蛙、小燕子和小蜜蜂聚到一起商量过冬的事。小燕子说：“冬天快要来了，虫子也没了，我要飞到南方去。”小青蛙说：“我准备吃得饱饱的，钻到泥土里去好好睡上一大觉，来年春天再出来。”小蜜蜂说：“我早就采了很多蜜，藏在蜂巢里，够吃上一个冬天的。”'
       const page: WorkbookPage = {
+        attributions: [{ index: 0, status: 'pending' }],
         id: 'wp-read', workbookId: 'wb-zh', number: 40, revision: 2,
         photos: [{ id: 'ph1', sha256: HASH, mediaType: 'image/jpeg', width: 1000, height: 1400, state: 'received', error: '', requestId: '' }],
         sourceId: 'ph1', lessons: ['book-chinese-l1'], indexHash: HASH, title: '识字4 田家四季歌',

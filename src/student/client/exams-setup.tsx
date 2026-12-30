@@ -291,13 +291,14 @@ export function ExamDraftEditor({ version, book, change, t, disabled = false, se
     {mathWarnings.length > 0 && <div className={css.mathWarn} role="alert"><strong>{t('mathDraftWarnTitle')} ({mathWarnings.length})</strong>{mathWarnings.map(item => <p key={item.questionId}>{item.questionId}: {item.message}</p>)}</div>}
     <label>{t('titleLabel')}<input disabled={disabled} maxLength={200} value={version.title} onChange={e => change({ ...version, title: e.target.value })} /></label>
     {version.questions.map((question, index) => {
-      const rules = questionAnswerRules(question), warn = warningsByQuestion.get(question.id), reference = question.concepts[0], selectedOption = reference ? options.findIndex(o => sameConcept(o, reference)) : -1
+      const rules = questionAnswerRules(question), warn = warningsByQuestion.get(question.id), reference = question.workbookRef ? undefined : question.concepts[0], selectedOption = reference ? options.findIndex(o => sameConcept(o, reference)) : -1
+      const linkedCount = question.workbookRef?.knowledgePointIds?.length
       return <article className={css.question} key={question.id}>
         <h3>{t('question')} {index + 1} · {t(examKindKeys[question.kind])}</h3>
         {warn && <p className={css.mathWarn} role="alert">{warn.message}</p>}
         {(version.subject === 'english' || version.subject === 'chinese') && book && <QuestionAudioBinding key={question.id} question={question} book={book} update={update} t={t} disabled={disabled} sessionId={sessionId} transcript={transcript} />}
         {version.subject === 'math' && <QuestionDiagramEditor key={`diag:${question.id}`} question={question} update={update} disabled={disabled} t={t} />}
-        <label>{t('prompt')}<textarea disabled={disabled} rows={3} value={question.prompt} maxLength={4000} onChange={e => update({ ...question, prompt: e.target.value })} /></label>
+        <label>{t('prompt')}<textarea disabled={disabled || question.workbookRef?.questionIndex !== undefined} rows={3} value={question.prompt} maxLength={4000} onChange={e => update({ ...question, prompt: e.target.value })} /></label>
         {question.kind === 'single-choice' && <label>{t('options')}<textarea disabled={disabled} rows={4} value={question.options.join('\n')} onChange={e => update({ ...question, options: e.target.value.split('\n') })} /></label>}
         <div className={css.fields}><label>{t('answer')}<textarea disabled={disabled} rows={2} value={question.acceptedAnswers.join('\n')} onChange={e => update({ ...question, acceptedAnswers: e.target.value.split('\n') })} /></label><label>{t('points')}<input disabled={disabled} type="number" min={0.01} max={1000} step={0.01} value={question.maxPoints} onChange={e => update({ ...question, maxPoints: Number(e.target.value) })} /></label></div>
         <fieldset><legend>{t('answerRules')}</legend><div className={css.choice}>
@@ -307,10 +308,11 @@ export function ExamDraftEditor({ version, book, change, t, disabled = false, se
           })}
         </div><small className={css.note}>{t('answerRulesHelp')}</small></fieldset>
         <label>{t('rubric')}<textarea disabled={disabled} rows={2} value={question.rubric} onChange={e => update({ ...question, rubric: e.target.value })} /></label><label>{t('hint')}<textarea disabled={disabled} rows={2} value={question.hint} onChange={e => update({ ...question, hint: e.target.value })} /></label>
+        {question.workbookRef ? <small className={css.note}>{t('concept')} · {[linkedCount, ...question.concepts.map(c => c.conceptTitle)].filter(Boolean).join(' · ') || t('unlinkedQuestion')}</small> :
         <label>{t('concept')}<select disabled={disabled} value={selectedOption} onChange={e => { const o = options[Number(e.target.value)]; if (o) update({ ...question, concepts: [o] }) }}>
           {selectedOption < 0 && <option value={-1} disabled>{reference ? reference.conceptTitle + ' · ' + (disabled ? reference.lessonId : t('rebindConcept')) : t('unlinkedQuestion')}</option>}
           {optionLabels.map((label, number) => <option key={number} value={number}>{label}</option>)}
-        </select></label>
+        </select></label>}
       </article>
     })}
   </div>

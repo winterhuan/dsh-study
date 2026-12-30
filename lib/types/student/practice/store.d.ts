@@ -1,11 +1,14 @@
 /** Persistent SQLite store for zero-wait local practice attempts feeding directly into LearningEvidence. */
+import type { MistakeStore } from '../mistakes/store.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import type { LearningEvidence, RecentLearningActivity } from '../profile/schema.ts';
 import { type PersistedPracticeAttempt, type PracticeRecordInput, type VerifiedPracticeRecordInput } from './schema.ts';
-/** Manages `practice_attempts` rows scoped by learner/term owner. */
+/** Practice is one of the sources of the shared answer history. */
 export declare class PracticeStore {
     private readonly db;
-    constructor(db: DatabaseSync);
+    private readonly mistakes;
+    private readonly rows;
+    constructor(db: DatabaseSync, mistakes: MistakeStore);
     /** Record one actual learner practice submission idempotently after deterministic verification.
      * @param owner - Serialized `{ learnerId, termId }` owner key.
      * @param sessionId - Authorized main learning session ID.

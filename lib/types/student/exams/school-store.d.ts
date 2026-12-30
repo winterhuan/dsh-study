@@ -1,13 +1,18 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { type Mistake } from '../mistakes/schema.ts';
 import type { MistakeStore } from '../mistakes/store.ts';
-import { type SchoolCommand, type SchoolPage, type SchoolPaper } from './school-schema.ts';
+import type { SchoolCommand, SchoolPage, SchoolPaper } from './school-schema.ts';
 /** The latest revision is current. Older transcriptions and regrades remain available for audit. */
 export declare class SchoolPaperStore {
     private readonly db;
     private readonly photos;
-    constructor(db: DatabaseSync, photos: MistakeStore);
+    constructor(db: DatabaseSync, photos: MistakeStore & {
+        retained?(id: string): Mistake | undefined;
+    });
     list(owner: string): SchoolPaper[];
     paper(owner: string, id: string): SchoolPaper;
+    /** Prepare practice material only after every page is reviewed. School marks and totals stay untouched. */
+    practice(owner: string, id: string): string;
     create(owner: string, command: Extract<SchoolCommand, {
         action: 'create' | 'adopt';
     }>): SchoolPaper;

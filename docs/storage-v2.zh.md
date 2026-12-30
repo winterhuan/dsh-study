@@ -1,67 +1,61 @@
 ---
-description: "教材保留、受保护 SQLite 数据表、互动课程持久化与一次性数据切换。"
+description: "每工作区受保护 SQLite 的归属、关系化学习记录与 schema v6 事务迁移。"
 ---
 
 # Student 存储
 
 [English](storage-v2.md) | 中文
 
-## 概述
+## 摘要
 
-Student 保留已导入教材的工作区文件和数据库位置，并在每个工作区的一个受保护 SQLite 数据库中保存互动课程、音频分句、错题、学习档案、奖励、生词与 Study 试卷。Host 只清理一次旧版 v1 学习记录，不提供备份或恢复操作。
+Study 将结构化学习记录保存在每个规范化工作区独立的受保护 SQLite 数据库中。教材媒体和已确认课文内容仍保存在工作区；对话和教学卡片仍由 DSH 原生会话管理。数据库使用 schema 版本 6。
 
 ## 目录
 
 - [存储归属](#ownership)
-- [课程持久化](#courses)
-- [学习记录与考试](#learning-data)
-- [流程切换](#cutover)
+- [记录模型](#records)
+- [迁移到 v6](#migration)
+- [备份与降级](#backup)
 - [延伸阅读](#further-exploration)
 
 <a id="ownership"></a>
 ## 存储归属
 
-[记录库](../src/student/records/store.ts)按规范化工作区打开 `$DSH_HOME/student-records/<workspace-hash>/records.sqlite`，默认 home 为 `~/.dsh`。普通 Agent 不能写入该路径；Host 核对工作区、沙箱策略和已观察修订号。SQLite 启用外键、WAL 和完整同步提交。
+[记录库](../src/student/records/store.ts)按规范化工作区打开 `$DSH_HOME/student-records/<workspace-hash>/records.sqlite`；默认 home 为 `~/.dsh`。普通 Agent 不能写入该路径。Host 核对工作区归属、沙箱策略和已观察的记录修订号。SQLite 启用外键、WAL 和完整同步提交。
 
-已导入书籍、页、目录和文件元数据保留现有数据表。原图、已确认 Markdown 和裁图仍位于 `.study/textbooks/`。教材校订使用替换日志和前一份字节恢复中断写入；这是单次编辑的故障恢复，不是学习备份功能。
+教材元数据、已审核目录、课文、知识关系、页面正文和文件身份保存在 SQLite。原图、已确认 Markdown 和其他媒体仍位于 `.study/textbooks/`。教材替换日志用于恢复单文件编辑中断，不是数据库备份。
 
-<a id="courses"></a>
-## 课程持久化
+原生 DSH 会话负责对话消息、材料附件和教学卡片。Study 不把这些消息复制到学习数据表。
 
-`interactive_courses` 按原生会话与请求 ID 保存一门受理课程。受理信息包含选定目录修订和页码，正文与转换后的页图在外部提交前保存。相同请求 ID 携带不同输入摘要时拒绝。档案可选，无档案工作区使用稳定的默认身份。
+<a id="records"></a>
+## 记录模型
 
-已保存任务绑定原 Student 身份、官方账号和服务原点。已受理任务继续时仅轮询；明确拒绝允许在同一课程重试。提交响应丢失时保留未知结果并阻止再次提交。题目快照保留原课堂身份。
+Host 按事实归属和关系保存持久记录。教材音频引用共享文件记录；转写分句和逐词时间引用音频修订。互动课程引用所选教材页和音频，并保留外部任务身份与官方课堂结果。
 
-结果保存每个提供方回答 ID、题干与选项、原回答、官方评分和反馈。重复读取按回答 ID 合并，拒绝原回答变化。后补官方反馈可补齐未评分回答，读取未返回该评价时不会抹去已有评分。Student 不独立判分、计算掌握度或另建重学记录。学习档案分别保存课堂和课文进度。旧档案按课堂打开时间和最近打开的课堂恢复学习中状态，保留已学完标记。同步结果不改变进度。
+题库、练习册和试卷共用题目记录。试卷和练习册按顺序保存题目引用。作答活动和答案保留活动身份、答案状态、作答时观察到的题目修订及满分。错题引用单次作答，因此同一题多次答错会保留为不同证据。改判历史、知识点关联和同步修订分别保存。
 
-<a id="learning-data"></a>
-## 学习记录与考试
+学习档案、课文与课堂进度、辅导评价、每日和周期勾选、阅读记录、积累本条目和奖励收据分别保存。掌握状态摘要、到期队列和工作台建议由证据计算，不另存重复统计。
 
-原生 DSH 会话保存对话辅导消息、材料附件和教学卡片。受保护 SQLite 数据表保存由 Host 管理的结构化 Study 状态：
+<a id="migration"></a>
+## 迁移到 v6
 
-- **音频与分句**：`textbook_audio` 保存随课示范音频元数据；`learning_transcripts` 将逐句文本和时间修订绑定到原音摘要；`learning_receipts` 对辅助请求去重。
-- **错题**：`mistake_current` 与 `mistake_clock` 保存当前已确认错题、课本关联和单调修订号，不保留删除历史。
-- **学习档案与奖励**：`learning_profiles` 与 `learning_assessments` 保存基本资料、家长观察和辅导判断；`learning_rewards` 与 `learning_reward_receipts` 保存探险主题进度、亲子约定和去重后的成长收据。
-- **生词、语文字词与数学方法本**：`vocabulary_entries` 与 `vocabulary_receipts` 保存英语生词及请求回执；`chinese_wordbook_entries` 与 `chinese_wordbook_receipts` 独立保存语文字词积累（含分类、可选拼音、释义、来源和修订）及请求回执；`math_notebook_entries` 与 `math_notebook_receipts` 独立保存数学公式与方法本条目（含分类、表达式或要点、例题、备注、来源和修订）及请求回执。课页变化不删除条目，删除不可恢复。
-- **Study 试卷**：`exam_papers`、`exam_versions`、`exam_attempts`、`exam_photos`、`exam_transcriptions`、`exam_generations`、`exam_corrections`、`exam_hints` 与 `exam_operations` 独立保存固定版本试卷、线上与纸面作答、上传照片、家长确认结果和更正历史，与 OpenMAIC 官方课堂成绩分开。
+打开空数据库时初始化 schema v6。打开受支持的 schema 版本 2、3、4 或 5 时，Host 在一个 SQLite 立即事务中执行迁移。迁移保留受支持的教材、课堂、练习册、题目、作答、错题、档案和复习数据，并将其迁移为关系化记录。稳定试卷身份使旧作答和回执引用仍可解析。
 
-<a id="cutover"></a>
-## 流程切换
+Host 在设置 `user_version` 为 6 并提交前检查外键与 SQLite 完整性。若解码、校验或约束失败，事务回滚且数据库版本不变。再次打开 v6 数据库不会重复迁移。不支持的版本会被拒绝且原记录不变；不支持降级。
 
-缺少 `interactive-course-cutover` 标记时，Host 清除旧课程、题目、学习次数、提交、回答、评分和复核凭证。学习者设置、教材元数据和文件保留。旧表仅用于识别已安装 v2 结构，新课堂写入使用 `interactive_courses`。
+<a id="backup"></a>
+## 备份与降级
 
-同次切换删除数据库旁的 `backups/`，以及工作区 `.study/` 内的 `backups`、`blocks`、`plans`、`worksheets`、`archives`、`requests`、`course-sources`、`activity-context`、`cleanup`、`state.json`、`v1-original.json`、`collections.json`、`openmaic-lessons.json`、旧 OpenMAIC cookie/header 与生成响应文件，以及带数字后缀的 `state.json.bak-*` 文件。不跟随符号链接 `.study` 目录，也不删除无关运维备份。
-
-清理和完整性检查完成后才提交标记，中断后可再次执行。之后启动保留新课程和结果。更早的不兼容数据库版本保持原样并被拒绝，不支持原位降级。
+Study 不提供应用内备份、恢复或降级流程。部署会执行迁移的版本前，请在应用外备份数据库及工作区内归属 Study 的教材文件。迁移成功后数据库前进到 v6，不要再用旧版本包打开。
 
 <a id="further-exploration"></a>
 ## 延伸阅读
 
-- [包说明](../README.zh.md)——制课、授权和限制。
-- [教材记录](../src/student/records/textbooks.ts)——文件元数据和章节归属。
-- [学习工作台与个人档案](learning-profile-spec.zh.md)——证据派生与会话权限校验。
-- [考试与测验](exams-spec.zh.md)——固定试卷版本、确认事务与更正记录。
+- [包说明](../README.zh.md)——安装、模型交互和包限制。
+- [教材记录](../src/student/records/textbooks.ts)——教材文件元数据与内容归属。
+- [学习档案](learning-profile-spec.zh.md)——证据推导状态与权限检查。
+- [考试与测验](exams-spec.zh.md)——可编辑试卷、作答、Phone 回收和家长核验。
 
 ## 开发备注
 
-无。
+schema 创建和迁移由 `src/student/records/` 及 `src/student/` 下的领域存储负责。

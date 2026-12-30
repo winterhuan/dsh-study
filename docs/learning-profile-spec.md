@@ -10,6 +10,8 @@ English | [中文](learning-profile-spec.zh.md)
 
 This specification covers the conversation's right learning workbench, personal profile, evidence-based focused practice and seven-day parent review. Home centers on Continue learning, Focused practice and Choose what to learn, alongside compact entries to growth rewards, exams and the vocabulary notebook. Existing OpenMAIC classrooms and interactive learning in the current conversation remain available.
 
+See the current [question, answer and mistake record model](mistakes-exams-rework-plan.md#record-relationships).
+
 ## Table of Contents
 
 - [Entry points and navigation](#navigation)

@@ -29,7 +29,7 @@ function seedOwner(path: string, workspace: string, learnerId = 'child', termId 
   const db = new DatabaseSync(path)
   try {
     db.prepare('INSERT INTO learners VALUES(?,?,?)').run(learnerId, '小禾', NOW)
-    db.prepare("INSERT INTO terms(term_id,learner_id,label,grade,settings_json,row_revision) VALUES(?,?,?,2,'{}',1)").run(termId, learnerId, '2026–2027 first')
+    db.prepare("INSERT INTO terms(term_id,learner_id,label,grade,row_revision) VALUES(?,?,?,2,1)").run(termId, learnerId, '2026–2027 first')
     db.prepare('INSERT INTO workspace_settings VALUES(1,?,?,?,1)').run(recordHash(workspace), learnerId, termId)
   } finally { db.close() }
 }
@@ -112,6 +112,7 @@ it('publishes the catalog and linked questions atomically, carrying evidence onl
   const { store, catalog, selection } = await courseFixture(), index = catalog.books[0]!.index!
   const path = `.study/textbooks/${index.bookId}/knowledge.json`, key = 'question/q'
   const q = { id: 'q', batchId: 'b', number: '1', stem: 'Count', answer: '2', reference: '3', note: '', judgment: 'wrong' as const, grading: 'parent' as const, confirmed: true, errorTags: [], regions: [{ pageId: 'p', x: 0, y: 0, width: 1, height: 1 }], links: [{ bookId: index.bookId, pageId: 'page', lessonId: 'count', indexSha256: selection.indexSha256, contentSha256: index.pages[0]!.contentSha256, label: 'Count dots' }] }
+  store.mistakes.write('batch/b',0,'batch',{},() => ({ id: 'b', title: 'Math', subject: 'math', date: '', closed: true, pages: [] }))
   const first = store.mistakes.write(key, 0, 'init', {}, () => q)
   index.lessons[0]!.id = 'count-new'
   const { bookId, pages, lessons, concepts } = index
@@ -430,10 +431,11 @@ it('clears old history and old backups once while retaining the same textbook by
   await writeFile(join(directory, 'old-backup'), 'legacy')
   try {
     db.exec("DELETE FROM storage_metadata WHERE key='interactive-course-cutover'")
+    db.exec('CREATE TABLE review_receipts(receipt_id,kind,input_hash,policy_version,model,status,verdict_json,checked_at)')
     db.prepare('INSERT INTO review_receipts VALUES(?,?,?,?,?,?,?,?)').run('old', 'plan', 'a'.repeat(64), 'old', 'old', 'passed', '{}', NOW)
     const original = await f.textbooks.bytes(f.page.content!.path)
     f.store.cutover()
-    expect(db.prepare('SELECT count(*) AS n FROM review_receipts').get()?.n).toBe(0)
+    expect(db.prepare('SELECT count(*) AS n FROM review_receipts').get()?.n).toBe(1)
     await expect(readFile(join(directory, 'old-backup'))).rejects.toMatchObject({ code: 'ENOENT' })
     await expect(readFile(join(old, 'history.json'))).rejects.toMatchObject({ code: 'ENOENT' })
     expect(await readFile(join(outside, 'keep.txt'), 'utf8')).toBe('keep')
@@ -452,4 +454,22 @@ it('round-trips shelf visibility through SQL metadata while retaining page recor
   expect(JSON.parse(store.read('.study/textbooks/shelf/book.json')!.body).enabled).toBe(false)
   expect((await textbooks.command({ action: 'list' }, model)).books).toEqual([expect.objectContaining({ enabled: false })])
   store.verifyIntegrity()
+})
+
+it('retains the reviewed directory and editable transcription without an original image or its archive row', async () => {
+  const { cwd, store, page, files, exec, textbooks, model } = await courseFixture()
+  const db = new DatabaseSync(store.path)
+  try {
+    await rm(join(cwd, page.original))
+    db.prepare('DELETE FROM textbook_page_originals WHERE page_id=?').run(page.id)
+    const catalog = await readKnowledge(cwd, files, { kind: 'catalog' }, exec.signal)
+    expect(catalog).toMatchObject({ kind: 'catalog', books: [{ indexState: 'current' }] })
+    const current = await textbooks.page(page.bookId, page.id)
+    expect(current.original).toBeFalsy()
+    const changed = await textbooks.command({ action: 'edit', bookId: page.bookId, pageId: page.id, revision: current.revision,
+      markdown: 'There are four dots: ● ● ● ●.', printedPage: '1', position: 1, confirm: true, useCandidate: false }, model)
+    expect(changed.page?.revision).toBe(current.revision + 1)
+    expect(db.prepare('SELECT 1 FROM textbook_page_originals WHERE page_id=?').get(page.id)).toBeUndefined()
+    expect(await readKnowledge(cwd, files, { kind: 'catalog' }, exec.signal)).toMatchObject({ books: [{ indexState: 'stale' }] })
+  } finally { db.close() }
 })

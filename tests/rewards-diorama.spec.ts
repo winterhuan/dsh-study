@@ -33,14 +33,15 @@ it('persists valid placements and rejects locked items, duplicate slots, and sta
   } finally { f.store.close(); rmSync(f.root, { recursive: true, force: true }) }
 })
 
-it('loads pre-diorama SQLite rows and writes the new optional field without migration', () => {
+it('loads pre-diorama SQLite rows and migrates settings before adding placements', () => {
   const f = fixture()
   try {
     f.store.learningRewards.command(f.owner, { action: 'theme', revision: 0, theme: 'forest' }, [], () => true, 100)
     f.store.close()
     const db = new DatabaseSync(f.path)
     const old = { revision: 1, theme: 'forest', startedAt: 100, agreement: null }
-    db.prepare('UPDATE learning_rewards SET body=? WHERE owner=?').run(JSON.stringify(old), f.owner)
+    db.exec('DELETE FROM reward_settings; CREATE TABLE learning_rewards(body TEXT NOT NULL, owner TEXT PRIMARY KEY) STRICT')
+    db.prepare('INSERT INTO learning_rewards(body,owner) VALUES(?,?)').run(JSON.stringify(old), f.owner)
     db.close()
     const reopened = new StudentRecordStore(f.path, f.root)
     try {

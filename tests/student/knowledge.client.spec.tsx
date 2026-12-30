@@ -114,7 +114,11 @@ it('opens the primary library on school books and requires a learning session to
   expect(screen.queryByRole('combobox', { name: en.sourcePages })).toBeNull()
   fireEvent.keyDown(screen.getByRole('tab', { name: deskEn.menuManageBooks }), { key: 'ArrowLeft' })
   expect(screen.getByRole('tab', { name: deskEn.menuMistakeShelf }).getAttribute('aria-selected')).toBe('true')
-  fireEvent.keyDown(screen.getByRole('tab', { name: deskEn.menuMistakeShelf }), { key: 'ArrowLeft' })
+  for (const label of [deskEn.menuMistakeShelf, deskEn.menuBank, deskEn.menuGraph]) {
+    const tab = screen.getByRole('tab', { name: label })
+    expect(tab.getAttribute('aria-selected')).toBe('true')
+    fireEvent.keyDown(tab, { key: 'ArrowLeft' })
+  }
   expect(screen.getByRole('tab', { name: deskEn.menuShelf }).getAttribute('aria-selected')).toBe('true')
   expect(screen.getByRole('heading', { name: deskEn.menuLibrary })).toBeTruthy()
   expect(screen.queryByText('Today’s learning plan')).toBeNull()
@@ -343,7 +347,7 @@ it('places mistake notebooks in a peer tab and preserves drafts across tabs, sco
     useResource:() => ({ status:'live' }),
     renderSlot:(slot: string) => slot === 'student.knowledge.mistakes' ? <input aria-label="Question draft" defaultValue="" /> : <div>Textbook content</div> }
   render(<KnowledgeHome {...props as never} />)
-  expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual([deskEn.menuShelf, deskEn.menuMistakeShelf, deskEn.menuManageBooks, deskEn.menuReadingShelf])
+  expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual([deskEn.menuShelf, deskEn.menuGraph, deskEn.menuBank, deskEn.menuMistakeShelf, deskEn.menuManageBooks, deskEn.menuReadingShelf])
   expect(screen.queryByRole('textbox', { name:'Question draft' })).toBeNull()
   fireEvent.click(screen.getByRole('tab', { name:deskEn.menuMistakeShelf }))
   expect(screen.getByRole('tabpanel', { name:deskEn.menuMistakeShelf }).textContent).not.toContain('Textbook content')

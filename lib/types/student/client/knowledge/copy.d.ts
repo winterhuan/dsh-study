@@ -37,6 +37,7 @@ export declare const zh: {
     wbNone: string;
     wbCorrect: string;
     wbWrong: string;
+    wbPartlyCorrect: string;
     wbBlank: string;
     wbPending: string;
     wbUnclear: string;

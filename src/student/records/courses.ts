@@ -20,7 +20,8 @@ type Execution = Pick<ToolExecution, 'agent' | 'signal'>
 const requestSchema = z.object({ id: z.string(), requestId: z.string(), hash: z.string(), sessionId: z.string(), learnerId: z.string(), termId: z.string(), selection: knowledgeGenerationSchema, title: z.string(), subject: z.enum(['math', 'chinese', 'english']), sourcePath: z.string(), sourceHash: z.string(), audio: z.array(lessonAudioSchema).max(3).optional(), lessonId: z.string().optional(), createdAt: z.number() }).strict()
 /** Persisted admission is visible before any model output or external submission. */
 export type CourseRequest = z.infer<typeof requestSchema>
-export const classroomAnswersSchema = z.array(z.object({ id: z.string(), question: z.string(), answer: z.union([z.string(), z.array(z.string())]), grade: z.number().nullable(), feedback: z.string(), correct: z.boolean().nullable().optional(), at: z.number().optional() }))
+import { classroomAnswersSchema } from './classroom.ts'
+export { classroomAnswersSchema }
 const commandSchema = z.object({ action: z.enum(['list', 'read', 'review', 'continue', 'results', 'capabilities', 'media', 'retry']), id: z.string().min(1).max(160).optional(), requirement: z.string().trim().min(1).max(COURSE_REQUIREMENT_LIMIT).optional(), elementId: z.string().min(1).max(200).optional(), offset: z.number().int().nonnegative().optional() }).strict()
 /** Course generation actions and the UI-only result read. */
 export type CourseCommand = z.infer<typeof commandSchema>
@@ -29,7 +30,7 @@ export function courseRequests(store: StudentRecordStore | undefined): CourseReq
 }
 /** Read all cached results for this owner without fetching external classroom data. */
 export function courseEvidence(store: StudentRecordStore) {
-  return store.interactiveEvidence().map(row => ({ request: requestSchema.parse(JSON.parse(String(row.admission))), answers: classroomAnswersSchema.parse(JSON.parse(String(row.result))) }))
+  return store.interactiveEvidence().map(row => ({ request: requestSchema.parse(JSON.parse(String(row.admission))), answers: row.answers }))
 }
 export async function admitCourse(exec: Execution, requestId: string, hash: string, selection: KnowledgeGeneration, books: KnowledgeBook[]): Promise<CourseRequest> {
   const agent = exec.agent
@@ -215,7 +216,7 @@ async function runCourseCommand(exec: Execution, command: CourseCommand, approve
         values.set(obs.responseId, { id: obs.responseId, correct: grade?.correct ?? (obs.official ? null : prev?.correct ?? null), at: Date.parse(obs.source.submission.createdAt), question: q.data ? [q.data.question, ...(q.data.options ?? []).map(o => `${o.value}. ${o.label}`)].join('\n') : obs.source.questionId, answer: obs.source.submittedAnswer, grade: grade?.earned ?? (obs.official ? null : prev?.grade ?? null), feedback: grade?.aiComment ?? (obs.official ? '' : prev?.feedback ?? '') })
       }
       const answers = [...values.values()]
-      store.saveInteractive(request.id, 'result', answers)
+      store.saveInteractive(request.id, 'result', answers, observations)
       store.learningProfile.synced(JSON.stringify(owner), request.id)
       return z.json().parse({ answers })
     })

@@ -15,10 +15,10 @@ export declare const workbookIssue: z.ZodEnum<{
     review: "review";
     duplicate: "duplicate";
     quality: "quality";
-    lesson: "lesson";
     spread: "spread";
     gap: "gap";
     order: "order";
+    lesson: "lesson";
     handwriting: "handwriting";
 }>;
 export declare const workbookRecaptureKind: z.ZodEnum<{
@@ -69,10 +69,10 @@ export declare const organizationSchema: z.ZodObject<{
         review: "review";
         duplicate: "duplicate";
         quality: "quality";
-        lesson: "lesson";
         spread: "spread";
         gap: "gap";
         order: "order";
+        lesson: "lesson";
         handwriting: "handwriting";
     }>>;
     evidence: z.ZodString;
@@ -86,11 +86,11 @@ export declare const preflightSchema: z.ZodObject<{
     deviation: z.ZodNumber;
     edge: z.ZodNumber;
     warnings: z.ZodArray<z.ZodEnum<{
-        unreadable: "unreadable";
         resolution: "resolution";
         exposure: "exposure";
         blur: "blur";
         similar: "similar";
+        unreadable: "unreadable";
     }>>;
     similarTo: z.ZodNullable<z.ZodString>;
     duplicateOf: z.ZodNullable<z.ZodString>;
@@ -113,7 +113,7 @@ declare const receiptSchema: z.ZodObject<{
 export declare const intakeSchema: z.ZodObject<{
     pageId: z.ZodString;
     sourceId: z.ZodString;
-    sha256: z.ZodString;
+    sha256: z.ZodNullable<z.ZodString>;
     revision: z.ZodNumber;
     pageRevision: z.ZodNumber;
     indexHash: z.ZodString;
@@ -126,11 +126,11 @@ export declare const intakeSchema: z.ZodObject<{
         deviation: z.ZodNumber;
         edge: z.ZodNumber;
         warnings: z.ZodArray<z.ZodEnum<{
-            unreadable: "unreadable";
             resolution: "resolution";
             exposure: "exposure";
             blur: "blur";
             similar: "similar";
+            unreadable: "unreadable";
         }>>;
         similarTo: z.ZodNullable<z.ZodString>;
         duplicateOf: z.ZodNullable<z.ZodString>;
@@ -171,10 +171,10 @@ export declare const intakeSchema: z.ZodObject<{
             review: "review";
             duplicate: "duplicate";
             quality: "quality";
-            lesson: "lesson";
             spread: "spread";
             gap: "gap";
             order: "order";
+            lesson: "lesson";
             handwriting: "handwriting";
         }>>;
         evidence: z.ZodString;
@@ -221,10 +221,10 @@ export declare const intakeSchema: z.ZodObject<{
         review: "review";
         duplicate: "duplicate";
         quality: "quality";
-        lesson: "lesson";
         spread: "spread";
         gap: "gap";
         order: "order";
+        lesson: "lesson";
         handwriting: "handwriting";
     }>>;
     message: z.ZodString;

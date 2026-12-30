@@ -1,7 +1,7 @@
 import type { TextbookStore } from './store.ts';
-export declare const REVIEW_MODEL = "jev-1.14.0";
+import { REVIEW_MODEL, REVIEW_RESERVE } from '../records/review-ledger.ts';
+export { REVIEW_MODEL, REVIEW_RESERVE };
 export declare const REVIEW_THRESHOLD = 0.7;
-export declare const REVIEW_RESERVE: number;
 export declare const digest: (value: string | Uint8Array) => string;
 export type ReviewRequest = {
     model: typeof REVIEW_MODEL;

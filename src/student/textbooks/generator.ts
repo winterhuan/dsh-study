@@ -3,6 +3,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { z } from 'zod'
 import { runStudyStructuredTask } from '../tutoring/assist.ts'
 import type { TextbookModel } from './schema.ts'
+import { pageSkills } from '../knowledge/skills.ts'
 
 const text = z.string().trim().min(1).max(2000)
 /** Validated lesson and concept candidate extracted from one textbook page. */
@@ -36,7 +37,7 @@ export async function generatePageCandidate(ctx: Context, workspace: string, rou
     instructions: core + ' Submit JSON using textbook_knowledge_submit: {unit:string,title:string,supplemental:boolean,concepts:[{name:string,definition:string,example:string,foundation:string,relatedNames:string[]}]}. You have no file, shell or curriculum tools.',
     admitAttachments: false,
     timeoutMs,
-    prepareContent: () => [{ type: 'text', text: JSON.stringify(input) }],
+    prepareContent: () => [{ type: 'text', text: JSON.stringify({ ...input, checkOnlyIfPracticedOnPage: pageSkills(input.subject ?? '', input.page.text).map(h => h.name) }) }],
     tool: {
       name: 'textbook_knowledge_submit',
       description: 'Submit a source-backed candidate for independent review. This does not publish knowledge or change learner mastery.',

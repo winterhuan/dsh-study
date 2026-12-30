@@ -9,7 +9,12 @@ import {
   parseBatchDiagnosis,
   resolveConceptLinks,
   trailingJsonObject,
+  type DiagnosisMiss,
+  storedMistakeDiagnosisJobSchema,
 } from '../../src/student/mistakes/diagnosis.ts'
+import { linkCandidates } from '../../src/student/mistakes/suggestions.ts'
+import { knowledgeLinks } from '../../src/student/knowledge/links.ts'
+import { pageSkills, skillHint } from '../../src/student/knowledge/skills.ts'
 import { recognitionSchema } from '../../src/student/mistakes/parser.ts'
 import { captureSchema, mistakeSchema, type MistakeRow } from '../../src/student/mistakes/schema.ts'
 import type { KnowledgeBook } from '../../src/student/knowledge/schema.ts'
@@ -23,6 +28,7 @@ const pageSha = 'b'.repeat(64)
 
 function mathBook(): KnowledgeBook {
   return {
+    prerequisites: { 'c-mul': [{bookId:'math-2a',conceptId:'c-add'}] },
     book: { format: 1, id: 'math-2a', title: 'Math 2A', subject: 'math', revision: 1, expectedPages: 2 },
     pages: [
       { id: 'p1', position: 1, printedPage: '10', status: 'confirmed', hasContent: true, contentSha256: pageSha, revision: 1 },
@@ -45,6 +51,68 @@ function mathBook(): KnowledgeBook {
     },
   } as KnowledgeBook
 }
+
+it('ranks by arithmetic conditions and never substitutes a nearby chapter for a missing skill', () => {
+  const book = mathBook()
+  book.index!.concepts[0]!.name = '进位加法'
+  book.index!.concepts[1]!.name = '加减法竖式'
+  const select = (stem: string) => linkCandidates([book], 'math', stem, '', [], true).map(l => l.conceptId)
+  expect(select('42＋17＝？')).toEqual([])
+  expect(select('42+18')).toEqual(['c-add'])
+  expect(select('三个人中只有一个人说了真话')).toEqual([])
+  expect(pageSkills('math', '42＋17＝ 42＋18＝').map(s => s.name)).toEqual(['两位数不进位加法', '两位数进位加法'])
+  expect(pageSkills('chinese', '加上标点符号\n改写被字句').map(s => s.name)).toEqual(['标点符号', '被字句转换'])
+  expect(skillHint('chinese', '照样子写词语，水__', '水汪汪')?.name).toBe('ABB 式词语')
+})
+
+it('retrieves relevant anchored concepts outside the hint vocabulary and ignores stale anchors', () => {
+  const book = mathBook()
+  book.book.subject = 'chinese'
+  book.index!.concepts[0]!.name = '句末语气'
+  const lesson = knowledgeLinks([book]).find(l => l.lessonId === 'l1' && !l.conceptId)!
+  const select = (anchor: typeof lesson) => linkCandidates([book], 'chinese', '根据句末语气加上标点', '', [anchor], true).map(l => l.conceptId)
+  expect(select(lesson)).toEqual(['c-add'])
+  expect(select({ ...lesson, contentSha256: indexSha })).toEqual([])
+  expect(select({ ...lesson, indexSha256: pageSha })).toEqual([])
+})
+
+it('keeps a lesson source distinct from a concept with the same ID', () => {
+  const book = mathBook()
+  book.index!.concepts[0]!.id = 'l1'
+  const links = linkCandidates([book], 'math', 'repeated addition')
+  expect(links.map(link => [link.lessonId, link.conceptId])).toEqual([['l1', undefined], ['l1', 'l1']])
+})
+
+it('retries lesson-only and invalid concept sources but not confirmed workbook skills', () => {
+  const book = mathBook()
+  book.index!.concepts[1]!.sources.push({ lessonId: 'l1', pageId: 'p1' })
+  const batch = captureSchema.parse({ id: 'b1', title: 'Quiz', subject: 'math', date: '2026-12-23', closed: true, pages: [] })
+  const links = knowledgeLinks([book])
+  const concept = links.find(l => l.conceptId === 'c-add')!
+  const lesson = links.find(l => l.lessonId === 'l2' && !l.conceptId)!
+  const row = (id: string, sources: typeof links, subject = 'math') => ({ revision: 1, value: mistakeSchema.parse({
+    id, batchId: subject, number: '1', stem: '7+7', answer: '7', reference: '14', note: '', judgment: 'wrong', grading: 'teacher', confirmed: true, links: sources,
+    regions: [{ pageId: 'p', x: 0, y: 0, width: 1, height: 1 }],
+    workbookSource: id === 'skill' ? { workbookId: 'w', pageId: 'p', sourceId: 's', round: 1, index: 0, points: [{ id: 'abcdeabc-1234-4321-8123-123456789abc', subject: 'math' as const, name: 'sum' }] } : undefined,
+  }) })
+  const report = deriveWeakConcepts({ books: [book], batchById: new Map([['math', batch], ['english', { ...batch, subject: 'english' as const }]]), questions: [
+    row('valid', [lesson, links.find(l => l.conceptId === 'c-mul' && l.pageId === 'p1')!]), row('skill', [lesson]), row('lesson', [lesson]),
+    row('index', [{ ...concept, indexSha256: pageSha }]), row('content', [{ ...concept, contentSha256: indexSha }]),
+    row('missing', [{ ...concept, conceptId: 'gone' }]), row('source', [{ ...lesson, conceptId: concept.conceptId }]), row('subject', [concept], 'english'),
+  ] })
+  expect(report.unattributedMistakeIds).toEqual(['lesson', 'index', 'content', 'missing', 'source', 'subject'])
+  expect(report.attributedMistakeCount).toBe(2)
+  expect(report.concepts).toMatchObject([{ conceptId: 'c-mul', lessonId: 'l1', lessonTitle: 'Repeated Addition', mistakeCount: 1 }])
+})
+
+it('keeps reasons for missing results and rejects another question’s concept across restart', () => {
+  const catalog = buildSubjectConceptCatalog([mathBook()], 'math'), misses: DiagnosisMiss[] = []
+  const requested = ['a', 'b', 'c'].map(id => ({ id, subject: 'math' as const, revision: 1, stem: 'sum', number: id, candidates: catalog.slice(0, 1) }))
+  const items = parseBatchDiagnosis({ items: [{ mistakeId: 'a', conceptIds: ['math-2a:c-mul'] }, { mistakeId: 'b', conceptIds: [] }] }, requested, catalog, misses)
+  expect(items).toEqual([])
+  const saved = storedMistakeDiagnosisJobSchema.parse({ snapshot: { id: 'j', status: 'completed', items, misses, completedChunks: 1, totalChunks: 1, failedChunks: 0 }, mistakeIds: ['a','b','c'], chunks: [{ subject: 'math', group: requested.map(({ candidates, ...q }) => q) }], nextChunk: 1 })
+  expect(saved.snapshot.misses?.map(m => m.reason)).toEqual(['invalidConcept', 'insufficient', 'omitted'])
+})
 
 it('builds concept catalog, validates batch diagnosis against live concepts/tags, and derives weak concepts with prerequisites', () => {
   const book = mathBook()

@@ -13,6 +13,7 @@ export interface NotebookEntryBase<Source extends NotebookPersistedSource = Note
     revision: number;
     normalized: string;
     sources: Source[];
+    createdAt: number;
     updatedAt: number;
     category?: string | undefined;
 }
@@ -81,7 +82,11 @@ export declare class BaseNotebookStore<Entry extends NotebookEntryBase<Source>, 
 }, Source extends NotebookPersistedSource = Entry['sources'][number]> {
     protected readonly db: DatabaseSync;
     protected readonly cfg: NotebookStoreConfig<Entry, Command, Source>;
+    private readonly fields;
+    private readonly sources;
+    private readonly quote;
     constructor(db: DatabaseSync, cfg: NotebookStoreConfig<Entry, Command, Source>);
+    private ensure;
     protected decode(row: Record<string, unknown>): Entry;
     /** List current entries, optionally limited to one textbook, lesson, or category. */
     list(owner: string, bookId?: string, lessonId?: string, category?: string): Entry[];

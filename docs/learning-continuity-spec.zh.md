@@ -88,7 +88,7 @@ description: "作答身份与评价可靠性、逐题归属、专项能力分流
 - [学习工作台与个人档案规格](learning-profile-spec.zh.md)——工作台导航、证据派生与近七天回顾。
 - [对话辅导与练习规格](tutoring-spec.zh.md)——原生作答提交、错题分组与历史指导练习。
 - [听读与英语学习规格](english-learning-spec.zh.md)——逐句听读、分句草稿与英语生词本。
-- [考试与测验规格](exams-spec.zh.md)——固定试卷版本与家长核验事务。
+- [考试与测验规格](exams-spec.zh.md)——当前试卷与家长核验事务。
 
 <a id="dev-note"></a>
 ## 开发备注

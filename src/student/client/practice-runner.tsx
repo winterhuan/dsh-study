@@ -361,8 +361,8 @@ function ItemsRunner({ sessionId, prepared, actions, escalateToTutor, synthesize
       </div> : null}
       {current.typingNotice && <small className={css.muted}>{t('practiceTypingNotice')}</small>}
       <HintList hints={current.hints} count={st.hintCount} t={t} />
-      {playSkinsVisible && current.checkKind === 'english-spell' && canUsePhonicsTrack(playTarget) && <PhonicsTrackBuilder key={`phonics:${current.id}`} itemId={current.id} term={playTarget} onUseScaffold={() => patchState(current.id, { usedHint: true })} onChangeDraft={setDraft} onSpeakChunk={text => void speaker.speak(`phonics:${current.id}:${text}`, text, { language: 'en', slow: false })} t={t} />}
-      {playSkinsVisible && current.checkKind === 'chinese-dictate' && canUseRadicalWorkshop(playTarget) && <ChineseRadicalWorkshop key={`radical:${current.id}`} itemId={current.id} term={playTarget} onUseScaffold={() => patchState(current.id, { usedHint: true })} onChangeDraft={setDraft} t={t} />}
+      {playSkinsVisible && current.checkKind === 'english-spell' && canUsePhonicsTrack(playTarget) && <PhonicsTrackBuilder key={`phonics:${current.id}:${playTarget}`} itemId={current.id} term={playTarget} onUseScaffold={() => patchState(current.id, { usedHint: true })} onChangeDraft={setDraft} onSpeakChunk={text => void speaker.speak(`phonics:${current.id}:${text}`, text, { language: 'en', slow: false })} t={t} />}
+      {playSkinsVisible && current.checkKind === 'chinese-dictate' && canUseRadicalWorkshop(playTarget) && <ChineseRadicalWorkshop key={`radical:${current.id}:${playTarget}`} itemId={current.id} term={playTarget} onUseScaffold={() => patchState(current.id, { usedHint: true })} onChangeDraft={setDraft} t={t} />}
       {colProblem && <MathColumnCalcInput problem={colProblem} value={draft} onChange={setDraft} disabled={inputLocked} markHint={t('mathColumnCalcHint')} />}
       <form className={learnCss.editor} onSubmit={event => {
         event.preventDefault()

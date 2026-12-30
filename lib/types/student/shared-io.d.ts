@@ -29,4 +29,6 @@ export declare function waitForWithAbort<T>(promise: Promise<T>, signal: AbortSi
 }): Promise<T>;
 /** Run a synchronous SQLite mutation inside `BEGIN IMMEDIATE` / `COMMIT`, rolling back on failure. */
 export declare function runImmediateTransaction<T>(db: DatabaseSync, fn: () => T): T;
+/** Join the workspace upgrade or run an isolated schema migration on a standalone connection. */
+export declare function migrateTables(db: DatabaseSync, migrate: () => void): void;
 //# sourceMappingURL=shared-io.d.ts.map

@@ -108,7 +108,7 @@ Coverage includes structured English textbook parsing and anti-correction transc
 
 - [Conversational tutoring and practice](tutoring-spec.md) — teaching-aid submissions, recent learning and mistake practice.
 - [Learning workbench and personal profile](learning-profile-spec.md) — profile evidence and seven-day review.
-- [Exams and quizzes](exams-spec.md) — fixed paper versions, answer matching rules and parent confirmation transactions.
+- [Exams and quizzes](exams-spec.md) — editable papers, answer matching rules and parent confirmation transactions.
 - [Storage](storage-v2.md) — protected SQLite database and vocabulary tables.
 
 <a id="dev-note"></a>

@@ -149,7 +149,7 @@ export const verifiedPracticeRecordInputSchema = z.object({
 /** Source-bound input consumed by the persistence layer after Host verification. */
 export type VerifiedPracticeRecordInput = z.infer<typeof verifiedPracticeRecordInputSchema>
 
-/** Persisted row stored in `practice_attempts`. */
+/** A practice submission projected from the activity, answer and selected material. */
 export const persistedPracticeAttemptSchema = z.object({
   id: z.string().min(1).max(160),
   requestHash: z.string().regex(/^[a-f0-9]{64}$/u).optional(),

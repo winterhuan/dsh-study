@@ -57,7 +57,10 @@ export type KnowledgePage = Pick<TextbookPage, 'id' | 'position' | 'printedPage'
 /** Source pages remain available when the index cannot be used; indexState explains why. */
 export interface TranscriptSummary { state: 'none' | 'draft' | 'reviewed' | 'stale'; revision: number; segments: number }
 /** One catalog row with its readable pages, reviewed index state and available learning material. */
-export interface KnowledgeBook { book: Textbook; pages: KnowledgePage[]; index: KnowledgeIndex | null; indexState: 'current' | 'unreviewed' | 'stale' | 'missing' | 'invalid'; error?: string; audio?: LessonAudio[]; transcripts?: Record<string, TranscriptSummary>; courses?: { id: string; chapterId: string; title: string; state: string }[] }
+export interface KnowledgeBook {
+  /** Explicit directed prerequisites, translated to textbook source IDs for the concept browser. */
+  prerequisites?: Record<string, { bookId: string; conceptId: string }[]>
+  book: Textbook; pages: KnowledgePage[]; index: KnowledgeIndex | null; indexState: 'current' | 'unreviewed' | 'stale' | 'missing' | 'invalid'; error?: string; audio?: LessonAudio[]; transcripts?: Record<string, TranscriptSummary>; courses?: { id: string; chapterId: string; title: string; state: string }[] }
 /** Catalog and individual page/image requests keep large books off the wire until opened. */
 export type KnowledgeRequest = { kind: 'catalog' } | { kind: 'audio'; bookId: string; audioId: string; sha256: string } | { kind: 'page'; bookId: string; pageId: string; revision: number } | { kind: 'image'; bookId: string; pageId: string; revision: number; image: 'original' | 'asset'; index: number }
 /** Authorized catalog, revision-bound Markdown, or base64 image content for one request. */

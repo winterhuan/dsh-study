@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Select confirmed textbook pages, generate an interactive OpenMAIC course, and reopen its classroom from the course list. Student uploads the selected text and page images as attachments and saves the classroom’s original answers, feedback and official grades. Companion workbooks support local photo preflight, planned batch organization, Jev review and selected-page transcription. An existing learner profile is optional. Imported textbooks remain available; first use clears superseded learning history and learning backups.
+Select confirmed textbook pages, generate an interactive OpenMAIC course, and reopen its classroom from the course list. Student uploads the selected text and page images as attachments and saves the classroom’s original answers, feedback and official grades. Companion workbooks support local photo preflight, planned batch organization, Jev review and selected-page transcription. An existing learner profile is optional. The first Host startup removes superseded `.study` work artifacts and the Student record-store backup directory; supported schema versions 2 through 5 migrate to v6 without deleting supported learning records.
 
 ## Table of Contents
 
@@ -137,7 +137,7 @@ English vocabulary cards and reading selections show letter patterns for ASCII w
 
 For a completed school paper, use **Import school paper** in **Exams and quizzes**. Upload photos in page order, then transcribe each page or enter questions manually. Check every question against the original before saving the page. Wrong and partially correct answers enter the mistake book. Study does not calculate a total score for school papers.
 
-Open **Exams and quizzes** from the right-side Learning workbench. Choose a confirmed textbook, lesson and concepts, then set quiz or exam rules, question types, count, total points and the first attempt mode. Study uses the Session's selected model to create a draft; review the student paper and the separate answer guide, edit questions as needed, save, then seal the version before starting an attempt. Generation may incur model charges. See the [exams and quizzes specification](docs/exams-spec.md) for supported question types, scoring, review states and data ownership.
+Open **Exams and quizzes** from the right-side Learning workbench. Choose a confirmed textbook, lesson and concepts, then set quiz or exam rules, question types, count, total points and the first attempt mode. Study uses the Session's selected model to create a draft; review the student paper and separate answer guide, edit the questions, save, and start an attempt. Papers remain editable. Each attempt keeps its answers and scoring evidence when the current paper changes. Generation may incur model charges. See the [exams and quizzes specification](docs/exams-spec.md) for supported question types, scoring, review states and data ownership.
 
 An online attempt saves answers as you work and resumes after navigation or refresh. The browser also keeps unsaved drafts scoped to the workspace and attempt, restoring them only while the same attempt remains in progress at the same revision. Resuming restores recorded quiz hints; a retake starts with none. Exams provide no hint before submission. After submission, a parent opens Review manually, checks each question against the accepted answers and scoring guide, and confirms the result. Creating an attempt requires confirmation and also offers resuming an existing attempt in progress. For paper, print the student paper, then collect page photos with a Phone paired for exam uploads in the same workspace. The Phone keeps photos queued offline until the Host acknowledges them. Review the source images and transcriptions before confirmation; missing pages, unreadable answers and pending judgments cannot become zero by default. Reprinting resumes the same attempt, while an explicit retake creates another attempt and preserves the earlier result.
 
@@ -164,7 +164,7 @@ This repository forks [THU-MAIC/dsh-openmaic](https://github.com/THU-MAIC/dsh-op
 
 The [record store](src/student/records/store.ts) uses `$DSH_HOME/student-records/<workspace-hash>/records.sqlite`, with `~/.dsh` as the default home. Normal writes require a protected database outside agent-writable roots. Textbook files remain in the workspace. [Storage details](docs/storage-v2.md) define cutover and persistence.
 
-When replacing `@winterhuan/dsh-student`, remove its package layer before adding Study to the same profile; retain the `student` Host configuration and preset ID. Database paths, credential keys and course/job IDs remain unchanged. The existing cutover marker is reused. On first use with pre-cutover data, cutover deletes old courses, answers, reviews and Student learning backups while retaining imported books, page images, Markdown and directories. A marker prevents later restarts from deleting new courses or results. Student offers no backup or restore operation.
+When replacing `@winterhuan/dsh-student`, remove its package layer before adding Study to the same profile; retain the `student` Host configuration and preset ID. Database paths, credential keys and course/job IDs remain unchanged. The existing cutover marker is reused. On first use, cutover removes superseded `.study` work artifacts and the Student record-store backup directory; it does not delete migrated course, answer or review records. Supported schema versions 2 through 5 migrate transactionally to v6. Back up the database and workspace-owned textbook files before upgrading. Student offers no in-app backup or restore operation.
 
 </details>
 
@@ -174,7 +174,7 @@ When replacing `@winterhuan/dsh-student`, remove its package layer before adding
 ## Further Exploration
 
 - [Study skill](knowledge/skills/study/SKILL.md) — engaging course design, selected material and generation retries.
-- [Integrated knowledge base](docs/knowledge-library.md) — primary library tabs, `knowledge.json` index contract and Jev review.
+- [Integrated knowledge base](docs/knowledge-library.md) — library navigation, reviewed textbook catalog and Jev review.
 - [Companion workbook intake](docs/workbooks-spec.md) — batch preflight, page organization, Jev verification and lesson practice.
 - [Conversational tutoring and practice](docs/tutoring-spec.md) — teaching-aid answers, recent learning, mistake assistance and history-guided practice.
 - [Listening and English learning](docs/english-learning-spec.md) — sentence listening, local reading self-review, transcript drafts, English reading and vocabulary notebook.
@@ -186,8 +186,8 @@ When replacing `@winterhuan/dsh-student`, remove its package layer before adding
 - [Responsive learning flow](docs/responsive-learning-spec.md) — three-tier action routing, single-step feedback, local deterministic practice runner, question prefetching and multi-step practice packs.
 - [Learning companion](docs/learning-companion-spec.md) — floating 3D/2D companion personas, contextual guidance and tiered TTS lip-sync.
 - [Learning rewards](docs/learning-rewards-spec.md) — adventure collections, actual-answer awards and family agreements.
-- [Exams and quizzes](docs/exams-spec.md) — sealed paper versions, online and paper attempts, Phone return, parent review and evidence.
-- [Storage](docs/storage-v2.md) — textbook retention, protected SQLite tables, course persistence and cutover.
+- [Exams and quizzes](docs/exams-spec.md) — editable papers, online and paper attempts, Phone return, parent review and evidence.
+- [Storage](docs/storage-v2.md) — protected SQLite ownership, relational records and schema migration.
 
 <a id="model-experience"></a>
 ## Model Experience

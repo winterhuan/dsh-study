@@ -22,6 +22,8 @@ export declare function textbookSnapshot(store: TextbookStore, bookId: string): 
             message: string;
             retryAt?: number | undefined;
         } | undefined;
+        grade?: number | undefined;
+        semester?: string | undefined;
     };
     pages: {
         format: 1;
@@ -30,7 +32,7 @@ export declare function textbookSnapshot(store: TextbookStore, bookId: string): 
         position: number;
         printedPage: string;
         sha256: string;
-        mediaType: "image/jpeg" | "image/png" | "image/webp";
+        mediaType: "" | "image/jpeg" | "image/png" | "image/webp";
         width: number;
         height: number;
         original: string;

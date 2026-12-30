@@ -16,6 +16,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
             owner: {
                 sessionId: StudentSessionId;
                 active: boolean;
+                openMistakeId?: string;
                 mistakeStates?: Record<string, import('../profile/schema.ts').LearningStatus> | undefined;
             };
         };

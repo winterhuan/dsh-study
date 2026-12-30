@@ -2,7 +2,9 @@
 import { z } from 'zod'
 import { randomUUID } from 'node:crypto'
 import { knowledgeIndexSchema, type KnowledgeIndex } from '../knowledge/schema.ts'
+import { retainTextbookIds } from '../knowledge/identity.ts'
 import { conceptName } from '../knowledge/concepts.ts'
+import { pageSkills } from '../knowledge/skills.ts'
 import { reviewMerges, reviewSkill } from './catalog-review.ts'
 import type { TextbookStore } from './store.ts'
 import { adjudicationReceiptSchema, type TextbookProcessing, type TextbookPage, TextbookError } from './schema.ts'
@@ -114,10 +116,10 @@ export async function processTextbook(store: TextbookStore, original: TextbookPr
       uncontestedScores.push(reuse.review.uncontestedMinimumScore ?? reuse.review.minimumScore)
     }
     for (const [i, page] of pages.entries()) {
+      if (reuse) continue
       const assets: NonNullable<ReviewRequest['assets']> = {}
       async function asset(path: string) { const bytes = await reviewImage(await store.bytes(path)), id = `image-${digest(bytes)}`; assets[id] = { type: 'image', format: 'jpg', data_base64: bytes.toString('base64') }; return id }
       if (digest(await store.bytes(page.original)) !== page.sha256) throw new ProcessingError('stale', '原图与已接收的照片不一致，请重新导入。')
-      if (reuse) continue
       const photo = await asset(page.original), illustrations = []
       for (const image of page.content!.assets) illustrations.push({ image: await asset(image.path), crop: image })
       const blocks = transcriptionBlocks(texts[i]!, Object.fromEntries(illustrations.map(item => [`../assets/${item.crop.path.split('/').at(-1)}`, item.image])))
@@ -144,7 +146,7 @@ export async function processTextbook(store: TextbookStore, original: TextbookPr
       await update({ completedPages: i + 1 })
     }
     await update({ state: 'generating', completedPages: pages.length })
-    const reviewed = pages.map((page, i) => prior?.pages.some(p => p.id === page.id && p.sha256 === page.sha256 && p.contentSha256 === digest(texts[i]!))
+    const reviewed = pages.map((page, i) => prior?.pages.some(p => p.id === page.id && p.contentSha256 === digest(texts[i]!))
       ? [...new Set(prior.concepts.filter(c => c.sources.some(s => s.pageId === page.id)).map(c => conceptName(book.subject, c.name)))] : [])
     const candidates: PageCandidate[] = []
     for (const [i, page] of pages.entries()) {
@@ -181,11 +183,6 @@ export async function processTextbook(store: TextbookStore, original: TextbookPr
       lesson.pageIds.push(page.id)
       for (const [j, concept] of candidate.concepts.entries()) concepts.push({ id: `concept-${i + 1}-${j + 1}`, name: concept.name, definition: concept.definition, example: concept.example, foundation: concept.foundation, sources: [{ pageId: page.id, lessonId: lesson.id }], related: [] })
     }
-    for (const lesson of lessons) {
-      const previousId = lesson.id
-      lesson.id = `chapter-${digest(JSON.stringify([...lesson.pageIds].sort())).slice(0, 32)}`
-      for (const concept of concepts) for (const source of concept.sources) if (source.lessonId === previousId) source.lessonId = lesson.id
-    }
     for (const [i, candidate] of candidates.entries()) for (const [j, concept] of candidate.concepts.entries()) {
       const entry = concepts.find(item => item.id === `concept-${i + 1}-${j + 1}`)!
       entry.related = [...new Set(concept.relatedNames.flatMap(name => { const other = concepts.find(item => item.id !== entry.id && conceptName(book.subject, item.name) === conceptName(book.subject, name)); return other ? [other.id] : [] }))]
@@ -194,9 +191,11 @@ export async function processTextbook(store: TextbookStore, original: TextbookPr
     const check = (request: ReviewRequest, id: string) => review(request, pages.find(p => p.id === id), sourceTexts.get(id))
     const merged = await reviewMerges(book.subject, concepts, sourceTexts, check)
     concepts.splice(0, concepts.length, ...merged.concepts)
+    retainTextbookIds(book.subject,lessons,concepts,prior)
     for (const [i, page] of pages.entries()) {
       const names = new Set(concepts.filter(c => c.sources.some(s => s.pageId === page.id)).map(c => conceptName(book.subject, c.name)))
-      const missing = reviewed[i]!.filter(name => !names.has(name))
+      const missing = reviewed[i]!.filter(name => !names.has(name) && !prior?.concepts.some(old =>
+        conceptName(book.subject,old.name) === name && concepts.some(c => c.id === old.id && c.sources.some(s => s.pageId === page.id))))
       if (missing.length) {
         await correctCandidate(page, new ProcessingError('needs-correction', `第 ${page.position} 张缺少已审核知识点：${missing.join('、')}`))
         return
@@ -221,13 +220,14 @@ export async function processTextbook(store: TextbookStore, original: TextbookPr
       const sameLesson = previous && previous.title === lesson.title && previous.unit === lesson.unit && previous.supplemental === lesson.supplemental && JSON.stringify(previous.pageIds) === JSON.stringify(lesson.pageIds)
       const onPage = concepts.filter(c => c.sources.some(s => s.pageId === page.id))
       const coverage = (list: KnowledgeIndex['concepts']) => JSON.stringify(list.filter(c => c.sources.some(s => s.pageId === page.id)).map(c => JSON.stringify([c.name, c.definition])).sort())
-      if (sameLesson && coverage(reuse!.concepts) === coverage(onPage)) continue
+      const checkSkills = pageSkills(book.subject, texts[i]!).filter(h => !onPage.some(c => h.matches.test(c.name))).map(h => h.name)
+      if (!checkSkills.length && sameLesson && coverage(reuse!.concepts) === coverage(onPage)) continue
       try { await review({ model: REVIEW_MODEL, state: { page: texts[i], previous: texts[i - 1], next: texts[i + 1], navigation: { unit: lesson.unit, title: lesson.title, supplemental: lesson.supplemental } }, questions: {
         ...sameLesson ? {} : {
         title: question('The navigation title and unit accurately identify the whole lesson or supplementary section on this page, including continuations and exercises.'),
         boundary: question('The proposed navigation grouping respects the lesson boundaries visible in the current and adjacent pages.'),
         },
-        coverage: question({ claim: 'The final concepts cover the distinct learning skills explicitly taught or practiced here, including exercises and review tasks. Do not require incidental mentions. A supplemental page may have no concepts. A teaching page is not mislabeled supplemental.', concepts: onPage.map(({name, definition}) => ({name, definition})), supplemental: candidate.supplemental }),
+        coverage: question({ claim: 'The final concepts cover the distinct learning skills explicitly taught or practiced here, including exercises and review tasks. Verify possible omissions against this page only; equivalent wording is sufficient. Do not require incidental mentions. A supplemental page may have no concepts. A teaching page is not mislabeled supplemental.', possibleOmissions: checkSkills, concepts: onPage.map(({name, definition}) => ({name, definition})), supplemental: candidate.supplemental }),
       } }, page, texts[i]!) } catch (error) { await correctCandidate(page, error); return }
     }
     for (const concept of concepts) {

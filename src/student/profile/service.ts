@@ -1,20 +1,23 @@
 /** Authorized, read-only evidence aggregation and explicit personal-profile edits. */
+import { historySummary } from './history.ts'
 import { lessonSource } from '../notebooks/sources.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { z } from 'zod'
 import type { StudentSessionId, StudentTransportConfig } from '../types.ts'
+import type { StudentRecordStore } from '../records/store.ts'
 import { profileCommandSchema, type ProfileCommand, type PersonalProfile, type LearningProfileView, type LearningEvidence, type RecentLearningActivity, type ExamPendingSummary, type PendingAudioSummary } from './schema.ts'
 import { rewardCommandSchema, type RewardCommand, type RewardResult } from '../rewards/schema.ts'
-import { settled } from '../workbooks/schema.ts'
+import { placedLessons } from '../workbooks/scope.ts'
+import { inWorkbookLesson, settled } from '../workbooks/schema.ts'
 import { lessonSchema } from '../openmaic.ts'
 import { courseEvidence, courseRequests } from '../records/courses.ts'
 import { learningSessions } from '../learning-sessions.ts'
 import { isStudentTaskSession } from '../task-session.ts'
 import { practiceContext, weeklyReview } from './review.ts'
 import type { TutoringSelection } from '../tutoring/schema.ts'
-import { ACTIVITY_KINDS, lessonTopicKey, learningTopics, evidenceForTopic, mistakeConsolidationStates } from './derive.ts'
+import { ACTIVITY_KINDS, attributedMistake, topicIdForEvidence, lessonTopicKey, learningTopics, evidenceForTopic, mistakeConsolidationStates } from './derive.ts'
 import { vocabularyReviewStates } from '../vocabulary/review-state.ts'
 import { chineseWordReviewStates } from '../chinese-wordbook/review-state.ts'
 import { deriveWritingPortfolio } from '../tutoring/writing-archive.ts'
@@ -26,7 +29,8 @@ import { setTimeout } from 'node:timers/promises'
 
 declare module '@deepseek-ai/cordis' { interface Context { studentProfile: StudentProfile } }
 const querySchema = z.object({
-  source: z.enum(['conversation', 'classroom', 'exam', 'workbook', 'practice']).optional(),
+  scope:z.object({pointId:z.string().uuid().optional(),subject:z.string().max(32).optional(),bookId:z.string().max(160).optional(),unit:z.string().max(500).optional(),lessonId:z.string().max(160).optional()}).strict().optional(),
+  source: z.enum(['conversation', 'classroom', 'exam', 'school', 'standalone', 'workbook', 'practice']).optional(),
   outcome: z.enum(['correct', 'incorrect', 'unknown']).optional(), unassessedOnly: z.boolean().optional(),
   weekly: z.boolean().optional(), offset: z.number().int().nonnegative().max(1000000).optional(), topicId: z.string().max(1000).optional(), courseId: z.string().max(160).optional(), evidenceId: z.string().max(500).optional(), rewardOffset: z.number().int().nonnegative().max(1000000).optional(),
 }).strict()
@@ -43,8 +47,8 @@ const countDueEntries = (entries: readonly { id: string }[], states: Record<stri
   entries.filter(entry => DUE_STATES.has(states[entry.id] ?? 'unknown')).length
 const selectionLessonCount = (rows: readonly LearningEvidence[]) =>
   new Set(rows.flatMap(row => row.exam ? [row.exam.lessonId] : row.selection && 'lessonId' in row.selection ? [row.selection.lessonId] : [])).size
-const subjectPracticeRows = (rows: readonly LearningEvidence[], bookIds: ReadonlySet<string>) =>
-  rows.filter(row => (row.exam && bookIds.has(row.exam.bookId)) || (row.selection && 'bookId' in row.selection && bookIds.has(row.selection.bookId)) || (row.courseMaterial && bookIds.has(row.courseMaterial.bookId)))
+const subjectPracticeRows = (rows: readonly LearningEvidence[], bookIds: ReadonlySet<string>, subject: string) =>
+  rows.filter(row => row.subject ? row.subject === subject : (row.exam && bookIds.has(row.exam.bookId)) || (row.selection && 'bookId' in row.selection && bookIds.has(row.selection.bookId)) || (row.courseMaterial && bookIds.has(row.courseMaterial.bookId)))
 function countSubjectErrorTags<Tag extends string>(
   batches: ReadonlyArray<{ id: string; subject: string }>,
   questions: ReadonlyArray<{ question: { confirmed: boolean; batchId: string; errorTags: readonly string[] } }>,
@@ -58,6 +62,32 @@ function countSubjectErrorTags<Tag extends string>(
     for (const tag of question.errorTags) if (tagSet.has(tag)) counts[tag as Tag] = (counts[tag as Tag] ?? 0) + 1
   }
   return counts
+}
+
+/** Resolve only confirmed, revision-matched mistakes from already authorized evidence. */
+export function attachMistakePoints(
+  rows: LearningEvidence[], owner: string, catalog: Pick<StudentRecordStore['knowledgePoints'], 'get'>,
+  questions: ReturnType<StudentRecordStore['mistakes']['questionsWithRevision']>,
+  sources: ReturnType<StudentRecordStore['knowledgePoints']['sources']>,
+): void {
+  const byId = new Map(questions.map(item => [item.question.id, item]))
+  for (const row of rows) {
+    if (row.answerId || row.knowledgePoints?.length || row.mistakeRef?.mode === 'variant') continue
+    const ref = attributedMistake(row)
+    const item = ref && byId.get(ref.mistakeId)
+    if (ref && (!item?.question.confirmed || item.revision !== ref.revision && !item.equivalentRevisions?.includes(ref.revision))) continue
+    const origin = item?.question.workbookSource
+    const ids = new Set(row.knowledgePointIds ?? origin?.points?.map(p => p.id))
+    const linked = sources.get(topicIdForEvidence(row))
+    if (linked) ids.add(linked.id)
+    for (const link of item?.question.links ?? []) {
+      if (!link.conceptId || !link.lessonId || !link.indexSha256) continue
+      const point = sources.get(lessonTopicKey(link.bookId,link.indexSha256,link.lessonId,link.conceptId))
+      if (point) ids.add(point.id)
+    }
+    const points = [...ids].flatMap(id => catalog.get(owner,id) ?? [])
+    if (points.length) row.knowledgePoints = points
+  }
 }
 
 /** Profile Remote owns evidence aggregation and explicit user edits independently of material actions. */
@@ -122,18 +152,19 @@ export class StudentProfile extends TypertRemoteService {
       } catch (error) { signal.throwIfAborted(); partial = true; this.ctx.logger.warn('Learning profile session read failed: %s', error) }
       finally { observation?.[Symbol.dispose]() }
     }
+    const contexts: LearningEvidence[] = [...examEvidence(store.exams,ownerKey), ...store.practice.evidence(ownerKey)]
     for (const { request, answers } of courseEvidence(store)) {
       const id = request.sessionId as StudentSessionId
       if (!this.allowsSession(id)) continue
       for (const answer of answers) {
-        rows.push({ id: 'course/' + request.id + '/' + answer.id, at: answer.at ?? null, sessionId: id,
+        contexts.push({ id: 'course/' + request.id + '/' + answer.id, at: answer.at ?? null, sessionId: id,
           title: request.title, question: answer.question, answer: Array.isArray(answer.answer) ? answer.answer.join(', ') : answer.answer,
           feedback: answer.feedback, recording: false, source: 'classroom', courseId: request.id, grade: answer.grade, assessed: true,
           outcome: answer.correct === true ? 'correct' : answer.correct === false ? 'incorrect' : 'unknown', hint: 'unknown',
           ...('lessonId' in request.selection.target ? { selection: { kind: 'passage' as const, bookId: request.selection.bookId, lessonId: request.selection.target.lessonId, indexSha256: request.selection.indexSha256 } } : { courseMaterial: { bookId: request.selection.bookId, unit: request.selection.target.unit } }) })
       }
     }
-    rows.push(...examEvidence(store.exams, ownerKey).map(item => ({ ...item, assessed: true })), ...store.workbooks.evidence(ownerKey), ...store.practice.evidence(ownerKey))
+    rows.push(...store.answerEvidence(sessionId,contexts))
     activities.push(...store.practice.recentActivities(ownerKey))
     const visible = rows.filter(row => this.allowsSession(row.sessionId)).sort((a, b) => (b.at ?? 0) - (a.at ?? 0) || a.id.localeCompare(b.id))
     const seenActivity = new Set<string>()
@@ -169,9 +200,11 @@ export class StudentProfile extends TypertRemoteService {
       else row.selection = { kind: 'passage', bookId: bookId, lessonId: source.lessonId, indexSha256: source.indexSha256, practice: { conceptId: source.conceptId } }
     }
     const books = catalog.kind === 'catalog' ? catalog.books : []
-    const topics = learningTopics(books, authorized, Date.now())
     const batches = store.mistakes.batches()
     const questions = store.mistakes.questionsWithRevision()
+    const sources = store.knowledgePoints.sources(ownerKey, books)
+    attachMistakePoints(authorized, ownerKey, store.knowledgePoints, questions, sources)
+    const topics = learningTopics(books, authorized, Date.now(), sources)
     const revisions = new Map(questions.map(({ question, revision }) => [question.id, revision]))
     // Changed or removed questions, recordings and notebook entries cannot remain actionable recommendations.
     for (const topic of topics) {
@@ -194,12 +227,13 @@ export class StudentProfile extends TypertRemoteService {
     }
     const selected = input.topicId ? topics.find(topic => topic.id === input.topicId) : undefined
     const scoped = input.evidenceId ? authorized.filter(row => row.id === input.evidenceId) : input.courseId ? authorized.filter(row => row.courseId === input.courseId) : input.topicId ? selected ? evidenceForTopic(selected, authorized) : [] : authorized
-    const evidence = scoped.filter(row => (!input.source || input.source === row.source) && (!input.unassessedOnly || needsAssessment(row)) && (!input.outcome || row.outcome === input.outcome && !needsAssessment(row)))
+    const range = input.scope ? store.scopedEvidence(scoped,books,input.scope) : scoped
+    const evidence = range.filter(row => (!input.source || input.source === row.source) && (!input.unassessedOnly || needsAssessment(row)) && (!input.outcome || row.outcome === input.outcome && !needsAssessment(row)))
     const offset = input.offset ?? 0, now = Date.now()
     const subjectBookIds = (subject: string) => new Set(books.filter(book => book.book.subject === subject).map(book => book.book.id))
     const englishBooks = subjectBookIds('english'), chineseBooks = subjectBookIds('chinese'), mathBooks = subjectBookIds('math')
     const listening = authorized.filter(row => (row.selection?.kind === 'audio' || row.selection?.kind === 'recitation') && englishBooks.has(row.selection.bookId))
-    const englishPractice = subjectPracticeRows(authorized, englishBooks)
+    const englishPractice = subjectPracticeRows(authorized, englishBooks, 'english')
     const englishWritingPortfolio = deriveWritingPortfolio(authorized, englishBooks)
     const vocabularyEntries = store.vocabulary.list(ownerKey)
     const vocabularyStates = knownStates(vocabularyReviewStates(vocabularyEntries, authorized, now))
@@ -223,7 +257,7 @@ export class StudentProfile extends TypertRemoteService {
       mistakeTags: countSubjectErrorTags<ChineseErrorTag>(batches, questions, 'chinese', CHINESE_ERROR_TAGS),
       ...(writingPortfolio.length ? { writingPortfolio } : {}),
     }
-    const mathPractice = subjectPracticeRows(authorized, mathBooks)
+    const mathPractice = subjectPracticeRows(authorized, mathBooks, 'math')
     const mathEntries = store.mathNotebook.list(ownerKey)
     const notebookByCategory = { formula: 0, unit: 0, method: 0, pitfall: 0 }
     for (const entry of mathEntries) notebookByCategory[entry.category] += 1
@@ -255,7 +289,7 @@ export class StudentProfile extends TypertRemoteService {
     const unassessedCount = authorized.filter(needsAssessment).length
     const sessionSummary = { total: 0, independent: 0, assisted: 0, incorrect: 0, pending: 0 }
     for (const row of authorized) {
-      if (row.sessionId !== sessionId) continue
+      if (row.workspaceRecord || row.sessionId !== sessionId) continue
       sessionSummary.total++
       if (row.outcome === 'incorrect') sessionSummary.incorrect++
       else if (row.outcome === 'unknown' || row.hint === 'unknown') sessionSummary.pending++
@@ -276,8 +310,9 @@ export class StudentProfile extends TypertRemoteService {
     for (const page of wbSnap.pages) {
       const bookId = workbookBooks.get(page.workbookId)
       if (!bookId || page.archived || (page.state !== 'ready' && page.state !== 'draft')) continue
-      const remaining = page.questions.length - settled(page).size
-      for (const lessonId of page.lessons) {
+      const done = settled(page)
+      for (const lessonId of placedLessons(page)) {
+        const remaining = page.questions.filter((_,i) => !done.has(i) && inWorkbookLesson(page,i,lessonId)).length
         const info = lessonTopics.get(lessonTopicKey(bookId, page.indexHash, lessonId))?.textbook
         if (info && remaining > 0) info.remaining += remaining
       }
@@ -289,14 +324,14 @@ export class StudentProfile extends TypertRemoteService {
         weekly: store.cadence.readCheckIn(ownerKey, 'weekly', cadenceWindows.weekly.windowKey, now),
         monthly: store.cadence.readCheckIn(ownerKey, 'monthly', cadenceWindows.monthly.windowKey, now),
       },
-      mistakes: questions, batches, mistakeStates, workbooks: wbSnap.books, workbookPages: wbSnap.pages,
+      mistakes: questions, batches, mistakeStates, workbooks: wbSnap.books, workbookPages: wbSnap.pages, workbookQuestionIds: store.workbooks.questionIds(ownerKey),
       notebookDue: { english: countDueEntries(vocabularyEntries, vocabularyStates), chinese: countDueEntries(chineseEntries, wordbookStates), math: countDueEntries(mathEntries, notebookStates) },
       englishTouches: store.cadence.listEnglishTouches(ownerKey), readings: store.cadence.listReadings(ownerKey),
       shelfBooks: store.reading.listBooks(ownerKey), libraryPassages: store.reading.listPassageMeta(ownerKey),
     })
     const value: LearningProfileView = {
       ...(input.weekly ? { weekly: weeklyReview(topics, authorized, now) } : {}),
-      profile: store.learningProfile.read(ownerKey), topics, evidence: evidence.slice(offset, offset + 30), total: evidence.length, offset, partial,
+      profile: store.learningProfile.read(ownerKey), topics, history:historySummary(evidence,now), evidence: evidence.slice(offset, offset + 30), total: evidence.length, offset, partial,
       rewards: store.learningRewards.view(ownerKey, authorized, this.allowsSession, now, input.rewardOffset),
       english, chinese, math, recentActivities: recentActivities.filter(item => this.allowsSession(item.sessionId)),
       examSummary, mistakeStates, parentOverview, unassessedCount, allEvidenceTotal: authorized.length, sessionSummary, cadence,

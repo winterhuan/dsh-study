@@ -75,7 +75,7 @@ export interface WorkbenchNavState {
     /** Active evidence drill-down scope in parent profile. */
     readonly evidenceScope: EvidenceScope | null;
     /** Active evidence list filters in parent profile. */
-    readonly evidenceFilters: Pick<ProfileQuery, 'source' | 'outcome' | 'unassessedOnly'>;
+    readonly evidenceFilters: Pick<ProfileQuery, 'source' | 'outcome' | 'unassessedOnly' | 'scope'>;
     /** Current pagination offset index for parent evidence list. */
     readonly evidencePage: number;
     /** Current pagination offset index for rewards receipts. */
@@ -125,7 +125,7 @@ export type WorkbenchNavAction = {
     readonly scope: EvidenceScope | null;
 } | {
     readonly type: 'SET_EVIDENCE_FILTERS';
-    readonly filters: Pick<ProfileQuery, 'source' | 'outcome' | 'unassessedOnly'>;
+    readonly filters: Pick<ProfileQuery, 'source' | 'outcome' | 'unassessedOnly' | 'scope'>;
 } | {
     readonly type: 'SET_EVIDENCE_PAGE';
     readonly page: number;
