@@ -188,6 +188,7 @@ export declare const bankCommandSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
         paper: "paper";
     }>;
 }, z.core.$strict>], "action">;
+/** Command accepted by the question-bank handler. */
 export type BankCommand = z.infer<typeof bankCommandSchema>;
 export type BankFilter = z.infer<typeof filter>;
 export type BankDecision = z.infer<typeof decision>;
@@ -526,6 +527,7 @@ export declare const bankReplySchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
     paperId: z.ZodString;
     versionId: z.ZodString;
 }, z.core.$strip>], "kind">;
+/** Reply returned by the question-bank handler. */
 export type BankReply = z.infer<typeof bankReplySchema>;
 export {};
 //# sourceMappingURL=schema.d.ts.map

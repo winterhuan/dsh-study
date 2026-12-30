@@ -39,7 +39,9 @@ export const graphReplySchema = z.object({
   }).nullable(),
 })
 
+/** Command accepted by the knowledge-graph handler. */
 export type GraphCommand = z.infer<typeof graphCommandSchema>
+/** Reply returned by the knowledge-graph handler. */
 export type GraphReply = z.infer<typeof graphReplySchema>
 export type GraphNode = z.infer<typeof node>
 export type GraphEdge = z.infer<typeof edge>

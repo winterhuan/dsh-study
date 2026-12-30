@@ -78,7 +78,7 @@ export function projectResults(book: KnowledgeBook, page: WorkbookPage, links: M
 }
 
 /** The source is fixed by the unique answer. A reconciliation only refreshes its reviewed links. */
-export function syncWorkbookMistakes(store: MistakeStore, pairs: { before: WorkbookPage; after: WorkbookPage }[], subject: Workbook['subject']) {
+export function syncWorkbookMistakes(store: Pick<MistakeStore, 'questionsWithRevision' | 'writeSourceInTransaction'>, pairs: { before: WorkbookPage; after: WorkbookPage }[], subject: Workbook['subject']) {
   const rows = new Map(pairs.flatMap(({ before, after }) => after.results.flatMap((r, i) => r.question.status === 'wrong' || r.question.status === 'partial'
     ? [[key(after, r), { page: after, r, changed: before !== after, reviewChanged: JSON.stringify(before.attributions[r.index]) !== JSON.stringify(after.attributions[r.index]), old: before.results[i]?.links ?? [] }] as const] : [])))
   if (!rows.size) return

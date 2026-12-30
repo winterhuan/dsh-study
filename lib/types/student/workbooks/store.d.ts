@@ -7,6 +7,7 @@ import { type WorkbookPage, type WorkbookCommand, type WorkbookReply, type Workb
 import { WorkbookIntakeStore } from './intake-store.ts';
 import type { KnowledgePointCatalog } from '../knowledge/catalog.ts';
 import { WorkbookRows } from './rows.ts';
+type WorkbookMistakes = Pick<MistakeStore, 'workspace' | 'retainPhoto' | 'questionsWithRevision' | 'writeSourceInTransaction'>;
 /** One store per workspace. Owner keys include both learner and term. */
 export declare class WorkbookStore {
     private db;
@@ -14,7 +15,7 @@ export declare class WorkbookStore {
     private points;
     private rows;
     readonly intake: WorkbookIntakeStore;
-    constructor(db: DatabaseSync, mistakes: MistakeStore, points: KnowledgePointCatalog, rows: WorkbookRows);
+    constructor(db: DatabaseSync, mistakes: WorkbookMistakes, points: KnowledgePointCatalog, rows: WorkbookRows);
     /** Upgrade attempts before attaching dependent mistake records. */
     static openRows(db: DatabaseSync, points: KnowledgePointCatalog): WorkbookRows;
     private book;
@@ -394,4 +395,5 @@ export declare class WorkbookStore {
     private publish;
     private writeMistakes;
 }
+export {};
 //# sourceMappingURL=store.d.ts.map

@@ -25,6 +25,7 @@ import { listSections } from './sections.ts'
 const hash = (v: Buffer | string) => createHash('sha256').update(v).digest('hex')
 const stale = () => new Error('练习页已更新，请刷新后重试')
 const changed = () => new Error('教材目录已变化，请重新核对课本关联')
+type WorkbookMistakes = Pick<MistakeStore, 'workspace' | 'retainPhoto' | 'questionsWithRevision' | 'writeSourceInTransaction'>
 function retainedAttributions(page: WorkbookPage, questions: WorkbookPage['questions']): WorkbookPage['attributions'] {
   return questions.map((question, index) => {
     const previous = page.attributions[index]
@@ -62,7 +63,7 @@ function summary(p: WorkbookPage): WorkbookSummary {
 /** One store per workspace. Owner keys include both learner and term. */
 export class WorkbookStore {
   readonly intake: WorkbookIntakeStore
-  constructor(private db: DatabaseSync, private mistakes: MistakeStore, private points: KnowledgePointCatalog, private rows: WorkbookRows) {
+  constructor(private db: DatabaseSync, private mistakes: WorkbookMistakes, private points: KnowledgePointCatalog, private rows: WorkbookRows) {
     this.intake = new WorkbookIntakeStore(db, rows)
   }
   /** Upgrade attempts before attaching dependent mistake records. */

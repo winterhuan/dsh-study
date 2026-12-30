@@ -66,6 +66,7 @@ export interface MistakeRecord {
   reviewStatus: string
   points: Array<z.infer<typeof knowledgePointSchema>>
 }
+/** Current synchronized mistake row, including a deletion marker when its value is null. */
 export interface MistakeRow { record?: MistakeRecord; key: string; revision: number; operationId: string; value: Capture | Mistake | null }
 const write = { operationId: textbookId, revision: z.number().int().nonnegative() }
 export const mistakeCommandSchema = z.discriminatedUnion('action', [

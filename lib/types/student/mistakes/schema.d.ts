@@ -306,6 +306,7 @@ export interface MistakeRecord {
     reviewStatus: string;
     points: Array<z.infer<typeof knowledgePointSchema>>;
 }
+/** Current synchronized mistake row, including a deletion marker when its value is null. */
 export interface MistakeRow {
     record?: MistakeRecord;
     key: string;

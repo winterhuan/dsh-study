@@ -38,6 +38,7 @@ export const bankCommandSchema = z.discriminatedUnion('action',[
   z.object({action:z.literal('grade'),attemptId:id,revision,grades:z.array(grade).min(1).max(100)}).strict(),
   z.object({action:z.literal('paper'),questionIds:ids,requestId:id,bookId:id.optional(),title:z.string().trim().min(1).max(160),mode:z.enum(['paper','online'])}).strict(),
 ])
+/** Command accepted by the question-bank handler. */
 export type BankCommand = z.infer<typeof bankCommandSchema>
 export type BankFilter = z.infer<typeof filter>
 export type BankDecision = z.infer<typeof decision>
@@ -66,4 +67,5 @@ export const bankReplySchema=z.discriminatedUnion('kind',[
   listSchema,z.object({kind:z.literal('activity'),activity:bankActivitySchema}),
   z.object({kind:z.literal('saved'),questionIds:z.array(id)}),z.object({kind:z.literal('paper'),paperId:id,versionId:id}),
 ])
+/** Reply returned by the question-bank handler. */
 export type BankReply=z.infer<typeof bankReplySchema>

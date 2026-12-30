@@ -137,7 +137,7 @@ export declare function projectResults(book: KnowledgeBook, page: WorkbookPage, 
     answerKey?: string | undefined;
 };
 /** The source is fixed by the unique answer. A reconciliation only refreshes its reviewed links. */
-export declare function syncWorkbookMistakes(store: MistakeStore, pairs: {
+export declare function syncWorkbookMistakes(store: Pick<MistakeStore, 'questionsWithRevision' | 'writeSourceInTransaction'>, pairs: {
     before: WorkbookPage;
     after: WorkbookPage;
 }[], subject: Workbook['subject']): void;

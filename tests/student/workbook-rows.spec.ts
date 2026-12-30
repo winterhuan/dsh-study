@@ -133,12 +133,18 @@ it('splits a scan explicitly, resumes one cross-scan activity, publishes after g
   rows.save(scan({id:'other',number:2,revision:1,indexHash:'a'.repeat(64)}))
   const sources=db.prepare('SELECT * FROM workbook_question_sources ORDER BY page_id,question_index').all()
   const published:string[]=[]
-  const mistakes={writeSourceInTransaction(key:string){
-    if (key.startsWith('question/')) {
-      expect(db.prepare("SELECT * FROM answers WHERE confirmed=1 AND judgment='wrong'").all()).toHaveLength(1)
-      published.push(key)
-    }
-  }} as unknown as MistakeStore
+  const mistakes: Pick<MistakeStore,'workspace'|'retainPhoto'|'questionsWithRevision'|'writeSourceInTransaction'> = {
+    workspace:'/workspace',
+    retainPhoto:async()=>{throw new Error('Unexpected photo write in this test')},
+    questionsWithRevision:()=>[],
+    writeSourceInTransaction(key,operationId,_input,value) {
+      if (key.startsWith('question/')) {
+        expect(db.prepare("SELECT * FROM answers WHERE confirmed=1 AND judgment='wrong'").all()).toHaveLength(1)
+        published.push(key)
+      }
+      return {key,revision:1,operationId,value}
+    },
+  }
   const store=new WorkbookStore(db,mistakes,points,rows)
   const b=textbook();b.book.id='math';b.book.subject='math'
   b.index!.lessons.push({...b.index!.lessons[0]!,id:'second',title:'Subtraction'})
