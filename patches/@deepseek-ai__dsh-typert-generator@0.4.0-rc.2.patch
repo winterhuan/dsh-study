@@ -1,8 +1,8 @@
-diff --git a/lib/types/analyzer.js b/lib/types/analyzer.js
-index 8755d06ba419574b4a50b5d8dda614eb26556583..f42a58fb6b0b92f246bc0f4cbc36b0fde3bfa300 100644
---- a/lib/types/analyzer.js
-+++ b/lib/types/analyzer.js
-@@ -332,10 +332,13 @@ export class WorkspaceAnalyzer {
+diff --git a/lib/types/compiler/analyzer.js b/lib/types/compiler/analyzer.js
+index 5fbd72790f7cfc6d87334bc261e576b9dae70644..ae79636294ecb70ee141ae5503c648aa926e3262 100644
+--- a/lib/types/compiler/analyzer.js
++++ b/lib/types/compiler/analyzer.js
+@@ -404,10 +404,13 @@ export class WorkspaceAnalyzer {
              if (!existsSync(aggregatePath))
                  continue;
              const aggregate = this.caches.aggregate(aggregatePath);
@@ -15,10 +15,10 @@ index 8755d06ba419574b4a50b5d8dda614eb26556583..f42a58fb6b0b92f246bc0f4cbc36b0fd
 -                if (!isWithin(realPath(packageRoot), join(this.options.root, 'packages'))
 +                if (realPath(packageRoot) !== realPath(this.options.root)
 +                    && !isWithin(realPath(packageRoot), join(this.options.root, 'packages'))
-                     && !(includeVendor && isWithin(realPath(packageRoot), join(this.options.root, 'vendor'))))
+                     && !(includeVendor && isWithin(realPath(packageRoot), join(this.options.root, 'vendor')))
+                     && !(includeApps && isWithin(realPath(packageRoot), join(this.options.root, 'apps'))))
                      continue;
-                 const manifestPath = join(packageRoot, 'package.json');
-@@ -393,7 +396,7 @@ export class WorkspaceAnalyzer {
+@@ -466,7 +469,7 @@ export class WorkspaceAnalyzer {
          const queue = this.entrySourcePaths(registration);
          while (queue.length > 0) {
              const file = realPath(queue.shift());
@@ -27,7 +27,7 @@ index 8755d06ba419574b4a50b5d8dda614eb26556583..f42a58fb6b0b92f246bc0f4cbc36b0fd
                  continue;
              seen.add(file);
              const source = readFileSync(file, 'utf8');
-@@ -674,7 +677,7 @@ class FaceAnalyzer {
+@@ -821,7 +824,7 @@ class FaceAnalyzer {
          while (queue.length > 0) {
              const sourceFile = queue.shift();
              const fileName = realPath(sourceFile.fileName);
@@ -36,17 +36,17 @@ index 8755d06ba419574b4a50b5d8dda614eb26556583..f42a58fb6b0b92f246bc0f4cbc36b0fd
                  continue;
              reachable.set(fileName, sourceFile);
              for (const statement of sourceFile.statements) {
-@@ -1798,6 +1801,9 @@ class FaceAnalyzer {
+@@ -1947,6 +1950,9 @@ class FaceAnalyzer {
          const registration = this.registrationForFile(declaration.getSourceFile().fileName);
          if (registration?.name === '@deepseek-ai/dsh-typert-protocol')
              return true;
-+        // Repositories outside the DSH monorepo install the protocol from npm instead of a workspace package.
++        // External plugins install the protocol from npm rather than the workspace.
 +        if (externalModuleIdentityForFile(declaration.getSourceFile().fileName)?.package === '@deepseek-ai/dsh-typert-protocol')
 +            return true;
          for (let current = declaration; current !== undefined; current = optionalParent(current)) {
              if (ts.isModuleDeclaration(current)
                  && ts.isStringLiteral(current.name)
-@@ -2420,7 +2426,7 @@ class FaceAnalyzer {
+@@ -2571,7 +2577,7 @@ class FaceAnalyzer {
              return this.registrationByFile.get(file);
          const path = realPath(file);
          const registration = this.allRegistrations
@@ -55,7 +55,7 @@ index 8755d06ba419574b4a50b5d8dda614eb26556583..f42a58fb6b0b92f246bc0f4cbc36b0fd
          this.registrationByFile.set(file, registration);
          return registration;
      }
-@@ -2430,7 +2436,7 @@ class FaceAnalyzer {
+@@ -2581,7 +2587,7 @@ class FaceAnalyzer {
              return cached;
          const path = realPath(file);
          const name = this.allRegistrations
@@ -65,7 +65,7 @@ index 8755d06ba419574b4a50b5d8dda614eb26556583..f42a58fb6b0b92f246bc0f4cbc36b0fd
          return name;
      }
 diff --git a/lib/types/tsdown-plugin.js b/lib/types/tsdown-plugin.js
-index d2bbec719feb1d5889d4a25e7e9566827b396f78..0f5a565561db4cffad37b21dcf60b9d9e394db9b 100644
+index b6c65a292bbb7cd0d832b7e99126a2f99274b190..7c0d4e0e357e2d459c615e8b5a7b4962f3a3294a 100644
 --- a/lib/types/tsdown-plugin.js
 +++ b/lib/types/tsdown-plugin.js
 @@ -239,11 +239,11 @@ function isRecord(value) {
@@ -84,10 +84,10 @@ index d2bbec719feb1d5889d4a25e7e9566827b396f78..0f5a565561db4cffad37b21dcf60b9d9
  //# sourceMappingURL=tsdown-plugin.js.map
 \ No newline at end of file
 diff --git a/lib/types/workspace.js b/lib/types/workspace.js
-index 7dfe5191af44a0f0b63509bf88428d8449b6e403..a88a9fd2042fa2d84af02c9265d20987d89d761c 100644
+index fa2188ae704e1dcdade9e00b58a97bd46e3697c2..57479fa473e95edf68670ab061994e3515c0f706 100644
 --- a/lib/types/workspace.js
 +++ b/lib/types/workspace.js
-@@ -143,7 +143,7 @@ export class WorkspaceTypertGenerator {
+@@ -223,7 +223,7 @@ export class WorkspaceTypertGenerator {
   */
  export function findWorkspaceRoot(start) {
      let current = resolve(start);

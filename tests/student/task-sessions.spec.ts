@@ -1,5 +1,6 @@
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import { join } from 'node:path'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { registerTaskSessions } from '../../src/student/task-sessions.ts'
 import { isStudentTaskSession } from '../../src/student/task-session.ts'
@@ -20,10 +21,15 @@ it('archives only legacy import records and makes restored workers unable to run
   const deleteWorkspace = vi.fn(async () => true)
   ctx.provide('workspaceRegistry', {
     archivedSessionIds: [], archiveSession, delete: deleteWorkspace,
+    environments: { mainDirectory: (id: string) => ({
+      'student-imports': join('/records', 'student-imports', 'a'.repeat(64)),
+      ordinary: join('/records', 'project'),
+      lookalike: join('/unrelated', 'student-imports', 'b'.repeat(64)),
+    })[id] },
     list: () => [
-      { id: 'student-imports', path: `/records/student-imports/${'a'.repeat(64)}`, title: 'Renamed import workspace' },
-      { id: 'ordinary', path: '/records/project', title: '课本后台处理 · unrelated' },
-      { id: 'lookalike', path: `/unrelated/student-imports/${'b'.repeat(64)}`, title: '课本后台处理 · other' },
+      { id: 'student-imports', defaultEnvironmentId: 'student-imports', title: 'Renamed import workspace' },
+      { id: 'ordinary', defaultEnvironmentId: 'ordinary', title: '课本后台处理 · unrelated' },
+      { id: 'lookalike', defaultEnvironmentId: 'lookalike', title: '课本后台处理 · other' },
     ],
   } as Context['workspaceRegistry'])
   ctx.provide('studentRecords', { root: '/records' } as Context['studentRecords'])

@@ -15,7 +15,7 @@ function uniqueChunkName(chunk: { name: string; moduleIds: readonly string[] }):
   const base = chunk.name.replace(/[^A-Za-z0-9._-]/gu, '-')
   if (base !== 'schema' && base !== 'grade-band') return `client.${base}.js`
   const folder = chunk.moduleIds
-    .map(id => /\/student\/([a-z0-9-]+)\/(?:schema|grade-band)\./u.exec(id)?.[1])
+    .map(id => /\/student\/([a-z0-9-]+)\/(?:schema|grade-band)\./u.exec(id.replaceAll('\\', '/'))?.[1])
     .find(Boolean)
   return folder ? `client.${folder}-${base}.js` : `client.${base}.js`
 }

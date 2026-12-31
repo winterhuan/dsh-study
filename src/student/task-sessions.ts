@@ -36,7 +36,8 @@ export function registerTaskSessions(ctx: Context): void {
   ctx.inject(['workspaceRegistry', 'sessionPersistence', 'sessionQuery', 'studentRecords'], async scope => {
     const legacyRoot = join(scope.studentRecords.root, 'student-imports') + sep
     for (const workspace of scope.workspaceRegistry.list()) {
-      if (!workspace.path.startsWith(legacyRoot) || !isStudentTaskWorkspace(workspace.path)) continue
+      const directory = scope.workspaceRegistry.environments.mainDirectory(workspace.defaultEnvironmentId)
+      if (!directory.startsWith(legacyRoot) || !isStudentTaskWorkspace(directory)) continue
       try { await scope.workspaceRegistry.delete(workspace.id) }
       catch (error) { scope.logger.warn('Student background workspace could not be removed: %s', error) }
     }

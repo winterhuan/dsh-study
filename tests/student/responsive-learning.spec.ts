@@ -98,8 +98,9 @@ describe('deterministic practice evaluation and non-spoiler hints', () => {
 describe('PracticeStore persistence, idempotency, and evidence projection', () => {
   it('persists verified attempts into LearningEvidence and respects assisted/audio-only guardrails', () => {
     const dir = mkdtempSync(join(tmpdir(), 'study-practice-store-'))
+    let store: StudentRecordStore | undefined
     try {
-      const store = new StudentRecordStore(join(dir, 'student.sqlite'), dir)
+      store = new StudentRecordStore(join(dir, 'student.sqlite'), dir)
       const owner = JSON.stringify(store.courseOwner())
       const selection: TutoringSelection = { kind: 'vocabulary', bookId: 'en-1', lessonId: 'u1', indexSha256: digest, entryIds: ['w1'], mode: 'spell' }
       const resolved = (requestId: string, answer: string, options: { usedHint?: boolean; acceptedAnswers?: string[]; recording?: boolean; question?: string } = {}) => ({
@@ -143,6 +144,7 @@ describe('PracticeStore persistence, idempotency, and evidence projection', () =
       expect(rewardKind(independentRow, evidence)).toBe('progress')
       expect(learningStatus([independentRow], 1_005_000)).toBe('progress')
     } finally {
+      store?.close()
       rmSync(dir, { recursive: true, force: true })
     }
   })

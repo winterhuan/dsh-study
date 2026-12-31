@@ -1,5 +1,6 @@
+import { PartialArguments } from '@deepseek-ai/dsh-util-values'
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
@@ -184,14 +185,22 @@ it('yields exam lists and retries mistakes polling after a transient failure', a
 })
 
 it('renders StreamingWidgetPreview while openmaic_widget HTML streams', () => {
-  const state = {
-    views: new Map([['chat', { legacy: { partial: { blocks: [{ kind: 'tool-call', name: 'openmaic_widget', argsRaw: '{"title":"Wave","html":"<div>hello' }] } } }]]),
+  const listeners = new Set<() => void>()
+  let tools = [{ root: { phase: 'preparing', name: 'openmaic_widget', args: PartialArguments.fromText('{"html":"<div>hello') } }]
+  const source = {
+    subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } },
+    getSnapshot: () => tools,
   }
-  const { rerender } = render(<StreamingWidgetPreview useConversation={(sel: (s: typeof state) => unknown) => sel(state) as never} t={t} {...({} as never)} />)
+  const state = { views: new Map([['chat', { timeline: { turnOrder: [1] }, nodes: { turnDataSource: () => source } }]]) }
+  render(<StreamingWidgetPreview useConversation={(sel: (s: typeof state) => unknown) => sel(state) as never} t={t} {...({} as never)} />)
   expect(screen.getByText('<div>hello')).toBeTruthy()
-  const empty = { views: new Map() }
-  rerender(<StreamingWidgetPreview useConversation={(sel: (s: typeof empty) => unknown) => sel(empty) as never} t={t} {...({} as never)} />)
-  expect(screen.queryByText('<div>hello')).toBeNull()
+  act(() => {
+    tools = [{ root: { phase: 'preparing', name: 'openmaic_widget', args: PartialArguments.fromText('{"html":"<div>hello world') } }]
+    for (const listener of listeners) listener()
+  })
+  expect(screen.getByText('<div>hello world')).toBeTruthy()
+  act(() => { tools = []; for (const listener of listeners) listener() })
+  expect(screen.queryByText('<div>hello world')).toBeNull()
 })
 
 it('renders MistakePreview and MistakeSources with zoom and whole-photo crop action', () => {

@@ -7,15 +7,19 @@
  * @module @openmaic/dsh-openmaic/client/StreamingWidgetPreview
  */
 
-import { useEffect, useRef, type CSSProperties } from 'react'
+import { useEffect, useRef, useSyncExternalStore, type CSSProperties } from 'react'
 import type { PropsRuntime, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 // Type-only: pulls the `conversation.input.dock` SlotMap declaration.
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
-import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
+import type { ToolChatData } from '@deepseek-ai/dsh-client-ui-chat/client'
 import type { NS, Translate } from '../student/client/locales.ts'
-import { extractStreamingWidget, OPENMAIC_WIDGET_TOOL_NAME } from '../widget-meta.ts'
+import { OPENMAIC_WIDGET_TOOL_NAME } from '../widget-meta.ts'
 
 type StreamingWidgetPreviewProps = PropsRuntime<'conversation.input.dock'> & PropsLocale<typeof NS>
+
+const EMPTY_TOOLS: readonly ToolChatData[] = []
+const emptyTools = () => EMPTY_TOOLS
+const noSubscription = () => () => {}
 
 const wrapStyle: CSSProperties = { margin: '6px auto 2px', maxWidth: 760, width: '100%' }
 
@@ -44,14 +48,16 @@ const codeStyle: CSSProperties = {
  * `openmaic_widget` tool-call block, and shows the widget HTML as it streams.
  */
 export function StreamingWidgetPreview({ useConversation, t }: StreamingWidgetPreviewProps) {
-  const blocks = useConversation(value => value.views.get('chat')?.legacy.partial?.blocks)
-  if (blocks === undefined) return null
-  let argsRaw: string | undefined
-  for (const block of blocks) {
-    if (block.kind === 'tool-call' && block.name === OPENMAIC_WIDGET_TOOL_NAME) argsRaw = block.argsRaw
+  const source = useConversation(value => {
+    const chat = value.views.get('chat')
+    const turn = chat?.timeline.turnOrder.at(-1)
+    return turn === undefined ? undefined : chat?.nodes.turnDataSource(turn, 'tool-call')
+  })
+  const tools = useSyncExternalStore(source?.subscribe ?? noSubscription, source?.getSnapshot ?? emptyTools)
+  let html: string | undefined
+  for (const { root } of tools) {
+    if ('phase' in root && root.phase === 'preparing' && root.name === OPENMAIC_WIDGET_TOOL_NAME) html = root.args.text('html')
   }
-  if (argsRaw === undefined) return null
-  const html = extractStreamingWidget(argsRaw)
   if (html === undefined || html.trim() === '') return null
 
   return <Preview html={html} t={t} />
