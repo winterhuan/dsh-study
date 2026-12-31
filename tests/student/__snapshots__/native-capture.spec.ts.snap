@@ -155,7 +155,7 @@ exports[`measures the added tool context against the same native first-turn requ
     "parameters": {
       "properties": {
         "action": {
-          "description": "read returns source and requirement. review returns classroom JSON in chunks. media lists IDs. retry needs user confirmation.",
+          "description": "read returns source and requirement. review returns classroom JSON in chunks. media lists IDs. retry asks the learner to confirm before restarting the paused run.",
           "enum": [
             "list",
             "read",

@@ -131,6 +131,38 @@ export async function confirmCourseRequirement(exec: Execution, raw: CourseComma
 }
 
 /**
+ * Ask the learner to confirm a model-initiated retry before the Host restarts a paused generation step.
+ * @param exec - Authorized Study agent and caller cancellation signal.
+ * @param raw - Course command; only `retry` needs confirmation.
+ */
+export async function confirmCourseRetry(exec: Execution, raw: CourseCommand): Promise<void> {
+  const command = commandSchema.parse(raw)
+  if (command.action !== 'retry') return
+  const read = z.object({ lesson: lessonSchema }).parse(await runCourseCommand(exec, { action: 'read', id: command.id }))
+  validateLessonCommand(read.lesson, command)
+  const questions = exec.agent?.ctx.get('userQuestions')
+  if (!questions || !exec.agent) throw new Error('请在学习会话中确认重试后继续。')
+  let answers: Awaited<ReturnType<typeof questions.ask>>['answers']
+  try {
+    ({ answers } = await questions.ask({
+      agent: exec.agent, signal: exec.signal,
+      questions: [{
+        id: 'course-retry', header: '重试生成', question: `重试《${read.lesson.title}》的课堂生成吗？`,
+        detail: command.elementId ? `只重试失败素材 ${command.elementId}，不会重新提交整堂课。` : '沿用原来的制课要求，从上次暂停的步骤继续，不会创建替代课程。',
+        options: [{ label: '确认重试' }, { label: '暂不重试' }],
+      }],
+    }))
+  } catch (error) {
+    if (exec.signal.aborted) throw error
+    throw new Error('尚未收到用户点击“确认重试”，课堂尚未重试；请勿自动重试，等待用户在页面确认后再继续。')
+  }
+  const answer = answers.find(item => item.id === 'course-retry')
+  if (answer?.custom?.trim()) throw new Error(`请按用户意见处理：\n${answer.custom.trim()}`)
+  if (answer?.selected.length !== 1 || answer.selected[0] !== '确认重试') throw new Error('已保留课堂进度，等待用户决定是否重试。')
+  exec.signal.throwIfAborted()
+}
+
+/**
  * Execute one authorized course command, requesting user confirmation first when a `continue` draft is unapproved.
  * @param exec - Authorized Study agent and cancellation signal.
  * @param raw - Validated course command.

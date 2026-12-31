@@ -54,6 +54,33 @@ it('persists the generation identity before returning and resumes it after a Hos
   await expect(new OpenmaicGeneration(connection, jobs).run({ ...request, learnerId: 'other-child', jobId: 'job-1' }, new AbortController().signal)).rejects.toMatchObject({ code: 'identity-changed' })
 })
 
+it('rejects resuming a saved job with different instructions before polling it or submitting again', async () => {
+  let submissions = 0, polls = 0
+  let saved: unknown
+  const external: typeof fetch = async url => {
+    const path = new URL(String(url)).pathname
+    if (path.endsWith('get_public_key')) return json({ is_success: true, data: 'key' })
+    if (path.endsWith('/user/login')) return json({ is_success: true, data: { token: token(7 * 86400), id: 'account-1' } })
+    if (path.endsWith('/learner-key')) return json({ learnerKey: 'user:account-1' })
+    if (path === '/api/generate-classroom') { submissions++; return json({ jobId: 'job-1', pollUrl: '/api/generate-classroom/job-1' }, 202) }
+    polls++
+    return json({ jobId: 'job-1', status: 'generating' })
+  }
+  const connection = new OpenmaicConnection(config, store(), { fetch: external, now: () => 0, encryptPassword: async () => 'encrypted' })
+  const jobs = { async load() { return saved }, async save(_owner: unknown, value: unknown) { saved = structuredClone(value) } }
+  const request = { learnerId: 'student-1', termId: 'term-1', blockId: 'block-1', requirement: 'Count to ten' }
+  const generation = new OpenmaicGeneration(connection, jobs)
+  expect(await generation.run(request, new AbortController().signal)).toMatchObject({ status: 'generating', jobId: 'job-1' })
+  expect(polls).toBe(1)
+  const changed = new OpenmaicGeneration(connection, jobs).run({ ...request, jobId: 'job-1', requirement: 'Count to twenty' }, new AbortController().signal)
+  await expect(changed).rejects.toMatchObject({ code: 'identity-changed' })
+  expect(submissions).toBe(1)
+  expect(polls).toBe(1)
+  expect(await generation.run({ ...request, jobId: 'job-1' }, new AbortController().signal)).toMatchObject({ status: 'generating' })
+  expect(submissions).toBe(1)
+  expect(polls).toBe(2)
+})
+
 it('retries a confirmed expired authorization once, while permission refusals never restart login', async () => {
   let logins = 0
   let reads = 0

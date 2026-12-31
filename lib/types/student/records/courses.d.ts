@@ -141,6 +141,12 @@ export declare function admitCourse(exec: Execution, requestId: string, hash: st
  */
 export declare function confirmCourseRequirement(exec: Execution, raw: CourseCommand): Promise<string | undefined>;
 /**
+ * Ask the learner to confirm a model-initiated retry before the Host restarts a paused generation step.
+ * @param exec - Authorized Study agent and caller cancellation signal.
+ * @param raw - Course command; only `retry` needs confirmation.
+ */
+export declare function confirmCourseRetry(exec: Execution, raw: CourseCommand): Promise<void>;
+/**
  * Execute one authorized course command, requesting user confirmation first when a `continue` draft is unapproved.
  * @param exec - Authorized Study agent and cancellation signal.
  * @param raw - Validated course command.

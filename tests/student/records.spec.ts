@@ -16,6 +16,7 @@ import { OpenmaicError } from '../../src/student/openmaic/connection.ts'
 import { StudentRecords } from '../../src/student/records/service.ts'
 import { StudentRecordStore, recordHash } from '../../src/student/records/store.ts'
 import { admitCourse, courseOperation, courseRequests } from '../../src/student/records/courses.ts'
+import { registerCourseTool } from '../../src/student/records/tool.ts'
 import { applicationStudyFiles, workspaceStudyFiles } from '../../src/student/files/application.ts'
 import { TextbookStore } from '../../src/student/textbooks/store.ts'
 import { readKnowledge } from '../../src/student/knowledge/read.ts'
@@ -378,6 +379,42 @@ it('keeps human confirmation outside OpenMAIC wait timeout and returns clear non
   expect(ok.isError).toBe(false)
   expect(ok.content).toEqual([{ type: 'text', text: 'Classroom ID: room\nClassroom URL:\nhttps://class.test/classroom/room' }])
   expect(run).toHaveBeenCalledTimes(1)
+})
+
+it('asks the learner before a model-initiated retry while a UI retry stays one click', async () => {
+  const f = await courseFixture()
+  const lesson = JSON.parse(String(f.store.interactive(f.id)!.lesson))
+  f.store.saveInteractive(f.id, 'lesson', { ...lesson, requirement: 'Count dots.', status: 'failed', jobId: 'job', pollUrl: 'https://class.test/api/generate-classroom/job', retryable: true })
+  const run = vi.fn().mockResolvedValue({ status: 'generating', jobId: 'job', learnerKey: 'child' })
+  Object.assign(f.ctx.studentOpenmaic, { generation: () => ({ run }) })
+  await mountAgentLoopTestDependencies(f.ctx)
+  registerCourseTool(f.ctx)
+  let calls = 0
+  const retry = async () => {
+    const batch = await f.ctx.tools.execute({ agent: f.agent, signal: f.exec.signal, calls: [{ type: 'tool-call', id: `retry-${++calls}` as ToolCallId, name: 'study_course', arguments: JSON.stringify({ action: 'retry', id: f.id }) }] })
+    return batch.results[0]!.result
+  }
+  const ask = vi.mocked(f.ctx.userQuestions.ask)
+  ask.mockRejectedValueOnce(new Error('no user-questions answerer accepted the request'))
+  const unavailable = await retry()
+  expect(unavailable.isError).toBe(true)
+  expect(JSON.stringify(unavailable.content)).toContain('尚未收到用户点击“确认重试”')
+  expect(JSON.stringify(unavailable.content)).toContain('请勿自动重试')
+  expect(run).not.toHaveBeenCalled()
+  ask.mockResolvedValueOnce({ answers: [{ id: 'course-retry', selected: ['暂不重试'] }] })
+  expect((await retry()).isError).toBe(true)
+  expect(run).not.toHaveBeenCalled()
+  ask.mockResolvedValueOnce({ answers: [{ id: 'course-retry', selected: ['确认重试'] }] })
+  expect((await retry()).isError).toBe(false)
+  expect(ask.mock.calls.at(-1)![0].questions[0]).toMatchObject({ id: 'course-retry', header: '重试生成', options: [{ label: '确认重试' }, { label: '暂不重试' }] })
+  expect(run).toHaveBeenCalledTimes(1)
+  expect(run.mock.calls[0]![0]).toMatchObject({ blockId: f.id, jobId: 'job', retry: {} })
+  expect(JSON.parse(String(f.store.interactive(f.id)!.lesson))).toMatchObject({ status: 'generating', jobId: 'job' })
+  f.store.saveInteractive(f.id, 'lesson', { ...JSON.parse(String(f.store.interactive(f.id)!.lesson)), status: 'failed', retryable: true })
+  ask.mockClear()
+  expect(await courseOperation(f.exec, { action: 'retry', id: f.id })).toMatchObject({ status: 'generating' })
+  expect(run).toHaveBeenCalledTimes(2)
+  expect(ask).not.toHaveBeenCalled()
 })
 
 it('returns a clean resumable job message when OpenMAIC polling exceeds maxWaitMs after approval', async () => {
