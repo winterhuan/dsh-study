@@ -1,6 +1,6 @@
 import sharp from 'sharp'
 import { describe, expect, it, vi } from 'vitest'
-import { OpenmaicConnection, type OpenmaicSecretStore } from '../../src/student/openmaic/connection.ts'
+import { OpenmaicConnection, type OpenmaicSecretStore, type OpenmaicConnection as OpenmaicConnectionType } from '../../src/student/openmaic/connection.ts'
 
 const token = (exp: number) => `test.${Buffer.from(JSON.stringify({ exp })).toString('base64url')}.signature`
 function store(): OpenmaicSecretStore {
@@ -52,6 +52,34 @@ it('persists the generation identity before returning and resumes it after a Hos
   expect(await new OpenmaicGeneration(connection, jobs).run({ ...request, jobId: 'job-1' }, new AbortController().signal)).toMatchObject({ status: 'ready', classroomId: 'stage-1' })
   expect(submissions).toBe(1)
   await expect(new OpenmaicGeneration(connection, jobs).run({ ...request, learnerId: 'other-child', jobId: 'job-1' }, new AbortController().signal)).rejects.toMatchObject({ code: 'identity-changed' })
+})
+
+it('waits for an accepted generation operation to settle during disposal', async () => {
+  const started = Promise.withResolvers<void>()
+  const load = Promise.withResolvers<unknown>()
+  const connection = {
+    operationTimeoutMs: 1000,
+    async identity() { return { baseUrl: config.baseUrl, learnerKey: 'user:account-1' } },
+    async prepareGeneration() {},
+    async request() { return { jobId: 'job-1', pollUrl: '/api/generate-classroom/job-1' } },
+  } as unknown as OpenmaicConnectionType
+  const jobs = {
+    async load() { started.resolve(); return load.promise },
+    async save() {},
+  }
+  const generation = new OpenmaicGeneration(connection, jobs)
+  const request = { learnerId: 'student-1', termId: 'term-1', blockId: 'block-1', requirement: 'Count to ten' }
+  const running = generation.run(request, new AbortController().signal)
+  await started.promise
+  let disposed = false
+  const disposing = generation.dispose().then(() => { disposed = true })
+  await Promise.resolve()
+  expect(disposed).toBe(false)
+  load.resolve(undefined)
+  await expect(running).resolves.toMatchObject({ status: 'generating', jobId: 'job-1' })
+  await disposing
+  expect(disposed).toBe(true)
+  await expect(generation.run(request, new AbortController().signal)).rejects.toMatchObject({ code: 'operation-canceled' })
 })
 
 it('rejects resuming a saved job with different instructions before polling it or submitting again', async () => {

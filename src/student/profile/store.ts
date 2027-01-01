@@ -1,5 +1,6 @@
 /** Protected profile edits use optimistic revisions; assessments refer to native attempts. */
 import type { DatabaseSync } from 'node:sqlite'
+import { ownerParts } from '../records/learning.ts'
 import { termId } from '../records/identity.ts'
 import { migrateTables } from '../shared-io.ts'
 import { personalProfileSchema, assessmentSchema, profileCommandSchema, type PersonalProfile, type ProfileCommand, type LearningAssessment } from './schema.ts'
@@ -264,6 +265,12 @@ export class LearningProfileStore {
 
   read(owner: string): PersonalProfile {
     return this.readTerm(termId(this.db, owner))
+  }
+
+  /** Whether this term has an explicitly saved learner profile. */
+  hasProfile(owner: string): boolean {
+    const term = owner.startsWith('{') ? ownerParts(owner).termId : owner
+    return !!this.db.prepare('SELECT 1 FROM learning_profiles WHERE term_id=?').get(term)
   }
 
   /** Increment the manual revision guard; automatic opens and result syncs never call this. */

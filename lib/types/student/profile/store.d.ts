@@ -11,6 +11,8 @@ export declare class LearningProfileStore {
     private migrateAssessments;
     private readTerm;
     read(owner: string): PersonalProfile;
+    /** Whether this term has an explicitly saved learner profile. */
+    hasProfile(owner: string): boolean;
     /** Increment the manual revision guard; automatic opens and result syncs never call this. */
     private bumpRevision;
     command(owner: string, raw: ProfileCommand): PersonalProfile;

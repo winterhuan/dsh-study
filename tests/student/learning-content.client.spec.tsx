@@ -108,7 +108,7 @@ it('queries an existing generation job without starting a tutor turn, then prepa
 })
 
 it('shows setup guidance instead of loading forever when a workspace has no profile', () => {
-  render(<LearningSidebar sessionId={sessionId} visible pending={false} running={false} t={t} useResource={(address: string) => address.includes('student-profile') ? { status: 'pending' } : ({ status: 'live', value: { status: 'missing', versions: [], issues: [] } })} />)
+  render(<LearningSidebar sessionId={sessionId} visible pending={false} running={false} t={t} useResource={(address: string) => address.includes('student-profile') ? { status: 'pending' } : ({ status: 'live', value: { status: 'missing', data: null } })} />)
   expect(screen.getByRole('alert').textContent).toBe(en.setupFirst)
   expect(screen.queryByLabelText(en.menuLoading)).toBeNull()
 })

@@ -106,7 +106,7 @@ it('keeps a cold main Session watch alive until native admission registers its A
   expect(resolve).not.toHaveBeenCalled()
   expect(get).toHaveBeenCalledOnce()
   get.mockReturnValue(agent)
-  expect((await iterator.next()).value).toMatchObject({ kind: 'snapshot', value: { status: 'valid', data: { catalog: { lessons: [] } } } })
+  expect((await iterator.next()).value).toMatchObject({ kind: 'snapshot', value: { status: 'missing', data: null } })
   abort.abort()
   expect(await iterator.next()).toEqual({ done: true, value: undefined })
 })
@@ -114,7 +114,7 @@ it('keeps a cold main Session watch alive until native admission registers its A
 it('independently reads learning content through the real Remote invocation context', async () => {
   const { ctx, id } = await fixture()
   const peer = peerFor(ctx)
-  await expect(ctx.typertGateway.invoke({ peer, namespace: 'student', method: 'query', args: { sessionId: id, request: { kind: 'learning-content' } } })).resolves.toMatchObject({ status: 'valid', data: { termId: 'default', catalog: { lessons: [] } } })
+  await expect(ctx.typertGateway.invoke({ peer, namespace: 'student', method: 'query', args: { sessionId: id, request: { kind: 'learning-content' } } })).resolves.toMatchObject({ status: 'missing', data: null })
 })
 
 it('reads retained school photos independently of the smaller review JSON budget', async () => {
@@ -139,9 +139,17 @@ it('invokes textbook commands through the authorized Remote service context', as
 it('reads learning content through the registered main Session identity and rejects retired settings query', async () => {
   const { ctx, id, signal } = await fixture()
   const result = await ctx.student.query(id, { kind: 'learning-content' }, signal)
-  expect(result).toMatchObject({ status: 'valid', data: { termId: 'default', catalog: { lessons: [] } } })
+  expect(result).toMatchObject({ status: 'missing', data: null })
   expect(JSON.stringify(result)).not.toContain('"bytes"')
   await expect(ctx.student.query(SessionId('unregistered'), { kind: 'learning-content' }, signal)).rejects.toMatchObject({ code: 'student/main-session-required' })
+})
+it('returns a valid projection after the parent saves a learning profile', async () => {
+  const { ctx, id, cwd, signal } = await fixture(1_048_576, false, 3000, true)
+  const store = ctx.studentRecords.current(cwd)
+  const owner = JSON.stringify(store.courseOwner())
+  expect(await ctx.student.query(id, { kind: 'learning-content' }, signal)).toMatchObject({ status: 'missing', data: null })
+  store.learningProfile.command(owner, { action: 'save', revision: 0, fields: { name: '琪琪', grade: '', progress: '', goal: '' } })
+  expect(await ctx.student.query(id, { kind: 'learning-content' }, signal)).toMatchObject({ status: 'valid', data: { termId: 'default', catalog: { lessons: [] } } })
 })
 it('follows changed learning content and settles cancellation', async () => {
   const { ctx, id, cwd } = await fixture(1_048_576, false, 1, true)
@@ -149,7 +157,7 @@ it('follows changed learning content and settles cancellation', async () => {
   const iterator = ctx.student.watch(id, { kind: 'learning-content' }, abort.signal)[Symbol.asyncIterator]()
   onTestFinished(async () => { abort.abort(); await iterator.return?.() })
   const first = await iterator.next()
-  expect(first.value).toMatchObject({ kind: 'snapshot', value: { status: 'valid', data: { catalog: { lessons: [] } } } })
+  expect(first.value).toMatchObject({ kind: 'snapshot', value: { status: 'missing', data: null } })
   const store = ctx.studentRecords.current(cwd), owner = store.courseOwner()
   store.admitInteractive('course-1', { id: 'course-1', ...owner, title: 'Lesson 1', selection: { bookId: 'b', target: { lessonId: 'l' } } }, 'textbook', {
     id: 'course-1', learnerId: owner.learnerId, termId: owner.termId, blockId: 'course-1', title: 'Lesson 1', requirement: 'Practice Lesson 1', base: 'https://class.test', status: 'ready', createdAt: '2026-10-05T01:00:00Z', updatedAt: '2026-10-05T01:00:00Z',

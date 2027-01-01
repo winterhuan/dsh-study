@@ -13,10 +13,10 @@ import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import { waitFor } from '@testing-library/react'
 import type { ConnectionGeneration } from '@deepseek-ai/dsh-client-connection/client'
 
-function snapshot(token: string, status: StudentQueryResult['status'] = 'valid'): StudentQueryResult {
-  return { status, token, readAt: 100, refreshAfter: 1000, versions: [], data: status === 'valid' ? { nickname: token } : null }
+function snapshot(token: string): StudentQueryResult {
+  return { status: 'valid', token, readAt: 100, refreshAfter: 1000, data: { nickname: token } }
 }
-it('retains visibly stale data after a current invalid read and drops late frames after release', async () => {
+it('retains visibly stale data after a current read failure and drops late frames after release', async () => {
   const runtime = await SlotTestRuntime.create()
   onTestFinished(() => runtime.dispose())
   await runtime.mount({ inject: resourcesInject, apply: applyResources })
@@ -53,8 +53,8 @@ it('retains visibly stale data after a current invalid read and drops late frame
   const unsubscribe = source.subscribe(() => {})
   onTestFinished(unsubscribe)
   await waitFor(() => expect(source.getSnapshot()).toMatchObject({ status: 'live', value: { token: 'one' } }))
-  next.resolve({ kind: 'snapshot', value: snapshot('invalid', 'invalid') })
-  await waitFor(() => expect(source.getSnapshot()).toMatchObject({ status: 'failed', value: { token: 'one' }, failure: { code: 'student/invalid-records' } }))
+  next.resolve({ kind: 'failure', message: 'Current Student files are unavailable.' })
+  await waitFor(() => expect(source.getSnapshot()).toMatchObject({ status: 'failed', value: { token: 'one' }, failure: { code: 'student/unavailable' } }))
   next.resolve({ kind: 'snapshot', value: snapshot('two') })
   await waitFor(() => expect(source.getSnapshot()).toMatchObject({ status: 'live', value: { token: 'two' } }))
   unsubscribe()
@@ -141,6 +141,31 @@ it('drops late knowledge results after selection cancellation', async () => {
   controller.abort()
   pending.resolve({ ok: true, value: { kind: 'catalog', books: [] } })
   expect(await result).toEqual({ done: true, value: undefined })
+})
+
+it('yields a typed invalid-address result for a malformed profile resource address', async () => {
+  const { createProfileResourceOwner } = await import('../../src/student/client/profile-resource.ts')
+  let opened = 0
+  const owner = createProfileResourceOwner({
+    $stream<T>(options: RemoteStreamOptions<T>) { return new RemoteStream({ generation: createSnapshotStore({ id: 1, host: { home: '/' } }) }, options) },
+    studentProfile: { watch(_id, _query, signal) {
+      opened++
+      const source = (async function* () {
+        yield { value: { profile: { revision: 1, fields: { name: 'Child', grade: '', progress: '', goal: '' }, lastCourseId: null, notes: [] }, topics: [], evidence: [], total: 0, offset: 0, partial: false } }
+        await new Promise<void>(resolve => { if (signal?.aborted) resolve(); else signal?.addEventListener('abort', () => resolve(), { once: true }) })
+      })()
+      return { [Symbol.asyncIterator]: () => source, dispose() {}, end() {}, send() {} }
+    } },
+  })
+  onTestFinished(() => owner.dispose())
+  try {
+    const iterator = owner.provider.open('dsh-resource://student-profile/bad?query=%7B', { signal: new AbortController().signal })[Symbol.asyncIterator]()
+    const results = []
+    for (let next = await iterator.next(); !next.done; next = await iterator.next()) results.push(next.value)
+    expect(results).toEqual([{ ok: false, error: expect.objectContaining({ code: 'student/invalid-address' }) }])
+    expect(results[0]).toMatchObject({ ok: false, error: { name: 'RemoteError', code: 'student/invalid-address' } })
+    expect(opened).toBe(0)
+  } finally { await owner.dispose() }
 })
 
 it('cancels profile evidence streams on owner disposal and reports carrier failures with retained evidence', async () => {

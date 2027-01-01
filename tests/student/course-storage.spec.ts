@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { mkdtemp, mkdir, rm } from 'node:fs/promises'
+import { lstat, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
@@ -141,6 +141,44 @@ it('stores captures, options, keys and classroom results in normalized tables', 
   expect(f.db.prepare('SELECT count(*) n FROM answer_choices').get()!.n).toBe(1)
   expect(f.courses.evidence({ learnerId: 'l1', termId: 't1' })).toEqual([{ admission: String(saved.admission), answers: [answer] }])
   expect(() => f.courses.save(id, 'result', [{ ...answer, answer: ['B'] }])).toThrow('original classroom answer changed')
+})
+
+it('removes this upload hard link, files metadata and audio associations when an audio page insert fails', async () => {
+  const f = await fixture()
+  const lesson = { id: 'lesson-1', title: 'Lesson 1', unit: 'Unit 1', pageIds: ['page-1', 'page-2'], supplemental: false }
+  const input = { bookId: 'book', lessonId: 'lesson-1', indexSha256: 'a'.repeat(64), title: 'Reading', description: 'Listen', filename: 'read.wav', data: audioFixture().toString('base64') }
+  f.db.exec(`CREATE TRIGGER fail_audio_page BEFORE INSERT ON audio_pages BEGIN SELECT RAISE(ABORT, 'injected audio page failure'); END;`)
+  await expect(f.audio.upload(input, lesson, new AbortController().signal)).rejects.toThrow('injected audio page failure')
+  expect(f.audio.list('book')).toEqual([])
+  expect(f.db.prepare('SELECT count(*) n FROM files').get()!.n).toBe(0)
+  expect(f.db.prepare('SELECT count(*) n FROM textbook_audio').get()!.n).toBe(0)
+  expect(f.db.prepare('SELECT count(*) n FROM audio_pages').get()!.n).toBe(0)
+  const digest = createHash('sha256').update(audioFixture()).digest('hex')
+  const path = join(f.workspace, `.study/textbooks/book/audio/${digest}.wav`)
+  await expect(lstat(path)).rejects.toMatchObject({ code: 'ENOENT' })
+  f.db.exec('DROP TRIGGER fail_audio_page')
+  const saved = await f.audio.upload(input, lesson, new AbortController().signal)
+  expect(saved.path).toBe(`.study/textbooks/book/audio/${digest}.wav`)
+  expect((await readFile(path)).equals(audioFixture())).toBe(true)
+})
+
+it('keeps an existing audio hard link and its metadata when a later upload fails and removes only its own rows', async () => {
+  const f = await fixture()
+  const lesson = { id: 'lesson-1', title: 'Lesson 1', unit: 'Unit 1', pageIds: ['page-1', 'page-2'], supplemental: false }
+  const input = { bookId: 'book', lessonId: 'lesson-1', indexSha256: 'a'.repeat(64), title: 'Reading', description: 'Listen', filename: 'read.wav', data: audioFixture().toString('base64') }
+  const first = await f.audio.upload(input, lesson, new AbortController().signal)
+  const digest = createHash('sha256').update(audioFixture()).digest('hex')
+  const path = join(f.workspace, `.study/textbooks/book/audio/${digest}.wav`)
+  await rm(path)
+  f.db.exec('DELETE FROM audio_pages; DELETE FROM textbook_audio;')
+  const files = Number(f.db.prepare('SELECT count(*) n FROM files').get()!.n)
+  expect(files).toBe(1)
+  await writeFile(path, audioFixture(), { flag: 'wx', mode: 0o600 })
+  f.db.exec(`CREATE TRIGGER fail_audio_page BEFORE INSERT ON audio_pages BEGIN SELECT RAISE(ABORT, 'injected audio page failure'); END;`)
+  await expect(f.audio.upload(input, lesson, new AbortController().signal)).rejects.toThrow('injected audio page failure')
+  expect(f.audio.list('book')).toEqual([])
+  expect(f.audio.bytes(first).equals(audioFixture())).toBe(true)
+  expect(f.db.prepare('SELECT count(*) n FROM files').get()!.n).toBe(files)
 })
 
 async function legacyDb(columns: string, setup: (db: DatabaseSync) => void) {

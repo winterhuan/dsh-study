@@ -444,7 +444,7 @@ export declare class StudentRemote extends TypertRemoteService {
      * @param sessionId - native Session identity resolved through the registered main Agent lookup.
      * @param request - shared projection selector; it never names a learning block as a Session.
      * @param signal - complete source and filesystem read cancellation.
-     * @returns current projection, actual file versions, cut and explicit partial or unavailable status.
+     * @returns current bounded projection. Read failures are reported by the watch stream.
      */
     query(sessionId: StudentSessionId, request: StudentQueryRequest, signal: AbortSignal): Promise<StudentQueryResult>;
     /**

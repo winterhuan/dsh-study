@@ -74,7 +74,10 @@ function Explorer(props: KnowledgeGraphProps) {
     {failed && <div role="alert" className={css.row}>{zh ? '未能读取知识图谱' : 'Could not load the graph'}
       <Button size="sm" onClick={() => void run(failed)}>{zh ? '重试' : 'Retry'}</Button></div>}
     {reply && <fieldset disabled={busy} className={css.stack}>
-      {!reply.nodes.length ? <p>{zh ? '当前档案还没有知识点' : 'No knowledge points in this profile'}</p> : <>
+      {!reply.nodes.length ? <>
+        <p>{zh ? '当前档案还没有知识点' : 'No knowledge points in this profile'}</p>
+        <p>{zh ? '导入课本并完成目录审核后，知识点会显示在这里' : 'Import a textbook and review its catalog to see knowledge points here'}</p>
+      </> : <>
         <div className={css.row}>
           <label>{zh ? '搜索名称或别名' : 'Search names and aliases'}<input type="search" value={query} onChange={e => setQuery(e.target.value)}/></label>
           <label>{zh ? '知识点' : 'Knowledge point'} · {choices.length}<select value={choices.some(n => n.id === node?.id) ? node?.id : ''} onChange={e => open(e.target.value)}>

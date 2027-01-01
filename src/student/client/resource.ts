@@ -28,7 +28,6 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'student/main-session-required': Record<string, never>
     'student/invalid-address': Record<string, never>
     'student/unavailable': Record<string, never>
-    'student/invalid-records': Record<string, never>
   }
 }
 /** The generated stream and its native reconnect supervisor are the resource's transport seam. */
@@ -156,9 +155,7 @@ export function createStudentResourceOwner(remote: StudentResourceRemote): Stude
     openStream: (input, signal) => remote.student.watch(input.sessionId, input.request, signal),
     mapFrame(frame: StudentWatchFrame) {
       if (frame.kind === 'failure') return { ok: false, error: new RemoteError(frame.reason === 'main-session-required' ? 'student/main-session-required' : 'student/unavailable', frame.message, {}) }
-      const { value } = frame
-      if (value.status !== 'valid' && value.status !== 'missing') return { ok: false, error: new RemoteError(value.status === 'invalid' ? 'student/invalid-records' : 'student/unavailable', value.issues?.[0]?.correction ?? 'Current Student files are unavailable.', {}) }
-      return { ok: true, value }
+      return { ok: true, value: frame.value }
     },
   })
 }

@@ -21,6 +21,7 @@ const pollingUrl = (value: string, jobId: string, base: string) =>
 /** Submit once per activity; subsequent calls poll the durably retained official job. */
 export class OpenmaicGeneration {
   private readonly running = new Map<string, Promise<OpenmaicGenerationResult>>()
+  private disposed = false
   constructor(private readonly connection: OpenmaicConnection, private readonly jobs: OpenmaicJobStore) {}
   /**
    * Return structured job identity promptly; a missing result never causes a new submission.
@@ -29,8 +30,14 @@ export class OpenmaicGeneration {
    * @returns Safe generation state from the same durable official job.
    */
   async run(input: OpenmaicGenerationRequest, signal: AbortSignal): Promise<OpenmaicGenerationResult> {
+    if (this.disposed) throw new OpenmaicError('operation-canceled')
     const request = generationRequestSchema.parse(input)
     return boundedOpenmaicOperation(signal, this.connection.operationTimeoutMs, signal => this.resume(request, signal))
+  }
+  /** Stop admitting work and wait until every accepted generation call has settled. */
+  async dispose(): Promise<void> {
+    this.disposed = true
+    await Promise.allSettled([...this.running.values()])
   }
   /** Poll only a previously retained job; this entry can never submit a classroom.
    * @param input - Original academic owner and optional job ID.
@@ -43,6 +50,7 @@ export class OpenmaicGeneration {
     return this.run({ ...input, jobId: input.jobId ?? saved.data.jobId }, signal)
   }
   private async resume(request: OpenmaicGenerationRequest, signal: AbortSignal): Promise<OpenmaicGenerationResult> {
+    if (this.disposed) throw new OpenmaicError('operation-canceled')
     const key = JSON.stringify([request.learnerId, request.termId, request.blockId])
     const existing = this.running.get(key)
     if (existing) return existing

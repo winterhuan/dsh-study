@@ -49,8 +49,9 @@ export class StudentOpenmaic extends Service {
       async load() { const record = await ctx.credentials.readRecord(authKey); return record?.kind === 'grant' ? record.payload : undefined },
       async save(payload) { if (!shutdown.signal.aborted) await ctx.credentials.modifyRecord(authKey, async () => ({ kind: 'grant', payload })) },
     }, { disposeSignal: shutdown.signal })
-    ctx.effect(() => () => {
+    ctx.effect(() => async () => {
       shutdown.abort()
+      await Promise.all([...this.generations.values()].map(generation => generation.dispose()))
       this.feedbackReaders.clear()
       this.generations.clear()
     })
@@ -81,10 +82,11 @@ export class StudentOpenmaic extends Service {
   generation(workspace: string): OpenmaicGeneration {
     let generation = this.generations.get(workspace)
     if (!generation) {
-      const store = this.ctx.studentRecords.current(workspace)
+      const records = this.ctx.studentRecords
+      const store = records.current(workspace)
       generation = new OpenmaicGeneration(this.connection, {
-        load: async owner => store.job(owner.blockId),
-        save: async (owner, payload) => { store.job(owner.blockId, payload) },
+        load: owner => records.run(workspace, async () => store.job(owner.blockId)),
+        save: (owner, payload) => records.run(workspace, async () => { store.job(owner.blockId, payload) }),
       })
       this.generations.set(workspace, generation)
     }

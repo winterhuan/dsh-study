@@ -3,7 +3,6 @@ export type { TutoringAnswer } from './tutoring/answer.ts';
 export type { CourseCommand } from './records/courses.ts';
 export type { Textbook, TextbookPage, TextbookContent, TextbookModel, TextbookCommand, TextbookReply, TextbookUpload, TextbookProcessing } from './textbooks/schema.ts';
 export type { TextbookPairing, TextbookDevice } from './textbooks/service.ts';
-import type { FileIssue } from './files/validation.ts';
 import type { SessionId } from '@deepseek-ai/dsh-session/types';
 /** JSON values owned by this wire face, including dynamic shared query and manual baseline fields. */
 export type StudentJsonValue = null | boolean | number | string | StudentJsonValue[] | {
@@ -23,20 +22,18 @@ export interface StudentTransportConfig {
 export type StudentQueryRequest = {
     kind: 'learning-content';
 };
-/** Current bounded course projection, with actual source versions. */
-export interface StudentQueryResult {
-    status: 'valid' | 'missing' | 'invalid';
+/** Current bounded course projection. Read failures are represented by StudentWatchFrame. */
+export type StudentQueryResult = ({
+    status: 'valid';
     data: StudentJsonValue;
+} | {
+    status: 'missing';
+    data: null;
+}) & {
     readAt: number;
     refreshAfter: number;
     token: string;
-    versions: {
-        path: string;
-        targetKey: import('@deepseek-ai/dsh-fs').FsTargetKey;
-        version: import('@deepseek-ai/dsh-fs').FsVersion;
-    }[];
-    issues?: FileIssue[];
-}
+};
 /** Only changed snapshots or current read failures cross one resource stream. */
 export type StudentWatchFrame = {
     kind: 'snapshot';

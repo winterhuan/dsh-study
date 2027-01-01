@@ -57,6 +57,7 @@ export declare class OpenmaicGeneration {
     private readonly connection;
     private readonly jobs;
     private readonly running;
+    private disposed;
     constructor(connection: OpenmaicConnection, jobs: OpenmaicJobStore);
     /**
      * Return structured job identity promptly; a missing result never causes a new submission.
@@ -65,6 +66,8 @@ export declare class OpenmaicGeneration {
      * @returns Safe generation state from the same durable official job.
      */
     run(input: OpenmaicGenerationRequest, signal: AbortSignal): Promise<OpenmaicGenerationResult>;
+    /** Stop admitting work and wait until every accepted generation call has settled. */
+    dispose(): Promise<void>;
     /** Poll only a previously retained job; this entry can never submit a classroom.
      * @param input - Original academic owner and optional job ID.
      * @param signal - Cancels the status read.

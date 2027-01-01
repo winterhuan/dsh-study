@@ -34,6 +34,14 @@ function actions() {
   return { request,pointId: a,notify: vi.fn(),onPractice: vi.fn(),onLesson: vi.fn(),onMistake: vi.fn(),zh: false }
 }
 
+it('explains how knowledge points appear when the graph is empty', async () => {
+  const props = actions()
+  props.request.mockResolvedValue({ nodes: [], edges: [], mistakePointIds: [], focus: null })
+  render(<KnowledgeGraph {...props}/>)
+  expect(await screen.findByText('No knowledge points in this profile')).toBeTruthy()
+  expect(screen.getByText('Import a textbook and review its catalog to see knowledge points here')).toBeTruthy()
+})
+
 it('navigates both directions and recommends a deeper prerequisite only from its own confirmed evidence', async () => {
   const props = actions()
   render(<KnowledgeGraph {...props}/>)

@@ -1541,7 +1541,7 @@ export class StudentRemote extends TypertRemoteService {
    * @param sessionId - native Session identity resolved through the registered main Agent lookup.
    * @param request - shared projection selector; it never names a learning block as a Session.
    * @param signal - complete source and filesystem read cancellation.
-   * @returns current projection, actual file versions, cut and explicit partial or unavailable status.
+   * @returns current bounded projection. Read failures are reported by the watch stream.
    */
   @Remote({ resources: { session: sessionId => sessionId } })
   async query(sessionId: StudentSessionId, request: StudentQueryRequest, signal: AbortSignal): Promise<StudentQueryResult> {
@@ -1551,8 +1551,12 @@ export class StudentRemote extends TypertRemoteService {
     const now = Date.now()
     const store = agent.ctx.get('studentRecords')?.current(agent.session.header.cwd!)
     const lessons = (store?.interactiveCards() ?? []).map(row => lessonSchema.parse(JSON.parse(String(row.lesson))))
-    const content: LearningContent = { learnerId: store?.courseOwner().learnerId ?? null, termId: store?.courseOwner().termId ?? 'default', catalog: interactiveLessonsView(undefined, lessons) }
-    const value = { status: 'valid' as const, data: jsonSchema.json().parse(content), versions: [] as StudentQueryResult['versions'], issues: [] as NonNullable<StudentQueryResult['issues']> }
+    const owner = store?.courseOwner()
+    const configured = store && owner ? store.learningProfile.hasProfile(JSON.stringify(owner)) : false
+    const content: LearningContent = { learnerId: owner?.learnerId ?? null, termId: owner?.termId ?? 'default', catalog: interactiveLessonsView(undefined, lessons) }
+    const value: { status: 'valid'; data: StudentJsonValue } | { status: 'missing'; data: null } = configured || lessons.length > 0
+      ? { status: 'valid', data: jsonSchema.json().parse(content) }
+      : { status: 'missing', data: null }
     const result: StudentQueryResult = { ...value, readAt: now, refreshAfter: now + this.config.refreshIntervalMs, token: sha256(JSON.stringify(value)) }
     signal.throwIfAborted()
     return this.wire(result)

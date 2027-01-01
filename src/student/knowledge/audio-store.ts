@@ -9,7 +9,7 @@ import { textbookId, TextbookError } from '../textbooks/schema.ts'
 import { MAX_AUDIO_BYTES, lessonAudioSchema, type LessonAudio, type AudioUpload } from './audio-schema.ts'
 import type { KnowledgeLesson, TranscriptSummary } from './schema.ts'
 import { canonical } from '../learning/shared.ts'
-import { migrateTables } from '../shared-io.ts'
+import { migrateTables, runImmediateTransaction } from '../shared-io.ts'
 import { transcriptSchema, type AudioTranscript, type TranscriptCommand } from './transcript.ts'
 import { audioColumns, ensureAudioTables, latestTranscriptRevision, lessonAudioFromRow, readTranscriptRows, registerFileMetadata, saveTranscriptRows } from './audio-tables.ts'
 
@@ -51,19 +51,30 @@ export class LessonAudioStore {
     }
     const temporary = join(directory, randomUUID() + '.tmp')
     await writeFile(temporary, bytes, { flag: 'wx', mode: 0o600 })
-    try { try { await link(temporary, join(this.workspace, path)) } catch (error) { if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) throw error } }
+    let linked = false
+    try {
+      try { await link(temporary, join(this.workspace, path)); linked = true }
+      catch (error) { if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) throw error }
+    }
     finally { await unlink(temporary).catch(() => undefined) }
-    const createdAt = Date.now()
-    const recording = lessonAudioSchema.parse({ id, bookId: input.bookId, lessonId: lesson.id, pageIds: lesson.pageIds, title: input.title, description: input.description, filename: input.filename, path, sha256: digest, mediaType, byteLength: bytes.length, duration, createdAt })
-    await this.bytesAsync(recording)
-    const fileId = registerFileMetadata(this.db, { path, sha256: digest, byteLength: bytes.length, mediaType, createdAt })
-    if (this.db.prepare('SELECT 1 FROM textbook_audio WHERE audio_id=?').get(id)) {
-      this.db.prepare('UPDATE textbook_audio SET lesson_id=?,file_id=?,title=?,description=?,filename=?,duration_seconds=?,retired_at=NULL WHERE audio_id=?')
-        .run(`${input.bookId}:${lesson.id}`, fileId, input.title, input.description, input.filename, duration, id)
-    } else {
-      this.db.prepare('INSERT INTO textbook_audio(audio_id,lesson_id,file_id,title,description,filename,duration_seconds,created_at) VALUES(?,?,?,?,?,?,?,?)')
-        .run(id, `${input.bookId}:${lesson.id}`, fileId, input.title, input.description, input.filename, duration, createdAt)
-      lesson.pageIds.forEach((pageId, position) => this.db.prepare('INSERT INTO audio_pages VALUES(?,?,?)').run(id, position, pageId))
+    try {
+      const createdAt = Date.now()
+      const recording = lessonAudioSchema.parse({ id, bookId: input.bookId, lessonId: lesson.id, pageIds: lesson.pageIds, title: input.title, description: input.description, filename: input.filename, path, sha256: digest, mediaType, byteLength: bytes.length, duration, createdAt })
+      await this.bytesAsync(recording)
+      runImmediateTransaction(this.db, () => {
+        const fileId = registerFileMetadata(this.db, { path, sha256: digest, byteLength: bytes.length, mediaType, createdAt })
+        if (this.db.prepare('SELECT 1 FROM textbook_audio WHERE audio_id=?').get(id)) {
+          this.db.prepare('UPDATE textbook_audio SET lesson_id=?,file_id=?,title=?,description=?,filename=?,duration_seconds=?,retired_at=NULL WHERE audio_id=?')
+            .run(`${input.bookId}:${lesson.id}`, fileId, input.title, input.description, input.filename, duration, id)
+        } else {
+          this.db.prepare('INSERT INTO textbook_audio(audio_id,lesson_id,file_id,title,description,filename,duration_seconds,created_at) VALUES(?,?,?,?,?,?,?,?)')
+            .run(id, `${input.bookId}:${lesson.id}`, fileId, input.title, input.description, input.filename, duration, createdAt)
+          lesson.pageIds.forEach((pageId, position) => this.db.prepare('INSERT INTO audio_pages VALUES(?,?,?)').run(id, position, pageId))
+        }
+      })
+    } catch (error) {
+      if (linked) await unlink(join(this.workspace, path)).catch(() => undefined)
+      throw error
     }
     return this.list(input.bookId).find(item => item.id === id)!
   }

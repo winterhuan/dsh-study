@@ -31,9 +31,13 @@ export function createProfileResourceOwner(remote: ProfileRemote): { provider: R
     unavailableMessage: 'Learning profile unavailable',
     continueOnFrameAbort: true,
     parseAddress(address) {
-      const url = new URL(address)
-      if (url.protocol !== 'dsh-resource:' || url.hostname !== 'student-profile' || url.pathname.split('/').length !== 2) throw new Error('Invalid learning profile address')
-      return { ok: true, input: TYPERT_REMOTE.methods['studentProfile/read'].input({ strict: true }).create().parse({ sessionId: decodeURIComponent(url.pathname.slice(1)), query: JSON.parse(url.searchParams.get('query') ?? '{}') }) }
+      try {
+        const url = new URL(address)
+        if (url.protocol !== 'dsh-resource:' || url.hostname !== 'student-profile' || url.pathname.split('/').length !== 2) throw new Error('Invalid learning profile address')
+        return { ok: true, input: TYPERT_REMOTE.methods['studentProfile/read'].input({ strict: true }).create().parse({ sessionId: decodeURIComponent(url.pathname.slice(1)), query: JSON.parse(url.searchParams.get('query') ?? '{}') }) }
+      } catch {
+        return { ok: false, result: { ok: false, error: new RemoteError('student/invalid-address', 'Invalid learning profile address.', {}) } }
+      }
     },
     openStream: (input, signal) => remote.studentProfile.watch(input.sessionId, input.query, signal),
     mapFrame: frame => 'value' in frame ? { ok: true, value: frame.value } : { ok: false, error: new RemoteError('student/unavailable', frame.error, {}) },

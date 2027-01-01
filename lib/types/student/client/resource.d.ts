@@ -21,7 +21,6 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
         'student/main-session-required': Record<string, never>;
         'student/invalid-address': Record<string, never>;
         'student/unavailable': Record<string, never>;
-        'student/invalid-records': Record<string, never>;
     }
 }
 /** The generated stream and its native reconnect supervisor are the resource's transport seam. */
