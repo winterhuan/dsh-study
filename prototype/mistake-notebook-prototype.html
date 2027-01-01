@@ -1,0 +1,35 @@
+<!doctype html>
+<!-- THROWAWAY: Which arrangement makes existing mistakes easier to find, review and link?
+     Three variants in the existing knowledge-page shell, selected by ?variant=A|B|C.
+     Synthetic records and in-memory writes only. Not included in the Study build or package.
+     Decision: A subject bookshelf selected. Complete review, linking checks and closure during intake.
+     Daily browsing centers on collected questions; unfinished work has a compact continuation entry.
+     Local review evidence: output/student-mistake-prototype-20261208 in the parent repository.
+     Run from Study: node prototype/mistake-notebook-prototype.mjs -->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Student · 错题本交互原型</title>
+<link rel="stylesheet" href="/prototype.css">
+</head>
+<body>
+<aside class="dsh-sidebar">
+  <div class="brand">deepseek <span>HARNESS</span></div>
+  <button class="new-session" disabled>＋ 新会话</button>
+  <div class="shell-nav"><span>插件</span><span>自动化任务</span><span class="active">知识库</span><span>更多</span></div>
+  <p class="workspace-label">工作区</p><div class="workspace-name">▱ 学习工作区</div>
+  <div class="account"><span class="avatar">S</span> Student <small>本地预览</small></div>
+</aside>
+<main class="main">
+  <header class="page-header"><div><div class="breadcrumb">学习工作区 <span>/</span> 知识库</div><h1>错题书架</h1><p class="subtitle">按学科积累，随时回看题目与知识出处。</p></div><div class="header-actions"><span class="sample-label">交互原型 · 示例数据</span><button data-action="report">整理记录</button><button data-action="theme" aria-label="切换明暗主题">明 / 暗</button></div></header>
+  <nav class="knowledge-tabs" aria-label="知识库"><span>课本书架</span><span aria-current="page">错题书架</span><span>课本管理</span></nav>
+  <div id="app"></div>
+</main>
+<div class="prototype-tools"><button data-action="scenario">演示状态</button><button data-action="state">查看状态</button><button data-action="reset">重置示例</button></div>
+<div class="prototype-switcher" aria-label="原型方案切换"><button data-action="prev" aria-label="上一个方案">←</button><span id="variant-label"></span><button data-action="next" aria-label="下一个方案">→</button></div>
+<dialog id="overlay" aria-labelledby="dialog-title"></dialog>
+<dialog id="confirm" class="small-dialog" aria-labelledby="confirm-title"></dialog>
+<div id="toast" role="status"></div>
+<script src="/prototype.js"></script>
+</body>
+</html>
