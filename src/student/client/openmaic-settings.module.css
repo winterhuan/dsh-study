@@ -1,8 +1,50 @@
-.section { display: flex; flex-direction: column; gap: 12px; color: var(--dsw-alias-label-primary); }
-.title { margin: 0; font-size: 15px; font-weight: 500; line-height: 22px; }
-.description { margin: 0; font-size: 13px; line-height: 1.5; color: var(--dsw-alias-label-secondary); }
-.error { font-size: 13px; color: var(--dsw-alias-label-error); }
-.loading { display: flex; justify-content: center; padding: 24px; }
-.loading svg { animation: student-openmaic-spin 1s linear infinite; }
-@keyframes student-openmaic-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .loading svg { animation: none; } }
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  color: var(--study-ink);
+  font-family: var(--study-font-sans);
+}
+
+.title {
+  margin: 0;
+  font-size: var(--study-text-md);
+  font-weight: 600;
+  line-height: 22px;
+  color: var(--study-ink);
+}
+
+.description {
+  margin: 0;
+  font-size: var(--study-text-sm);
+  line-height: var(--study-leading-body);
+  color: var(--study-ink-secondary);
+}
+
+.error {
+  font-size: var(--study-text-sm);
+  color: var(--study-danger);
+}
+
+.loading {
+  display: flex;
+  justify-content: center;
+  padding: 24px;
+  color: var(--study-ink-secondary);
+}
+
+.loading svg {
+  animation: student-openmaic-spin 1s linear infinite;
+}
+
+@keyframes student-openmaic-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loading svg {
+    animation: none;
+  }
+}

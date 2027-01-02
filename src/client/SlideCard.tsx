@@ -26,9 +26,9 @@ const canvasWrapStyle: CSSProperties = {
   width: '100%',
   height: 480,
   overflow: 'hidden',
-  borderRadius: 8,
-  border: '1px solid var(--dsw-alias-border-l2, rgba(0 0 0 / 10%))',
-  background: 'var(--dsw-alias-bg-layer-1, transparent)',
+  borderRadius: 'var(--study-radius-lg, 14px)',
+  border: '1px solid var(--study-border, var(--dsw-alias-border-l2, rgba(0 0 0 / 10%)))',
+  background: 'var(--study-paper-bg, var(--dsw-alias-bg-layer-1, transparent))',
 }
 
 function Frame({ slide, title, t }: { t: Translate; slide: Slide; title: string }) {
@@ -41,7 +41,7 @@ function Frame({ slide, title, t }: { t: Translate; slide: Slide; title: string 
     </SlideChunkBoundary>
   )
   return (
-    <div>
+    <div className="study-surface">
       <div style={cardHeaderStyle}>
         <span style={{ fontWeight: 500 }}>{title}</span>
         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{t('openmaicSlideLabel')}</span>
@@ -49,7 +49,7 @@ function Frame({ slide, title, t }: { t: Translate; slide: Slide; title: string 
       </div>
       <div style={canvasWrapStyle}>{renderCanvas()}</div>
       <Modal open={expanded} onClose={() => setExpanded(false)} title={title} closeLabel={t('openmaicClose')} className={css.modal}>
-        <div className={css.content}>{renderCanvas()}</div>
+        <div className={`${css.content} study-surface`}>{renderCanvas()}</div>
       </Modal>
     </div>
   )

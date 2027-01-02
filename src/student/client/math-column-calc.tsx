@@ -44,13 +44,13 @@ export function MathColumnCalcInput({
 
   const cellStyle = { width: 34, height: 34, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'monospace', fontSize: 16 } as const
 
-  return <div role="group" aria-label={markHint} data-math-column-calc style={{ display: 'inline-flex', flexDirection: 'column', gap: 4, padding: 10, border: '1px dashed var(--dsw-alias-border-l2, #cbd5e1)', borderRadius: 8 }}>
+  return <div role="group" aria-label={markHint} data-math-column-calc className="study-surface" style={{ display: 'inline-flex', flexDirection: 'column', gap: 4, padding: 10, border: '1px dashed var(--study-border-strong)', borderRadius: 'var(--study-radius-md)', background: 'var(--study-paper-subtle)', color: 'var(--study-ink)' }}>
     <div style={{ display: 'flex', gap: 4, paddingLeft: 24 }}>
-      {problem.places.map(place => <span key={place} style={{ ...cellStyle, height: 18, fontSize: 11, opacity: 0.7 }}>{place}</span>)}
+      {problem.places.map(place => <span key={place} style={{ ...cellStyle, height: 18, fontSize: 11, color: 'var(--study-ink-secondary)' }}>{place}</span>)}
     </div>
     <div style={{ display: 'flex', gap: 4, paddingLeft: 24 }}>
       {problem.places.map((place, idx) => <button key={place} type="button" disabled={disabled} aria-pressed={state.marks[idx]} aria-label={`${place}${problem.operator === '-' ? '退位点' : '进位'}`} onClick={() => toggleMark(idx)}
-        style={{ width: 34, height: 22, border: '1px dotted var(--dsw-alias-border-l2, #94a3b8)', borderRadius: 4, background: state.marks[idx] ? 'rgba(59,130,246,0.18)' : 'transparent', color: 'inherit', cursor: 'pointer', fontSize: 13 }}>
+        style={{ width: 34, height: 22, border: '1px dotted var(--study-border-strong)', borderRadius: 'var(--study-radius-sm)', background: state.marks[idx] ? 'var(--study-accent-soft)' : 'transparent', color: state.marks[idx] ? 'var(--study-accent)' : 'inherit', cursor: 'pointer', fontSize: 13 }}>
         {state.marks[idx] ? markGlyph : ''}
       </button>)}
     </div>
@@ -72,7 +72,7 @@ export function MathColumnCalcInput({
         value={state.digits[idx] ?? ''}
         onChange={e => updateDigits(idx, e.target.value)}
         onBlur={onBlur}
-        style={{ width: 34, height: 36, textAlign: 'center', fontSize: 16, fontFamily: 'monospace', padding: 0, border: '1px solid var(--dsw-alias-border-l2, #94a3b8)', borderRadius: 6 }}
+        style={{ width: 34, height: 36, textAlign: 'center', fontSize: 16, fontFamily: 'var(--study-font-mono)', padding: 0, border: '1px solid var(--study-border)', borderRadius: 'var(--study-radius-sm)', background: 'var(--study-paper-bg)', color: 'var(--study-ink)' }}
       />)}
     </div>
   </div>

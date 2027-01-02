@@ -1,26 +1,118 @@
-.entry { display: grid; grid-template-columns: 1fr 84px; gap: 8px; width: 100%; padding: 14px; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-xl); background: var(--dsw-alias-bg-layer-2); color: inherit; text-align: left; font: inherit; cursor: pointer; transition: border-color .15s; }
-.entry:hover { border-color: var(--dsw-alias-state-business-primary); }
-.entry strong { font-size: 14px; font-weight: 500; }
+/** Warm Study Desk styles for the Learning Rewards album, collectibles, and family agreement. */
+
+.entry {
+  display: grid;
+  grid-template-columns: 1fr 84px;
+  gap: 10px;
+  width: 100%;
+  padding: 14px;
+  border: 1px solid var(--study-border);
+  border-radius: var(--study-radius-lg);
+  background: var(--study-paper-bg);
+  box-shadow: var(--study-shadow-card);
+  color: var(--study-ink);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  transition: border-color var(--study-transition), box-shadow var(--study-transition), background-color var(--study-transition);
+}
+.entry:hover {
+  border-color: var(--study-accent-border);
+  box-shadow: var(--study-shadow-hover);
+}
+.entry strong { font-size: 14px; font-weight: 600; color: var(--study-ink); }
 .entry span { display: grid; gap: 4px; }
-.entryBadge { justify-self: start; display: inline-flex; align-items: center; gap: 5px; margin-top: 2px; padding: 2px 8px; border-radius: var(--dsw-radius-xl); font-size: 11px; font-weight: 500; color: var(--dsw-alias-state-business-primary); background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 12%, var(--dsw-alias-bg-base)); }
-.entryBadge::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--dsw-alias-state-business-primary); }
-.art { width: 100%; height: auto; display: block; border-radius: var(--dsw-radius-lg); }
-.scene { background: var(--dsw-alias-bg-layer-2); border-radius: var(--dsw-radius-xl); overflow: hidden; }
+.entryBadge {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 2px;
+  padding: 2px 8px;
+  border-radius: var(--study-radius-pill);
+  border: 1px solid var(--study-accent-border);
+  font-size: var(--study-text-xs);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--study-accent);
+  background: var(--study-accent-soft);
+}
+.entryBadge::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--study-accent); }
+
+.art { width: 100%; height: auto; display: block; border-radius: var(--study-radius-md); }
+.scene {
+  background: var(--study-paper-subtle);
+  border: 1px solid var(--study-border);
+  border-radius: var(--study-radius-lg);
+  overflow: hidden;
+}
 .scene .art { max-height: 180px; object-fit: contain; }
-.marks { display: flex; gap: 8px; margin: 8px 0; }
-.mark { width: 24px; height: 8px; border-radius: var(--dsw-radius-sm); background: var(--dsw-alias-border-l2); }
-.filled { background: var(--dsw-alias-state-business-primary); }
+
+.progressCard {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: var(--study-radius-lg);
+  border: 1px solid var(--study-border);
+  background: var(--study-paper-bg);
+  box-shadow: var(--study-shadow-card);
+}
+
+.marks { display: flex; gap: 8px; margin: 6px 0; }
+.mark {
+  flex: 1;
+  max-width: 34px;
+  height: 8px;
+  border-radius: var(--study-radius-pill);
+  background: var(--study-paper-subtle);
+  border: 1px solid var(--study-border);
+  transition: background-color var(--study-transition), border-color var(--study-transition);
+}
+.filled { background: var(--study-accent); border-color: var(--study-accent); }
+
 .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.tile, .theme { display: grid; gap: 8px; align-content: start; width: 100%; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-xl); padding: 10px; font: inherit; text-align: left; color: inherit; background: var(--dsw-alias-bg-layer-2); cursor: pointer; }
-.tile strong, .theme strong { font-weight: 500; }
+.tile, .theme {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+  width: 100%;
+  border: 1px solid var(--study-border);
+  border-radius: var(--study-radius-lg);
+  padding: 10px;
+  font: inherit;
+  text-align: left;
+  color: var(--study-ink);
+  background: var(--study-paper-bg);
+  box-shadow: var(--study-shadow-card);
+  cursor: pointer;
+  transition: border-color var(--study-transition), box-shadow var(--study-transition), background-color var(--study-transition);
+}
+.tile:hover, .theme:hover { border-color: var(--study-border-strong); box-shadow: var(--study-shadow-hover); }
+.tile strong, .theme strong { font-weight: 600; color: var(--study-ink); }
 .tile .art { height: 100px; }
 .theme { grid-template-columns: 96px 1fr; align-items: center; }
-.theme[aria-pressed=true] { border-color: var(--dsw-alias-state-business-primary); }
+.theme[aria-pressed=true] { border-color: var(--study-accent); background: var(--study-accent-soft); }
 .theme span { display: grid; gap: 5px; }
-.entry:focus-visible, .tile:focus-visible, .theme:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 2px; }
+
+.entry:focus-visible, .tile:focus-visible, .theme:focus-visible {
+  outline: 2px solid var(--study-accent);
+  outline-offset: 2px;
+}
 .theme:disabled { cursor: wait; opacity: .6; }
+.locked { background: var(--study-paper-inset); }
 .locked .art { filter: grayscale(.85); opacity: .6; }
-.celebration { display: grid; gap: 16px; text-align: center; }
+
+.celebration {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+  border-radius: var(--study-radius-lg);
+  border: 1px solid var(--study-accent-border);
+  background: linear-gradient(180deg, var(--study-accent-soft), var(--study-paper-bg));
+  box-shadow: var(--study-shadow-card);
+  text-align: center;
+}
 .celebration .marks { justify-content: center; }
 .celebration .art { max-height: 200px; object-fit: contain; }
+
 .panel button { white-space: normal; height: auto; min-height: 32px; overflow-wrap: anywhere; }

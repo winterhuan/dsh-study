@@ -387,7 +387,7 @@ function Shelf(props: BookProps) {
       const total = Math.max(book.expectedPages ?? 0, item.pages.length)
       const percent = total ? Math.floor(confirmed / total * 100) : 0
       const pending = item.pages.filter(page => page.status === 'review').length
-      return <article key={book.id} className={css.bookCard} aria-label={book.title}>
+      return <article key={book.id} className={css.bookCard} data-subject={book.subject} aria-label={book.title}>
         <div className={css.bookCardTop}>
           <span className={css.miniBook} data-subject={book.subject} aria-hidden="true"><strong>{t(book.subject)}</strong></span>
           <div className={css.bookMeta}>
@@ -597,7 +597,7 @@ export function KnowledgeLibrary({ t, workbook, openWorkbookPaper, useSessions, 
   const activeBooks = books?.filter(item => item.book.enabled !== false)
   const retry = () => setRefresh(value => value + 1)
   const Container = embedded ? 'section' : 'main'
-  return <Container className={embedded ? css.root + ' ' + css.embedded : css.root} aria-label={t('title')}>
+  return <Container className={embedded ? `${css.root} ${css.embedded} study-surface` : `${css.root} study-surface`} aria-label={t('title')}>
     {(!embedded || !books?.length) && <div className={css.workspace}>{!workspaceSessionId && <label>{t('workspace')}<select value={session?.cwd ?? ''} onChange={event => selectWorkspace(event.target.value)}>{workspaces.map(item => <option key={item.id} value={item.cwd}>{item.cwd}</option>)}</select></label>}<Button variant="outline" size="sm" onClick={retry}>{t('refresh')}</Button></div>}
     {!session ? <p>{t('noWorkspace')}</p> : <>
       {catalog.status === 'failed' && <Failure t={t} retry={retry} message={catalog.failure?.message} />}

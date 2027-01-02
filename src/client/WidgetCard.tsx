@@ -35,7 +35,7 @@ function Frame({ meta, callId, t }: { t: Translate; meta: WidgetMeta; callId: st
   const height = useFrameHeight(callId, MIN_HEIGHT, HEIGHT_CAP)
   const [expanded, setExpanded] = useState(false)
   return (
-    <div>
+    <div className="study-surface">
       <div style={cardHeaderStyle}>
         <span style={{ fontWeight: 500 }}>{meta.title}</span>
         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{t('openmaicBrand')} · {meta.widgetType}</span>
@@ -43,7 +43,7 @@ function Frame({ meta, callId, t }: { t: Translate; meta: WidgetMeta; callId: st
       </div>
       <WidgetFrame meta={meta} callId={callId} height={height} />
       <Modal open={expanded} onClose={() => setExpanded(false)} title={meta.title} closeLabel={t('openmaicClose')} className={css.modal}>
-        <div className={css.content}><WidgetFrame meta={meta} callId={callId} reportToken={`${callId}:modal`} height="100%" /></div>
+        <div className={`${css.content} study-surface`}><WidgetFrame meta={meta} callId={callId} reportToken={`${callId}:modal`} height="100%" /></div>
       </Modal>
     </div>
   )

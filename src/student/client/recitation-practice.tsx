@@ -89,7 +89,7 @@ export function RecitationPractice({ sessionId, title, subject = 'chinese', segm
   const locked = checking || pending || asking || recordingNow
   const speechPrefix = scope === 'whole' ? 'whole' : segment.id
 
-  return <section data-study-practice="" {...exercise} className={css.card} aria-label={t('recitePractice')}>
+  return <section data-study-practice="" {...exercise} className={`${css.card} study-surface`} aria-label={t('recitePractice')}>
     <div className={css.listeningHeader}>
       <strong>{t('listeningProgress').replace('{n}', String(index + 1)).replace('{total}', String(segments.length))}</strong>
       {title && <small>{title}</small>}

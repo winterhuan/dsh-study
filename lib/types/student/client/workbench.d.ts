@@ -4,7 +4,7 @@ import { type Playback } from './learning-content.tsx';
 import type { CadenceActions } from './cadence-panel.tsx';
 import type { TtsReply, TtsRequest } from '../tts/config.ts';
 import type { Translate } from './locales.ts';
-type Props = {
+export type WorkbenchProps = {
     openDesk?: () => void;
     t: Translate;
     openExams?: () => void;
@@ -16,6 +16,5 @@ type Props = {
     rewardCommand(sessionId: StudentSessionId, command: import('../rewards/schema.ts').RewardCommand): Promise<import('../rewards/schema.ts').RewardResult>;
 } & Playback & PropsRuntime<'student.desk'>;
 /** Session identity resets local navigation and drafts before another learner is rendered. */
-export declare function LearningSidebar(props: Props): import("react").JSX.Element;
-export {};
+export declare function LearningSidebar(props: WorkbenchProps): import("react").JSX.Element;
 //# sourceMappingURL=workbench.d.ts.map

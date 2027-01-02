@@ -40,7 +40,7 @@ export function OpenmaicSettingsCard(props: CardProps) {
   const [revision, refresh] = useState(0)
   const state = props.useResource<'student-openmaic-settings'>(props.view === 'summary' ? '' : `dsh-resource://student-openmaic-settings/current?revision=${revision}`)
   if (props.view === 'summary') return props.t('description')
-  return <div className={css.section}>
+  return <div className={`${css.section} study-surface`}>
     <JevSettings form={props.form} t={props.t} notify={props.notify} />
     <Suspense fallback={null}>
       <LazyTtsSettings form={props.form} t={props.t} notify={props.notify} />

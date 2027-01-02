@@ -147,7 +147,7 @@ export function ListeningPractice({ sessionId, synthesize, src, transcript, requ
   const exercise = useActiveExercise(sessionId, !sent)
   useRecordingPriority(asking || recordingNow)
   const locked = checking || pending || asking || recordingNow || !hydrated || stale
-  return <section data-study-practice="" {...exercise} className={css.card} aria-label={t('listeningPractice')}>
+  return <section data-study-practice="" {...exercise} className={`${css.card} study-surface`} aria-label={t('listeningPractice')}>
     <div className={css.listeningHeader}><strong>{segment ? t('listeningProgress').replace('{n}', String(index + 1)).replace('{total}', String(segments.length)) : t('listeningWholeMode')}</strong>{title && <small>{title}</small>}<small>{t('listeningCompleted').replace('{n}', String(completed.length))}</small>{wholeCount > 0 && <small>{t('listeningWholeCount').replace('{n}', String(wholeCount))}</small>}</div>
     <p className={css.listeningMeta}>{t('listeningAnyMethod')}</p>
     {draftError && <p role="alert">{t('listeningDraftFailed')}</p>}

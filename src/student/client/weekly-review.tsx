@@ -8,6 +8,8 @@ import type { RenderExplainerMp4Reply, RenderExplainerMp4Request } from '../vide
 import type { RewardView } from '../rewards/schema.ts'
 import type { Translate } from './locales.ts'
 import { buildWeeklyDioramaHighlight, buildWeeklyReviewExplainer, type WeeklyDioramaHighlight } from './weekly-review-explainer.ts'
+import { Badge } from './design-system/components/Badge.tsx'
+import { cx } from './design-system/components/cx.ts'
 import cardCss from '../../client/teaching-card.module.css'
 import css from './workbench.module.css'
 
@@ -52,11 +54,11 @@ export function WeeklyReview({
     () => (movieOpen && review.count > 0 ? buildWeeklyReviewExplainer(review, learnerName, resolvedDiorama) : null),
     [movieOpen, review, learnerName, resolvedDiorama],
   )
-  return <section className={css.stack} aria-label={t('wkTitle')}>
+  return <section className={cx('study-surface', css.stack)} aria-label={t('wkTitle')}>
     <article className={css.card}>
       <div className={css.between}>
         <h3>{t('wkTitle')}</h3>
-        <span className={css.badge}>{new Date(review.from).toLocaleDateString()} – {new Date(review.to).toLocaleDateString()}</span>
+        <Badge tone="parent" size="sm">{new Date(review.from).toLocaleDateString()} – {new Date(review.to).toLocaleDateString()}</Badge>
       </div>
       <div className={css.between}>
         <p>{t('wkCount').replace('{n}', String(review.count))}</p>

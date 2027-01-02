@@ -4,6 +4,8 @@
  * @module @openmaic/dsh-openmaic/client
  */
 import type { Context } from '@deepseek-ai/cordis';
+import '../student/client/design-system/tokens.css';
+import '../student/client/design-system/reset.css';
 import '../student/client/plugin.css';
 export declare const name = "dsh-study";
 export declare const inject: string[];

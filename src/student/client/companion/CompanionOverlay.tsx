@@ -39,7 +39,7 @@ export function CompanionOverlay({ t }: PropsRuntime<'shell.overlay'> & PropsLoc
   if (!context || prefs.placement === 'sidebar' || (prefs.placement === 'auto' && context.embedded) || examQuiet) return null
 
   // The shell overlay sits beneath the workbench tab's own stacking context.
-  return createPortal(<div className={css.floatingDock} data-companion-dock={prefs.placement}>
+  return createPortal(<div className={`${css.floatingDock} study-surface`} data-companion-dock={prefs.placement}>
     <CompanionStage key={context.sessionId} {...context} floating visible t={t} />
   </div>, document.body)
 }

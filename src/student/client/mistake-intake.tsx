@@ -21,7 +21,7 @@ export function HistoricalMistake({subject,busy,t,save}: {
         <Button variant="outline" disabled={busy} onClick={close}>{t('cancel')}</Button>
         <Button disabled={busy || !item.stem.trim()} onClick={()=>save(item,()=>setItem(undefined))}>{t('confirm')}</Button>
       </div>}>
-      <div className={css.root}>
+      <div className={`${css.root} study-surface`}>
         <div className={css.compactRow}>
           <label>{t('recordSubject')}<select value={item.subject} onChange={e=>setItem({...item,subject:e.target.value as Intake['subject']})}>
             {(['math','chinese','english','other'] as const).map(s=><option key={s} value={s}>{t(s)}</option>)}

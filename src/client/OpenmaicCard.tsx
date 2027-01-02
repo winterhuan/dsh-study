@@ -25,7 +25,7 @@ function Frame({ meta, callId, t }: { t: Translate; meta: OpenmaicMeta; callId: 
       const next = resolveTheme()
       setTheme(current => JSON.stringify(current) === JSON.stringify(next) ? current : next)
     }
-    const filter = ['class', 'data-theme', 'data-color-scheme', 'style']
+    const filter = ['class', 'data-ds-dark-theme', 'data-theme', 'data-color-scheme', 'style']
     const observer = new MutationObserver(sync)
     observer.observe(document.documentElement, { attributes: true, attributeFilter: filter })
     observer.observe(document.body, { attributes: true, attributeFilter: filter })
@@ -43,7 +43,7 @@ function Frame({ meta, callId, t }: { t: Translate; meta: OpenmaicMeta; callId: 
   }), [meta, callId, theme])
 
   return (
-    <div>
+    <div className="study-surface">
       <div style={cardHeaderStyle}>
         <span style={{ fontWeight: 500 }}>{meta.title}</span>
         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{t('openmaicBrand')}</span>

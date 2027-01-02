@@ -548,7 +548,7 @@ export function Workbooks({books,sessionId,t,workbook,openWorkbookPaper,lessonId
     </>
   }
   const initialLoading=busy&&catalog.books===undefined
-  return <section className={css.root} aria-label={t('workbooks')}>
+  return <section className={`${css.root} study-surface`} aria-label={t('workbooks')}>
     <div className={css.row}><h2>{t(lessonId?'practiceBook':'workbooks')}</h2>{cmd(t('wbRetry'),()=>{if(!eligible.length)onRefresh?.();run(async signal=>{await refresh(signal);if(page){const result=await call({action:'page',pageId:page.id},signal);if(result.page)display(result.page)}})})}</div>
     {error&&<p role="alert" className={css.alert}>{error}</p>}
     {initialLoading?<div className={css.loading} aria-busy="true" aria-label={t('loading')}><span/></div>:<fieldset disabled={busy}>{!eligible.length?<p>{t('wbNeedBook')}</p>:page?detail(page):practice?

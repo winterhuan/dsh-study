@@ -186,7 +186,7 @@ function LabRunner({ callId, meta, t, recordPractice, submitToTutor, onLocalCorr
   const sceneProps = { mode, active3d, onCaptureSnapshot: captureReady, onContextLost: contextLost, t }
   const setAnswer = (answer: string) => changeAnswer(() => setNumericAnswer(answer))
 
-  return <section className={css.card} aria-label={meta.title}>
+  return <section className={`${css.card} study-surface`} aria-label={meta.title}>
     <header className={css.header}><h3>{meta.title}</h3><span className={css.badge}>{t('lab3dBadge')}{' · '}{t(challenge ? 'lab3dChallenge' : 'lab3dDemo')}</span></header>
     <p>{guide}</p>
     <div className={css.toolbar}>

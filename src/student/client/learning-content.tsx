@@ -121,7 +121,7 @@ export function KnowledgeHome({ t, useSessions, useResource, renderSlot, study }
   const sessions = useSessions(selectStudentSessions, sameSessionList)
   const phase = useSessions(state => state.phase)
   const { session, workspaces, selectWorkspace } = useLibraryWorkspace(sessions)
-  return <main className={css.root} data-learner-library aria-label={t('menuLibrary')}><div className={css.page}>
+  return <main className={`${css.root} study-surface`} data-learner-library aria-label={t('menuLibrary')}><div className={css.page}>
     <header><h1>{t('menuLibrary')}</h1>{workspaces.length > 1 && <select aria-label={t('menuWorkspace')} value={session?.cwd} onChange={event => selectWorkspace(event.target.value)}>{workspaces.map(item => <option key={item.cwd} value={item.cwd}>{item.cwd}</option>)}</select>}</header>
     {session
       ? <LibrarySections key={session.id} sessionId={session.id} study={study} t={t} useResource={useResource<'student-profile'>} renderSlot={renderSlot} />
@@ -157,7 +157,7 @@ function LibrarySections({ sessionId, t, useResource, renderSlot, study }: { stu
   const fields = view.value?.profile?.fields
   const summary = fields ? [fields.name, fields.grade].filter(Boolean).join(' · ') : ''
   return <>
-    <div className={css.libraryNavigation}>
+    <div className={css.libraryNavigation} data-section={section}>
       <SegmentedControl id="knowledge-sections" className={css.libraryMenu} label={t('menuLibrary')} value={section} onChange={next=>selectSection(next)}
         options={[{ value: 'shelf', label: t('menuShelf') }, {value:'graph',label:t('menuGraph')}, {value:'bank',label:t('menuBank')}, { value: 'mistakes', label: t('menuMistakeShelf') }, { value: 'manage', label: t('menuManageBooks') }, { value: 'reading', label: t('menuReadingShelf') }]} />
       {summary && <p className={css.profile}>{summary}</p>}

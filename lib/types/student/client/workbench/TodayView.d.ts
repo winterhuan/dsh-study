@@ -1,0 +1,70 @@
+/** Streamlined Today learner view inside the right-hand Study Workbench. */
+import type { ReactNode } from 'react';
+import type { StudentSessionId, CadenceMistakeItem } from '../../types.ts';
+import type { LearningContent } from '../../openmaic.ts';
+import type { LearningProfileView, LearningTopic } from '../../profile/schema.ts';
+import type { todayLessons } from '../../profile/today.ts';
+type TodayPlan = ReturnType<typeof todayLessons>;
+import type { ListeningResume } from '../listening-resume.ts';
+import type { RecitationResume } from '../recitation-resume.ts';
+import type { CompanionActionKind } from '../companion/companion-guide.ts';
+import type { CompanionLiveContext } from '../companion/companion-bus.ts';
+import { type ClassroomAnswers, type Playback } from '../learning-content.tsx';
+import type { WorkbenchNavAction } from '../workbench-nav.ts';
+import type { Translate } from '../locales.ts';
+type CourseRow = LearningContent['catalog']['lessons'][number];
+export interface TodayViewProps {
+    sessionId: StudentSessionId;
+    embedded: boolean;
+    companion: CompanionLiveContext;
+    inlineAction: CompanionActionKind | undefined;
+    onInlineAction: (action: CompanionActionKind | undefined) => void;
+    showOnboarding: boolean;
+    openManageBooks: () => void;
+    inProgressExams: NonNullable<LearningProfileView['examSummary']>['inProgress'];
+    primaryExam: NonNullable<LearningProfileView['examSummary']>['inProgress'][number] | undefined;
+    openExams?: (() => void) | undefined;
+    openExamAttempt?: ((sessionId: StudentSessionId, attemptId: string) => void) | undefined;
+    openReadingLibrary?: (() => void) | undefined;
+    resume: {
+        kind: 'listening' | 'recitation';
+    } | undefined;
+    resumeListening: ListeningResume | undefined;
+    resumeRecitation: RecitationResume | undefined;
+    course: CourseRow | undefined;
+    courseNeedsResultSync: boolean;
+    pendingCourses: readonly CourseRow[];
+    preparingCourses: readonly CourseRow[];
+    lessons: readonly CourseRow[];
+    plan: TodayPlan['plan'];
+    workbooks: TodayPlan['workbooks'];
+    reviews: readonly CadenceMistakeItem[];
+    topic: LearningTopic | undefined;
+    recentActivities: NonNullable<LearningProfileView['recentActivities']>;
+    profile: LearningProfileView | undefined;
+    data: LearningContent | undefined;
+    courseResourceStatus: string;
+    loadingFallback: ReactNode;
+    available: boolean;
+    profileAvailable: boolean;
+    busy: boolean;
+    working: boolean;
+    courseMessage: string;
+    homeResults: Record<string, ClassroomAnswers>;
+    playback: Playback;
+    onSetCourseMessage: (message: string) => void;
+    onSetHomeResults: (updater: (previous: Record<string, ClassroomAnswers>) => Record<string, ClassroomAnswers>) => void;
+    onRefresh: () => void;
+    run: (action: () => Promise<void>) => Promise<void>;
+    startResume: (kind: 'listening' | 'recitation') => Promise<void>;
+    openPrimaryCourse: () => Promise<void>;
+    courseProgress: (id: string, state: 'done' | 'clear') => Promise<void>;
+    showCourse: (id: string) => void;
+    practice: (selected: LearningTopic, newLesson?: boolean) => Promise<void>;
+    dispatch: (action: WorkbenchNavAction) => void;
+    t: Translate;
+}
+/** Learner-first Today workspace with calm paper cards and unified subject accents. */
+export declare function TodayView({ sessionId, embedded, companion, inlineAction, onInlineAction, showOnboarding, openManageBooks, inProgressExams, primaryExam, openExams, openExamAttempt, openReadingLibrary, resume, resumeListening, resumeRecitation, course, courseNeedsResultSync, pendingCourses, preparingCourses, lessons, plan, workbooks, reviews, topic, recentActivities, profile, data, courseResourceStatus, loadingFallback, available, profileAvailable, busy, working, courseMessage, homeResults, playback, onSetCourseMessage, onSetHomeResults, onRefresh, run, startResume, openPrimaryCourse, courseProgress, showCourse, practice, dispatch, t, }: TodayViewProps): import("react").JSX.Element;
+export {};
+//# sourceMappingURL=TodayView.d.ts.map

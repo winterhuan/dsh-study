@@ -8,54 +8,72 @@
   min-height: 0;
   min-width: 0;
   box-sizing: border-box;
-  color: var(--dsw-alias-label-primary);
-  background: color-mix(in srgb, var(--dsw-alias-label-primary) 3.5%, var(--dsw-alias-bg-base));
-  font: 14px/22px var(--dsw-font-family);
+  color: var(--study-ink);
+  background: var(--study-desk-bg);
+  font: var(--study-text-base) / var(--study-leading-body) var(--study-font-sans);
 }
 .student-desk section {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  border-radius: var(--dsw-radius-xl);
+  border-radius: var(--study-radius-xl);
   padding: 18px 20px;
-  background: var(--dsw-alias-bg-layer-2);
-  box-shadow: var(--dsw-elevation-soft);
+  background: var(--study-paper-bg);
+  border: 1px solid var(--study-border);
+  box-shadow: var(--study-shadow-card);
 }
 .student-desk details {
-  border-radius: var(--dsw-radius-md);
+  border-radius: var(--study-radius-md);
   padding: 12px 14px;
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--study-paper-subtle);
+  border: 1px solid var(--study-border);
 }
-.student-desk > details { padding: 14px 18px; border-radius: var(--dsw-radius-xl); background: var(--dsw-alias-bg-layer-2); box-shadow: var(--dsw-elevation-soft); }
-.student-desk section section { padding: 12px 14px; border-radius: var(--dsw-radius-md); background: var(--dsw-alias-interactive-bg-hover); box-shadow: none; }
-.student-desk h3 { font-size: 14px; line-height: 22px; font-weight: 500; margin: 0; }
+.student-desk > details {
+  padding: 14px 18px;
+  border-radius: var(--study-radius-xl);
+  background: var(--study-paper-bg);
+  border: 1px solid var(--study-border);
+  box-shadow: var(--study-shadow-card);
+}
+.student-desk section section {
+  padding: 12px 14px;
+  border-radius: var(--study-radius-md);
+  background: var(--study-paper-subtle);
+  border: 1px solid var(--study-border);
+  box-shadow: none;
+}
+.student-desk h3 { font-size: var(--study-text-base); line-height: 22px; font-weight: 600; margin: 0; }
 .student-desk pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .student-desk p { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 .student-desk form, .student-desk fieldset, .student-desk label { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .student-desk fieldset { border: 0; padding: 0; margin: 0; }
 .student-desk input, .student-desk select, .student-desk textarea {
   font: inherit;
-  color: var(--dsw-alias-label-primary);
-  background: var(--dsw-alias-interactive-bg-hover);
-  border: 0.5px solid transparent;
-  border-radius: var(--dsw-radius-md);
+  color: var(--study-ink);
+  background: var(--study-paper-bg);
+  border: 1px solid var(--study-border);
+  border-radius: var(--study-radius-md);
   padding: 8px 12px;
   min-width: 0;
   max-width: 100%;
   box-sizing: border-box;
+  transition: border-color var(--study-transition);
+}
+.student-desk input:hover, .student-desk select:hover, .student-desk textarea:hover {
+  border-color: var(--study-border-strong);
 }
 .student-desk :disabled { opacity: 0.6; cursor: default; }
-.student-desk :focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: 2px; }
+.student-desk :focus-visible { outline: 2px solid var(--study-accent); outline-offset: 2px; }
 .student-desk textarea { min-height: 72px; resize: vertical; }
-.student-desk img { width: 100%; max-height: 240px; object-fit: contain; border-radius: 8px; background: var(--dsw-alias-bg-base); }
-.student-desk summary { cursor: pointer; overflow-wrap: anywhere; font-weight: 500; }
+.student-desk img { width: 100%; max-height: 240px; object-fit: contain; border-radius: var(--study-radius-md); background: var(--study-paper-inset); }
+.student-desk summary { cursor: pointer; overflow-wrap: anywhere; font-weight: 600; }
 .student-desk details > details, .student-desk details > div, .student-desk details > p { margin-top: 8px; }
 
-.student-teaching-aids { display: grid; gap: 12px; min-width: 0; width: 100%; margin-top: 12px; color: var(--dsw-alias-label-primary); }
-.student-teaching-aids > h3 { margin: 0; font-size: 14px; font-weight: 500; }
-.student-teaching-aids > p { margin: 0; font-size: 13px; color: var(--dsw-alias-label-secondary); }
+.student-teaching-aids { display: grid; gap: 12px; min-width: 0; width: 100%; margin-top: 12px; color: var(--study-ink); }
+.student-teaching-aids > h3 { margin: 0; font-size: var(--study-text-base); font-weight: 600; }
+.student-teaching-aids > p { margin: 0; font-size: var(--study-text-sm); color: var(--study-ink-secondary); }
 
-.student-task-readonly { padding: 12px 18px; color: var(--dsw-alias-label-secondary); font-size: 13px; line-height: 20px; }
+.student-task-readonly { padding: 12px 18px; color: var(--study-ink-secondary); font-size: var(--study-text-sm); line-height: 20px; }
 .student-task-readonly p { margin: 0; }
 
 .student-desk.student-knowledge-tools { padding: 0; background: transparent; height: auto; overflow: visible; }

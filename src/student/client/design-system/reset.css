@@ -1,0 +1,104 @@
+/**
+ * Scoped foundation rules for `.study-surface` containers.
+ *
+ * Intentionally avoids styling bare `<section>` or `<details>` tags so
+ * feature layouts never need specificity overrides like `.root.root`.
+ */
+
+.study-surface {
+  box-sizing: border-box;
+  color: var(--study-ink);
+  font-family: var(--study-font-sans);
+  font-size: var(--study-text-base);
+  line-height: var(--study-leading-body);
+  scrollbar-gutter: stable;
+  -webkit-font-smoothing: antialiased;
+}
+
+.study-surface *,
+.study-surface *::before,
+.study-surface *::after {
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+.study-surface [hidden] {
+  display: none !important;
+}
+
+.study-surface :focus-visible {
+  outline: 2px solid var(--study-accent);
+  outline-offset: 2px;
+}
+
+.study-surface .study-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Opt-in form control classes (non-invasive to host primitives) */
+.study-field-input,
+.study-field-select,
+.study-field-textarea {
+  width: 100%;
+  max-width: 100%;
+  font: inherit;
+  font-size: var(--study-text-sm);
+  line-height: 1.5;
+  color: var(--study-ink);
+  background: var(--study-paper-bg);
+  border: 1px solid var(--study-border);
+  border-radius: var(--study-radius-md);
+  padding: 8px 11px;
+  transition: border-color var(--study-transition), background-color var(--study-transition);
+}
+
+.study-field-input:hover,
+.study-field-select:hover,
+.study-field-textarea:hover {
+  border-color: var(--study-border-strong);
+}
+
+.study-field-input:focus-visible,
+.study-field-select:focus-visible,
+.study-field-textarea:focus-visible {
+  border-color: var(--study-accent);
+  outline: 2px solid color-mix(in srgb, var(--study-accent) 26%, transparent);
+  outline-offset: 0;
+}
+
+.study-field-textarea {
+  min-height: 76px;
+  resize: vertical;
+}
+
+.study-field-input:disabled,
+.study-field-select:disabled,
+.study-field-textarea:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+@keyframes study-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes study-pulse {
+  0%, 100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .study-surface *,
+  .study-surface *::before,
+  .study-surface *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

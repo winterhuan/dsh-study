@@ -84,7 +84,7 @@ export function TeachingAids({ turn, useSessions, sessionId, useChat, t, submit,
     if (!settledText || !submitAnswer || !activeMaterial) return null
     return <TutoringAnswerForm {...hintProps} key={`turn-${turn.turn}`} callId={`turn-${turn.turn}`} sourceKind="turn" initialQuestion={settledText.slice(-300)} t={t} defaultCollapsed submit={submitAnswer} />
   }
-  return <section className="student-teaching-aids" aria-label={t('teachingAids')}>
+  return <section className="student-teaching-aids study-surface" aria-label={t('teachingAids')}>
     <h3>{t('teachingAids')}</h3><p>{t('teachingAidsHelp')}</p>
     {aids.map(block => {
       const toolName = block.call?.name ?? block.name

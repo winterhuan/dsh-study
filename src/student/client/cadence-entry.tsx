@@ -2,6 +2,8 @@
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { CadencePeriod, CadenceView } from '../types.ts'
 import type { Translate } from './locales.ts'
+import { Badge } from './design-system/components/Badge.tsx'
+import { cx } from './design-system/components/cx.ts'
 import css from './workbench.module.css'
 
 /** Localized title copy keys for daily, weekly and monthly cadence windows. */
@@ -25,9 +27,15 @@ function CadenceSummaryBody({ data, t }: { data: CadenceView; t: Translate }) {
   return <>
     <CadenceProgressBar label={t(PERIOD_TITLE_KEYS[data.recommendedPeriod])} pct={pct} />
     <div className={css.evidenceMeta}>
-      <span className={`${css.badge} ${mathTodo > 0 ? css.badgeWarn : css.badgeSuccess}`}>{t('cadMathPill').replace('{n}', String(mathTodo))}</span>
-      <span className={`${css.badge} ${en.todayDone ? css.badgeSuccess : (en.gapDays ?? 0) >= 2 ? css.badgeError : css.badgeInfo}`}>{en.todayDone ? t('cadEnglishPillDone').replace('{n}', String(en.streakDays)) : t('cadEnglishPillTodo')}</span>
-      <span className={css.badge}>{t('cadChinesePill').replace('{n}', String(zh.monthCount))}</span>
+      <Badge tone={mathTodo > 0 ? 'warn' : 'math'} size="sm">
+        {t('cadMathPill').replace('{n}', String(mathTodo))}
+      </Badge>
+      <Badge tone={en.todayDone ? 'success' : (en.gapDays ?? 0) >= 2 ? 'danger' : 'english'} size="sm">
+        {en.todayDone ? t('cadEnglishPillDone').replace('{n}', String(en.streakDays)) : t('cadEnglishPillTodo')}
+      </Badge>
+      <Badge tone="chinese" size="sm">
+        {t('cadChinesePill').replace('{n}', String(zh.monthCount))}
+      </Badge>
     </div>
   </>
 }
@@ -35,13 +43,13 @@ function CadenceSummaryBody({ data, t }: { data: CadenceView; t: Translate }) {
 /** Compact workbench home card highlighting the recommended review cycle, quick switches, and three-subject rhythm. */
 export function CadenceEntry({ data, open, t }: { data: CadenceView; open(period: CadencePeriod): void; t: Translate }) {
   const recommended = data.periods[data.recommendedPeriod]
-  return <article className={css.cadenceCard} aria-label={t('cadTitle')}>
+  return <article className={cx('study-surface', css.cadenceCard)} aria-label={t('cadTitle')}>
     <div className={css.between}>
       <div className={css.cadenceHead}>
         <h3>{t('cadTitle')}</h3>
-        <span className={`${css.badge} ${css.badgeInfo}`}>{t('cadRecommended')} · {t(PERIOD_TITLE_KEYS[data.recommendedPeriod])}</span>
+        <Badge tone="accent" size="sm">{t('cadRecommended')} · {t(PERIOD_TITLE_KEYS[data.recommendedPeriod])}</Badge>
       </div>
-      <small>{t('cadProgress').replace('{done}', String(recommended.doneItems)).replace('{total}', String(recommended.totalItems))}</small>
+      <small className="study-tabular">{t('cadProgress').replace('{done}', String(recommended.doneItems)).replace('{total}', String(recommended.totalItems))}</small>
     </div>
     <CadenceSummaryBody data={data} t={t} />
     <div className={css.cadenceChips}>

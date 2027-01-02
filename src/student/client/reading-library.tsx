@@ -152,7 +152,7 @@ export function ReadingLibrary(props: ReadingLibraryProps & Partial<PropsLocale<
     const hasPinyin = hasConfirmedChinesePinyin(reader.content)
     const spokenText = stripConfirmedChinesePinyin(reader.content).slice(0, 1800)
     const speaking = speaker.playingKey === reader.id
-    return <section className={css.reader} aria-label={reader.title}>
+    return <section className={`${css.reader} study-surface`} aria-label={reader.title}>
       <div className={css.readerTop}>
         <Button size="sm" variant="ghost" onClick={() => { speaker.stop(); setSelectedPhrase(''); setReader(null) }}>{t('readerBack')}</Button>
         <div className={css.filters}>
@@ -181,7 +181,7 @@ export function ReadingLibrary(props: ReadingLibraryProps & Partial<PropsLocale<
     </section>
   }
 
-  return <section className={css.root} aria-label={t('title')}>
+  return <section className={`${css.root} study-surface`} aria-label={t('title')}>
     <header className={css.header}>
       <div><h2>{t('title')}</h2><p>{t('subtitle')}</p></div>
       <div className={css.statsRow}>

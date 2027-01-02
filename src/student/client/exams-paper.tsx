@@ -5,6 +5,7 @@ import { examPageRanges, type ExamAttemptView, type ExamQuestion, type ExamVersi
 import { detectExamPageLayout, examPrintGridCss } from '../exams/layout-geometry.ts'
 import type { ExamTranslate } from './exams-copy.ts'
 import { MathDiagramSvg } from './math-diagram-svg.tsx'
+import printCss from './design-system/print.module.css'
 import css from './exams.module.css'
 
 /** Render untrusted exam Markdown and inline/display KaTeX math consistently. */
@@ -56,14 +57,14 @@ export function QuestionAnswerArea({ question, t }: { question: ExamQuestion; t:
   const sheet = question.chineseSheet
   if (sheet) {
     if (sheet.style === 'recitation-lines') {
-      return <LineGrid count={Math.max(2, Math.min(4, Math.ceil((sheet.gridCount ?? 10) / 10)))} containerClass={css.recitationLines} lineClass={css.recitationLine} dataAttr={{ 'data-chinese-sheet': 'recitation-lines' }} />
+      return <LineGrid count={Math.max(2, Math.min(4, Math.ceil((sheet.gridCount ?? 10) / 10)))} containerClass={printCss.recitationLines} lineClass={printCss.recitationLine} dataAttr={{ 'data-chinese-sheet': 'recitation-lines' }} />
     }
     const count = Math.max(1, Math.min(24, sheet.gridCount ?? 4))
     const syllables = sheet.style === 'pinyin-tianzi' ? splitPinyinTokens(sheet.pinyin, count) : []
-    return <div className={css.tianziRow} data-chinese-sheet={sheet.style}>
-      {Array.from({ length: count }, (_, idx) => <div key={idx} className={css.tianziCell}>
-        {sheet.style === 'pinyin-tianzi' && <span className={css.pinyinLine}>{syllables[idx] || '\u00a0'}</span>}
-        <span className={css.tianziBox} aria-hidden="true" />
+    return <div className={printCss.tianziRow} data-chinese-sheet={sheet.style}>
+      {Array.from({ length: count }, (_, idx) => <div key={idx} className={printCss.tianziCell}>
+        {sheet.style === 'pinyin-tianzi' && <span className={printCss.pinyinLine}>{syllables[idx] || '\u00a0'}</span>}
+        <span className={printCss.tianziBox} aria-hidden="true" />
       </div>)}
     </div>
   }
@@ -71,38 +72,38 @@ export function QuestionAnswerArea({ question, t }: { question: ExamQuestion; t:
   if (englishSheet) {
     const lineCount = Math.max(1, Math.min(6, englishSheet.lineCount ?? 1))
     const isFour = englishSheet.style === 'four-line'
-    return <LineGrid count={lineCount} containerClass={isFour ? css.englishFourLines : css.englishLines} lineClass={isFour ? css.englishFourLine : css.englishLine} dataAttr={{ 'data-english-sheet': isFour ? 'four-line' : 'lined' }} />
+    return <LineGrid count={lineCount} containerClass={isFour ? printCss.englishFourLines : printCss.englishLines} lineClass={isFour ? printCss.englishFourLine : printCss.englishLine} dataAttr={{ 'data-english-sheet': isFour ? 'four-line' : 'lined' }} />
   }
   if (question.subItems?.length) {
-    return <div className={css.printMentalGrid} data-exam-subgrid="mental">
-      {question.subItems.map((sub, subIndex) => <div key={sub.id} className={css.printMentalItem}><span>({subIndex + 1}) </span><ExamMathText text={sub.prompt} t={t} /></div>)}
+    return <div className={printCss.printMentalGrid} data-exam-subgrid="mental">
+      {question.subItems.map((sub, subIndex) => <div key={sub.id} className={printCss.printMentalItem}><span>({subIndex + 1}) </span><ExamMathText text={sub.prompt} t={t} /></div>)}
     </div>
   }
-  if (question.kind === 'written-calculation') return <div className={css.calcGrid} data-exam-answer="grid" />
-  if (question.kind === 'word-problem' || question.kind === 'short-answer') return <div className={css.wordWorkBox} data-exam-answer="word" />
-  return <div className={css.answerLines} data-exam-answer="lines" />
+  if (question.kind === 'written-calculation') return <div className={printCss.calcGrid} data-exam-answer="grid" />
+  if (question.kind === 'word-problem' || question.kind === 'short-answer') return <div className={printCss.wordWorkBox} data-exam-answer="word" />
+  return <div className={printCss.answerLines} data-exam-answer="lines" />
 }
 
 /** Shared page numbering aligns student A4 sheets, Phone upload pages and transcription review. */
 export function ExamPaper({ version, attempt, workspaceId, t }: { version: ExamVersion; attempt?: ExamAttemptView; workspaceId?: string; t: ExamTranslate }) {
   const ranges = examPageRanges(version)
   const pageTotal = ranges.length
-  return <div className={css.printArea}>{ranges.map((range, page) => {
+  return <div className={printCss.printArea}>{ranges.map((range, page) => {
     const slice = version.questions.slice(range.start, range.end)
     const layoutAttr = detectExamPageLayout(slice)
     const isMental = layoutAttr === 'mental'
-    const gridClass = layoutAttr === 'mental' ? css.printMentalGrid : layoutAttr === 'dictation' ? css.printQuestionsDictation : layoutAttr === 'recitation' ? css.printQuestionsRecitation : css.printQuestions
-    return <article className={css.printPage} key={page} data-exam-print-page>
+    const gridClass = layoutAttr === 'mental' ? printCss.printMentalGrid : layoutAttr === 'dictation' ? printCss.printQuestionsDictation : layoutAttr === 'recitation' ? printCss.printQuestionsRecitation : printCss.printQuestions
+    return <article className={printCss.printPage} key={page} data-exam-print-page>
       <header><h2>{version.title}</h2><p>{version.scopeTitle} · {version.totalPoints} {t('points')}</p><p>{t('paperName')}</p></header>
       <div className={gridClass} data-exam-layout={layoutAttr}>{slice.map((question, index) => {
         const num = range.start + index + 1
         if (isMental) {
-          return <section key={question.id} className={css.printMentalItem} data-exam-print-question>
+          return <section key={question.id} className={printCss.printMentalItem} data-exam-print-question>
             <strong>{num}.</strong>
             <ExamMathText text={question.prompt} t={t} />
           </section>
         }
-        return <section key={question.id} className={css.printQuestion} data-exam-print-question>
+        return <section key={question.id} className={printCss.printQuestion} data-exam-print-question>
           <QuestionPassage version={version} question={question} prevQuestion={index > 0 ? slice[index - 1] : undefined} showContinued t={t} />
           <div><strong>{num}. </strong><ExamMathText text={question.prompt} t={t} /></div>
           {question.mathDiagram && <MathDiagramSvg diagram={question.mathDiagram} />}

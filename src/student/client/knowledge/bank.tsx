@@ -98,7 +98,7 @@ export function Bank({zh,read,target,request,onPoint,onMistake,openVersion}:Prop
   const apply=(next:BankFilter)=>{setSelection([]);setEditor(undefined);void run({action:'list',filter:next})}
   function page(offset:number){void run({action:'list',filter:{...filter,offset}});panel.current?.scrollIntoView?.({block:'start'})}
   const mixed=selection.some(q=>q.subject!==selection[0]?.subject)
-  return <div className={css.root} aria-busy={busy} ref={panel}>
+  return <div className={`${css.root} study-surface`} aria-busy={busy} ref={panel}>
     {failure&&<div role="alert" className={css.row}><p>{failure}</p><button className={css.link} onClick={back}>{zh?'重新读取':'Reload'}</button></div>}
     {message&&<p role="status">{message}</p>}
     {busy&&!data&&!activity&&<p role="status">{zh?'正在加载题库':'Loading question bank'}</p>}

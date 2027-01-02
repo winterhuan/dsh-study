@@ -43,16 +43,18 @@ export function HistoryFilters({ lessons, topics, scope, select, t }: {
 
 const rate = (correct:number,total:number) => total ? `${correct}/${total} (${Math.round(correct*1000/total)/10}%)` : '—'
 
-export function HistoryStats({ data, t }: {data: NonNullable<LearningProfileView['history']>; t:Translate}) {
+export function HistoryStats({ data, t }: { data: NonNullable<LearningProfileView['history']>; t: Translate }) {
   if (!data.total) return <small>{t('wbNoGraded')}</small>
   return <section className={css.card} aria-label={t('wbAccuracy')}>
-    <div className={css.between}><strong>{t('wbAccuracy')} · {rate(data.correct,data.total)}</strong>
-      <small>{t('wbWrongCount')} {data.wrong} · {t('wbPartial')} {data.partial}</small></div>
-    <small>{t('wbCorrectedCount')} {data.corrected} · {t('wbConsolidatedCount')} {data.consolidated}</small>
+    <div className={css.between}>
+      <strong className="study-tabular">{t('wbAccuracy')} · {rate(data.correct, data.total)}</strong>
+      <small className="study-tabular">{t('wbWrongCount')} {data.wrong} · {t('wbPartial')} {data.partial}</small>
+    </div>
+    <small className="study-tabular">{t('wbCorrectedCount')} {data.corrected} · {t('wbConsolidatedCount')} {data.consolidated}</small>
     {data.latestAt !== null && <small>{t('wbLatestAnswer')} {new Date(data.latestAt).toLocaleDateString()}</small>}
-    {!!(data.recent || data.previous) && <div className={css.between}>
-      <small>{t('wbLatestSeven')} {rate(data.recentCorrect,data.recent)}</small>
-      <small>{t('wbPriorSeven')} {rate(data.previousCorrect,data.previous)}</small>
+    {!!(data.recent || data.previous) && <div className={css.historyMetricRow}>
+      <small className={css.historyMetricPill}>{t('wbLatestSeven')} {rate(data.recentCorrect, data.recent)}</small>
+      <small className={css.historyMetricPill}>{t('wbPriorSeven')} {rate(data.previousCorrect, data.previous)}</small>
     </div>}
   </section>
 }

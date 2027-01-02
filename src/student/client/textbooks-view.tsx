@@ -154,7 +154,7 @@ export function TextbookLibrary({ api, t, scope, pairing, hiddenBookIds = noHidd
   </>
   const subjectSelect = (defaultValue: Textbook['subject']) => <label>{t('tbSubject')}<select name="subject" defaultValue={defaultValue}>{SUBJECTS.map(subject => <option key={subject} value={subject}>{t(subject)}</option>)}</select></label>
 
-  return <section className={css.root} aria-labelledby="student-textbook-import">
+  return <section className={`${css.root} study-surface`} aria-labelledby="student-textbook-import">
     <header className={css.heading}><div><h2 id="student-textbook-import">{t('menuManageBooks')}</h2><p>{t('tbManageHint')}</p></div><Button size="sm" variant="outline" disabled={busy} onClick={() => { void run(async () => { await refresh(); await refreshDevices() }) }}>{t('tbRefresh')}</Button></header>
     {error && <p role="alert">{error}</p>}
     <details className={css.import}><summary>{t('tbCreate')}</summary><p>{t('tbHelp')}</p>

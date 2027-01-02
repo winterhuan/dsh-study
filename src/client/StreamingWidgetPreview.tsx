@@ -24,8 +24,8 @@ const noSubscription = () => () => {}
 const wrapStyle: CSSProperties = { margin: '6px auto 2px', maxWidth: 760, width: '100%' }
 
 const labelStyle: CSSProperties = {
-  fontSize: 12,
-  color: 'var(--dsw-alias-label-secondary)',
+  fontSize: 'var(--study-text-xs, 12px)',
+  color: 'var(--study-ink-secondary, var(--dsw-alias-label-secondary))',
   margin: '0 0 4px',
 }
 
@@ -34,11 +34,11 @@ const codeStyle: CSSProperties = {
   padding: '8px 10px',
   maxHeight: 200,
   overflow: 'auto',
-  borderRadius: 8,
-  border: '1px solid var(--dsw-alias-border-l2, rgba(0 0 0 / 10%))',
-  background: 'var(--dsw-alias-bg-layer-1, transparent)',
-  color: 'var(--dsw-alias-label-primary, inherit)',
-  font: '11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace',
+  borderRadius: 'var(--study-radius-md, 10px)',
+  border: '1px solid var(--study-border, var(--dsw-alias-border-l2, rgba(0 0 0 / 10%)))',
+  background: 'var(--study-paper-bg, var(--dsw-alias-bg-layer-1, transparent))',
+  color: 'var(--study-ink, var(--dsw-alias-label-primary, inherit))',
+  font: '11px/1.5 var(--study-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace)',
   whiteSpace: 'pre-wrap',
   wordBreak: 'break-word',
 }
@@ -70,7 +70,7 @@ function Preview({ html, t }: { html: string; t: Translate }) {
     if (el !== null) el.scrollTop = el.scrollHeight
   }, [html])
   return (
-    <div style={wrapStyle}>
+    <div style={wrapStyle} className="study-surface">
       <div style={labelStyle}>{t('openmaicGeneratingWidget')}</div>
       <pre ref={preRef} style={codeStyle}>{html}</pre>
     </div>

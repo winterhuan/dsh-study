@@ -293,12 +293,12 @@ export function CompanionStage({
   </Tooltip>
   return <>
     <section ref={stageRef} data-companion-placement={placement} aria-label={t('compTitle')}
-      className={(collapsed || dialog ? css.collapsed : css.expanded) + (floating ? ' ' + css.floatingCard : '')}>
+      className={(collapsed || dialog ? css.collapsed : css.expanded) + (floating ? ' ' + css.floatingCard : '') + ' study-surface'}>
       {collapsed ? slot ? createPortal(entry, slot) : entry : dialog ? null : content}
     </section>
-    {dialog && <Modal open title={t('compTitle')} closeLabel={t('compCollapse')} onClose={collapse}>{content}</Modal>}
+    {dialog && <Modal open title={t('compTitle')} closeLabel={t('compCollapse')} onClose={collapse}><div className="study-surface">{content}</div></Modal>}
     {settings && <Modal open title={t('compMore')} closeLabel={t('compDone')} onClose={() => setSettings(false)}>
-      <div className={css.preferences}>
+      <div className={`${css.preferences} study-surface`}>
         <div className={css.personaRow} role="group" aria-label={t('compPersonaGroup')}>
           {characters.map(([item, labelKey]) => <button type="button" key={item} aria-label={t(labelKey)} aria-pressed={character === item}
             onClick={() => updateCompanionPrefs({ character: item })}>

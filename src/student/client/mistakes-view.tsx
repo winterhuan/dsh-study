@@ -404,7 +404,7 @@ function MistakeNotebook({ active = true, openMistakeId, sessionId, bookId, page
     <Button disabled={busy || !!changed} onClick={() => save(true)}>{edit.q.confirmed ? t('save') : nextWhileEditing ? `${t('confirmAndNext')}${queueIndex > 0 ? ` (${queueIndex}/${queue.length})` : ''}` : t('confirmAndFinish')}</Button>
   </div> : undefined
 
-  return <section className={css.root} aria-label={t(bookId ? 'related' : 'shelf')}>
+  return <section className={`${css.root} study-surface`} aria-label={t(bookId ? 'related' : 'shelf')}>
     <div className={css.shelfHeader}><div><h2>{t(bookId ? 'related' : 'subjectNotebook')}</h2>{!bookId && <p className={css.notice}>{t('shelfHint')}</p>}</div><span>{t('allScope')} · {value ? confirmed.length : '—'} {t('collected')}</span>
       {!bookId && value && <HistoricalMistake key={sessionId} subject={subject} busy={busy} t={t} save={(command,done)=>void run(async()=>{
         const {saved}=await api.command(command)
@@ -544,7 +544,7 @@ function MistakeNotebook({ active = true, openMistakeId, sessionId, bookId, page
       </div>
     </>}
     <Modal open={active && !!id} title={t(saved ? 'saved' : edit ? 'edit' : selected ? 'viewQuestion' : 'pendingIntake')} closeLabel={t('close')} onClose={close} className={css.dialog} contentClassName={css.dialogContent} footer={dialogFooter}>
-      <div className={css.root} ref={form}>
+      <div className={`${css.root} study-surface`} ref={form}>
         {error && <p role="alert">{error}</p>}
         {saved ? <div className={css.success} role="status"><h3>{canDirectFinishSaved ? t('intakeAllReviewed') : saved.confirmed ? `${t('collectedInto')} ${t(`${batch?.value.subject ?? subject ?? 'other'}Notebook`)}` : t('savedDraft')}</h3><p>{t(saved.confirmed ? 'savedHint' : 'draftOutside')}</p>{intakeId && <p>{t(candidates.length ? 'intakeBlocked' : 'intakeComplete')}</p>}</div> : edit ? <>
           {batch && <div className={css.reviewHeader}><strong>{batch.value.title}{edit.q.number ? ` · ${edit.q.number}` : ''}</strong>{queueIndex > 0 && <span className={css.reviewProgress}>{queueIndex} / {queue.length}</span>}</div>}
@@ -623,7 +623,7 @@ function MistakeNotebook({ active = true, openMistakeId, sessionId, bookId, page
     </Modal>
     <Modal open={active && !!leaving} title={t('discardPrompt')} closeLabel={t('continueEdit')} onClose={() => setLeaving(undefined)} footer={<div className={css.toolbar}><Button variant="outline" onClick={() => { clearEditor(); if (leaving === 'close') { setId(undefined); setQueue([]); setIntakeId(undefined) }; setLeaving(undefined) }}>{t('discard')}</Button><Button onClick={() => setLeaving(undefined)}>{t('continueEdit')}</Button></div>} />
     <Modal open={active && !!confirm} title={t(confirmBatch ? emptyBatch ? 'cleanEmpty' : 'finish' : 'remove')} closeLabel={t('cancel')} onClose={() => { if (!busy) setConfirm(undefined) }} footer={<div className={css.toolbar}><Button disabled={busy || !!finishBlocked || (!!confirmBatch && !checkedPhotos)} onClick={() => void mutate()}>{t(confirmBatch ? emptyBatch ? 'cleanEmpty' : 'finish' : 'remove')}</Button><Button variant="outline" disabled={busy} onClick={() => setConfirm(undefined)}>{t('cancel')}</Button></div>}>
-      <div className={css.root}><p>{t(confirmBatch ? emptyBatch ? 'cleanEmptyPrompt' : 'finishPrompt' : 'deletePrompt')}</p>{confirmBatch && <label><span><input type="checkbox" checked={checkedPhotos} onChange={e => setCheckedPhotos(e.target.checked)} /> {t('checkPhotos')}</span></label>}{finishBlocked && <p role="alert">{t('intakeBlocked')}</p>}{error && <p role="alert">{error}</p>}</div>
+      <div className={`${css.root} study-surface`}><p>{t(confirmBatch ? emptyBatch ? 'cleanEmptyPrompt' : 'finishPrompt' : 'deletePrompt')}</p>{confirmBatch && <label><span><input type="checkbox" checked={checkedPhotos} onChange={e => setCheckedPhotos(e.target.checked)} /> {t('checkPhotos')}</span></label>}{finishBlocked && <p role="alert">{t('intakeBlocked')}</p>}{error && <p role="alert">{error}</p>}</div>
     </Modal>
   </section>
 }

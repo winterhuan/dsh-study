@@ -10,6 +10,7 @@ import type { DioramaItemId } from './scene3d/diorama-models.ts'
 import type { CompanionCharacter } from './companion/avatar-renderer.ts'
 import { readCompanionPrefs, subscribeCompanionBus } from './companion/companion-bus.ts'
 import { REWARD_ITEM_COPY_KEYS } from './weekly-review-explainer.ts'
+import { cx } from './design-system/components/cx.ts'
 import css from './rewards.module.css'
 import wb from './workbench.module.css'
 
@@ -31,7 +32,7 @@ function Marks({ count, t }: { count: number; t: Translate }) {
 /** Compact entry preserves the three learning paths below it. */
 export function RewardEntry({ data, open, t }: { data: RewardView; open(): void; t: Translate }) {
   const theme = data.settings.theme
-  return <button className={css.entry} onClick={open} aria-label={t('rwTitle')}>
+  return <button className={cx('study-surface', css.entry)} onClick={open} aria-label={t('rwTitle')}>
     <span><small>{t('rwTitle')}</small><strong>{t(theme ? themes[theme].name : 'rwChoose')}</strong><small>{t(!theme ? 'rwWelcome' : data.count >= 15 ? 'rwComplete' : 'rwNext').replace('{n}', String(5 - data.count % 5))}</small>
       {data.pendingTotal > 0 && <small className={css.entryBadge}>{t('rwPending').replace('{n}', String(data.pendingTotal))}</small>}
     </span><Art theme={theme ?? 'ocean'} scene={false} />
@@ -78,7 +79,7 @@ export function LearningRewards({ entry = 0, data, available, command, evidence,
   }
   const chooseView = (next: View) => { setNavigation({ entry, view: next }) }
   function encouragement(kind: RewardKind) { return <><h2>{t(kindCopy[kind][0])}</h2><p>{t(kindCopy[kind][1])}</p></> }
-  return <div className={wb.stack + ' ' + css.panel}>
+  return <div className={cx('study-surface', wb.stack, css.panel)}>
     <div className={wb.between}><h2>{t('rwTitle')}</h2>{activeView !== 'album' && settings.theme && <Button variant="ghost" size="sm" onClick={() => chooseView('album')}>{t('wbBack')}</Button>}</div>
     {activeView === 'themes' && <>
       <p>{t('rwChoose')}</p>
@@ -115,7 +116,7 @@ export function LearningRewards({ entry = 0, data, available, command, evidence,
           t={t}
         />
       </Suspense>
-      <section><h3>{data.count >= 15 ? t('rwComplete') : t('rwNext').replace('{n}', String(5 - steps))}</h3><Marks count={steps} t={t} /><small>{t(data.count >= 15 ? 'rwAll' : 'rwRest')}</small></section>
+      <section className={css.progressCard}><h3>{data.count >= 15 ? t('rwComplete') : t('rwNext').replace('{n}', String(5 - steps))}</h3><Marks count={steps} t={t} /><small>{t(data.count >= 15 ? 'rwAll' : 'rwRest')}</small></section>
       {data.pendingTotal > 0 && <section className={wb.section}><h3>{t('rwPending').replace('{n}', String(data.pendingTotal))}</h3>{data.pending.map(row => <Button key={row.id} variant="outline" className={wb.choice} onClick={() => { setAnswer(row); chooseView('answer') }}><strong>{row.question}</strong><small>{t('rwReview')}</small></Button>)}</section>}
       <SegmentedControl id="reward-tabs" label={t('rwTitle')} value={tab} onChange={setTab} options={[{ value: 'collection', label: t('rwCollection') }, { value: 'memories', label: t('rwMemories') }]} />
       {tab === 'collection' ? <div className={css.grid}>{cards.map((card, index) => <button key={card[1]} className={css.tile + (index > current ? ' ' + css.locked : '')} onClick={() => { setCardIndex(index); chooseView('card') }}>

@@ -1,0 +1,113 @@
+/** Dedicated CSS module for Badge and SubjectSpine so lightweight eager surfaces don't pull all design-system layout CSS. */
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 500;
+  line-height: 1.3;
+  white-space: nowrap;
+  border-radius: var(--study-radius-pill);
+  border: 1px solid transparent;
+  width: fit-content;
+}
+
+.badgeSm {
+  font-size: var(--study-text-xs);
+  padding: 2px 8px;
+}
+
+.badgeMd {
+  font-size: var(--study-text-sm);
+  padding: 3px 10px;
+}
+
+.badgeDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+.toneNeutral {
+  color: var(--study-ink-secondary);
+  background: var(--study-subj-other-soft);
+}
+
+.toneAccent {
+  color: var(--study-accent);
+  background: var(--study-accent-soft);
+  border-color: var(--study-accent-border);
+}
+
+.toneSuccess {
+  color: var(--study-success);
+  background: var(--study-success-soft);
+  border-color: var(--study-success-border);
+}
+
+.toneWarn {
+  color: var(--study-warn);
+  background: var(--study-warn-soft);
+  border-color: var(--study-warn-border);
+}
+
+.toneDanger {
+  color: var(--study-danger);
+  background: var(--study-danger-soft);
+  border-color: var(--study-danger-border);
+}
+
+.toneParent {
+  color: var(--study-parent-accent);
+  background: var(--study-parent-bg);
+  border-color: var(--study-parent-border);
+}
+
+.toneChinese {
+  color: var(--study-subj-chinese);
+  background: var(--study-subj-chinese-soft);
+  border-color: var(--study-subj-chinese-border);
+}
+
+.toneMath {
+  color: var(--study-subj-math);
+  background: var(--study-subj-math-soft);
+  border-color: var(--study-subj-math-border);
+}
+
+.toneEnglish {
+  color: var(--study-subj-english);
+  background: var(--study-subj-english-soft);
+  border-color: var(--study-subj-english-border);
+}
+
+.spine {
+  display: inline-block;
+  flex-shrink: 0;
+  border-radius: 2px 5px 5px 2px;
+  border-left-width: 3px;
+  border-left-style: solid;
+  background: var(--study-subj-other-soft);
+  border-left-color: var(--study-subj-other);
+}
+
+.spineSm { width: 14px; height: 20px; border-left-width: 3px; }
+.spineMd { width: 22px; height: 30px; border-left-width: 3.5px; }
+.spineLg { width: 28px; height: 38px; border-left-width: 4px; }
+
+.spineChinese {
+  background: var(--study-subj-chinese-soft);
+  border-left-color: var(--study-subj-chinese);
+}
+
+.spineMath {
+  background: var(--study-subj-math-soft);
+  border-left-color: var(--study-subj-math);
+}
+
+.spineEnglish {
+  background: var(--study-subj-english-soft);
+  border-left-color: var(--study-subj-english);
+}

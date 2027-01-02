@@ -184,7 +184,7 @@ function PackRunner({ callId, meta, t, submitToTutor, recordPractice, onLocalCor
     </>
   )
 
-  return <section className={css.editor} data-study-practice-pack="" aria-label={meta.title}>
+  return <section className={`${css.editor} study-surface`} data-study-practice-pack="" aria-label={meta.title}>
     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
       <strong>{meta.title}</strong>
       <small className={css.listeningMeta}>{index + 1} / {items.length}</small>

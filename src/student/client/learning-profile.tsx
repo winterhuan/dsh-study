@@ -9,6 +9,8 @@ import type { PersonalProfile, ProfileCommand, LearningProfileView, LearningTopi
 import type { StudentSessionId } from '../types.ts'
 import type { Translate } from './locales.ts'
 import { buildWeeklyDioramaHighlight } from './weekly-review-explainer.ts'
+import { Badge, normalizeSubjectKey, subjectBadgeTone } from './design-system/components/Badge.tsx'
+import { cx } from './design-system/components/cx.ts'
 import css from './workbench.module.css'
 
 /** Authorized profile mutations and session navigation supplied by the workbench. */
@@ -52,7 +54,7 @@ const topicSubtitle = (row: LearningTopic, t: Translate) =>
 
 /** Parent-facing learning profile dossier showing knowledge mastery, evidence records, weekly review, and basic info. */
 export function LearningProfile({ sessionId, data, available, actions, topicId, courseId = '', evidenceId = '', selectTopic, page, setPage, setFilters, recordsEntry, practice, openCourse, openExamAttempt, openExams, openMistakes, openManageBooks, openBank, openKnowledgeLesson, openRewards, synthesizeSpeech, exportExplainerMp4, notify, t }: {
-  openBank?(target: {questionIds?:string[]; pointId?:string}):void
+  openBank?(target: { questionIds?: string[]; pointId?: string }): void
   recordsEntry?: number
   setFilters?(filters: Pick<import('../profile/service.ts').ProfileQuery, 'source' | 'outcome' | 'unassessedOnly' | 'scope'>): void
   sessionId: StudentSessionId; data: LearningProfileView | undefined; available: boolean; actions: ProfileActions
@@ -60,16 +62,20 @@ export function LearningProfile({ sessionId, data, available, actions, topicId, 
   practice(topic: LearningTopic): Promise<void>; openCourse(id: string): void; openExamAttempt?(sessionId: StudentSessionId, attemptId: string): void; openExams?(): void; openMistakes?(): void; openManageBooks?(): void; openKnowledgeLesson?(sessionId: StudentSessionId, bookId: string, lessonId: string, audioId?: string): void; openRewards?(): void; synthesizeSpeech?: ((sessionId: StudentSessionId, request: import('../tts/config.ts').TtsRequest, signal: AbortSignal) => Promise<import('../tts/config.ts').TtsReply>) | undefined; exportExplainerMp4?: ((sessionId: StudentSessionId, request: import('../video/schema.ts').RenderExplainerMp4Request, signal: AbortSignal) => Promise<import('../video/schema.ts').RenderExplainerMp4Reply>) | undefined; notify(message: string, success: boolean): void; t: Translate
 }) {
   const [tab, setTab] = useState<'knowledge' | 'records' | 'basic' | 'weekly' | 'parent'>('knowledge')
-  const [subject, setSubject] = useState('all'), [stateFilter, setStateFilter] = useState<'all' | 'focus' | 'good'>('all')
-  const [historyScope,setHistoryScope] = useState<HistoryScope>({})
+  const [subject, setSubject] = useState('all')
+  const [stateFilter, setStateFilter] = useState<'all' | 'focus' | 'good'>('all')
+  const [historyScope, setHistoryScope] = useState<HistoryScope>({})
   const [sourceFilter, setSourceFilter] = useState<'all' | LearningEvidence['source']>('all')
   const [outcomeFilter, setOutcomeFilter] = useState<'all' | LearningEvidence['outcome'] | 'unassessed'>('all')
   useEffect(() => { if (recordsEntry) { setHistoryScope({}); setTab('records'); setSourceFilter('all'); setOutcomeFilter('all') } }, [recordsEntry])
   const [draft, setDraft] = useState<{ fields: PersonalProfile['fields']; revision: number } | undefined>(undefined)
   const [lessonId, setLessonId] = useState('')
-  const [saved, setSaved] = useState<PersonalProfile | undefined>(undefined), [note, setNote] = useState('')
-  const noteRequest = useRef<{ text: string; id: string } | undefined>(undefined), lock = useRef(false)
-  const [busy, setBusy] = useState(false), [error, setError] = useState('')
+  const [saved, setSaved] = useState<PersonalProfile | undefined>(undefined)
+  const [note, setNote] = useState('')
+  const noteRequest = useRef<{ text: string; id: string } | undefined>(undefined)
+  const lock = useRef(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
   if (!data) return <div className={css.loading} aria-busy="true" aria-label={t('wbProfile')}><span /></div>
 
   const profile = saved && saved.revision > data.profile.revision ? saved : data.profile
@@ -86,10 +92,10 @@ export function LearningProfile({ sessionId, data, available, actions, topicId, 
     && (stateFilter !== 'focus' || FOCUS_STATUSES.has(row.status))
     && (stateFilter !== 'good' || row.status === 'progress' || row.status === 'stable'))
   const isScopedEvidence = !!(topicId || courseId || evidenceId)
-  function filter(source: typeof sourceFilter, outcome: typeof outcomeFilter, scope=historyScope) {
+  function filter(source: typeof sourceFilter, outcome: typeof outcomeFilter, scope = historyScope) {
     setHistoryScope(scope)
     setSourceFilter(source); setOutcomeFilter(outcome); setPage(0)
-    setFilters?.({ ...(Object.values(scope).some(Boolean) ? {scope} : {}), ...(source !== 'all' ? { source } : {}), ...(outcome === 'unassessed' ? { unassessedOnly: true } : outcome !== 'all' ? { outcome } : {}) })
+    setFilters?.({ ...(Object.values(scope).some(Boolean) ? { scope } : {}), ...(source !== 'all' ? { source } : {}), ...(outcome === 'unassessed' ? { unassessedOnly: true } : outcome !== 'all' ? { outcome } : {}) })
   }
   const showAllRecords = () => { selectTopic(''); filter('all', 'all', {}); setTab('records') }
   const hasFilter = !isScopedEvidence && (sourceFilter !== 'all' || outcomeFilter !== 'all' || Object.values(historyScope).some(Boolean))
@@ -112,11 +118,14 @@ export function LearningProfile({ sessionId, data, available, actions, topicId, 
     finally { lock.current = false; setBusy(false) }
   }
 
-  return <div className={css.stack}>
+  return <div className={cx('study-surface', css.stack)}>
     <section className={css.profileHero} aria-label={t('wbProfile')}>
       <div className={css.between}>
-        <div><h2>{profile.fields.name || t('wbLearner')}</h2>{profile.fields.grade && <small>{profile.fields.grade}</small>}</div>
-        {profile.fields.progress && <span className={css.badge}>{profile.fields.progress.slice(0, 28)}{profile.fields.progress.length > 28 ? '…' : ''}</span>}
+        <div className={css.identityRow}>
+          <h2>{profile.fields.name || t('wbLearner')}</h2>
+          {profile.fields.grade && <small className={css.gradePill}>{profile.fields.grade}</small>}
+        </div>
+        {profile.fields.progress && <Badge tone="parent" size="sm">{profile.fields.progress.slice(0, 28)}{profile.fields.progress.length > 28 ? '…' : ''}</Badge>}
       </div>
       {profile.fields.goal && <p className={css.profileGoal}>{t('wbGoal')}: {profile.fields.goal}</p>}
       <div className={css.statGrid}>
@@ -135,23 +144,42 @@ export function LearningProfile({ sessionId, data, available, actions, topicId, 
     {error && <p role="alert">{error}</p>}
 
     {tab === 'parent' && !isScopedEvidence && (() => {
-      const overview = data.parentOverview, awaitingExams = data.examSummary?.awaitingReview ?? []
+      const overview = data.parentOverview
+      const awaitingExams = data.examSummary?.awaitingReview ?? []
       const hasAnyTodo = !!overview && (overview.awaitingExams > 0 || overview.openMistakeBatches > 0 || overview.unconfirmedMistakes > 0 || overview.pendingTextbookPages > 0 || overview.pendingAudioTranscripts > 0 || overview.unassessedAttempts > 0)
       return <section className={css.stack} aria-label={t('wbParentOverviewTitle')}>
         <article className={css.card}>
-          <h3>{t('wbParentOverviewTitle')}</h3><p className={css.muted}>{t('wbParentOverviewHelp')}</p>
+          <div className={css.between}>
+            <h3>{t('wbParentOverviewTitle')}</h3>
+            <Badge tone="parent" size="sm">{t('wbParentTab')}</Badge>
+          </div>
+          <p className={css.muted}>{t('wbParentOverviewHelp')}</p>
           {!hasAnyTodo && <p className={css.notice}>{t('wbParentAllClear')}</p>}
           {overview && overview.awaitingExams > 0 && <div className={css.section}>
-            <div className={css.between}><strong>{t('wbParentExams').replace('{n}', String(overview.awaitingExams))}</strong>{openExams && <Button size="sm" variant="outline" onClick={openExams}>{t('wbParentGoExams')}</Button>}</div>
+            <div className={css.todoRow}>
+              <strong>{t('wbParentExams').replace('{n}', String(overview.awaitingExams))}</strong>
+              {openExams && <Button size="sm" variant="outline" onClick={openExams}>{t('wbParentGoExams')}</Button>}
+            </div>
             {awaitingExams.map(item => <div className={css.between} key={item.attemptId}><small>{item.title} · {item.code}</small>{openExamAttempt && <Button size="sm" variant="ghost" onClick={() => openExamAttempt(item.sourceSessionId, item.attemptId)}>{t(item.state === 'awaiting-pages' ? 'wbExamAwaitingPages' : 'wbExamReview')}</Button>}</div>)}
           </div>}
-          {overview && (overview.openMistakeBatches > 0 || overview.unconfirmedMistakes > 0) && <div className={css.between}><strong>{t('wbParentMistakes').replace('{b}', String(overview.openMistakeBatches)).replace('{q}', String(overview.unconfirmedMistakes))}</strong>{openMistakes && <Button size="sm" variant="outline" onClick={openMistakes}>{t('wbParentGoMistakes')}</Button>}</div>}
-          {overview && overview.pendingTextbookPages > 0 && <div className={css.between}><strong>{t('wbParentPages').replace('{n}', String(overview.pendingTextbookPages))}</strong>{openManageBooks && <Button size="sm" variant="outline" onClick={openManageBooks}>{t('wbParentGoBooks')}</Button>}</div>}
+          {overview && (overview.openMistakeBatches > 0 || overview.unconfirmedMistakes > 0) && <div className={css.todoRow}>
+            <strong>{t('wbParentMistakes').replace('{b}', String(overview.openMistakeBatches)).replace('{q}', String(overview.unconfirmedMistakes))}</strong>
+            {openMistakes && <Button size="sm" variant="outline" onClick={openMistakes}>{t('wbParentGoMistakes')}</Button>}
+          </div>}
+          {overview && overview.pendingTextbookPages > 0 && <div className={css.todoRow}>
+            <strong>{t('wbParentPages').replace('{n}', String(overview.pendingTextbookPages))}</strong>
+            {openManageBooks && <Button size="sm" variant="outline" onClick={openManageBooks}>{t('wbParentGoBooks')}</Button>}
+          </div>}
           {overview && overview.pendingAudioTranscripts > 0 && <div className={css.section}>
-            <strong>{t('wbParentAudio').replace('{n}', String(overview.pendingAudioTranscripts))}</strong>
+            <div className={css.todoRow}>
+              <strong>{t('wbParentAudio').replace('{n}', String(overview.pendingAudioTranscripts))}</strong>
+            </div>
             {overview.pendingAudio.slice(0, 5).map(item => <div className={css.between} key={`${item.bookId}:${item.audioId}`}><small>{item.bookTitle} · {item.lessonTitle} · {item.title}</small>{openKnowledgeLesson && <Button size="sm" variant="ghost" onClick={() => openKnowledgeLesson(sessionId, item.bookId, item.lessonId, item.audioId)}>{t('wbParentGoAudio')}</Button>}</div>)}
           </div>}
-          {overview && overview.unassessedAttempts > 0 && <div className={css.between}><strong>{t('wbParentUnassessed').replace('{n}', String(overview.unassessedAttempts))}</strong><Button size="sm" variant="outline" onClick={() => { selectTopic(''); filter('all', 'unassessed'); setTab('records') }}>{t('wbParentGoRecords')}</Button></div>}
+          {overview && overview.unassessedAttempts > 0 && <div className={css.todoRow}>
+            <strong>{t('wbParentUnassessed').replace('{n}', String(overview.unassessedAttempts))}</strong>
+            <Button size="sm" variant="outline" onClick={() => { selectTopic(''); filter('all', 'unassessed'); setTab('records') }}>{t('wbParentGoRecords')}</Button>
+          </div>}
         </article>
         <div className={css.filters}>
           <Button size="sm" variant="outline" onClick={() => setTab('weekly')}>{t('wbParentGoWeekly')}</Button>
@@ -173,11 +201,13 @@ export function LearningProfile({ sessionId, data, available, actions, topicId, 
     )}
 
     {tab === 'basic' && !isScopedEvidence ? <>
-      <p className={css.notice}>{t('wbParentNotice')}</p>
-      <form className={css.form} onSubmit={event => { event.preventDefault(); void run(async () => {
-        const result = await actions.update(sessionId, { action: 'save', revision: draft?.revision ?? profile.revision, fields })
-        setSaved(result); setDraft(undefined); notify(t('wbSaved'), true)
-      }) }}>
+      <p className={css.parentBanner}>{t('wbParentNotice')}</p>
+      <form className={cx(css.card, css.form)} onSubmit={event => {
+        event.preventDefault(); void run(async () => {
+          const result = await actions.update(sessionId, { action: 'save', revision: draft?.revision ?? profile.revision, fields })
+          setSaved(result); setDraft(undefined); notify(t('wbSaved'), true)
+        })
+      }}>
         {(['name', 'grade'] as const).map(name => <label key={name}>{t(name === 'name' ? 'wbName' : 'wbGrade')}<input className={css.input} name={name} maxLength={40} value={fields[name]} disabled={busy} onChange={event => setDraft({ revision: draft?.revision ?? profile.revision, fields: { ...fields, [name]: event.target.value } })} /></label>)}
         {(['progress', 'goal'] as const).map(name => <label key={name}>{t(name === 'progress' ? 'wbProgress' : 'wbGoal')}<textarea name={name} rows={3} maxLength={500} value={fields[name]} disabled={busy} onChange={event => setDraft({ revision: draft?.revision ?? profile.revision, fields: { ...fields, [name]: event.target.value } })} /></label>)}
         {conflict && <div className={css.notice} role="alert"><p>{t('wbConflict')}</p><Button variant="outline" size="sm" onClick={() => setDraft({ fields, revision: profile.revision })}>{t('wbRebase')}</Button></div>}
@@ -186,7 +216,7 @@ export function LearningProfile({ sessionId, data, available, actions, topicId, 
           {dirty && <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setDraft(undefined)}>{t('wbDiscardChanges')}</Button>}
         </div>
       </form>
-      {!!lessons.length && <section className={css.section}>
+      {!!lessons.length && <section className={css.card}>
         <label>{t('wbLessonPlan')}<select className={css.input} value={selectedLesson?.id ?? ''} onChange={event => setLessonId(event.target.value)}>
           <option value="">{t('wbSelectLesson')}</option>
           {lessons.map(row => <option key={row.id} value={row.id}>{row.textbook!.title} · {row.title}{profile.completedLessons?.[row.id] ? ' · ' + t('wbCompleted') : profile.currentLessons?.[row.subject] === row.id ? ' · ' + t('wbAssigned') : ''}</option>)}
@@ -199,14 +229,16 @@ export function LearningProfile({ sessionId, data, available, actions, topicId, 
       </section>}
 
       <section className={css.stack}>
-        <div className={css.between}><h3>{t('wbNotes')}</h3><small>{t('wbNotesCount').replace('{n}', String(profile.notes.length))}</small></div>
-        <form className={css.form} onSubmit={event => { event.preventDefault(); void run(async () => {
-          const text = note.trim()
-          if (!text) return
-          if (noteRequest.current?.text !== text) noteRequest.current = { text, id: crypto.randomUUID() }
-          setSaved(await actions.update(sessionId, { action: 'note', ...noteRequest.current }))
-          noteRequest.current = undefined; setNote(''); notify(t('wbNoteSaved'), true)
-        }) }}>
+        <div className={css.between}><h3>{t('wbNotes')}</h3><small className="study-tabular">{t('wbNotesCount').replace('{n}', String(profile.notes.length))}</small></div>
+        <form className={cx(css.card, css.form)} onSubmit={event => {
+          event.preventDefault(); void run(async () => {
+            const text = note.trim()
+            if (!text) return
+            if (noteRequest.current?.text !== text) noteRequest.current = { text, id: crypto.randomUUID() }
+            setSaved(await actions.update(sessionId, { action: 'note', ...noteRequest.current }))
+            noteRequest.current = undefined; setNote(''); notify(t('wbNoteSaved'), true)
+          })
+        }}>
           <textarea aria-label={t('wbNotes')} rows={3} maxLength={1000} required disabled={busy} placeholder={t('wbNotePlaceholder')} value={note} onChange={event => setNote(event.target.value)} />
           <Button variant="primary" type="submit" disabled={!available || busy || !note.trim()}>{t('wbAddNote')}</Button>
         </form>
@@ -223,8 +255,8 @@ export function LearningProfile({ sessionId, data, available, actions, topicId, 
           </div>}
         </div>
         {data.english && (subject === 'all' || subject === 'english') && (
-          <article className={css.card} aria-label={t('wbEnglish')}>
-            <div className={css.between}><strong>{t('wbEnglish')}</strong><span className={badgeClass('info')}>{t('english')}</span></div>
+          <article className={cx(css.card, css.subjectCard)} data-subject="english" aria-label={t('wbEnglish')}>
+            <div className={css.between}><strong>{t('wbEnglish')}</strong><Badge tone="english" size="sm">{t('english')}</Badge></div>
             <small>{t('wbEnglishListening').replace('{n}', String(data.english.listeningAttempts)).replace('{m}', String(data.english.listeningLessons))}</small>
             {data.english.practiceAttempts !== undefined && <small>{t('wbEnglishPractice').replace('{n}', String(data.english.practiceAttempts)).replace('{m}', String(data.english.practiceLessons ?? 0))}</small>}
             {((data.english.roleplayAttempts ?? 0) > 0 || (data.english.vocabularyAttempts ?? 0) > 0) && <small>{t('wbEnglishActivity').replace('{r}', String(data.english.roleplayAttempts ?? 0)).replace('{v}', String(data.english.vocabularyAttempts ?? 0))}</small>}
@@ -234,8 +266,8 @@ export function LearningProfile({ sessionId, data, available, actions, topicId, 
           </article>
         )}
         {data.chinese && (subject === 'all' || subject === 'chinese') && (
-          <article className={css.card} aria-label={t('wbChinese')}>
-            <div className={css.between}><strong>{t('wbChinese')}</strong><span className={badgeClass('info')}>{t('chinese')}</span></div>
+          <article className={cx(css.card, css.subjectCard)} data-subject="chinese" aria-label={t('wbChinese')}>
+            <div className={css.between}><strong>{t('wbChinese')}</strong><Badge tone="chinese" size="sm">{t('chinese')}</Badge></div>
             <small>{t('wbChineseReading').replace('{n}', String(data.chinese.readingAttempts)).replace('{m}', String(data.chinese.readingLessons))}</small>
             <small>{t('wbChineseWords').replace('{n}', String(data.chinese.wordbook))}{data.chinese.wordbook > 0 && `（${formatCategoryCounts(['char-read', 'char-write', 'word', 'polyphone', 'sentence'] as const, data.chinese.wordbookByCategory, ZH_CAT_KEYS, t)}）`}</small>
             {Object.keys(data.chinese.mistakeTags).length > 0 && <small>{t('wbChineseMistakes')}：{formatCounts(data.chinese.mistakeTags, ZH_TAG_KEYS, 'tagReading', t)}</small>}
@@ -243,8 +275,8 @@ export function LearningProfile({ sessionId, data, available, actions, topicId, 
           </article>
         )}
         {data.math && (subject === 'all' || subject === 'math') && (
-          <article className={css.card} aria-label={t('wbMath')}>
-            <div className={css.between}><strong>{t('wbMath')}</strong><span className={badgeClass('info')}>{t('math')}</span></div>
+          <article className={cx(css.card, css.subjectCard)} data-subject="math" aria-label={t('wbMath')}>
+            <div className={css.between}><strong>{t('wbMath')}</strong><Badge tone="math" size="sm">{t('math')}</Badge></div>
             <small>{t('wbMathPractice').replace('{n}', String(data.math.practiceAttempts)).replace('{m}', String(data.math.practiceLessons))}</small>
             <small>{t('wbMathNotebook').replace('{n}', String(data.math.notebook))}{data.math.notebook > 0 && `（${formatCategoryCounts(['formula', 'unit', 'method', 'pitfall'] as const, data.math.notebookByCategory, MATH_CAT_KEYS, t)}）`}</small>
             {Object.keys(data.math.mistakeTags).length > 0 && <small>{t('wbMathMistakes')}：{formatCounts(data.math.mistakeTags, MATH_TAG_KEYS, 'tagVerification', t)}</small>}
@@ -252,9 +284,16 @@ export function LearningProfile({ sessionId, data, available, actions, topicId, 
         )}
         {filteredTopics.map(row => {
           const tone = STATUS_TONES[row.status]
-          return <article className={css.topicCard} data-tone={tone} key={row.id}>
+          const subj = normalizeSubjectKey(row.subject)
+          return <article className={css.topicCard} data-tone={tone} data-subject={subj} key={row.id}>
             <button type="button" className={css.topicTrigger} onClick={() => { selectTopic(row.id); setPage(0) }}>
-              <div className={css.between}><strong>{row.title}</strong><span className={badgeClass(tone)}>{statusLabel(row.status, t)}</span></div>
+              <div className={css.between}>
+                <strong>{row.title}</strong>
+                <div className={css.filters}>
+                  {subj !== 'other' && <Badge tone={subjectBadgeTone(row.subject)} size="sm">{subjectName(row.subject, t)}</Badge>}
+                  <span className={badgeClass(tone)}>{statusLabel(row.status, t)}</span>
+                </div>
+              </div>
               <small>{topicSubtitle(row, t)}</small>
               {row.latestAt !== null && <small>{t('wbLatestAt')} · {new Date(row.latestAt).toLocaleDateString()}</small>}
             </button>
@@ -277,11 +316,11 @@ export function LearningProfile({ sessionId, data, available, actions, topicId, 
       </>}
 
       {(isScopedEvidence || tab === 'records') && <>
-        {data.history && <HistoryStats data={data.history} t={t}/>}
+        {data.history && <HistoryStats data={data.history} t={t} />}
         {topicId && topic && <article className={css.card} data-tone={STATUS_TONES[topic.status]}>
           <div className={css.between}><h3>{topic.title}</h3><span className={badgeClass(STATUS_TONES[topic.status])}>{statusLabel(topic.status, t)}</span></div>
           <small>{topicSubtitle(topic, t)}</small>
-          {topic.knowledgePoint && openBank && <Button size="sm" variant="outline" onClick={()=>openBank({pointId:topic.knowledgePoint!.id})}>{t('menuBank')}</Button>}
+          {topic.knowledgePoint && openBank && <Button size="sm" variant="outline" onClick={() => openBank({ pointId: topic.knowledgePoint!.id })}>{t('menuBank')}</Button>}
           {topic.selection ? <div className={css.filters}><Button variant="primary" size="sm" disabled={!available || busy} onClick={() => void run(() => practice(topic))}>{t('wbPractice')}</Button><Button variant="ghost" size="sm" onClick={showAllRecords}>{t('wbShowAllRecords')}</Button></div> : <p className={css.muted}>{t('wbSourceChanged')}</p>}
         </article>}
 
@@ -289,8 +328,8 @@ export function LearningProfile({ sessionId, data, available, actions, topicId, 
 
         {!isScopedEvidence && tab === 'records' && <div className={css.section}>
           {(data.unassessedCount ?? 0) > 0 && <p className={css.notice} role="status">{t('wbUnassessedNotice').replace('{n}', String(data.unassessedCount))}</p>}
-          <div className={css.between}><small>{t('wbLoaded').replace('{n}', String(filteredEvidence.length))}</small><small>{t('wbCount').replace('{n}', String(data.total))}</small></div>
-          {setFilters && <HistoryFilters lessons={lessons} topics={data.topics} scope={historyScope} select={scope=>filter(sourceFilter,outcomeFilter,scope)} t={t}/>}
+          <div className={css.between}><small className="study-tabular">{t('wbLoaded').replace('{n}', String(filteredEvidence.length))}</small><small className="study-tabular">{t('wbCount').replace('{n}', String(data.total))}</small></div>
+          {setFilters && <HistoryFilters lessons={lessons} topics={data.topics} scope={historyScope} select={scope => filter(sourceFilter, outcomeFilter, scope)} t={t} />}
           {(data.evidence.length > 0 || hasFilter) && <div className={css.filters}>
             <select aria-label={t('wbRecords')} value={sourceFilter} onChange={event => filter(event.target.value as typeof sourceFilter, outcomeFilter)}>
               <option value="all">{t('wbSourceAll')}</option><option value="conversation">{t('wbInteractive')}</option><option value="classroom">{t('wbOfficial')}</option>
@@ -309,7 +348,7 @@ export function LearningProfile({ sessionId, data, available, actions, topicId, 
         {filteredEvidence.map(row => {
           const unsaved = needsAssessment(row)
           const tone: Tone = unsaved ? 'warn' : row.outcome === 'correct' ? 'success' : row.outcome === 'incorrect' ? 'error' : 'neutral'
-          const outcomeText = t(row.judgment==='partial'?'wbPartial':row.outcome === 'correct' ? 'wbCorrect' : row.outcome === 'incorrect' ? 'wbIncorrect' : unsaved ? 'wbUnassessedPending' : 'wbVerifiedUnknown')
+          const outcomeText = t(row.judgment === 'partial' ? 'wbPartial' : row.outcome === 'correct' ? 'wbCorrect' : row.outcome === 'incorrect' ? 'wbIncorrect' : unsaved ? 'wbUnassessedPending' : 'wbVerifiedUnknown')
           return <article className={css.evidenceCard} data-tone={tone} key={row.id}>
             <div className={css.between}><small>{row.at === null ? t('wbTimeUnknown') : new Date(row.at).toLocaleString()}</small><span className={badgeClass(tone)}>{outcomeText}</span></div>
             <h3>{row.question || row.title}</h3>
@@ -324,7 +363,7 @@ export function LearningProfile({ sessionId, data, available, actions, topicId, 
             {row.feedback && <details><summary>{t(row.source === 'classroom' ? 'wbOfficial' : unsaved ? 'recentFeedback' : 'wbTutor')}</summary><p>{row.feedback}</p></details>}
             {row.recording && <small>{t('recentRecording')}</small>}
             <div className={css.between}>
-              {row.questionId && openBank && <Button size="sm" variant="outline" onClick={()=>openBank({questionIds:[row.questionId!]})}>{t('menuBank')}</Button>}
+              {row.questionId && openBank && <Button size="sm" variant="outline" onClick={() => openBank({ questionIds: [row.questionId!] })}>{t('menuBank')}</Button>}
               {!row.workspaceRecord && <Button size="sm" variant="ghost" onClick={() => row.exam ? openExamAttempt?.(row.sessionId, row.exam.attemptId) : row.courseId ? openCourse(row.courseId) : void run(() => actions.openSession(row.sessionId))}>{t('wbOriginal')}</Button>}
               {unsaved && actions.recoverAssessment && <Button size="sm" variant="outline" disabled={busy} onClick={() => void run(() => recoverAssessment(row))}>{t('wbRecoverAssessment')}</Button>}
             </div>
@@ -333,7 +372,7 @@ export function LearningProfile({ sessionId, data, available, actions, topicId, 
 
         {data.total > 30 && <div className={css.between}>
           <Button size="sm" variant="ghost" disabled={page === 0 || !available} onClick={() => setPage(page - 1)}>{t('wbPrevious')}</Button>
-          <small>{t('wbPage').replace('{n}', String(page + 1))}</small>
+          <small className="study-tabular">{t('wbPage').replace('{n}', String(page + 1))}</small>
           <Button size="sm" variant="ghost" disabled={(page + 1) * 30 >= data.total || !available} onClick={() => setPage(page + 1)}>{t('wbNext')}</Button>
         </div>}
       </>}

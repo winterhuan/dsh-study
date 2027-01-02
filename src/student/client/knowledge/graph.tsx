@@ -69,7 +69,7 @@ function Explorer(props: KnowledgeGraphProps) {
       if (prerequisite?.retry) review.push(prerequisite)
     }
   }
-  return <div className={css.root} aria-busy={busy}>
+  return <div className={`${css.root} study-surface`} aria-busy={busy}>
     {busy && !reply && <div className={css.loading} role="status" aria-label={zh ? '加载中' : 'Loading'}><IconLoadingOutlineRegular size={24}/></div>}
     {failed && <div role="alert" className={css.row}>{zh ? '未能读取知识图谱' : 'Could not load the graph'}
       <Button size="sm" onClick={() => void run(failed)}>{zh ? '重试' : 'Retry'}</Button></div>}

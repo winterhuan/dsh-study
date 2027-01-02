@@ -117,7 +117,7 @@ export function TutoringAnswerForm({ sessionId, draftHint, callId, sourceKind = 
     return () => removeEventListener('message', receive)
   }, [callId, autoSubmitFromFrame, recording])
 
-  return <div ref={container}>{children}{submit && (open ? <form data-study-practice="" {...exercise} className={css.editor + (captured && !sent ? ' ' + css.editorReady : '')} onSubmit={event => {
+  return <div ref={container} className="study-surface">{children}{submit && (open ? <form data-study-practice="" {...exercise} className={css.editor + (captured && !sent ? ' ' + css.editorReady : '')} onSubmit={event => {
     event.preventDefault()
     sendAnswer(question, answer)
   }}>

@@ -445,11 +445,11 @@ export function ExplainerPlayer({ meta, callId, t, synthesizeSpeech, exportMp4, 
   )
 
   return (
-    <div className={css.card} tabIndex={0} onKeyDown={handleKeyDown} aria-label={meta.title}>
+    <div className={`${css.card} study-surface`} tabIndex={0} onKeyDown={handleKeyDown} aria-label={meta.title}>
       {renderControls(callId)}
       {!hideExpand && (
         <Modal open={expanded} onClose={() => setExpanded(false)} title={meta.title} closeLabel={t('openmaicClose')} className={cardCss.modal}>
-          <div className={css.modalBody}>{renderControls(`${callId}:modal`)}</div>
+          <div className={`${css.modalBody} study-surface`}>{renderControls(`${callId}:modal`)}</div>
         </Modal>
       )}
     </div>

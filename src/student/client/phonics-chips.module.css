@@ -1,5 +1,32 @@
-.chips { display: inline-flex; flex-wrap: wrap; gap: 2px; white-space: pre-wrap; font-size: .85em; margin-block: 4px; }
-.chips > span { border-radius: 3px; padding: 1px 3px; }
-.chips > span[data-kind="vowel-team"] { background: color-mix(in srgb, var(--color-info, #2563eb) 16%, transparent); font-weight: 600; }
-.chips > span[data-kind="r-controlled"] { background: color-mix(in srgb, var(--color-warning, #d97706) 18%, transparent); font-weight: 600; }
-.chips > span[data-kind="magic-e"] { background: color-mix(in srgb, var(--color-success, #16a34a) 18%, transparent); text-decoration: underline dotted; font-weight: 600; }
+.chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  white-space: pre-wrap;
+  font-size: 0.88em;
+  margin-block: 4px;
+}
+
+.chips > span {
+  border-radius: var(--study-radius-sm, 4px);
+  padding: 1px 4px;
+}
+
+.chips > span[data-kind='vowel-team'] {
+  background: var(--study-subj-english-soft, color-mix(in srgb, #3b6fb6 16%, transparent));
+  color: var(--study-subj-english, #3b6fb6);
+  font-weight: 600;
+}
+
+.chips > span[data-kind='r-controlled'] {
+  background: var(--study-subj-chinese-soft, color-mix(in srgb, #b06d3b 18%, transparent));
+  color: var(--study-subj-chinese, #b06d3b);
+  font-weight: 600;
+}
+
+.chips > span[data-kind='magic-e'] {
+  background: var(--study-subj-math-soft, color-mix(in srgb, #2f7d62 18%, transparent));
+  color: var(--study-subj-math, #2f7d62);
+  text-decoration: underline dotted;
+  font-weight: 600;
+}

@@ -1,0 +1,125 @@
+/**
+ * Warm Study Desk ("温暖书桌 / 现代教育风") Design Tokens.
+ *
+ * All surface, text, border, and semantic tones derive from DSH `--dsw-alias-*`
+ * host tokens via `color-mix()` so both light and dark themes remain native,
+ * calm, and free of hardcoded clashes.
+ */
+
+:root,
+.study-surface {
+  /* 1. Desk & Paper surface hierarchy */
+  --study-desk-bg: color-mix(in srgb, #d6b88d 5%, var(--dsw-alias-bg-base, #ffffff));
+  --study-paper-bg: color-mix(in srgb, #fffaf0 4%, var(--dsw-alias-bg-layer-1, var(--dsw-alias-bg-base, #ffffff)));
+  --study-paper-elevated: var(--dsw-alias-bg-layer-2, #f7f5f0);
+  --study-paper-subtle: color-mix(in srgb, #c8b291 7%, var(--dsw-alias-bg-layer-2, #f5f2eb));
+  --study-paper-inset: color-mix(in srgb, #c8b291 4%, var(--dsw-alias-bg-base, #fbf9f5));
+
+  /* Borders & text */
+  --study-border: var(--dsw-alias-border-l2, rgba(32, 28, 22, 0.12));
+  --study-border-strong: var(--dsw-alias-border-l4, rgba(32, 28, 22, 0.22));
+  --study-ink: var(--dsw-alias-label-primary, #22201d);
+  --study-ink-secondary: var(--dsw-alias-label-secondary, #625c53);
+  --study-ink-muted: var(--dsw-alias-label-caption, var(--dsw-alias-label-secondary, #7d766b));
+
+  /* 2. Brand & semantic accents */
+  --study-accent: var(--dsw-alias-state-business-primary, #3b6fb6);
+  --study-accent-soft: color-mix(in srgb, var(--study-accent) 11%, var(--study-paper-bg));
+  --study-accent-border: color-mix(in srgb, var(--study-accent) 34%, var(--study-border));
+
+  --study-success: var(--dsw-alias-state-success-primary, #2f7d62);
+  --study-success-soft: color-mix(in srgb, var(--study-success) 12%, var(--study-paper-bg));
+  --study-success-border: color-mix(in srgb, var(--study-success) 34%, var(--study-border));
+
+  --study-warn: var(--dsw-alias-state-warn-primary, #b97524);
+  --study-warn-soft: color-mix(in srgb, var(--study-warn) 13%, var(--study-paper-bg));
+  --study-warn-border: color-mix(in srgb, var(--study-warn) 36%, var(--study-border));
+
+  --study-danger: var(--dsw-alias-state-error-primary, #c04949);
+  --study-danger-soft: color-mix(in srgb, var(--study-danger) 11%, var(--study-paper-bg));
+  --study-danger-border: color-mix(in srgb, var(--study-danger) 34%, var(--study-border));
+
+  /* 3. Unified subject identity colors (single source of truth across all surfaces) */
+  --study-subj-chinese: #b06d3b;
+  --study-subj-chinese-soft: color-mix(in srgb, var(--study-subj-chinese) 13%, var(--study-paper-bg));
+  --study-subj-chinese-border: color-mix(in srgb, var(--study-subj-chinese) 36%, var(--study-border));
+
+  --study-subj-math: #2f7d62;
+  --study-subj-math-soft: color-mix(in srgb, var(--study-subj-math) 13%, var(--study-paper-bg));
+  --study-subj-math-border: color-mix(in srgb, var(--study-subj-math) 36%, var(--study-border));
+
+  --study-subj-english: #3b6fb6;
+  --study-subj-english-soft: color-mix(in srgb, var(--study-subj-english) 13%, var(--study-paper-bg));
+  --study-subj-english-border: color-mix(in srgb, var(--study-subj-english) 36%, var(--study-border));
+
+  --study-subj-other: var(--study-ink-secondary);
+  --study-subj-other-soft: var(--dsw-alias-interactive-bg-hover, rgba(32, 28, 22, 0.06));
+  --study-subj-other-border: var(--study-border);
+
+  /* 4. Parent review/management mode indicator */
+  --study-parent-accent: #9a6b2f;
+  --study-parent-bg: color-mix(in srgb, var(--study-parent-accent) 9%, var(--study-paper-elevated));
+  --study-parent-border: color-mix(in srgb, var(--study-parent-accent) 36%, var(--study-border));
+
+  /* 5. Typography scale */
+  --study-font-sans: var(--dsw-font-family, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", sans-serif);
+  --study-font-reading: var(--dsw-font-family, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", -apple-system, sans-serif);
+  --study-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  --study-text-xs: 11px;
+  --study-text-sm: 12.5px;
+  --study-text-base: 14px;
+  --study-text-md: 15.5px;
+  --study-text-lg: 18px;
+  --study-text-xl: 22px;
+  --study-text-2xl: 26px;
+
+  --study-leading-tight: 1.35;
+  --study-leading-body: 1.65;
+  --study-leading-reading: 1.9;
+  --study-leading-english: 2.0;
+
+  /* 6. Spacing, radii, elevation, and motion */
+  --study-space-1: 4px;
+  --study-space-2: 8px;
+  --study-space-3: 12px;
+  --study-space-4: 16px;
+  --study-space-5: 20px;
+  --study-space-6: 24px;
+  --study-space-8: 32px;
+
+  --study-radius-sm: var(--dsw-radius-sm, 6px);
+  --study-radius-md: var(--dsw-radius-md, 10px);
+  --study-radius-lg: var(--dsw-radius-lg, 14px);
+  --study-radius-xl: var(--dsw-radius-xl, 18px);
+  --study-radius-pill: 999px;
+
+  --study-shadow-card: 0 1px 2px rgba(28, 24, 18, 0.04), 0 4px 12px rgba(28, 24, 18, 0.04);
+  --study-shadow-hover: 0 2px 6px rgba(28, 24, 18, 0.06), 0 8px 20px rgba(28, 24, 18, 0.06);
+  --study-shadow-float: 0 8px 24px rgba(28, 24, 18, 0.12);
+
+  --study-transition: 150ms cubic-bezier(0.2, 0, 0, 1);
+  --study-focus-ring: 0 0 0 2px var(--study-paper-bg), 0 0 0 4px var(--study-accent);
+}
+
+/* Dark theme adjustments for warm legibility on DSH dark hosts */
+[data-ds-dark-theme],
+[data-ds-dark-theme] .study-surface,
+[data-theme='dark'],
+[data-theme='dark'] .study-surface,
+[data-color-scheme='dark'],
+[data-color-scheme='dark'] .study-surface {
+  --study-desk-bg: color-mix(in srgb, #6b563c 6%, var(--dsw-alias-bg-base, #16171a));
+  --study-paper-bg: color-mix(in srgb, #3d3328 7%, var(--dsw-alias-bg-layer-1, var(--dsw-alias-bg-base, #1c1e22)));
+  --study-paper-subtle: color-mix(in srgb, #524333 9%, var(--dsw-alias-bg-layer-2, #24262b));
+  --study-paper-inset: color-mix(in srgb, #3d3328 5%, var(--dsw-alias-bg-base, #16171a));
+
+  --study-subj-chinese: #dfa06f;
+  --study-subj-math: #6ec4a4;
+  --study-subj-english: #7eaef0;
+  --study-parent-accent: #e0b06e;
+
+  --study-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.22), 0 4px 12px rgba(0, 0, 0, 0.16);
+  --study-shadow-hover: 0 2px 6px rgba(0, 0, 0, 0.28), 0 10px 22px rgba(0, 0, 0, 0.22);
+  --study-shadow-float: 0 10px 28px rgba(0, 0, 0, 0.36);
+}

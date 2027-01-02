@@ -1,32 +1,33 @@
+/** Student Remote methods retain native Session authorization and shared official-file ownership. */
 import type { Context } from '@deepseek-ai/cordis';
 import z from '@deepseek-ai/schemastery';
-import { type z as Zod } from 'zod';
+import type { z as Zod } from 'zod';
 import { TypertRemoteService, type Principal } from '@deepseek-ai/dsh-typert-protocol';
 import type { attemptMaterialSchema } from './profile/schema.ts';
 import type { TtsReply, TtsRequest } from './tts/config.ts';
 import type { RenderExplainerMp4Reply, RenderExplainerMp4Request } from './video/schema.ts';
-import { type LinkSuggestion } from './mistakes/suggestions.ts';
-import { type MistakeDiagnosisJob } from './mistakes/diagnosis.ts';
-import { type Mistake } from './mistakes/schema.ts';
+import type { LinkSuggestion } from './mistakes/suggestions.ts';
+import type { MistakeDiagnosisJob } from './mistakes/diagnosis.ts';
+import type { Mistake } from './mistakes/schema.ts';
 import type { RecentEntry } from './tutoring/recent.ts';
-import { type TutoringAnswer } from './tutoring/answer.ts';
-import { type RecitationSegment } from './tutoring/recitation.ts';
-import { type TutoringAudioSelection, type TutoringSelection } from './tutoring/schema.ts';
-import { type TranscriptCommand, type AudioTranscript } from './knowledge/transcript.ts';
-import { type CourseCommand } from './records/courses.ts';
-import { type PanelIntent } from './panel-intent.ts';
+import type { TutoringAnswer } from './tutoring/answer.ts';
+import type { RecitationSegment } from './tutoring/recitation.ts';
+import type { TutoringAudioSelection, TutoringSelection } from './tutoring/schema.ts';
+import type { AudioTranscript, TranscriptCommand } from './knowledge/transcript.ts';
+import type { CourseCommand } from './records/courses.ts';
+import type { PanelIntent } from './panel-intent.ts';
 import type { TextbookReply } from './textbooks/schema.ts';
 import type { TextbookDevice, TextbookPairing } from './textbooks/service.ts';
-import { type ChineseDictationPaperRequest, type EnglishDictationPaperRequest, type ExamAttemptView, type ExamGenerationRequest, type ExamVersionReceipt, type MistakeExamRequest, type WorkbookPaperReply, type WorkbookPaperRequest } from './exams/schema.ts';
-import { type WorkbookReply } from './workbooks/schema.ts';
-import { type CadenceCommand, type CadencePaperRequest, type CadenceCheckIn, type EnglishTouch, type ReadingEntry } from './cadence/schema.ts';
-import { type ReadingCommand, type ReadingReply } from './reading/schema.ts';
-import { type PracticeCommand, type PracticeReply } from './practice/schema.ts';
-import type { KnowledgeRequest, KnowledgeReply } from './knowledge/schema.ts';
-import { type AudioUpload, type LessonAudio } from './knowledge/audio-schema.ts';
-import { type VocabularyCommand, type VocabularyReply } from './vocabulary/schema.ts';
-import { type ChineseWordCommand, type ChineseWordReply } from './chinese-wordbook/schema.ts';
-import { type MathNotebookCommand, type MathNotebookReply } from './math-notebook/schema.ts';
+import type { ChineseDictationPaperRequest, EnglishDictationPaperRequest, ExamAttemptView, ExamGenerationRequest, ExamVersionReceipt, MistakeExamRequest, WorkbookPaperReply, WorkbookPaperRequest } from './exams/schema.ts';
+import type { WorkbookReply } from './workbooks/schema.ts';
+import type { CadenceCheckIn, CadenceCommand, CadencePaperRequest, EnglishTouch, ReadingEntry } from './cadence/schema.ts';
+import type { ReadingCommand, ReadingReply } from './reading/schema.ts';
+import type { PracticeCommand, PracticeReply } from './practice/schema.ts';
+import type { KnowledgeReply, KnowledgeRequest } from './knowledge/schema.ts';
+import type { AudioUpload, LessonAudio } from './knowledge/audio-schema.ts';
+import type { VocabularyCommand, VocabularyReply } from './vocabulary/schema.ts';
+import type { ChineseWordCommand, ChineseWordReply } from './chinese-wordbook/schema.ts';
+import type { MathNotebookCommand, MathNotebookReply } from './math-notebook/schema.ts';
 import type { StudentJsonValue, StudentPanelReply, StudentPanelRequest, StudentQueryRequest, StudentQueryResult, StudentSessionId, StudentTransportConfig, StudentWatchFrame } from './types.ts';
 declare module '@deepseek-ai/dsh-llm' {
     interface MessageSourceMap {
@@ -76,13 +77,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
 }
 /** Host owner for the generated student Remote namespace. */
 export declare class StudentRemote extends TypertRemoteService {
-    private readonly config;
-    private readonly panelIntents;
-    private readonly assistance;
-    private readonly shutdown;
-    private readonly jobs;
-    private readonly diagnosisJobs;
-    private readonly variantPrefetcher;
+    private readonly rpcState;
     static inject: string[];
     static Config: z<StudentTransportConfig>;
     /**
@@ -90,14 +85,7 @@ export declare class StudentRemote extends TypertRemoteService {
      * @param config - validated refresh interval and complete wire-response limit.
      */
     constructor(ctx: Context, config: StudentTransportConfig);
-    private get assistanceTimeoutMs();
-    private trackJob;
-    private resolveMainSessionHeader;
-    private readCatalog;
-    private runReadingCheck;
-    private synthesizeSpeechInternal;
-    private findInboxMessage;
-    private withRecords;
+    private rpc;
     /** Synthesize short spoken guidance for the learning companion using configured local/browser/external policy.
      * @param sessionId - Authorized main Session identity.
      * @param request - Companion text, optional language, voice and playback speed.
@@ -261,10 +249,6 @@ export declare class StudentRemote extends TypertRemoteService {
      * @returns Ordered deterministic segments stripped of supplementary tables.
      */
     chineseLessonPassages(sessionId: StudentSessionId, bookId: string, lessonId: string, signal: AbortSignal): Promise<RecitationSegment[]>;
-    private resolveDictationContext;
-    private listSubjectMistakes;
-    private saveExamDraft;
-    private resolveDictationWordbook;
     /** Deterministically create an editable Chinese dictation or recitation paper draft without calling a model.
      * @param sessionId - Authorized main Session.
      * @param request - Selected Chinese wordbook entries or confirmed lesson sentences and print grid style.
@@ -416,8 +400,6 @@ export declare class StudentRemote extends TypertRemoteService {
      * @returns Prepared payload, persisted attempt receipt, prefetched variant, or local recognition draft.
      */
     practice(sessionId: StudentSessionId, request: PracticeCommand, signal: AbortSignal): Promise<PracticeReply>;
-    private submitPanel;
-    private runNotebookCommand;
     /** Read, extract or mutate protected vocabulary entries with idempotent retry receipts.
      * @param sessionId - Authorized main Session owning the workspace.
      * @param request - Read, extract, add, batch, update or remove command; mutations carry a request ID and revision.
@@ -469,7 +451,6 @@ export declare class StudentRemote extends TypertRemoteService {
      * @returns The latest transcript, or null when no draft exists.
      */
     learningTranscript(sessionId: StudentSessionId, command: TranscriptCommand, signal: AbortSignal): Promise<AudioTranscript | null>;
-    private generateTranscript;
     /** Confirm admission without resubmitting a browser draft.
      * @param sessionId - Original authorized session.
      * @param requestId - Browser-retained submission identity.
@@ -496,7 +477,6 @@ export declare class StudentRemote extends TypertRemoteService {
      * @returns At most three suggestions, each quoting supplied textbook text.
      */
     suggestMistakeLinks(sessionId: StudentSessionId, question: Mistake, revision: number, signal: AbortSignal): Promise<LinkSuggestion[]>;
-    private suggestLinks;
     /** Batch-diagnose confirmed mistakes against current textbook concepts without mutating storage.
      * @param sessionId - Authorized learning session.
      * @param request - Start, inspect or stop the workspace's background diagnosis.
@@ -511,13 +491,6 @@ export declare class StudentRemote extends TypertRemoteService {
     } | {
         action: 'stop';
     }, signal: AbortSignal): Promise<MistakeDiagnosisJob | undefined>;
-    private storedDiagnosisJob;
-    private runBatchDiagnosis;
-    private runDiagnosisChunk;
-    private wire;
-    private wireJson;
-    private textbookAgent;
-    private mainAgent;
 }
 export default StudentRemote;
 //# sourceMappingURL=remote-service.d.ts.map
